@@ -9,19 +9,17 @@
 # search, and every agent profile's Web search (On for all) with whether its role has web
 # tools at all. Web search has no search limit and no Strict search limits. The retired global switch is
 # neither returned nor read.
-# POST /api/web-search saves the settings through harness.runtime.search_settings. Each agent's
-# own Web search, Downloads, Communication and Interrupts stay as saved and keep applying; no page
-# edits them now. Nothing here sends a request to a provider or starts a search.
+# POST /api/web-search saves the settings through harness.runtime.search_settings. Nothing here
+# sends a request to a provider or starts a search.
 
 from __future__ import annotations
 
-from harness.research import routes
+from harness.providers.search import routes
 from harness.runtime import search_settings
 
 
 # Returns the ids of the agent profiles whose role can be given web search: profiles
-# whose catalogue base profile lists the web_search tool or has exec.web_when_allowed,
-# plus the children of lead profiles among them (a helper has what its lead has).
+# whose catalogue base profile lists the web_search tool or has exec.web_when_allowed.
 def capable_profiles() -> set[str]:
     from harness import catalog as cat_mod
     from harness.runtime import agent_profiles as ap
@@ -32,9 +30,6 @@ def capable_profiles() -> set[str]:
         base = cat.profiles.get(p.variant_of or p.id)
         if base is not None and ("web_search" in base.tools or base.exec.web_when_allowed):
             out.add(p.id)
-    for p in ap.PROFILES:
-        if p.lead and p.id in out:
-            out.update(p.children)
     return out
 
 

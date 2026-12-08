@@ -1,11 +1,6 @@
 # harness/checks/efficacy.py
 # Purpose: The revert-and-rerun check: does the candidate's own test fail when its source change is reverted.
-# Used by: harness.agents.sdk_stages, harness.decide.test_changes,
-#   harness.loop.{detectors,engine,repair}, harness.pipeline,
-#   harness.record.{resume_identity,taken_up}, scripts.negative_control.run.
-#   Also harness.host.checks, harness.checks.candidate.
-#   Moved from harness.decide.efficacy, kept there as a re-export of this module for the old
-#   system until it is deleted.
+# Used by: harness.checks.candidate, harness.haskap_agents.planner, harness.host.checks.
 # Revert the source change, keep the candidate's tests, run the suite, and compare with a
 # baseline rather than with "did the suite fail": a test already failing at the base (a red
 # regression test for the very bug) would otherwise make every candidate look verified. So
@@ -18,7 +13,8 @@
 # criterion limiting the change to documentation) whose candidate changes only
 # documentation, and tests, has no source change for a test to catch: outcome
 # "documentation", run nothing. No model
-# calls (held to the harness.decide import rule). It runs the candidate's test command
+# calls (held to the deterministic modules' import rule,
+# tests/review_gate/test_gate_is_deterministic.py). It runs the candidate's test command
 # confined (harness.runtime.untrusted, kind TESTS) and rewrites files in the candidate's
 # worktree through harness.runtime.anchored (never following links), restoring them before
 # it returns.
@@ -27,8 +23,6 @@ from __future__ import annotations
 
 import ast
 import contextlib
-import hashlib
-import json
 import re
 import subprocess
 from dataclasses import dataclass
@@ -44,7 +38,7 @@ from harness.checks.exit_codes import (
 from harness.runtime import anchored, host_git, untrusted
 
 # Exit codes that mean the suite ran and genuinely failed, rather than failing
-# to run at all (harness.decide.exit_codes). This distinction is the whole
+# to run at all (harness.checks.exit_codes). This distinction is the whole
 # check: reading any non-zero exit as "the test caught the reverted bug" would
 # verify a candidate whose test never executed.
 _GENUINE_FAILURE_CODES = GENUINE_FAILURE_CODES
@@ -395,20 +389,11 @@ def _write_base(worktree: Path, paths: list[str], base_ref: str,
 # The version of the rule check decides by. Raise it whenever check can decide differently for
 # the same candidate and inputs (a documentation task's outcome was added at 2; ES module
 # tests, *.test.mjs, were counted as tests at 3), so that a
-# resumed run does not take up a result another rule decided (rule_of).
+# resumed run does not take up a result another rule decided (current).
 RULE_VERSION = 3
 
 
-# Returns: The key of the rule and the inputs an efficacy result was decided with: RULE_VERSION,
-#   the documentation reason (documentation_task) and the test command, hashed. A resumed run
-#   takes up a recorded result only when its key is the same (harness.record.taken_up,
-#   harness.loop.engine), and decides again otherwise.
-def rule_of(*, documentation: str, test_command: str) -> str:
-    blob = json.dumps([documentation or "", test_command or ""]).encode()
-    return f"v{RULE_VERSION}:" + hashlib.sha256(blob).hexdigest()[:16]
-
-
-# Returns: True when rule (a rule_of key) was made by the current RULE_VERSION.
+# Returns: True when rule (a "v<n>:..." key) was made by the current RULE_VERSION.
 def current(rule: str) -> bool:
     return str(rule or "").startswith(f"v{RULE_VERSION}:")
 

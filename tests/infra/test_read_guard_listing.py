@@ -209,7 +209,7 @@ _ALT = r"""
 import json, os, subprocess, sys
 root, home, alt, checkout, keep, probe, names = sys.argv[1:8]
 sys.path.insert(0, root)
-from harness.runtime import protect_mounts as pm
+from tests.support import mounts as pm
 uid, gid = os.getuid(), os.getgid()
 os.unshare(os.CLONE_NEWUSER | os.CLONE_NEWNS)
 for name, text in (("setgroups", "deny"), ("uid_map", f"{uid} {uid} 1"), ("gid_map", f"{gid} {gid} 1")):

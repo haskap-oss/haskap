@@ -1,14 +1,13 @@
 # harness/github/feedback.py
 # Purpose: Reads the feedback GitHub holds on a published pull request (failed checks, unresolved review threads, conflicts) and writes the chosen items as a change request's words.
-# Used by: harness.github.stages (status() and request_changes_from_github()), tests.
+# Used by: harness.ui.run_finish; tests.
 #
 # After a pull request is open, the feedback that matters arrives on GitHub: a check that
 # failed, a reviewer's comment on a line, a base that moved into conflict. Nothing here
 # writes to GitHub or to a record. items_of() turns what GitHub answered into one list of
-# items with stable ids, words() quotes the chosen items as the person's change request
-# (harness.github.stages.request_changes gives them to Haskap as the instruction),
-# and select() finds the items a page chose in a fresh read, so a request can be refused when
-# GitHub no longer shows what the page showed. What GitHub says is data from other people:
+# items with stable ids, and words() quotes the chosen items as the person's change request
+# (harness.ui.run_finish.fix gives them to the round that fixes the pull request as its
+# instruction). What GitHub says is data from other people:
 # it is quoted and bounded, never followed as an instruction here.
 
 from __future__ import annotations
@@ -17,7 +16,7 @@ from collections.abc import Sequence
 
 from harness.github.client import GitHubClient, GitHubError
 
-# A check conclusion that is not a failure (harness.github.stages.checks_of agrees).
+# A check conclusion that is not a failure (harness.github.publishing.checks_of agrees).
 OK_CONCLUSIONS = frozenset({"success", "neutral", "skipped"})
 # A commit status state that is a failure.
 FAILED_STATES = frozenset({"failure", "error"})
@@ -129,8 +128,8 @@ def items_of(pr: dict, runs: Sequence[dict], statuses: Sequence[dict],
 
 
 # Reads the review threads of pull request number and lists every feedback item on it.
-# Inputs: pr, runs and statuses as GitHub answered them (harness.github.stages.read_pr reads
-#   them for the status already); client is asked only for the review threads.
+# Inputs: pr, runs and statuses as GitHub answered them (harness.github.publishing.read_pr
+#   reads them for the status already); client is asked only for the review threads.
 # Returns: {"pr_number", "head_sha", "items", "threads_known" (False when the threads could
 #   not be read: the items then have no thread), "error" (that GitHubError as JSON, else
 #   None), "counts": {"checks", "threads", "conflicts"}}.
@@ -151,27 +150,6 @@ def read(client: GitHubClient, full: str, pr: dict, runs: Sequence[dict],
             "counts": {"checks": sum(1 for i in items if i["kind"] in ("check", "status")),
                        "threads": sum(1 for i in items if i["kind"] == "thread"),
                        "conflicts": any(i["kind"] == "conflicts" for i in items)}}
-
-
-# Returns: (chosen, missing): the items of read whose ids are in ids, in read's order, and
-#   the ids read has no selectable item for (an item GitHub no longer shows, an unknown id,
-#   or the conflicts item, which is never chosen).
-def select(read: dict, ids: Sequence[str]) -> tuple[list[dict], list[str]]:
-    wanted = {str(i) for i in ids}
-    by_id = {i["id"]: i for i in read.get("items") or [] if i.get("selectable") is not False}
-    chosen = [i for i in read.get("items") or [] if i["id"] in wanted and i["id"] in by_id]
-    missing = sorted(wanted - set(by_id))
-    return chosen, missing
-
-
-# Returns: The record of one chosen item for the change request's source: its id, kind and
-#   the few fields that name it (name, path, line, url), never its text.
-def summary_of(item: dict) -> dict:
-    out = {"id": item["id"], "kind": item["kind"]}
-    for k in ("name", "conclusion", "path", "line", "url", "author"):
-        if item.get(k) not in (None, ""):
-            out[k] = item[k]
-    return out
 
 
 # Returns: One item quoted as a block of the change request: what GitHub reports, with the
@@ -208,7 +186,7 @@ def _block(item: dict, cap: int) -> str:
 # Writes the chosen items as the person's change request: an instruction to address each,
 # then every item quoted from GitHub, then the person's own words (note).
 # Inputs: cap is the most characters the request may have
-#   (harness.github.stages.MAX_FEEDBACK); the blocks share what the fixed lines leave.
+#   (harness.ui.run_finish.MAX_FIX_NOTE); the blocks share what the fixed lines leave.
 # Returns: The words, at most cap characters, never empty for a non-empty items.
 def words(pr_number: int, head_sha: str, items: Sequence[dict], *, note: str = "",
           cap: int) -> str:

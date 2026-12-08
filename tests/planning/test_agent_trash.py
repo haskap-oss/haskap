@@ -5,10 +5,9 @@
 #   "removed" record only (its code and catalog entry unchanged), left out of the @ list, the
 #   cards, a conversation's roster and every invitation (the page's, a typed /invite or
 #   @mention, Haskap's invite_guest and a survey's answer) until it is restored. Haskap itself
-#   is refused. A saved workflow that names a deleted agent says so and does not crash; one of
-#   the earlier Designer's that uses it keeps it in Trash, while a saved workflow of the
-#   person's is named in Trash's list (its Delete permanently warns) and does not stop it.
-#   list_agents never lists either kind.
+#   is refused. A saved workflow of the person's that uses a deleted agent is named in Trash's
+#   list (its Delete permanently warns) and does not stop it. list_agents never lists either
+#   kind.
 # Used by: pytest.
 
 from __future__ import annotations
@@ -21,15 +20,16 @@ from harness.catalog import agent_trash, custom
 from harness.haskap_agents import groupchat, planner, tools
 from harness.runtime import agent_profiles as ap
 from harness.ui import agents_page, agents_routes
-from harness.workflow import custom_workflows as cw
 from tests.haskap_agents.test_haskap_agents import CLAUDE, TASK, opener
-from tests.planning.test_custom_workflows import (  # noqa: F401
-    CFG,
-    _agent,
-    _independent,
-    team,
-)
 from tests.support import team_world as tw
+
+
+# The person's connections and saved profiles: every role on a model.
+@pytest.fixture
+def team(monkeypatch):
+    rts = tw.routes(monkeypatch)
+    tw.save_team(rts)
+    return rts
 
 
 def _mine(name="Release checker"):
@@ -39,7 +39,7 @@ def _mine(name="Release checker"):
 
 # An agent of the person's: Delete moves its file to Trash (nothing lists it; its saved models
 # are kept), Restore puts it back as it was, Delete permanently removes it and its models.
-def test_an_agent_of_the_person_s_goes_to_trash_and_comes_back(team):  # noqa: F811
+def test_an_agent_of_the_person_s_goes_to_trash_and_comes_back(team):
     a = _mine()
     ap.save(a.id, tw.sel(tw.OPENAI_API, tw.GPT2), [], rts=team)
     rec = agent_trash.trash(a.id)
@@ -140,21 +140,6 @@ def test_list_agents_never_lists_deleted_agents():
     agent_trash.trash(a.id)
     out = tools.agents_tool().handler({})[0]
     assert "Unique release checker" not in out and '"Critic"' not in out
-
-
-# A saved workflow that names an agent in Trash says so and does not crash; Delete permanently
-# keeps an agent a saved workflow uses in Trash, and says which.
-def test_a_workflow_naming_a_deleted_agent_says_so(team):  # noqa: F811
-    planner_id = _agent("Planner", "research", team, model=(tw.KIMI_API, tw.KIMI))
-    judge = _agent("Comparative Evaluator", "coordinator", team)
-    wf = cw.create(_independent(planner_id, judge), config=tw.config(), config_path=CFG)
-    agent_trash.trash(judge)
-    views = cw.views(config=tw.config(), config_path=CFG)["workflows"]
-    mine = next(v for v in views if v["id"] == wf.id)
-    assert mine["state"] == "attention" and mine["problems"], mine
-    with pytest.raises(agent_trash.TrashRefused, match="Independent implementation"):
-        agent_trash.purge(judge)
-    assert [x["id"] for x in agent_trash.items()] == [judge]
 
 
 # A saved workflow of the person's with a step the agent does does not stop Delete permanently,

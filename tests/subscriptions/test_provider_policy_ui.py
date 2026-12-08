@@ -1,5 +1,5 @@
 # tests/subscriptions/test_provider_policy_ui.py
-# Purpose: Checks the provider rules (docs/providers-policy.md,
+# Purpose: Checks the provider rules (docs/models/providers-policy.md,
 #   harness.providers.route_policy) as a person meets them on the real page at desktop
 #   and phone widths, with no rule lifted.
 # Used by: pytest (scripts/run_tests.py collects it).

@@ -2,6 +2,7 @@
 // Input: argv[2] = repository root, argv[3] = JSON file {wording, samples}. Output: JSON
 // {mac: [...], linux: [...], wordingIgnoredWithoutPlatform: bool}.
 'use strict';
+require('./page_t');  // (the page's T in every vm context: page_t.js)
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 const root = process.argv[2], input = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
 const html = fs.readFileSync(path.join(root, 'harness/ui/index.html'), 'utf8');

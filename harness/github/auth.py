@@ -1,8 +1,7 @@
 # harness/github/auth.py
 # Purpose: Stores the GitHub token and gives it to git without putting it in an argv.
-# Used by: harness.cli, harness.ui.server, harness.github.stages, harness.github.client,
-#   harness.github.clones, harness.record.redaction,
-#   scripts.trial.seed_disposable_repo.
+# Used by: dev.tools.trial.seed_disposable_repo, harness.cli, harness.github.client,
+#   harness.github.clones, harness.github.publishing, and 6 other modules; tests.
 #
 # The token is a credential like the provider keys and follows the same rules:
 # never in a command line (ps shows those to every user), never in an error
@@ -28,18 +27,12 @@ import tempfile
 from pathlib import Path
 
 from harness.paths import guard_write, token_path
-from harness.runtime.credentials import (  # noqa: F401 - re-exported
-    PUBLISHING_NAMES as TOKEN_NAMES,
-)
 from harness.runtime.credentials import (
     credentials_in_sandbox_files,
     exported,
 )
 from harness.runtime.credentials import (
     dotenv_files_in as sandbox_visible_env_files_in,
-)
-from harness.runtime.credentials import (
-    publishing_credential_in as credential_in_file,  # noqa: F401
 )
 
 ENV_NAME = "GITHUB_TOKEN"

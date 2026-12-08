@@ -45,11 +45,20 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
+from harness.ui.words import Said
+
 # The Markdown files of a home the page may show: only these folders, only .md, at most this big.
 SHOWN_FOLDERS = ("memories", "skills")
 MAX_FILE = 512 * 1024
 # The entry point that installs one Python extra into an entry's home (its task: the request).
 EXTRAS_POINT = "extras"
+
+
+# A refusal of an entry's Setup, kept as its saying (harness.ui.words.Said): str() of one is its
+#   English (what a log or a test reads); the page is shown it in the person's language
+#   (harness.ui.words.said_error_text in harness.ui.entry_setup_routes).
+class SetupRefused(Said, ValueError):
+    pass
 
 
 # Returns: Whether entry point ``p`` is one only Haskap starts, in the background: a long-lived
@@ -118,7 +127,8 @@ def listing(entry, home: Path | None) -> dict:
 
 
 # Returns: Entry ``entry``'s Setup (every entry has one: its page shows its size in it):
-#   {"accounts": [status with "required" and "why": harness.entries.accounts.uses], "services": [{"id", "summary"}], "home": bool (it keeps one),
+#   {"accounts": [status with "required" and "why": harness.entries.accounts.uses, its words in
+#   the person's language: accounts.shown], "services": [{"id", "summary"}], "home": bool (it keeps one),
 #   "has_data": bool (its home holds something), "memory", "skills", "schedules", "packages",
 #   "extras", "licence" (a licence it asks the person to accept:
 #   harness.entries.licence_accept.status; left out when none), "cache" (the model cache it
@@ -149,7 +159,8 @@ def setup_of(entry) -> dict | None:
 
     home = home_path(entry)
     got = listing(entry, home)
-    return {"accounts": accounts.uses(m),
+    # (Its accounts' words in the person's language: accounts.shown; what they are stays.)
+    return {"accounts": accounts.shown(accounts.uses(m)),
             "services": services, "home": bool(m.sandbox.home),
             "has_data": bool(home is not None and any(home.iterdir())),
             **got,
@@ -179,9 +190,10 @@ def answer_optional(entry, name: str, on: bool, sha256: str) -> list[dict]:
 
     shown = {o["set"]: o for o in _optional(entry)}
     if name not in shown:
-        raise ValueError(f"{entry.manifest.name} has no optional download {name!r} to turn on")
+        raise SetupRefused("{entry} has no optional download {download} to turn on.",
+                           entry=entry.manifest.name, download=repr(name))
     if sha256 != shown[name]["sha256"]:
-        raise ValueError("That is not what it offers now: reopen its Setup and read it again.")
+        raise SetupRefused("That is not what it offers now: reopen its Setup and read it again.")
     optional_terms.decide(entry, name, "on" if on else "off", where="setup")
     return _optional(entry)
 
@@ -365,13 +377,13 @@ def _item(entry, item: str) -> dict | None:
 def item_text(entry, item: str) -> tuple[str, str]:
     found = _item(entry, item)
     if found is None:
-        raise ValueError("it keeps no such thing now")
+        raise SetupRefused("It keeps no such thing now.")
     home = home_path(entry)
     if item.startswith("file:"):
         return found["name"], home_file(entry, item[5:])
     fn = getattr(_adapter_module(entry), "home_item_text", None)
     if fn is None:
-        raise ValueError("this cannot be shown")
+        raise SetupRefused("This cannot be shown.")
     return found["name"], str(fn(home, item) or "")[:MAX_FILE]
 
 
@@ -381,10 +393,10 @@ def item_text(entry, item: str) -> tuple[str, str]:
 def forget_item(entry, item: str, *, running: bool = False) -> str:
     found = _item(entry, item)
     if found is None:
-        raise ValueError("it keeps no such thing now")
+        raise SetupRefused("It keeps no such thing now.")
     if found.get("needs_idle") and running:
-        raise ValueError(f"{entry.manifest.name} is running now: turn off its services and "
-                         "let its runs end first")
+        raise SetupRefused("{name} is running now: turn off its services and let its runs end "
+                           "first.", name=entry.manifest.name)
     home = home_path(entry)
     if item.startswith("file:"):
         rel = item[5:]
@@ -393,7 +405,7 @@ def forget_item(entry, item: str, *, running: bool = False) -> str:
     else:
         fn = getattr(_adapter_module(entry), "home_forget", None)
         if fn is None:
-            raise ValueError("this cannot be forgotten here")
+            raise SetupRefused("This cannot be forgotten here.")
         fn(home, item)
     return found["name"]
 
@@ -409,22 +421,25 @@ def extra_job(state, entry, job: str) -> dict:
     started = host_runs._read(ui / "started.json") or {}
     if not isinstance(started, dict) or started.get("entry") != entry.id \
             or started.get("purpose") != "setup":
-        raise ValueError("no such install")
+        raise SetupRefused("There is no such install.")
     wf = host_runs._read(ui / "workflow.json") or {}
     task = str(((wf.get("nodes") or [{}])[0] if isinstance(wf, dict) else {}).get("task") or "")
     d = host_runs._describe(host_runs.root_of(state) / job)
     st = str((d or {}).get("state") or "")
     status = (d or {}).get("status") or {}
+    from harness.ui.words import tr
+
+    # (Its words are the person's, in their language: Setup shows them as they are.)
     if d is None or st == "running" or (st == "interrupted" and host_runs._busy(job)):
         return {"job": job, "request": task, "state": "adding",
-                "words": f"Adding {task}: each file is checked against its lock's sha256, and "
-                         "what its lock pins only as source is built here…"}
+                "words": tr("Adding {task}: each file is checked against its lock's sha256, and "
+                            "what its lock pins only as source is built here…", task=task)}
     if st == "ended" and status.get("outcome") == "completed":
-        words = f"Added {task}. Each file was checked against its lock's sha256."
+        words = tr("Added {task}. Each file was checked against its lock's sha256.", task=task)
         return {"job": job, "request": task, "state": "added", "words": words}
     why = _step_failure(host_runs.root_of(state) / job) or str(
-        status.get("detail") or "it stopped before it finished")
-    words = f"Could not add {task}: {why}"
+        status.get("detail") or tr("it stopped before it finished"))
+    words = tr("Could not add {task}: {why}", task=task, why=why)
     return {"job": job, "request": task, "state": "failed", "words": words}
 
 
@@ -451,18 +466,18 @@ def _step_failure(folder: Path) -> str:
 def home_file(entry, rel: str) -> str:
     home = home_path(entry)
     if home is None:
-        raise ValueError("it keeps no home here")
+        raise SetupRefused("It keeps no home here.")
     p = Path(rel)
     if p.is_absolute() or ".." in p.parts or not p.parts or p.parts[0] not in SHOWN_FOLDERS \
             or p.suffix.lower() != ".md":
-        raise ValueError("only its memory and skill files can be shown")
+        raise SetupRefused("Only its memory and skill files can be shown.")
     f = home / p
     # Its memory folders may be links into the home itself; never a file outside it.
     real = f.resolve()
     if home.resolve() not in real.parents or f.is_symlink() or not real.is_file():
-        raise ValueError("no such file")
+        raise SetupRefused("There is no such file.")
     if real.stat().st_size > MAX_FILE:
-        raise ValueError("the file is too big to show")
+        raise SetupRefused("The file is too big to show.")
     return real.read_text(encoding="utf-8", errors="replace")
 
 
@@ -476,7 +491,7 @@ def add_extra(entry, request: str) -> dict:
     fn = getattr(_adapter_module(entry), "check_extra", None)
     if fn is None or not entry.manifest.sandbox.home or not any(
             p.id == EXTRAS_POINT for p in entry.manifest.entry_points):
-        raise ValueError(f"{entry.manifest.name} takes no Python extras here")
+        raise SetupRefused("{name} takes no Python extras here.", name=entry.manifest.name)
     from harness.entries import homes
 
     return fn(entry, homes.home(entry.id), str(request or "").strip())
@@ -491,8 +506,8 @@ def delete_home(entry, *, running: bool = False) -> bool:
     if home is None:
         return False
     if running:
-        raise ValueError(f"{entry.manifest.name} is running now: turn off its services and let "
-                         "its runs end first")
+        raise SetupRefused("{name} is running now: turn off its services and let its runs end "
+                           "first.", name=entry.manifest.name)
     shutil.rmtree(home)
     return True
 
@@ -506,8 +521,9 @@ def clear_cache(entry, *, running: bool = False) -> dict:
     from harness.entries import entry_cache
 
     if entry.manifest.cache is None:
-        raise ValueError(f"{entry.manifest.name} keeps no model cache")
+        raise SetupRefused("{name} keeps no model cache.", name=entry.manifest.name)
     if running:
-        raise ValueError("a run of it is using its model cache now: clear it once that run ends")
+        raise SetupRefused("A run of it is using its model cache now: clear it once that run "
+                           "ends.")
     freed = entry_cache.clear(entry)
     return {**entry_cache.view(entry), "freed": freed}

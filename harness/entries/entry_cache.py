@@ -38,6 +38,8 @@ import stat
 import time
 from pathlib import Path
 
+from harness.entries.refusals import EntryRefused
+
 # The folder beside an entry's installations, the folder in it the jail sees, the record of
 # what Haskap computed, and the lock one launch holds.
 FOLDER = "cache"
@@ -57,7 +59,8 @@ _DEPTH = 32
 _HOUSEKEEPING = frozenset({".locks", "CACHEDIR.TAG"})
 
 
-class Busy(ValueError):
+# (Kept as its saying: str() its English, the Setup page shows it in the person's language.)
+class Busy(EntryRefused):
     pass
 
 
@@ -571,7 +574,7 @@ def in_use(entry_id: str) -> bool:
 # Errors: Busy when a run of it is using the cache now; ValueError for an entry with none.
 def clear(entry) -> int:
     if getattr(entry.manifest, "cache", None) is None:
-        raise ValueError(f"{entry.manifest.name} keeps no model cache")
+        raise EntryRefused("{name} keeps no model cache", name=entry.manifest.name)
     where = folder(entry.id)
     if not where.is_dir():
         return 0

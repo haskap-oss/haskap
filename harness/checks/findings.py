@@ -77,12 +77,6 @@ def _where(r: dict) -> str:
     return ""
 
 
-# Returns: Why ``fail_at`` is not a threshold, or "".
-def threshold_problem(fail_at: str) -> str:
-    return "" if fail_at in LEVELS else (f"fail_at must be one of {', '.join(LEVELS)}, not "
-                                         f"{fail_at!r}")
-
-
 # Decides the check on ``found`` (read's findings) at threshold ``fail_at``; ``total`` is
 #   how many the log held (more than were kept: the ones not read count as failing).
 # Returns: {"passed", "fail_at", "counts" ({level: n}), "failing" (the findings at or above

@@ -1,7 +1,7 @@
 # harness/github/client.py
 # Purpose: The GitHub REST calls Haskap makes.
-# Used by: harness.cli, harness.ui.server, harness.github.publish, harness.github.stages,
-#   harness.github.clones, scripts.trial.seed_disposable_repo.
+# Used by: dev.tools.trial.seed_disposable_repo, harness.github.clones, harness.github.feedback,
+#   harness.github.publishing, harness.host.cli, and 4 other modules; tests.
 #
 # Standard library HTTP over an injectable transport, so every call can be
 # exercised without the network. Every failure is a GitHubError carrying a
@@ -314,14 +314,6 @@ class GitHubClient:
             return False
         return row.get("verified") is True and row.get("visibility") != "private"
 
-    # Returns: The login GitHub links commit sha's author to (GET
-    #   /repos/{full_name}/commits/{sha}: its "author"), "" when GitHub links no
-    #   account (an email it does not know).
-    def commit_author_login(self, full_name: str, sha: str) -> str:
-        _, _, d = self._call("GET", f"/repos/{full_name}/commits/{quote(sha, safe='')}")
-        author = (d or {}).get("author") if isinstance(d, dict) else None
-        return str(author.get("login") or "") if isinstance(author, dict) else ""
-
     # Returns: The account's repositories (owner, collaborator, organisation
     #   member), most recently pushed first, at most limit (100 per page).
     def repos(self, *, limit: int = 200) -> list[Repo]:
@@ -563,15 +555,20 @@ class GitHubClient:
     # Merges pull request number with method (merge, squash or rebase), only
     # while its head is sha (GitHub's own check: PUT .../pulls/{n}/merge with
     # sha). Never asks for an administrator bypass and never deletes a branch.
+    #   title and message, when given, are the merge commit's or the squashed
+    #   commit's (a rebase keeps each commit's own: GitHub ignores them).
     # Returns: GitHub's answer ({"merged", "sha", "message"}).
     # Errors: Raises GitHubError: 405 kind "not_mergeable" (GitHub refused: a
     #   rule, a check or a conflict), 409 kind "head_moved", 422 kind
     #   "merge_method_not_allowed" when the message names the method; others as
     #   _error().
-    def merge_pull(self, full_name: str, number: int, *, method: str, sha: str) -> dict:
+    def merge_pull(self, full_name: str, number: int, *, method: str, sha: str,
+                   title: str = "", message: str = "") -> dict:
+        body = {"merge_method": method, "sha": sha}
+        if method != "rebase" and title:
+            body.update(commit_title=title, commit_message=message)
         try:
-            _, _, d = self._call("PUT", f"/repos/{full_name}/pulls/{int(number)}/merge",
-                                 {"merge_method": method, "sha": sha})
+            _, _, d = self._call("PUT", f"/repos/{full_name}/pulls/{int(number)}/merge", body)
         except GitHubError as exc:
             if exc.status == 405:
                 raise GitHubError(f"GitHub refused to merge: {_short(exc)}", status=405,

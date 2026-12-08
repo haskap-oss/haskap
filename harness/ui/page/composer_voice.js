@@ -39,7 +39,7 @@ async function callFromFresh(){
     .catch(e => reachError(e));
   callStarting = false;
   if (!r || !r.id) {
-    callRefused = 'The call could not start: ' + sentence((r && r.error) || 'something went wrong');
+    callRefused = T('The call could not start: {error}', {error: sentence((r && r.error) || T('something went wrong'))});
     if (typeof announce === 'function') announce(callRefused);
     updateComposer(); return;
   }
@@ -85,9 +85,9 @@ function composerVoiceAttach(){
     // choosing one sets this conversation's model and Haskap's for new ones.
     model: {
       // The client's name for the model ("Opus 5.5"), never its id: 'Model' until it is read.
-      label: () => (window.HaskapModelPicker ? window.HaskapModelPicker.label(convId()) : '') || 'Model',
+      label: () => (window.HaskapModelPicker ? window.HaskapModelPicker.label(convId()) : '') || T('Model'),
       // The plan's full name and the model's id, only here, in the chip's tooltip.
-      title: () => (window.HaskapModelPicker ? window.HaskapModelPicker.title(convId()) : '') || 'Select a model',
+      title: () => (window.HaskapModelPicker ? window.HaskapModelPicker.title(convId()) : '') || T('Select a model'),
       menu: (holder, close) => {
         if (!window.HaskapModelPicker) return null;
         const [x, undo] = extra();

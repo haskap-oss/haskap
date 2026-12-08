@@ -125,8 +125,7 @@ def pdf_run(runs: Path, run_id: str = "run-p1") -> Path:
              events.AdapterFinished(ticket_id="T-1", state="translate",
                                     entry_id="pdf-math-translate", entry_point="translate",
                                     status="completed", outputs=outputs, problems=[],
-                                    grant_id="g1"),
-             af.outcome("completed"), af.run_end())
+                                    grant_id="g1"))
     return d
 
 

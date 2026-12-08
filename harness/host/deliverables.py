@@ -22,10 +22,8 @@ from pathlib import Path
 # How Haskap shows each output kind on the run page; a kind not named is only downloaded.
 VIEW = {
     **dict.fromkeys(("report", "document", "plan", "analysis", "assessment", "milestones",
-                     "revision", "preregistration", "pdf", "paper", "cad-drawing", "deck",
-                     "task"), "document"),
-    **dict.fromkeys(("image", "figure", "diagram", "browser-screenshots", "cad-views"),
-                    "image"),
+                     "revision", "preregistration", "pdf", "paper", "deck", "task"), "document"),
+    **dict.fromkeys(("image", "figure", "diagram", "browser-screenshots"), "image"),
     "video": "video", "audio": "audio", "game-build": "build",
     **dict.fromkeys(("scan-findings", "findings", "review-findings", "security-findings",
                      "verdict", "visual-findings"), "findings"),
@@ -41,11 +39,13 @@ CHECK_WORDS = {"passed": "Checks passed", "failed": "Checks did not pass",
                "running": "Checked when it is done", "": "Not checked yet"}
 
 
+# Returns: The name of kind ``kid`` in the person's language (the catalog's words), or the id.
 def _kind_name(kid: str) -> str:
     from harness.entries import kinds
+    from harness.ui.words import catalog_text
 
     k = kinds.get(kid)
-    return k.name if k else kid
+    return catalog_text(k.name) if k else kid
 
 
 def _records(run_dir: Path) -> list[dict]:

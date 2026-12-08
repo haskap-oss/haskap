@@ -9,7 +9,7 @@
 #     key for speech (harness.runtime.speech.CONNECT), or no key for a provider at all ("no
 #     upstream key for <id>"), as its proxy log (proxy.jsonl) records each refusal.
 #   Only what is still not connected is listed, so a Connect disappears once it is done; the page
-#   then offers Resume (a run that can resume) or Run it again (harness.ui.host_runs.again).
+#   then offers Resume (harness.ui.host_runs.resume) for a run that can resume.
 # Used by: harness.ui.host_runs.view ("connect"), tests/ui/test_run_connect.py.
 
 from __future__ import annotations
@@ -103,7 +103,8 @@ def needed(folder: Path | None, entry_id: str, texts: list[str]) -> list[dict]:
         ids = list(getattr(m, "accounts", ()) or ())
         said = (words + "\n" + "\n".join(refused)).lower()
         for row in accounts.status(ids) if ids else []:
+            # (Matched by its English name, then shown in the person's language.)
             if not row["connected"] and (row["name"].lower() in said or
                                          f"{row['id']} account" in said):
-                out.append({"kind": "account", "account": row})
+                out.append({"kind": "account", "account": accounts.shown([row])[0]})
     return out

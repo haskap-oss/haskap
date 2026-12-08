@@ -4,8 +4,7 @@
 #   usage from the CLI's own record and its failures classified; model availability; and
 #   the run's records holding such a call to its own evidence.
 # Used by: pytest (scripts/run_tests.py collects it); its Tools stand-in and helpers are
-#   imported by six other modules in tests/subscriptions/ and by
-#   tests/providers/test_disconnect_runtimes.py.
+#   imported by six other modules in tests/subscriptions/.
 # The stand-in CLI and account (tests/support/kimi_cli_standin.py,
 # tests/support/kimi_world.py) run everywhere; the tests marked toolchain repeat the
 # boundary checks against the pinned CLI itself, pointed at the same stand-in account.
@@ -13,7 +12,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 import os
 import socket
@@ -25,7 +23,6 @@ import pytest
 from harness.subscription import broker, classify, kimi_runtime
 from harness.subscription import kimi_server as ks
 from harness.subscription import kimi_signin as si
-from tests.support import chain_billing
 from tests.support.kimi_fixture import needs_real_cli
 from tests.support.kimi_world import reply_call, reply_text
 
@@ -355,102 +352,6 @@ def test_a_kimi_sign_in_makes_its_models_available_without_calling_one(kimi, tmp
     assert a["available"] is False and "./setup.sh install kimi-code" in a["reason"]
 
 
-# --------------------------------------------------------------- in a run
-
-# Checks that with the sign-in a run's Kimi Code builder needs no membership key, and
-# that the key route still requires one.
-def test_a_run_reaches_kimi_code_through_the_sign_in_and_needs_no_membership_key(kimi):
-    from harness.agents import roles
-
-    kimi.sign_in()
-    assert si.via() == "signin"
-    b = chain_billing.billing(("builder", "kimi-code", MODEL), kimi_via="signin")
-    assert b.backend_for("builder", MODEL) == "plan"
-
-    # Minimal model spec with a model and an API key variable name.
-    class Spec:
-        # Keeps the model and the key variable name.
-        def __init__(self, model, env):
-            self.model, self.api_key_env = model, env
-
-    # Minimal config with one Kimi Code builder and no other roles.
-    class Config:
-        # Sets empty roles and reviewers and one builder on Kimi Code.
-        def __init__(self):
-            self.roles, self.security_reviewers, self.architecture_reviewers = {}, [], []
-            self.builders = [type("B", (), {"llm": Spec(MODEL, "KIMI_CODE_API_KEY")})()]
-
-        # Returns the one Kimi Code spec.
-        def all_specs(self):
-            return [Spec(MODEL, "KIMI_CODE_API_KEY")]
-
-    cfg = Config()
-    assert roles.required_key_names(cfg, b) == []
-    # Outside a run's chains, by the configured models: the same.
-    from harness.subscription import policy
-
-    assert roles.required_key_names(cfg, policy.RunBilling(kimi_via="signin")) == []
-    assert roles.required_key_names(cfg, policy.RunBilling(kimi_via="key")) == ["KIMI_CODE_API_KEY"]
-
-
-# Checks that the broker refuses another Kimi model, another provider and a wrong run
-# key.
-def test_the_broker_opens_kimi_sessions_only_for_the_runs_kimi_roles(kimi, tmp_path):
-    key = "k" * 32
-    b = broker.Broker(tmp_path / "plan.sock", tmp_path, [tmp_path], key=key,
-                      models={"kimi-code/kimi-for-coding"}, provider="kimi-code",
-                      allowed={(broker.KIMI, MODEL)})
-    try:
-        for first, why in (({"provider": broker.KIMI, "model": "kimi-code/k3"}, "not a plan model"),
-                           ({"provider": "openai", "model": MODEL}, "not a plan model"),
-                           ({"provider": broker.KIMI, "model": MODEL, "key": "x" * 32},
-                            "not this run's orchestrator")):
-            c = socket.socket(socket.AF_UNIX)
-            c.connect(str(tmp_path / "plan.sock"))
-            f = c.makefile("rw")
-            f.write(json.dumps({"op": "open", "key": key, **first}) + "\n")
-            f.flush()
-            ready = json.loads(f.readline())
-            c.close()
-            assert not ready["ready"] and why in ready["failure"]["detail"], ready
-    finally:
-        b.stop()
-
-
-# Checks that a Kimi sign-in call is verified only with its plan record and guard
-# record, and not when its span carries an API grant.
-def test_a_kimi_sign_in_call_is_held_to_its_own_record_after_the_run():
-    from harness.decide import postrun
-    from harness.subscription import policy
-
-    run = "run-kimi"
-    routes = {"event": "billing_routes", "policy": policy.CHAINS, "kimi_via": "signin",
-              "plan_roles": [["builder", MODEL]],
-              "chain_routes": chain_billing.billing(("builder", "kimi-code", MODEL)).chain_route_rows()}
-    span = {"span_id": "s1", "run_id": run, "stage": "build", "role": "builder", "model": MODEL,
-            "builder_id": "b1", "outcome": "ok", "grant_id": None, "cost_usd": 0.0,
-            "conversation_id": "c1", "attributes": {
-                "harness.billing": "plan", "harness.plan.call_id": "plan-1",
-                "harness.plan.provider": broker.KIMI, "harness.plan.thread_id": "session_1",
-                "harness.plan.requests": 2}}
-    rec = {"event": "plan_call", "call_id": "plan-1", "stage": "build", "role": "builder",
-           "model": MODEL, "provider": broker.KIMI, "thread_id": "session_1",
-           "conversation_id": "c1", "outcome": "ok", "requests": 2}
-    tool = {"span_id": "s1-t0", "parent_span_id": "s1", "tool_name": "terminal", "run_id": run}
-    guard = {"run_id": run, "role": "builder", "conversation_id": "c1", "tool_name": "terminal",
-             "decision": "allow"}
-    out, ok = postrun.check_subscription_calls([span, tool], [routes, rec], [guard])
-    assert out == [] and ok == {"s1"}
-    # Without the guard's record of its tool call, or its plan record, it fails.
-    out, ok = postrun.check_subscription_calls([span, tool], [routes, rec], [])
-    assert ok == frozenset() and [v.invariant for v in out] == ["subscription-call-unverified"]
-    out, ok = postrun.check_subscription_calls([span, tool], [routes], [guard])
-    assert ok == frozenset() and "no plan_call record" in out[0].detail
-    # A sign-in call does not pass as a proxied one: it carries no grant.
-    out, ok = postrun.check_subscription_calls([dict(span, grant_id="g1"), tool], [routes, rec], [guard])
-    assert ok == frozenset() and "API grant" in out[0].detail
-
-
 # --------------------------------------------------------------- the pinned CLI
 
 # Checks with the pinned CLI 2.1.1 that its served schema matches, its device sign-in
@@ -525,67 +426,6 @@ def test_the_pinned_cli_runs_a_turn_on_k3_1_pro_with_thinking_on(kimi, tools):
         assert (r["body"].get("thinking") or {}).get("type") == "enabled", r["body"].get("thinking")
 
 
-# Checks with the pinned CLI that turning Kimi Code off mid-turn leaves no ACP process
-# by the time the switch returns, sends nothing after it, ends both turns as turned off,
-# and ran the tool once.
-@needs_real_cli()
-@pytest.mark.toolchain
-def test_the_pinned_cli_turned_off_mid_turn_ends_before_the_switch_returns(kimi, tools):
-    import time
-
-    from harness.agents import chain
-    from harness.providers import accounts
-    from tests.support import procs
-
-    kimi.real()
-    ack: dict = {}
-
-    # Returns the pids of the CLI in ACP mode and what runs in its sandbox, never the
-    # account's own kimi web server.
-    def kimi_left() -> list[int]:
-        cmds = procs.commands()
-        acp = {p for p, a in cmds.items() if "acp" in a and any("kimi" in x for x in a)}
-        return sorted(acp & procs.descendants())
-
-    # Turns Kimi Code off and records the time and the processes left.
-    def turn_off():
-        accounts.set_permitted("kimi-code", False)
-        ack["t1"] = time.monotonic()
-        ack["left"] = kimi_left()
-
-    # Stand-in Kimi reply: a check call, then turns Kimi Code off and answers only once
-    # the switch has returned.
-    def script(body, n):
-        acted = any(m.get("role") == "tool" for m in body.get("messages") or [])
-        if not acted:
-            return reply_call("mcp__haskap__check", {"note": "once"})
-        ack["before"] = kimi_left()
-        ack["thread"] = threading.Thread(target=turn_off)
-        ack["thread"].start()
-        ack["thread"].join(30)              # answered only once the switch has returned
-        return reply_text('{"answer": "late"}')
-
-    kimi.world.script = script
-    kimi.sign_in()
-    s, _ = _session(tools)
-    try:
-        s.open()
-        out = _turn(s)
-        again = _turn(s, text="Go on.")
-    finally:
-        s.close()
-    ack["thread"].join(10)
-    assert ack["before"] and ack["left"] == [], "no Kimi Code process outlived the switch"
-    assert out["failure"]["code"] == chain.TURNED_OFF and out["turned_off"]["runtime_ended"]
-    assert again["failure"]["code"] == chain.TURNED_OFF
-    sent = kimi.world.chat_requests()
-    assert len(sent) == 2 and all(r["mono"] < ack["t1"] for r in sent)
-    time.sleep(1.0)                         # an absence window: nothing more may arrive
-    assert len(kimi.world.chat_requests()) == 2, "nothing reached Kimi after the switch"
-    assert tools.calls == [{"name": "check", "arguments": {"note": "once"}}]
-    accounts.set_permitted("kimi-code", True)
-
-
 # Checks with the pinned CLI that a 5-hour limit and an ended sign-in are classified,
 # with no stand-in CLI involved.
 @needs_real_cli()
@@ -620,166 +460,10 @@ APPROACHES = [{"id": f"A{i}", "overview": f"approach {i}", "tradeoffs": "some", 
               for i in (1, 2, 3)]
 
 
-# Runs the research role through run_traced_role with the run's billing on Kimi sign-in:
-# Kimi Code, then, with backup, the Kimi Platform model chosen before Start, inside
-# allowance.
-# Returns: The role's result, the ledger, the billing state and the run folder.
-# Errors: plan_role.PlanPaused or RequestBoundReached through the role when it pauses.
-def _run_role(tmp_path, config, *, backup: bool = False, allowance: float = 3.0, via="signin"):
-    from harness.agents import sdk_stages
-    from harness.agents.schemas import CompareOut
-    from harness.config import ModelSpec
-    from harness.models import Role
-    from harness.record import prices
-    from harness.record.audit import AuditLog
-    from harness.record.budget import Ledger
-    from harness.runtime import proxy as proxy_mod
-    from harness.subscription import policy
-
-    run_id = "run-kimi"
-    ledger = Ledger(run_usd_ceiling=3.0, envelope_usd=3.0,
-                    stage_usd_ceilings={"compare": 3.0},
-                    prices=prices.snapshot_for(["kimi/kimi-k3"]))
-    audit = AuditLog(tmp_path / "runs", run_id)
-    billing = chain_billing.billing(
-        ("rnd_compare", "kimi-code", MODEL),
-        *([("rnd_compare", "kimi", "kimi/kimi-k3")] if backup else []),
-        allowance=allowance, run_dir=tmp_path / "runs" / run_id, audit=audit, kimi_via=via)
-    spec = ModelSpec(model=MODEL, api_key_env="KIMI_CODE_API_KEY", temperature=1.0,
-                     max_output_tokens=8000, num_retries=0)
-
-    # Runs the traced role under the billing context and the egress proxy.
-    async def go():
-        tok = policy.BILLING.set(billing)
-        try:
-            with proxy_mod.egress(runs_root=tmp_path / "runs", run_id=run_id, ledger=ledger):
-                return await sdk_stages.run_traced_role(
-                    stage="compare", tracer=None, ledger=ledger, run_id=run_id, audit=audit,
-                    role=Role.RND_COMPARE, spec=spec, message="Produce three approaches.",
-                    response_schema=CompareOut, config=config,
-                    config_path=Path(__file__).resolve().parents[2] / "config/pipeline.yaml")
-        finally:
-            policy.BILLING.reset(tok)
-
-    return asyncio.run(go()), ledger, billing, tmp_path / "runs" / run_id
-
-
 # Returns the run's audit events with the given name.
 def _events(run_dir: Path, name: str) -> list[dict]:
     return [json.loads(ln) for ln in (run_dir / "audit.jsonl").read_text().splitlines()
             if json.loads(ln).get("event") == name]
-
-
-# Checks that a role on Kimi sign-in answers through the CLI with no key and no spend,
-# is recorded as a plan call with its usage, and sends the role's instructions.
-def test_a_role_on_kimi_sign_in_answers_through_the_cli_with_no_key_and_no_dollars(
-        kimi, tmp_path, config):
-    from harness.runtime import credentials
-
-    assert not credentials.secret_for("KIMI_CODE_API_KEY"), "no membership key anywhere"
-    kimi.world.script = lambda body, n: reply_text(json.dumps({"approaches": APPROACHES}))
-    kimi.sign_in()
-    (out, conv), ledger, _b, run_dir = _run_role(tmp_path, config)
-    assert [a.id for a in out.approaches] == ["A1", "A2", "A3"]
-    assert ledger.usd == 0.0
-    call = _events(run_dir, "plan_call")[0]
-    assert call["provider"] == broker.KIMI and call["model"] == MODEL and call["outcome"] == "ok"
-    assert call["requests"] == 1 and call["thread_id"].startswith("session_")
-    assert call["input_tokens"] == 120 and call["output_tokens"] == 30
-    assert not (run_dir / "proxy.jsonl").exists() or not (run_dir / "proxy.jsonl").read_text().strip(), \
-        "nothing went through the egress proxy"
-    assert conv.runtime["sandbox"] == "bwrap" and conv.runtime["tools_policy"] == ["mcp__haskap__*"]
-    req = kimi.world.chat_requests()[0]["body"]
-    assert req["model"] == "kimi-for-coding"
-    from harness.agents import roles
-    from harness.models import Role
-
-    assert req["messages"][0]["content"] == roles.role_instructions(Role.RND_COMPARE, config).strip()
-
-
-# Checks that a 5-hour limit moves the role to the approved Kimi Platform model inside
-# the allowance and records the transition.
-def test_on_kimi_sign_in_a_limit_continues_on_the_paid_backup_inside_the_allowance(
-        kimi, tmp_path, config, monkeypatch):
-    from harness.runtime import credentials, provider_keys
-    from harness.runtime import proxy as proxy_mod
-    from harness.subscription import classify as cl
-    from tests.support import kimi_standin
-
-    platform = kimi_standin.start()
-    try:
-        monkeypatch.setitem(proxy_mod.UPSTREAM, "kimi", platform.base + "/v1")
-        monkeypatch.setitem(credentials._SECRETS, "KIMI_API_KEY", kimi_standin.PLATFORM_KEY)
-        provider_keys.save("kimi", kimi_standin.PLATFORM_KEY)
-        platform.replies = [{"tool_call": ("finish", {"message": "ok", "approaches": APPROACHES})}]
-        kimi.sign_in()
-        kimi.world.mode = "5h"
-        (out, _c), ledger, billing, run_dir = _run_role(tmp_path, config, backup=True)
-        assert len(out.approaches) == 3 and billing.state == "api_fallback"
-        t = _events(run_dir, "billing_transition")
-        assert t[-1]["billed_to"] == "api_fallback" and t[-1]["reason"] == cl.EXHAUSTED
-        assert _events(run_dir, "plan_call")[0]["outcome"] == "fallback" or \
-            _events(run_dir, "plan_call")[0]["failure"] == cl.EXHAUSTED
-        assert ledger.usd > 0, "inside the approved allowance"
-        sent = [s for s in platform.seen if s["method"] == "POST"]
-        assert sent and sent[0]["body"]["model"] == "kimi-k3"
-    finally:
-        platform.shutdown()
-
-
-# Checks that with no allowance each refusal pauses the role on Kimi Code with its
-# session kept.
-@pytest.mark.parametrize("mode,kind", [
-    ("5h", classify.EXHAUSTED),
-    ("undocumented", classify.RATE_UNKNOWN),
-    ("membership", classify.AMBIGUOUS),
-])
-def test_on_kimi_sign_in_without_the_approved_allowance_anything_pauses_and_spends_nothing(
-        kimi, tmp_path, config, mode, kind, monkeypatch):
-    from harness.subscription import plan_role
-
-    # A passing condition is retried after a backoff of minutes; not here.
-    monkeypatch.setenv("HASKAP_PLAN_RETRIES", "0")
-    kimi.sign_in()
-    kimi.world.mode = mode
-    with pytest.raises(plan_role.PlanPaused) as stop:
-        _run_role(tmp_path, config, backup=True, allowance=0.0)
-    # The Kimi Code connection: by its session, or by its route where the
-    # role's chain ran out.
-    assert stop.value.failure.kind == kind and stop.value.provider in (broker.KIMI, "kimi-code")
-    assert stop.value.thread_id.startswith("session_"), "the paused role can resume its session"
-
-
-# Checks that without HASKAP_PLAN_MAX_REQUESTS a Kimi plan call is bounded by
-# max_iterations_per_agent, the variable overrides it, and the call pauses with no chain
-# move.
-@pytest.mark.parametrize("env,expected", [(None, 3), ("2", 2)])
-def test_on_kimi_sign_in_a_role_has_the_api_step_bound_unless_the_environment_sets_one(
-        kimi, tmp_path, config, monkeypatch, env, expected):
-    from harness.subscription import plan_role
-
-    if env is None:
-        monkeypatch.delenv("HASKAP_PLAN_MAX_REQUESTS", raising=False)
-    else:
-        monkeypatch.setenv("HASKAP_PLAN_MAX_REQUESTS", env)
-    kimi.world.script = lambda body, n: reply_call("mcp__haskap__check", {"note": str(n)})
-    kimi.sign_in()
-    cfg = config.model_copy(update={"max_iterations_per_agent": 3})
-    with pytest.raises(plan_role.RequestBoundReached) as stop:
-        _run_role(tmp_path, cfg, backup=True)
-    f = stop.value.failure
-    assert (f.kind, f.code) == (classify.BOUND, "haskapRequestBound")
-    assert len(kimi.world.chat_requests()) == expected
-    extra = stop.value.checkpoint_extra()
-    assert (extra["kind"], extra["requests"], extra["bound"]) == ("request_bound", expected, expected)
-    assert extra["bound_setting"] == ("max_iterations_per_agent" if env is None
-                                      else "HASKAP_PLAN_MAX_REQUESTS")
-    assert extra["thread_id"], "the paused role can resume its session"
-    run_dir = tmp_path / "runs" / "run-kimi"
-    assert _events(run_dir, "billing_transition") == [], "no chain move"
-    calls = _events(run_dir, "plan_call")
-    assert len(calls) == 1 and calls[0]["requests"] == expected
-    assert (calls[0]["outcome"], calls[0]["failure"]) == ("paused", "request_bound")
 
 
 # Checks how classify_turn reads the CLI's journal error or ACP answer.

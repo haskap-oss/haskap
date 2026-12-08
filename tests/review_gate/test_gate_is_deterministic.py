@@ -1,7 +1,7 @@
 # tests/review_gate/test_gate_is_deterministic.py
-# Purpose: Checks that the deterministic modules (every module under harness/decide/
-#   plus the ones listed in DETERMINISTIC_ELSEWHERE) import no model SDK, LLM client or
-#   network library directly, and pull in no model SDK through their own imports.
+# Purpose: Checks that the deterministic modules (the ones listed in DETERMINISTIC) import no
+#   model SDK, LLM client or network library directly, and pull in no model SDK through their
+#   own imports.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # The direct check reads each module's import statements from its AST; the transitive
@@ -14,32 +14,19 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2] / "harness"
 
-# Membership is the `decide/` directory, not a list maintained here: moving a module
-# into decide/ is what puts it under the restriction, including decide/checks/.
-DECIDE = ROOT / "decide"
-
-# Deterministic modules that legitimately live elsewhere, with the reason. Kept
-# short and explicit: an entry here is a claim that this module is held to the
-# rule despite not being in decide/, and it has to be argued for.
-DETERMINISTIC_ELSEWHERE = {
-    # What the UI reads of a run from its records (the old run page's view model, ui/reader.py,
-    # went with it, M13 S4): a run's folders and a conversation's report.
+# The deterministic modules, with the reason each is held to the rule. Kept short and
+# explicit: an entry here is a claim that this module is decided by code, never by a model.
+DETERMINISTIC = {
     "record/run_dirs.py": "a run's folders are read from disk and must not call a model",
     "ui/troubleshooting.py": "a conversation's report reads its record and must not call a model",
-    "workflow/definition.py": "what a run executes is decided by code, never by a model",
-    # Moved out of decide/ for the catalog's host, held to the same rule as before.
-    **{f"checks/{m}.py": "moved from harness/decide, where it was held to this rule"
-       for m in ("gate", "efficacy", "exit_codes", "runner_end", "protected",
-                 "requirement_changes", "review_quality", "test_changes", "deps", "secrets",
-                 "dependency_status")},
-    "checks/candidate.py": "the candidate checks moved from the pipeline: decided by code",
-    "documents/attachments.py": "moved from harness/decide, where it was held to this rule",
+    **{f"checks/{m}.py": "a check decided by code"
+       for m in ("gate", "efficacy", "exit_codes", "runner_end", "requirement_changes",
+                 "test_changes", "deps", "secrets", "dependency_status")},
+    "checks/candidate.py": "the candidate checks: decided by code",
+    "documents/attachments.py": "what is attached is decided by code",
 }
 
-DETERMINISTIC_MODULES = tuple(
-    sorted(str(p.relative_to(ROOT)) for p in DECIDE.rglob("*.py")
-           if p.name != "__init__.py")
-) + tuple(DETERMINISTIC_ELSEWHERE)
+DETERMINISTIC_MODULES = tuple(DETERMINISTIC)
 
 
 FORBIDDEN_ROOTS = {
@@ -100,17 +87,10 @@ def test_deterministic_modules_transitively_avoid_the_sdk():
     assert not pulled, f"importing these pulled in model libraries: {pulled}"
 
 
-# Checks that harness/decide/ holds at least 12 modules, so the checks above cannot
-# pass on an empty directory.
-def test_decide_is_not_empty():
-    found = [p for p in DECIDE.rglob("*.py") if p.name != "__init__.py"]
-    assert len(found) >= 12, f"decide/ has only {len(found)} modules"
-
-
-# Checks that every DETERMINISTIC_ELSEWHERE entry still exists, so a stale entry
+# Checks that every DETERMINISTIC entry still exists, so a stale entry
 # cannot silently drop a module from the rule.
 def test_every_module_named_elsewhere_exists():
-    for rel in DETERMINISTIC_ELSEWHERE:
+    for rel in DETERMINISTIC:
         assert (ROOT / rel).exists(), f"{rel} is named deterministic but is gone"
 
 

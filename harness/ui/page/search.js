@@ -1,16 +1,12 @@
 // harness/ui/page/search.js
-// Purpose: Shared web search display: the search connection control, agent and route card lines, and Activity search rows.
-// Used by: inlined into the page by harness.ui.server.page_bytes; index.html setupPanel (searchControl,
-//   searchAgentLine, searchRowOf), routeCard (searchCardLine), activityPanel (searchActivityRows).
+// Purpose: Shared web search display: a route card's line on web search.
+// Used by: inlined into the page by harness.ui.server.page_bytes; index.html routeCard
+//   (searchCardLine).
 //
-// Web search, said the same way on every page that shows or chooses it:
-// Model providers (each card's one line), a task's team review and Start page
-// (the run's search connection, and each searching agent's route) and a run's
-// Activity (each search: query, route, result count, failure). Everything
-// here comes from the one search record (harness.research.routes, viewed by
-// harness.ui.search_view): a team's `search`, a route
-// card's `search` and a run's `search_lines`. Choosing or saving sends
-// nothing to a provider and starts no search (only a route card's Check again sends one). Served inside the page as an
+// Web search on Model providers (each card's one line). It comes from the one search
+// record (harness.providers.search.routes, viewed by harness.ui.search_view): a route
+// card's `search`. Nothing here sends anything to a provider or starts a search (only a
+// route card's Check again sends one). Served inside the page as an
 // inline script after index.html's own (harness.ui.server.page_bytes), so it
 // uses the page's helpers (el, post, sentence, whenCell).
 const SEARCH_CSS = `
@@ -18,9 +14,9 @@ fieldset.search-ctl{border:1px solid var(--line-soft);border-radius:var(--r-box)
 fieldset.search-ctl legend{font-weight:600;font-size:14px;padding:0 4px}
 .search-now{margin:0;font-size:14px;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline}
 .search-now .search-bill{color:var(--dim);font-size:13px}
-.search-now button{margin-left:auto}
+.search-now button{margin-inline-start:auto}
 .search-paid{margin:6px 0 0}
-.search-limit{margin:6px 0 0;font-size:13.5px;border-left:3px solid var(--st-warning);padding:4px 10px;background:var(--panel);border-radius:0 var(--r-ctl) var(--r-ctl) 0}
+.search-limit{margin:6px 0 0;font-size:13.5px;border-inline-start:3px solid var(--st-warning);padding:4px 10px;background:var(--panel);border-start-start-radius:0;border-start-end-radius:var(--r-ctl);border-end-end-radius:var(--r-ctl);border-end-start-radius:0}
 .search-limit .search-alts{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;align-items:center}
 .search-agents{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:2px;font-size:13px;color:var(--dim)}
 .search-agents b{color:var(--ink);font-weight:600}
@@ -48,18 +44,18 @@ function searchCardLine(r){
   // A route the provider refused search on: Check again sends one search,
   // only when chosen here.
   if (s.check_again) {
-    const b = el('button', 'ghost small', 'Check again'); b.type = 'button'; b.id = 'search-check-' + r.id; b.dataset.part = 'search-check';
+    const b = el('button', 'ghost small', T('Check again')); b.type = 'button'; b.id = 'search-check-' + r.id; b.dataset.part = 'search-check';
     const said = el('span', 'search-check-said'); said.setAttribute('role', 'status');
     b.onclick = async () => {
-      b.disabled = true; said.textContent = ' Checking with one search…';
+      b.disabled = true; said.textContent = ' ' + T('Checking with one search…');
       const out = await post('/api/search/check', {connection: r.id}).catch(e => ({ok: false, error: String(e)}));
       if (out.search && out.search.line) p.firstChild.textContent = out.search.line;
       // Refused again: the card line already gives the reason; say only when
       // it was checked. Anything else (a limit, a timeout) is new: say it.
       const at = whenText(new Date().toISOString()).split(' ').pop();
-      said.textContent = out.ok ? ' The search went through: search is available again.'
-        : out.outcome === 'refused' ? ' Checked at ' + at + ': still refused.'
-        : ' ' + sentence(out.reason || out.error || 'The search did not go through.');
+      said.textContent = out.ok ? ' ' + T('The search went through: search is available again.')
+        : out.outcome === 'refused' ? ' ' + T('Checked at {when}: still refused.', {when: at})
+        : ' ' + sentence(out.reason || out.error || T('The search did not go through.'));
       b.disabled = !!out.ok;
       if (out.ok) b.remove();
     };

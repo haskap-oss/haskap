@@ -14,17 +14,11 @@ def test_it_starts_on_haskaps_way_says_what_it_costs_and_installs_nothing(world)
     assert code == 200 and "opted_in" not in st and st["way"] == "haskap"
     assert "disk space" in st["costs"] and "memory" in st["costs"] and "slower" in st["costs"]
     assert [r["state"] for r in st["runtimes"]] == ["not_installed"] * 3
-    # The old opt-in requests are no more.
-    assert route.answer({"op": "opt_in"})[0] == 400
-    assert route.answer({"op": "opt_out"})[0] == 400
 
 
 def test_a_saved_server_of_your_own_keeps_its_way(world):  # noqa: F811
     local_models.save("http://127.0.0.1:8080/v1", ["qwen3-coder:30b"])
     assert route.status()[1]["way"] == "own"
-    # An older settings file's opt-in is ignored.
-    settings.save(opted_in=True)
-    assert "opted_in" not in settings.load() and settings.way() == "own"
 
 
 def test_install_use_and_pick(world):  # noqa: F811

@@ -20,6 +20,8 @@ from __future__ import annotations
 
 import re
 
+from harness.ui.words import tr
+
 _EXPLAIN = re.compile(r"^/api/entry-runs/([^/]+)/explain$")
 ESTIMATE_FILE = "estimate.json"
 
@@ -35,7 +37,7 @@ def estimate_for(state, body) -> tuple[int, dict]:
 
     chosen = run_help_settings.current()["estimates"]
     if not isinstance(body, dict):
-        return 400, {"error": "The request could not be read."}
+        return 400, {"error": tr("The request could not be read.")}
     model = str(body.get("model") or "")
     wf = None
     if body.get("entry"):
@@ -49,9 +51,9 @@ def estimate_for(state, body) -> tuple[int, dict]:
     elif body.get("planner"):
         wf = _plan_workflow(state, str(body["planner"]), str(body.get("workflow") or "plan"))
         if wf is None:
-            return 404, {"error": "There is no such plan."}
+            return 404, {"error": tr("There is no such plan.")}
     else:
-        return 400, {"error": "Say which entry or plan."}
+        return 400, {"error": tr("Say which entry or plan.")}
     got = estimate.workflow(wf, model, roots=[host_runs.root_of(state)],
                             basis=chosen["basis"],
                             second_model=str(body.get("second_model") or ""))
@@ -140,26 +142,26 @@ def explain(state, run_id: str, body) -> tuple[int, dict]:
 
     folder = host_runs.run_dir(state, run_id)
     if folder is None:
-        return 404, {"error": "There is no such run."}
+        return 404, {"error": tr("There is no such run.")}
     chosen = run_help_settings.current()["explain"]
     level =str((body or {}).get("level") or chosen["level"]) if isinstance(body, dict) \
         else chosen["level"]
     if level not in run_help_settings.LEVELS:
-        return 400, {"error": "Choose short, detailed or for a beginner."}
+        return 400, {"error": tr("Choose short, detailed or for a beginner.")}
     if host_runs._busy(run_id):
-        return 409, {"error": "Haskap is still acting on this run; ask again in a moment."}
+        return 409, {"error": tr("Haskap is still acting on this run; ask again in a moment.")}
     from harness.host import needs_you
 
     if needs_you.card(folder) is None:
-        return 409, {"error": "This run does not need you now."}
+        return 409, {"error": tr("This run does not need you now.")}
     argv = host_runs._host_argv(state, "explain", run_id, "--level", level)
     try:
         host_runs._spawn(state, run_id, argv, "explain")
     except host_runs.AlreadyRunning:
-        return 409, {"error": "Haskap is still acting on this run; ask again in a moment."}
+        return 409, {"error": tr("Haskap is still acting on this run; ask again in a moment.")}
     except OSError as exc:
-        return 500, {"error": f"It could not be asked: {exc}"}
-    return 202, {"words": "Asking for an explanation…"}
+        return 500, {"error": tr("It could not be asked: {error}", error=exc)}
+    return 202, {"words": tr("Asking for an explanation…")}
 
 
 # Answers the GETs this module owns. Returns: True when it answered.

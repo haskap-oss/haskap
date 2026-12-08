@@ -1,6 +1,6 @@
 # harness/context/project_indexer.py
 # Purpose: Keeps the project context index up to date in the background of the UI server: a first build after start, a pass soon after each change, and a slow periodic pass.
-# Used by: harness.ui.server, harness.context.planner_context.
+# Used by: harness.ui.server.
 # The Indexer is a daemon thread over harness.context.project_index.Index.scan. Its first pass
 # starts when the server starts and runs in bounded steps (BUDGET_S each, then it yields), so
 # startup is not delayed and the index state says how far it is ("building", indexed of
@@ -24,14 +24,16 @@ BUDGET_S = 2.0
 YIELD_S = 0.05
 
 
-# Returns: The run roots of a configuration as the index reads them:
-#   [("live", runs root), ("archive", archive root)].
-def roots_of(config) -> list[tuple[str, Path]]:
-    return [("live", Path(config.runs_root)), ("archive", Path(config.resolved_archive_root))]
+# Returns: The run roots the index reads for UI state ``state``: [("host", its host runs
+#   folder)] (harness.ui.host_runs.root_of).
+def roots_of(state) -> list[tuple[str, Path]]:
+    from harness.ui import host_runs
+
+    return [("host", Path(host_runs.root_of(state)))]
 
 
 # The background indexer of one UI server (module description). state is the UIState: its
-# tickets_root and roots ([(label, path)]) are read at each pass.
+# tickets_root and host runs folder (roots_of) are read at each pass.
 class Indexer:
     # Not started.
     def __init__(self, state, *, every: float = EVERY_S, debounce: float = DEBOUNCE_S,
@@ -81,7 +83,7 @@ class Indexer:
             self._index = Index.open(Path(self.state.tickets_root))
         out: dict = {}
         while not self._stop.is_set():
-            out = self._index.scan(Path(self.state.tickets_root), list(self.state.roots),
+            out = self._index.scan(Path(self.state.tickets_root), roots_of(self.state),
                                    budget_s=self.budget_s)
             self.last = out
             if out.get("pending", 0) <= 0:

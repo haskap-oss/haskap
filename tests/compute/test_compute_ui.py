@@ -11,7 +11,6 @@ import pytest
 
 from harness.runtime import confine
 from tests.journeys.test_ui_journey import CAN, CHROME, WHY
-from tests.planning.test_team_tree_ui import world  # noqa: F401
 from tests.support import signin
 from tests.support.browser import Page
 
@@ -22,10 +21,10 @@ pytestmark = [pytest.mark.browser,
 
 
 @pytest.mark.parametrize("width,height", [(1280, 900), (390, 844)])
-def test_the_machines_screen(world, tmp_path, width, height):  # noqa: F811
+def test_the_machines_screen(journey, tmp_path, width, height):
     page = Page(tmp_path / f"chrome-{width}", width=width, height=height)
     try:
-        signin.open_signed_in(page, world, "/#settings/machines")
+        signin.open_signed_in(page, journey, "/#settings/machines")
         page.js("await until(() => document.getElementById('machine-this-pc'), 30000); return 1")
         got = page.js("""const card = document.getElementById('machine-this-pc');
             return {text: card.innerText, mem: document.getElementById('machine-local-mem_gb').value,

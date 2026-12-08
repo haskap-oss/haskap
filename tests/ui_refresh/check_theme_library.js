@@ -2,6 +2,7 @@
 // applied, edited, duplicated, deleted and kept, run with Node. The pop-up itself is exercised in
 // Chrome by tests/ui/test_theme_styles_ui.py; here a stand-in records what Settings asks it.
 'use strict';
+require('./page_t');  // (the page's T in every vm context: page_t.js)
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 const root = process.argv[2] || path.resolve(__dirname, '../..');
 const source = fs.readFileSync(path.join(root, 'harness/ui/page/appearance_studio.js'), 'utf8');

@@ -549,17 +549,6 @@ def test_the_conversation_chip_the_working_arcs_and_the_loader(world, tmp_path, 
               arcs, img: !!l.querySelector('img'), dots}""")
         assert loader == {"label": "Loading", "word": "Loading", "arcs": [[56, "ui-arc-spin"], [44, "ui-arc-back"]],
                           "img": False, "dots": ["ui-dot1", "ui-dot2", "ui-dot3"]}, loader
-        # An agent's turn under way (a loop run's conversation): its "working" line's mark is the
-        # small arcs, not a spinner; a running step keeps its pulsing dot (its status).
-        turn = page.js("""const p = document.getElementById('loader-shot');
-            p.append(agentTurn('', {working: true, started: new Date().toISOString(),
-              steps: [{op: 'read', target: 'app.py', done: false, ts: new Date().toISOString()}]}));
-            p.append(agentTurn('', {working: true, started: new Date().toISOString(), steps: []}));
-            const w = p.querySelector('.act.working .act-mark'), arcs = w.querySelectorAll('.ui-arc');
-            return {arcs: [...arcs].map(x => x.offsetWidth), mark: w.offsetWidth,
-              going: [...p.querySelectorAll('.act.going .act-mark')].map(x => getComputedStyle(x).animationName)}""")
-        assert turn["arcs"] == [20, 14] and turn["mark"] == 20, turn
-        assert all(a == "act-going" for a in turn["going"]), turn
         for scheme in ("light", "dark"):
             _media(page, prefers_color_scheme=scheme)
             for w, h in ((1440, 900), (390, 844)):
@@ -578,7 +567,7 @@ def test_the_conversation_chip_the_working_arcs_and_the_loader(world, tmp_path, 
         _media(page, prefers_color_scheme="light", prefers_reduced_motion="reduce")
         still = page.js("""return [...document.querySelectorAll('#loader-shot .ui-arc, [data-part=np-working] .ui-arc')]
             .map(x => [getComputedStyle(x).animationName, x.offsetWidth > 0])""")
-        assert len(still) == 6 and all(x == ["none", True] for x in still), still
+        assert len(still) == 4 and all(x == ["none", True] for x in still), still
         page.js("document.getElementById('loader-shot').remove(); return 1")
         assert not page.errors, page.errors
     finally:

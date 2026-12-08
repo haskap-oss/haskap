@@ -615,7 +615,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--port", type=validate_port, default=None,
                         help="local port (default 8765; existing containers retain their saved port)")
     parser.add_argument("--no-browser", action="store_true", help="print the address without opening a browser")
-    parser.add_argument("--required-only", action="store_true", help="skip optional toolchains, browser, CAD and document tools")
+    parser.add_argument("--required-only", action="store_true", help="skip optional toolchains, browser and document tools")
     parser.add_argument("--rebuild", action="store_true", help="rebuild the image; stop the container before replacing its image")
     parser.add_argument("--follow", action="store_true", help="follow container logs until interrupted")
     return parser.parse_args(argv)

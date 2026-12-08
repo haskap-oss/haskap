@@ -1,4 +1,5 @@
 'use strict';
+require('./page_t');  // (the page's T in every vm context: page_t.js)
 // Runs index.html's own setup-wording functions (deskSay, deskLine, deskHelp, routeWarnings,
 // showSetupRequired, showNoPassword, showSetupClosed) on a Linux installation and behind each
 // desktop host, with the "desktop" description harness.desktop_host gives (argv[3], JSON).
@@ -11,9 +12,10 @@ class Element{constructor(tag,cls,text){this.tagName=tag;this.className=cls||'';
  append(...items){this.children.push(...items);}setAttribute(){}}
 const text=node=>typeof node==='string'?node:[node.textContent,...node.children.map(text)].filter(Boolean).join(' ').trim();
 // Using a terminal's source-checkout steps are never shown behind a desktop app: its desk
-// paragraphs are (index.html helpParas; check_help_topics.js checks both).
+// paragraphs are (index.html helpParas; check_help_topics.js checks both). (Each written T('…'), for
+// translation: harness.ui.words.)
 const terminalAt=html.indexOf("  {id: 'terminal',"),terminalEnd=html.indexOf("\n  {id: '",terminalAt+1);
-const HELP_LINES=html.slice(0,terminalAt).concat(html.slice(terminalEnd)).split('\n').filter(l=>/^\s*'.*`\.\/setup\.sh/.test(l)).map(l=>l.trim().replace(/^'|',?$/g,'').replace(/\\'/g,"'"));
+const HELP_LINES=html.slice(0,terminalAt).concat(html.slice(terminalEnd)).split('\n').filter(l=>/^\s*(?:T\()?'.*`\.\/setup\.sh/.test(l)).map(l=>l.trim().replace(/^T\(/,'').replace(/^'|'\)?,?$/g,'').replace(/\\'/g,"'"));
 assert(HELP_LINES.length>=4,'help lines naming ./setup.sh');
 let checks=0;
 for(const [name,desktop] of [['linux',null],...Object.entries(hosts)]){

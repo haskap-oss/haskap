@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 from harness.haskap_agents.tools import Spec, _obj
+from harness.ui.words import N_, known_saying, saying, saying_text
 
 _STR = {"type": "string"}
 # The Library pictures the stage shows (their content type), by their checked type (never SVG:
@@ -129,14 +130,13 @@ def _run(doc: dict, run_id: str) -> dict | None:
 
 # Returns: The Library file named name (or its id), from the call's UI state, or None.
 def library_file(state, name: str) -> dict | None:
-    from pathlib import Path
-
     from harness.record import library
 
     if state is None or not name:
         return None
-    roots = [Path(d) for _kind, d in getattr(state, "roots", [])]
-    rows = library.index(roots, state.tickets_root)
+    from harness.ui import library_view
+
+    rows = library.index(library_view.roots(state), state.tickets_root)
     low = name.strip().lower()
     return next((r for r in rows if r["id"] == name or r["name"].lower() == low), None) or \
         next((r for r in rows if low and low in r["name"].lower()), None)
@@ -179,13 +179,14 @@ def specs(conv) -> list[Spec]:
             c.share(None, "Haskap", conv)
             return "Nothing is shown now; the blank board is there to draw on.", False
         if what == "board":
-            item = {"kind": "board", "title": "the board"}
+            item = {"kind": "board", "title": N_("the board{#shown on the call's stage}")}
         elif what in ("plan", "options"):
             if not doc.get("task"):
                 return "There is no plan yet to show.", True
             if what == "options" and not doc.get("alternatives"):
                 return "The plan has no alternatives to compare.", True
-            item = {"kind": what, "title": "the plan" if what == "plan" else "the options",
+            item = {"kind": what, "title": N_("the plan{#shown on the call's stage}")
+                    if what == "plan" else N_("the options{#shown on the call's stage}"),
                     "task": str((doc["task"] or {}).get("title") or ""),
                     "version": int((doc["task"] or {}).get("version") or 0),
                     "steps": _steps(doc)}
@@ -194,17 +195,20 @@ def specs(conv) -> list[Spec]:
             if r is None:
                 return "This conversation has no such run.", True
             item = {"kind": what, "run_id": r["run_id"],
-                    "title": {"run": "the run's progress", "change": "the run's change",
-                              "graph": "the run's workflow", "pr": "the pull request"}[what]}
+                    "title": {"run": N_("the run's progress{#shown on the call's stage}"),
+                              "change": N_("the run's change{#shown on the call's stage}"),
+                              "graph": N_("the run's workflow{#shown on the call's stage}"),
+                              "pr": N_("the pull request{#shown on the call's stage}")}[what]}
             if what == "pr":
                 f = _finish(c.state, r["run_id"])
                 if f is False:
                     return ("This run has no finish card or pull request yet: it shows once the "
                             "run is done."), True
                 if isinstance(f, dict) and (f.get("pr") or {}).get("number"):
-                    item["title"] = f"pull request #{f['pr']['number']}"
+                    item["title"] = saying("pull request #{number}{#shown on the call's stage}",
+                                           number=f["pr"]["number"])
                 elif isinstance(f, dict):
-                    item["title"] = "the run's result"
+                    item["title"] = N_("the run's result{#shown on the call's stage}")
         elif what == "deliverable":
             import hashlib
 
@@ -228,7 +232,8 @@ def specs(conv) -> list[Spec]:
             card = researcher.answer_of(doc, str(a.get("answer") or ""))
             if card is None:
                 return "The Researcher has given no answer in this conversation yet.", True
-            item = {"kind": "sources", "answer": card["id"], "title": "the Researcher's sources",
+            item = {"kind": "sources", "answer": card["id"],
+                    "title": N_("the Researcher's sources{#shown on the call's stage}"),
                     "question": str(card.get("question") or "")[:200],
                     "count": len(card.get("sources") or [])}
         elif what == "file":
@@ -242,8 +247,15 @@ def specs(conv) -> list[Spec]:
             return ("Show the plan, its options, a run, a run's change, its graph, one of its "
                     "deliverables, its pull request, a Library file, the Researcher's sources, "
                     "the board, or nothing."), True
+        # (The stage shows its title in the person's language; the chat's record and Haskap's
+        #   model have it in English.)
+        title = item["title"]
+        if what in ("board", "plan", "options", "run", "change", "graph", "pr", "sources"):
+            said = title if isinstance(title, dict) else known_saying(title)
+            item["title"], item["title_en"] = saying_text(said), saying_text(said, english=True)
         c.share(item, "Haskap", conv)
-        return f"It is on the stage for everyone on the call: {item['title']}.", False
+        return (f"It is on the stage for everyone on the call: "
+                f"{item.get('title_en') or item['title']}."), False
 
     def present(a: dict) -> tuple[str, bool]:
         from harness.voice import stage
@@ -309,8 +321,8 @@ def specs(conv) -> list[Spec]:
             return "Ask to start_run, pause_run or remove_member.", True
         req = c.ask(action, "Haskap", conv, run_id=run_id, member=member,
                     why=str(a.get("why") or ""), task_version=version)
-        return (f"Asked: {req['text']} The person answers on the call; it is not done until "
-                "they approve it."), False
+        return (f"Asked: {req.get('en') or req['text']} The person answers on the call; it is "
+                "not done until they approve it."), False
 
     def ask_to_do(a: dict) -> tuple[str, bool]:
         try:
@@ -319,9 +331,12 @@ def specs(conv) -> list[Spec]:
             return str(exc), True
         intent = {k: a[k] for k in ("action", "usd", "step", "machine") if a.get(k) is not None}
         planned = c.ask_to_do(intent, doc=conv.doc, speak=False)
+        # (Haskap's model is told the sentence in English; the person hears it in their
+        #   language.)
+        said = planned.get("en") or planned["say"]
         if not planned["ok"]:
-            return f"Not asked: {planned['say']} Tell the person that, in your words.", True
-        return (f"The call asks the person, after your reply: \"{planned['say']}\" It is done "
+            return f"Not asked: {said} Tell the person that, in your words.", True
+        return (f"The call asks the person, after your reply: \"{said}\" It is done "
                 "only on their yes. Don't ask it again in your words and don't say it is done; "
                 "say at most one short sentence before it."), False
 

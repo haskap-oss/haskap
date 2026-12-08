@@ -21,8 +21,7 @@
 # subscription model lies outside the families the seat must avoid (an independent reviewer).
 # Spending on one still needs it enabled in Settings and the run's spending approved
 # (harness.runtime.dispatch_gate). Reviewers and the Evaluator begin outside every writer
-# primary's family, or get no proposal and a gap; harness.agents.chain re-checks independence
-# at run time. ORDERS rest on the public evidence in SOURCES and EVIDENCE; evidence that is
+# primary's family, or get no proposal and a gap. ORDERS rest on the public evidence in SOURCES and EVIDENCE; evidence that is
 # vendor-reported only, or without an accepted Haskap run, is marked provisional. Paid web
 # search is only described (selectable per run), never part of a default setup. Nothing here
 # sends anything to a provider.
@@ -56,6 +55,7 @@ from harness.runtime import role_setup
 from harness.runtime.agent_profiles import MAX_BACKUPS
 from harness.runtime.model_orders import ORDERS
 from harness.runtime.recommend import Option, Seat
+from harness.ui.words import tr, tr_n
 
 # Routes whose adapter sends image bytes to the model (subscription or API).
 IMAGE_ROUTES = capabilities.image_routes()
@@ -63,19 +63,11 @@ IMAGE_ROUTES = capabilities.image_routes()
 # What each profile asks of its model: light, standard or deep, with its
 # reasoning setting and the guidance it follows (``role_setup.TIERS``).
 DEMAND: dict[str, str] = {pid: t.demand for pid, t in role_setup.TIERS.items()}
-# A role that contributes to a candidate when it sits under a Lead Builder
-# (``workflow.agents.allowed_children``: a reader serves any lead).
-CONTRIBUTING_READERS = ("research-helper", "lead-researcher")
-# A reader that serves a Lead Reviewer too: after its builders'-family
-# entries it may hold one of the reviewers' family (a move to it from under a
-# Lead Builder is refused at run time, ``chain.independence_gap``).
-DUAL_READERS = ("research-helper",)
 # The writers whose families a reviewer's Backup 1 also stays outside.
-CORE_WRITERS = ("builder", "lead-builder", "documentation", "author", "illustrator")
-# The reviewers whose family the helpers and readers leave free: a review
-# helper takes what is left (its findings carry no veto), so the reviewers'
-# family stays one and the writers keep every other.
-MAIN_REVIEWERS = ("reviewer-security", "reviewer-architecture", "lead-reviewer", "evaluator")
+CORE_WRITERS = ("builder", "documentation")
+# The reviewers whose family the other writers leave free, so the reviewers' family stays one
+# and the writers keep every other.
+MAIN_REVIEWERS = ("reviewer-security", "reviewer-architecture", "evaluator")
 
 # The public evidence the orders rest on, read 2026-10-16 unless said.
 # Vendor-reported figures are the vendor's own; the Artificial Analysis index
@@ -177,17 +169,15 @@ EVIDENCE: dict[str, tuple[str, str, tuple[str, ...], bool]] = {
 # The order each kind of role tries models in, by tiers (harness.runtime.model_orders, where
 # they moved: a run's safety check reads them too).
 ROLE_ORDER: dict[str, str] = {
-    "spec": "conversation", "planner": "split",
-    "research": "deep", "lead-researcher": "deep", "lead-builder": "deep",
-    "reviewer-security": "deep", "reviewer-architecture": "deep", "lead-reviewer": "deep",
+    "spec": "conversation",
+    "research": "deep",
+    "reviewer-security": "deep", "reviewer-architecture": "deep",
     "evaluator": "deep",
-    "builder": "code", "documentation": "code", "author": "code", "illustrator": "code",
-    "test-engineer": "code",
-    "builder-helper": "light", "research-helper": "light", "reviewer-helper": "light",
-    "coordinator": "light", "dependency-check": "light", "risk-checker": "light",
-    "escalation": "light", "browser-acceptance": "vision", "visual-inspector": "vision",
+    "builder": "code", "documentation": "code", "test-engineer": "code",
+    "coordinator": "light", "risk-checker": "light",
+    "browser-acceptance": "vision", "visual-inspector": "vision",
     # Haskap's own capability agents (harness.catalog.custom.builtin_agents).
-    "cad-builder": "code", "cad-reviewer": "vision", "attacker": "deep",
+    "attacker": "deep",
 }
 # Haskap's work words (schemas.RequirementsOut) a custom agent may also declare, as
 # the ORDERS kind each reads as.
@@ -311,14 +301,9 @@ def eligible(options: list[Option], a: Seat, *, allow_api: bool = True) -> list[
             if eligibility.option_ok(o, a, allow_api=allow_api, image_routes=IMAGE_ROUTES)]
 
 
-# Returns the seat's side for independence: its own "writer" or "reviewer"; else "writer" for
-# a CONTRIBUTING_READERS seat whose id is its profile (the profiles' own scope); else "other".
+# Returns the seat's side for independence: its own "writer" or "reviewer"; else "other".
 def _side(a: Seat) -> str:
-    if a.side in ("writer", "reviewer"):
-        return a.side
-    if a.profile in CONTRIBUTING_READERS and a.id == a.profile:
-        return "writer"
-    return "other"
+    return a.side if a.side in ("writer", "reviewer") else "other"
 
 
 # Returns the model families of a saved chain's entries (dicts with a model); "" for a model
@@ -454,17 +439,13 @@ def _model(o: Option) -> str:
     return re.sub(r"\s*\((Kimi Code|Coding Plan)\)$", "", name)
 
 
-WORK = {"spec": "planning the task", "research": "research", "lead-researcher": "leading research",
-        "lead-builder": "architecture and integration", "reviewer-security": "security review",
-        "reviewer-architecture": "design review", "lead-reviewer": "leading review",
+WORK = {"spec": "planning the task", "research": "research",
+        "reviewer-security": "security review", "reviewer-architecture": "design review",
         "evaluator": "independent evaluation",
-        "builder": "implementation", "test-engineer": "tests", "planner": "splitting objectives",
-        "documentation": "documentation", "author": "research writing", "illustrator": "illustration",
+        "builder": "implementation", "test-engineer": "tests",
+        "documentation": "documentation",
         "coordinator": "summaries", "browser-acceptance": "browser checks",
-        "visual-inspector": "visual inspection",
-        "builder-helper": "a helper's part",
-        "research-helper": "a helper's question", "reviewer-helper": "a helper's review part",
-        "dependency-check": "dependency checks", "escalation": "short explanations"}
+        "visual-inspector": "visual inspection"}
 
 
 # Returns the EVIDENCE of an option's model for a seat: (sentence, cited figures, source keys,
@@ -581,8 +562,8 @@ def _reason(a: Seat, chain: list[Option], w: list[str], r: list[str]) -> tuple[s
 #   (proposed None when nothing suits), labels, billing, positions, reason, evidence, the
 #   reasoning settings and sources, and "changed" when the proposal differs from the saved
 #   chain. A kept seat still gets a proposal; plan decides it is not written.
-# Order of choice: the writers' primaries (builder, Lead Builder, Documentation, then the
-# helpers and readers), each in a family the writers already use or one that still leaves every
+# Order of choice: the writers' primaries (builder, Documentation, then the other writers),
+# each in a family the writers already use or one that still leaves every
 # unkept reviewer a model outside them; then reviewers and the Evaluator outside every writer
 # primary family (none, and a gap, when impossible); then the rest, Research outside the
 # Evaluator's family when it can. Chains come from _chain with those families as constraints.
@@ -707,12 +688,8 @@ def propose(agents: list[Seat], options: dict[str, list[Option]], *, aux=(), nee
         kw: dict[str, Any] = {"long_context": long_context}
         if side[a.id] == "writer":
             # Never the reviewers' family: no writer's fallback can leave a
-            # reviewer without an independent model. A reader that serves a
-            # Lead Reviewer too may hold it last.
-            if a.profile in DUAL_READERS:
-                kw["late"] = frozenset(r)
-            else:
-                kw["exclude"] = frozenset(r) - {p.family}
+            # reviewer without an independent model.
+            kw["exclude"] = frozenset(r) - {p.family}
         elif side[a.id] == "reviewer":
             kw["b1_avoid"] = frozenset(core)
             kw["soft_avoid"] = frozenset(w)
@@ -878,76 +855,10 @@ def for_profiles(rts=None, saved: dict | None = None, kept=frozenset(), *,
                    allow_api=allow_api, needs=needs, evidence=store)
 
 
-# Suggests, for one run, a better suited chain for each seat whose kind this task changes
-# (kind_for differs from kind_of) and whose saved chain would run on a model outside the first
-# tier of that kind. A seat the task does not change keeps its saved chain without a word: the
-# person's saved order is theirs (the Agent profiles page recommends in general). Run-only:
-# nothing is written, no profile, switch or authorization changes.
-# Inputs: seats [{"id", "profile", "chain": [{"route", "model"}]}] (the run's agents); requirements
-#   as requirements_of reads them; rts the routes map (None: accounts.routes()); allow_api True
-#   only when the run's API spending is approved (paid entries then come last).
-# Returns: {agent id: {"chain": [{"route", "model"}], "why", "kind"}} for those seats only; {} with
-#   no requirements. A seat whose saved chain has no eligible entry gets none (its unavailability
-#   is said where it is shown); every suggested entry passes eligibility.entry for a run.
-def suggest_for_run(seats, requirements, rts=None, *, allow_api: bool = False) -> dict:
-    from harness.providers import accounts, model_evidence
-    from harness.runtime import agent_profiles as ap
-
-    req = requirements_of(requirements)
-    if not req:
-        return {}
-    rts = rts if rts is not None else accounts.routes()
-    usd = 1.0 if allow_api else 0.0
-    rows, target = [], set()
-    for x in seats or ():
-        if not isinstance(x, dict) or not x.get("id") or x.get("profile") not in ap.BY_ID:
-            continue
-        pid = str(x["profile"])
-        chain = [{"route": str(c.get("route") or ""), "model": str(c.get("model") or "")}
-                 for c in x.get("chain") or () if isinstance(c, dict) and c.get("model")]
-        kind = kind_for(pid, req)
-        changed = kind != kind_of(pid)
-        seat = Seat(id=str(x["id"]), profile=pid, name=ap.BY_ID[pid].name,
-                    side=rc.side_of(pid if pid in ROLE_ORDER else base_of(pid)),
-                    needs=ap.BY_ID[pid].needs, current=tuple(chain), kind=kind)
-        rows.append(seat)
-        now = next((c for i, c in enumerate(chain) if eligibility.entry(
-            c, profile=pid, rts=rts, where="setup", approved_usd=usd, position=i)["eligible"]),
-            None)
-        if changed and now is not None and now["model"] not in ORDERS[kind][0]:
-            target.add(seat.id)
-    if not target:
-        return {}
-    options = {p: rc.option_list(p, rts) for p in {a.profile for a in rows}}
-    out = propose(rows, options, kept={a.profile for a in rows if a.id not in target},
-                  allow_api=allow_api, requirements=req, evidence=model_evidence.load())
-    got: dict = {}
-    for a, row in zip(rows, out["agents"], strict=True):
-        prop = row["proposed"]
-        if a.id not in target or not prop or prop[0]["model"] not in ORDERS[a.kind][0]:
-            continue
-        prop = [c for i, c in enumerate(prop) if eligibility.entry(
-            c, profile=a.profile, rts=rts, where="setup", approved_usd=usd, position=i)["eligible"]]
-        if not prop or prop[0]["model"] not in ORDERS[a.kind][0]:
-            continue
-        got[a.id] = {"chain": prop, "kind": a.kind, "why": _suggest_why(a, row, req)}
-    return got
-
-
 # The words a task's requirements are said in (suggest_for_run's why).
 REQ_WORDS = {"reasoning": "careful reasoning", "scientific_analysis": "scientific analysis",
              "research": "research", "coding": "coding", "planning": "planning",
              "documentation": "documentation", "ui": "work on screens"}
-
-
-# Returns suggest_for_run's one line: what the task asks and the suggested primary with why.
-def _suggest_why(a: Seat, row: dict, req: dict) -> str:
-    asks = [REQ_WORDS[w] for w in req["work"] if w in DEEP_WORK] or (
-        ["hard work"] if req["difficulty"] == "hard" else [REQ_WORDS[w] for w in req["work"]])
-    head = (row.get("proposed_labels") or [""])[0]
-    line = (row.get("evidence") or {}).get("primary") or ""
-    return (f"This task needs {' and '.join(asks) or 'other work'}: {head}"
-            + (f", {line}" if line else "") + ".")
 
 
 # Returns the proposal as text lines: per agent with a proposal "Name: primary; then backups.
@@ -1517,10 +1428,10 @@ def _paid_note(st: dict, filled: list[str]) -> str:
                if isinstance(c, dict)):
         return ""
     if any(paid(chain[0]) for chain in chains if isinstance(chain, list) and chain):
-        return (" Paid API choices are used only within approved API spending; "
-                "selecting a model does not approve charges.")
-    return (" Where a paid API backup was added, after the subscriptions, it is used only "
-            "within a run's approved API spending.")
+        return " " + tr("Paid API choices are used only within approved API spending; "
+                        "selecting a model does not approve charges.")
+    return " " + tr("Where a paid API backup was added, after the subscriptions, it is used only "
+                    "within a run's approved API spending.")
 
 
 # How long the line about the last automatic fill stays on the page.
@@ -1548,14 +1459,18 @@ def notice(now: float | None = None) -> str:
     from harness.ui import clock
 
     # Where the person viewing the page is (harness.ui.clock), not the computer's zone.
-    when = clock.text(at, "%d %b %H:%M", "%d %b %H:%M").lstrip("0")
+    day = tr("%d %b %H:%M{#a day, its month and a time}")
+    when = clock.text(at, day, day).lstrip("0")
     got = [str(x) for x in next((v for v in (e.get("route_names"), e.get("routes"))
                                  if isinstance(v, list) and v), [])]
     if not got:
         return ""
-    names = got[0] if len(got) == 1 else ", ".join(got[:-1]) + " and " + got[-1]
-    return (f"{names} connected {when}: defaults filled {n} empty agent "
-            f"profile{'s' if n != 1 else ''}. Saved choices were not changed." + paid)
+    names = got[0] if len(got) == 1 else tr("{names} and {last}", names=", ".join(got[:-1]),
+                                            last=got[-1])
+    return tr_n(n, "{names} connected {when}: defaults filled {n} empty agent profile. Saved "
+                   "choices were not changed.",
+                "{names} connected {when}: defaults filled {n} empty agent profiles. Saved "
+                "choices were not changed.", names=names, when=when) + paid
 
 
 # Returns: The time stamp of the event notice() speaks of, or None when it says nothing: what the

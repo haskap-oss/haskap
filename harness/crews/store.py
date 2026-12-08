@@ -11,7 +11,12 @@
 #                  leaves this computer; your Crew ID is its public half.
 #   me.json        {"version": 1, "on": bool, "name": <the name teammates see>,
 #                   "turned_on_at", "relay": <a relay address of your own, "" for Iroh's
-#                   public relays>}
+#                   public relays>, "translate": bool (teammates' messages translated for you;
+#                   on unless false), "ask_first": bool (an invite to a crew waits for your
+#                   Join; off, as before, you are in a crew as soon as someone brings you)}
+#   invites.json   {"version": 1, "invites": [{"crew", "name", "host", "host_name", "via",
+#                   "at", "joining" (Join was pressed; the host's invite is taken)}]}: the crews
+#                   you were asked to join, waiting for Join or Decline
 #   people.json    {"version": 1, "people": [{"id": <their Crew ID, 64 hex>, "name": <the
 #                   name they gave>, "added": <time>, "how": "emoji", "relay", "addrs" (how
 #                   their Haskap was last reached)}]}
@@ -33,6 +38,7 @@ import unicodedata
 from pathlib import Path
 
 from harness.runtime import private_json
+from harness.ui.words import Said, said_error_text
 
 # A Crew ID: an Iroh endpoint id, the hex of an Ed25519 public key.
 ID = re.compile(r"^[0-9a-f]{64}$")
@@ -40,12 +46,38 @@ ID = re.compile(r"^[0-9a-f]{64}$")
 MAX_NAME = 40
 # The most people one Haskap keeps.
 MAX_PEOPLE = 200
+# The most crew invites kept waiting for Join or Decline (the oldest go first).
+MAX_INVITES = 50
 _MU = threading.RLock()
 
 
-# Crews cannot do what was asked (shown to the person as it is).
-class CrewsError(RuntimeError):
+# A refusal kept as its saying (harness.ui.words.Said): whoever reads it is shown it in their
+#   own language: the person here (shown), or the person on another Haskap a handler's refusal
+#   goes back to (the transport sends the saying beside its English). str() is its English.
+# Crews cannot do what was asked (shown to the person in their language).
+class CrewsError(Said, RuntimeError):
     pass
+
+
+# Another Haskap may not ask that of this one (a PermissionError, sent back as its saying).
+class CrewRefused(Said, PermissionError):
+    pass
+
+
+# What another Haskap asked is not right (a ValueError, sent back as its saying).
+class CrewWrong(Said, ValueError):
+    pass
+
+
+# Returns: An error's saying when it has one (a crews refusal), else its text.
+def saying_of(exc: BaseException):
+    return getattr(exc, "say", None) or str(exc)
+
+
+# Returns: An error as the person here is shown it: a crews refusal in their language, any
+#   other as it is.
+def shown(exc: BaseException) -> str:
+    return said_error_text(exc)
 
 
 # Returns: (True, "") when Crews can run on this computer, else (False, why in the person's
@@ -78,7 +110,7 @@ def plain_text(value) -> str:
             continue
         else:
             out.append(ch)
-    return " ".join("".join(out).split())
+    return unicodedata.normalize("NFC", " ".join("".join(out).split()))
 
 
 def clean_name(name) -> str:
@@ -121,7 +153,8 @@ class Place:
         relay = doc.get("relay") if isinstance(doc.get("relay"), str) else ""
         return {"on": doc.get("on") is True, "name": name[:MAX_NAME],
                 "turned_on_at": private_json.number(doc.get("turned_on_at")),
-                "relay": relay[:300], "id": self.my_id()}
+                "relay": relay[:300], "id": self.my_id(), "ask_first": doc.get("ask_first") is True,
+                "translate": doc.get("translate") is not False}
 
     # Returns: Your key's 32 secret bytes, made on first use (0600, never rewritten).
     def secret(self) -> bytes:
@@ -196,6 +229,58 @@ class Place:
             self._write("me.json", doc)
         return self.me()
 
+    # Sets whether an invite to a crew waits for your Join ("Ask before joining a crew").
+    def set_ask_first(self, on: bool) -> dict:
+        with _MU:
+            doc = self._read("me.json")
+            doc.update(version=1, ask_first=bool(on))
+            self._write("me.json", doc)
+        return self.me()
+
+    # Sets whether your teammates' messages are translated into your language ("Translate
+    #   teammates' messages", harness.crews.translate; on until turned off).
+    def set_translate(self, on: bool) -> dict:
+        with _MU:
+            doc = self._read("me.json")
+            doc.update(version=1, translate=bool(on))
+            self._write("me.json", doc)
+        return self.me()
+
+    # ---- the crews you were asked to join
+
+    # Returns: The invites waiting for your Join or Decline, oldest first.
+    def invites(self) -> list[dict]:
+        out = []
+        for row in self._read("invites.json").get("invites") or []:
+            if isinstance(row, dict) and isinstance(row.get("crew"), str) \
+                    and re.fullmatch(r"crew-[0-9a-f]{16}", row["crew"]) \
+                    and isinstance(row.get("host"), str) and ID.match(row["host"]):
+                out.append({"crew": row["crew"], "name": str(row.get("name") or "")[:MAX_NAME],
+                            "host": row["host"],
+                            "host_name": str(row.get("host_name") or "")[:MAX_NAME],
+                            "via": row.get("via") if isinstance(row.get("via"), str) else "",
+                            "at": private_json.number(row.get("at")),
+                            "joining": row.get("joining") is True})
+        return out
+
+    # Keeps ``row`` as an invite waiting for you (in place of an earlier one to that crew); the
+    #   oldest go past MAX_INVITES.
+    def keep_invite(self, row: dict) -> None:
+        with _MU:
+            rows = [r for r in self.invites() if r["crew"] != row["crew"]] + [row]
+            self._write("invites.json", {"version": 1, "invites": rows[-MAX_INVITES:]})
+
+    # Removes the invite to crew ``cid``.
+    # Returns: It, or None when there was none.
+    def drop_invite(self, cid: str) -> dict | None:
+        with _MU:
+            rows = self.invites()
+            found = next((r for r in rows if r["crew"] == cid), None)
+            if found is not None:
+                self._write("invites.json", {"version": 1,
+                                             "invites": [r for r in rows if r["crew"] != cid]})
+        return found
+
     # ---- your people
 
     # Returns: The people you added, oldest first: [{"id", "name", "added", "how"}]. Entries
@@ -248,7 +333,7 @@ class Place:
         with _MU:
             people = [p for p in self.people() if p["id"] != pid]
             if len(people) >= MAX_PEOPLE:
-                raise CrewsError(f"You can add at most {MAX_PEOPLE} people.")
+                raise CrewsError("You can add at most {n} people.", n=MAX_PEOPLE)
             entry = {"id": pid, "name": name, "added": time.time(), "how": how, "relay": "",
                      "addrs": []}
             self._write("people.json", {"version": 1, "people": people + [entry]})

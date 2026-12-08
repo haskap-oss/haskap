@@ -178,9 +178,9 @@ def test_a_command_runs_confined_after_the_risky_command_check_with_no_network(s
     seen = {"checked": [], "confined": []}
     real_check, real_request = download_scope.check_command, confined_driver.request
 
-    def check(command, config, slot, run_dir, **kw):
-        seen["checked"].append((command, slot, run_dir))
-        return real_check(command, config, slot, run_dir, **kw)
+    def check(command, slot, **kw):
+        seen["checked"].append((command, slot))
+        return real_check(command, slot, **kw)
 
     def request(req, **kw):
         seen["confined"].append(kw)
@@ -193,7 +193,7 @@ def test_a_command_runs_confined_after_the_risky_command_check_with_no_network(s
     r = space.run("echo hello > made.txt; python3 -c \"import socket; "
                   "socket.create_connection(('1.1.1.1', 80), 3)\"; "
                   "head -c 5 ../planted.txt; touch ../escaped.txt; cat made.txt")
-    assert seen["checked"] == [(seen["checked"][0][0], "haskap", None)]
+    assert seen["checked"] == [(seen["checked"][0][0], "haskap")]
     assert seen["confined"][0]["writable"] == [space.dir]
     assert r["stdout"].strip() == "hello" and r["made"] == ["made.txt"]
     assert "Permission denied" in r["stderr"]             # no socket, no read, no write out
@@ -310,12 +310,10 @@ def test_haskap_copies_an_attachment_in_extracts_it_and_the_chat_shows_quiet_not
 
 
 def test_copying_a_library_item_in_never_changes_it(home):
-    from harness.record import artifacts
+    from tests.support import library_items
 
-    run_dir = home / "runs" / "run-a"
-    (run_dir / "rec").mkdir(parents=True)
-    (run_dir / "rec" / "report.md").write_text("# Report\n")
-    artifacts.record(run_dir, name="report.md", kind="report", step="s", store="rec/report.md")
+    rec = library_items.add(home / "tickets", "report.md", b"# Report\n")
+    original = home / "tickets" / "attachments" / rec["id"] / "original"
     item = library_inputs.index()[0]
     op, made = opener([[("call", "workspace_copy_in", {"item": item["id"], "about": "the report"}),
                         ("call", "workspace_edit", {"path": "report.md", "find": "Report",
@@ -324,7 +322,7 @@ def test_copying_a_library_item_in_never_changes_it(home):
     view = planner.start("Use the report", CLAUDE, root=home / "convs", opener=op)
     out = _results(made[0])
     assert not out[0][0] and not out[1][0]
-    assert (run_dir / "rec" / "report.md").read_text() == "# Report\n"
+    assert original.read_text() == "# Report\n"
     space = ws_mod.Workspace(view["id"], home / "convs")
     assert (space.dir / "report.md").read_text() == "# Changed\n"
     assert space.listing()["rows"][0]["origin"] == "copied from your Library"
@@ -372,8 +370,8 @@ def test_workspaces_are_counted_in_storage_and_held_to_the_limit(space, home, mo
 # ----------------------------------------------------------------- Trash
 
 def test_the_workspace_stays_in_trash_comes_back_on_restore_and_goes_on_purge(home, monkeypatch):
-    from harness.decide import conversations
     from harness.haskap_agents import workspace_tools
+    from harness.record import conversations
     from harness.ui import conversation_care as care
 
     view = planner.start("Hello", CLAUDE, opener=opener([[("text", "Hi.")]])[0])

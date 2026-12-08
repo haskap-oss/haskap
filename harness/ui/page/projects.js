@@ -1,10 +1,9 @@
 // harness/ui/page/projects.js
-// Purpose: The sidebar's Projects, its search, conversation titles and the "Related to" links between
-//   a conversation and its clarifications, revisions and resumed runs.
+// Purpose: The sidebar's Projects, its search and conversation titles.
 // Used by: inlined into the page by harness.ui.server.page_bytes; index.html loadSidebar (projSet,
-//   projDecorate, projDrawList), drawSession and runHeader (projRelatedNote, projRunLink),
-//   conversationMenu (renameConversation, moveToProject), drawAppearance (projSettingsCard) and the
-//   composer (projNewIn, the project a new conversation starts in).
+//   projDecorate, projDrawList), drawAppearance (projSettingsRows) and the composer (projNewIn,
+//   the project a new conversation starts in); page/trash.js (projMenuItems: Rename, Move to
+//   project, in the sidebar's ⋯ menu).
 //
 // Everything is read from GET /api/conversations (harness.ui.conversation_list): titles, Projects,
 // membership and relations, never a conversation's messages. Each change is one POST, and the list is
@@ -13,11 +12,8 @@
 // conversations may be given relevant items of its other conversations. Which list the sidebar shows
 // (Projects or Recent) is kept in this browser; a project's collapsed state is kept on the server.
 
-// The last /api/conversations answer: byId (conversation id -> record), projects, settings, problem,
-// hidden (the conversations in Trash or deleted permanently, whose runs the sidebar does not list, and
-// the runs the Trash journal recorded for them).
-let projMeta = {byId: new Map(), projects: [], settings: {auto_group: true}, problem: '', loaded: false,
-  hidden: new Set()};
+// The last /api/conversations answer: byId (conversation id -> record), projects, settings, problem.
+let projMeta = {byId: new Map(), projects: [], settings: {auto_group: true}, problem: '', loaded: false};
 // The sidebar search text.
 let projQuery = '';
 // The project a new conversation starts in ('' for none), chosen with "New conversation here".
@@ -29,26 +25,13 @@ async function projLoad(){
   try { r = await api('/api/conversations'); } catch (e) { /* the sidebar still draws from its own lists */ }
   return projSet(r);
 }
-// Keeps r, an answer of GET /api/conversations, as projMeta (a missing or failed one keeps the last)
-// and updates the open conversation's header. Returns projMeta.
+// Keeps r, an answer of GET /api/conversations, as projMeta (a missing or failed one keeps the last).
+// Returns projMeta.
 function projSet(r){
   if (r && Array.isArray(r.conversations))
     projMeta = {byId: new Map(r.conversations.map(c => [c.id, c])), projects: r.projects || [],
-      settings: r.settings || {}, problem: r.problem || '', loaded: true,
-      hidden: new Set([...(r.hidden_sessions || []), ...(r.hidden_runs || [])])};
-  projRefreshHeader();
+      settings: r.settings || {}, problem: r.problem || '', loaded: true};
   return projMeta;
-}
-// Puts the open conversation's title, and its Related to line, on the page once they are known (the
-// page can be drawn before the first list arrives) or after they change.
-function projRefreshHeader(){
-  if (view.kind !== 'session' || !view.id) return;
-  const t = projTitle(view.id), h = $('#title');
-  if (t && h && h.textContent !== t) h.textContent = t;
-  const th = $('#thread');
-  if (view.kind === 'session' && th && th.firstChild && !th.querySelector('[data-part=related-to]')) {
-    const rel = projRelatedNote(view.id); if (rel) th.prepend(rel);
-  }
 }
 // Returns the project record with id pid, or null.
 function projById(pid){ return projMeta.projects.find(p => p.id === pid) || null; }
@@ -115,12 +98,12 @@ function projClearSearch(){
 // choose a result, Enter opens the chosen one (else the first), Escape ends the search.
 function projSearchBox(){
   const box = $('#sidesearch'); if (!box || box.firstChild) return;
-  const inp = el('input'); inp.type = 'search'; inp.id = 'side-search'; inp.placeholder = 'Search';
-  inp.setAttribute('aria-label', 'Search projects and conversations'); inp.title = 'Search projects and conversations';
+  const inp = el('input'); inp.type = 'search'; inp.id = 'side-search'; inp.placeholder = T('Search');
+  inp.setAttribute('aria-label', T('Search projects and conversations')); inp.title = T('Search projects and conversations');
   inp.autocomplete = 'off';
   inp.setAttribute('aria-controls', 'list');
   const clear = el('button', 'icon ghost search-clear', '×'); clear.type = 'button'; clear.id = 'side-search-clear';
-  clear.setAttribute('aria-label', 'Clear search'); clear.title = 'Clear search'; clear.hidden = true;
+  clear.setAttribute('aria-label', T('Clear search')); clear.title = T('Clear search'); clear.hidden = true;
   clear.onclick = () => { projClearSearch(); inp.focus(); };
   inp.oninput = () => { projQuery = projNorm(inp.value); projSel = -1; clear.hidden = !inp.value; paintSidebar(false); };
   inp.onkeydown = e => {
@@ -130,7 +113,7 @@ function projSearchBox(){
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault(); if (!n) return;
       projSel = e.key === 'ArrowDown' ? (projSel + 1) % n : (projSel <= 0 ? n - 1 : projSel - 1); projMarkSel();
-    } else if (e.key === 'Enter') {
+    } else if (e.key === 'Enter' && !imeBusy(e)) {
       const r = projResults()[projSel >= 0 ? projSel : 0]; if (!r) return;
       e.preventDefault(); r.click();
     }
@@ -148,7 +131,7 @@ function projReveal(pid){
   projHit = pid; paintSidebar(false);
   const sec = document.querySelector('#list [data-part=project][data-project="' + CSS.escape(pid) + '"]');
   if (sec) { sec.scrollIntoView({block: 'nearest'}); const tg = sec.querySelector('[data-part=project-toggle]'); if (tg) tg.focus(); }
-  announce('Project ' + p.name + '.');
+  announce(T('Project {name}.', {name: p.name}));
   setTimeout(() => { if (projHit !== pid) return; projHit = '';
     const s2 = document.querySelector('#list [data-part=project].proj-hit'); if (s2) s2.classList.remove('proj-hit'); }, 3000);
 }
@@ -169,23 +152,23 @@ function projDrawSearch(list, all){
   const runText = r => r.parent ? r.boxMeta : [r.label, r.boxMeta].filter(Boolean).join(' · ');
   const rs = projRanked(all.flatMap(it => it.kind === 'run' ? [it] : (it.runs || []).filter(r => r.kind === 'run')), runText, projQuery);
   const total = ps.length + cs.length + rs.length;
-  const hd = el('div', 'group', total ? total + (total === 1 ? ' match' : ' matches') : 'No matching projects, conversations or runs.');
+  const hd = el('div', 'group', total ? plural(total, T('{n} match', {n: total}), T('{n} matches', {n: total})) : T('No matching projects, conversations or runs.'));
   hd.setAttribute('role', 'status'); hd.dataset.part = 'search-count'; list.append(hd);
   const head = (word, n, part) => { const h = el('div', 'group sub search-hd'); h.dataset.part = part;
     h.append(el('span', null, word), el('span', 'n', String(n))); list.append(h); };
   if (ps.length) {
-    head('Projects', ps.length, 'search-projects');
+    head(T('Projects'), ps.length, 'search-projects');
     for (const p of ps) {
       const n = all.filter(it => it.project_id === p.id).length;
       const b = el('button', 'search-proj'); b.type = 'button'; b.dataset.part = 'search-project'; b.dataset.id = p.id;
       b.append(el('span', 'proj-name', p.name), el('span', 'proj-count', String(n)));
-      b.title = p.name; b.setAttribute('aria-label', 'Project ' + p.name + ', ' + n + (n === 1 ? ' conversation' : ' conversations'));
+      b.title = p.name; b.setAttribute('aria-label', plural(n, T('Project {name}, {n} conversation', {name: p.name, n}), T('Project {name}, {n} conversations', {name: p.name, n})));
       b.onclick = () => projReveal(p.id);
       list.append(b);
     }
   }
   if (cs.length) {
-    head('Conversations', cs.length, 'search-conversations');
+    head(T('Conversations'), cs.length, 'search-conversations');
     for (const it of cs) { const row = rowFor(it);
       // Where its newest run stands, when it has one: what the conversation is waiting on now.
       const lead = (it.runs || []).find(r => r.kind === 'run'), m = row.querySelector('.m');
@@ -193,7 +176,7 @@ function projDrawSearch(list, all){
       projRowMeta(row, it); list.append(row); }
   }
   if (rs.length) {
-    head('Runs', rs.length, 'search-runs');
+    head(T('Runs'), rs.length, 'search-runs');
     for (const r of rs) { const row = rowFor(r, false, !!r.parent); projRowMeta(row, r); list.append(row); }
   }
   projMarkSel();
@@ -206,15 +189,14 @@ function projDrawSearch(list, all){
 function projDrawList(list, all, drawByDate){
   projSearchBox();
   list.textContent = '';
-  // A clarification listed under its conversation is found by its own title too.
-  if (projQuery) { projDrawSearch(list, [...all, ...all.flatMap(it => (it.runs || []).filter(r => r.kind === 'session'))]); return; }
+  if (projQuery) { projDrawSearch(list, all); return; }
   const mode = store.get('sideView', 'projects');
   const bar = el('div', 'proj-bar'); bar.dataset.part = 'projects-bar';
-  const title = el('span', 'proj-hd', mode === 'recent' ? 'Recent' : 'Projects');
+  const title = el('span', 'proj-hd', mode === 'recent' ? T('Recent') : T('Projects'));
   const add = el('button', 'icon ghost proj-add', '＋'); add.type = 'button'; add.id = 'project-new';
-  add.title = 'New project'; add.setAttribute('aria-label', 'New project'); add.onclick = () => projCreateDialog();
-  const sw = el('button', 'link small proj-switch', mode === 'recent' ? 'By project' : 'By date'); sw.type = 'button';
-  sw.id = 'side-view'; sw.setAttribute('aria-label', mode === 'recent' ? 'Show conversations by project' : 'Show conversations by date');
+  add.title = T('New project'); add.setAttribute('aria-label', T('New project')); add.onclick = () => projCreateDialog();
+  const sw = el('button', 'link small proj-switch', mode === 'recent' ? T('By project') : T('By date')); sw.type = 'button';
+  sw.id = 'side-view'; sw.setAttribute('aria-label', mode === 'recent' ? T('Show conversations by project') : T('Show conversations by date'));
   sw.onclick = () => { store.set('sideView', mode === 'recent' ? 'projects' : 'recent'); loadSidebar(); };
   bar.append(title, add, sw); list.append(bar);
   if (mode === 'recent') { drawByDate(list, all); return; }
@@ -231,24 +213,24 @@ function projDrawList(list, all, drawByDate){
     tg.append(caret, el('span', 'proj-name', p.name),
       el('span', 'proj-count', String(items.length)));
     tg.title = p.name + (p.repo ? ' (' + p.repo + ')' : '');
-    sec.setAttribute('aria-label', 'Project ' + p.name);
+    sec.setAttribute('aria-label', T('Project {name}', {name: p.name}));
     tg.onclick = () => projCollapse(p, !p.collapsed);
     const more = el('button', 'icon ghost proj-more', '⋯'); more.type = 'button'; more.dataset.part = 'project-menu';
-    more.setAttribute('aria-label', 'More for project ' + p.name); more.setAttribute('aria-haspopup', 'menu');
+    more.setAttribute('aria-label', T('More for project {name}', {name: p.name})); more.setAttribute('aria-haspopup', 'menu');
     more.onclick = () => actionMenu(more, [
-      {id: 'project-new-conversation', label: 'New conversation here', run: () => projStartIn(p.id)},
-      {id: 'project-context', label: 'Project context', run: () => projCtxSheet(p)},
-      {id: 'project-rename', label: 'Rename project', run: () => projRenameDialog(p)},
-      {id: 'project-delete', label: 'Delete project', run: () => projDeleteDialog(p, items.length)}]);
+      {id: 'project-new-conversation', label: T('New conversation here'), run: () => projStartIn(p.id)},
+      {id: 'project-context', label: T('Project context'), run: () => projCtxSheet(p)},
+      {id: 'project-rename', label: T('Rename project'), run: () => projRenameDialog(p)},
+      {id: 'project-delete', label: T('Delete project'), run: () => projDeleteDialog(p, items.length)}]);
     head.append(tg, more); sec.append(head);
     if (!p.collapsed) {
-      if (!items.length) sec.append(el('div', 'dim proj-empty', 'No conversations yet.'));
+      if (!items.length) sec.append(el('div', 'dim proj-empty', T('No conversations yet.')));
       for (const it of items) { sec.append(rowFor(it)); for (const r of it.runs || []) sec.append(rowFor(r, true)); }
     }
     list.append(sec);
   }
   if (projMeta.projects.length && loose.length) {
-    const u = el('div', 'group proj-ungrouped', 'Ungrouped'); u.dataset.part = 'ungrouped'; list.append(u);
+    const u = el('div', 'group proj-ungrouped', T('Ungrouped')); u.dataset.part = 'ungrouped'; list.append(u);
   }
   drawByDate(list, loose, !!projMeta.projects.length);
 }
@@ -271,12 +253,12 @@ function projAsk(title, label, value, hint, okWord, ok){
   const lab = el('label', 'field-label', label); lab.htmlFor = 'proj-ask';
   const err = el('div', 'problem'); err.hidden = true; err.setAttribute('role', 'alert');
   body.append(lab, inp); if (hint) body.append(el('p', 'dim', hint)); body.append(err);
-  const cancel = el('button', null, 'Cancel'); cancel.type = 'button'; cancel.onclick = close;
-  const save = el('button', 'primary', okWord || 'Save'); save.type = 'button'; save.dataset.part = 'proj-save';
+  const cancel = el('button', null, T('Cancel')); cancel.type = 'button'; cancel.onclick = close;
+  const save = el('button', 'primary', okWord || T('Save')); save.type = 'button'; save.dataset.part = 'proj-save';
   // Save: sends the value; the server's refusal stays in the dialog.
-  const go = async () => { save.disabled = true; const r = await ok(inp.value).catch(() => ({error: 'Could not reach Haskap.'}));
+  const go = async () => { save.disabled = true; const r = await ok(inp.value).catch(() => ({error: T('Could not reach Haskap.')}));
     save.disabled = false; if (r && r.error) { err.textContent = r.error; err.hidden = false; return; } close(); };
-  save.onclick = go; inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
+  save.onclick = go; inp.onkeydown = e => { if (e.key === 'Enter' && !imeBusy(e)) { e.preventDefault(); go(); } };
   foot.append(cancel, save);
   setTimeout(() => { inp.focus(); inp.select(); }, 0);
 }
@@ -286,57 +268,59 @@ function projToast(text){ notifySaved(text, {part: 'project-toast'}); }
 // Creates a project from its name (POST /api/projects); then, when cid is given, moves that
 // conversation into it.
 function projCreateDialog(cid){
-  projAsk('New project', 'Name', '', 'A project groups conversations. Agents can use relevant information from other conversations in the same project. You can turn this off in Project context.',
-    'Create', async name => {
+  projAsk(T('New project'), T('Name'), '', T('A project groups conversations. Agents can use relevant information from other conversations in the same project. You can turn this off in Project context.'),
+    T('Create'), async name => {
       const r = await post('/api/projects', {name});
-      if (!r.ok) return {error: r.error || 'The project was not created.'};
+      if (!r.ok) return {error: r.error || T('The project was not created.')};
       if (cid) await projMove(cid, r.project.id, true);
-      await projLoad(); loadSidebar(); projToast('Project created: ' + r.project.name);
+      await projLoad(); loadSidebar(); projToast(T('Project created: {name}', {name: r.project.name}));
       return {};
     });
 }
 // Renames project p (POST /api/project/<id>/rename).
 function projRenameDialog(p){
-  projAsk('Rename project', 'Name', p.name, '', 'Save', async name => {
+  projAsk(T('Rename project'), T('Name'), p.name, '', T('Save'), async name => {
     const r = await post('/api/project/' + p.id + '/rename', {name});
-    if (!r.ok) return {error: r.error || 'The project was not renamed.'};
-    await projLoad(); loadSidebar(); projToast('Project renamed.'); return {};
+    if (!r.ok) return {error: r.error || T('The project was not renamed.')};
+    await projLoad(); loadSidebar(); projToast(T('Project renamed.')); return {};
   });
 }
 // Asks before deleting project p (n conversations), then deletes it (POST /api/project/<id>/delete):
 // its conversations go to Ungrouped and are not deleted.
 function projDeleteDialog(p, n){
-  const {body, foot, close} = sheet('Delete this project?');
-  body.append(el('p', null, n ? (n === 1 ? 'Its conversation moves' : 'Its ' + n + ' conversations move') + ' to Ungrouped. No conversation is deleted.'
-    : 'It has no conversations.'));
-  const cancel = el('button', null, 'Cancel'); cancel.type = 'button'; cancel.onclick = close;
-  const del = el('button', 'primary', 'Delete project'); del.type = 'button'; del.dataset.part = 'project-delete-confirm';
+  const {body, foot, close} = sheet(T('Delete this project?'));
+  body.append(el('p', null, n ? (n === 1 ? T('Its conversation moves to Ungrouped. No conversation is deleted.')
+      : T('Its {n} conversations move to Ungrouped. No conversation is deleted.', {n}))
+    : T('It has no conversations.')));
+  const cancel = el('button', null, T('Cancel')); cancel.type = 'button'; cancel.onclick = close;
+  const del = el('button', 'primary', T('Delete project')); del.type = 'button'; del.dataset.part = 'project-delete-confirm';
   del.onclick = async () => { del.disabled = true; const r = await post('/api/project/' + p.id + '/delete', {}).catch(() => ({}));
-    close(); await projLoad(); loadSidebar(); projToast(r.ok ? 'Project deleted. Its conversations are in Ungrouped.' : (r.error || 'The project was not deleted.')); };
+    close(); await projLoad(); loadSidebar(); projToast(r.ok ? T('Project deleted. Its conversations are in Ungrouped.') : (r.error || T('The project was not deleted.'))); };
   foot.append(cancel, del);
 }
 // Starts a new conversation in project pid: the next one sent opens there.
 function projStartIn(pid){
   projNewIn = pid; open('none'); const i = $('#input'); if (i) i.focus();
-  const p = projById(pid); if (p) announce('New conversation in ' + p.name + '.');
+  const p = projById(pid); if (p) announce(T('New conversation in {name}.', {name: p.name}));
 }
 // The line above the composer of a new conversation started from a project, with a control to
 // start it outside the project. Returns the element, or null.
 function projNewInLine(){
   const p = projNewIn && projById(projNewIn); if (!p) return null;
   const d = el('div', 'dim proj-newin'); d.dataset.part = 'new-in-project';
-  d.append('In project ' + p.name + ' ');
-  const x = el('button', 'link small', 'Start outside it'); x.type = 'button'; x.onclick = () => { projNewIn = ''; d.remove(); };
+  d.append(T('In project {name}', {name: p.name}) + ' ');
+  const x = el('button', 'link small', T('Start outside it')); x.type = 'button'; x.onclick = () => { projNewIn = ''; d.remove(); };
   d.append(x); return d;
 }
 // Moves conversation cid into project pid ('' for Ungrouped) (POST /api/conversation/<cid>/move).
 // quiet skips the Saved line. Returns the server's answer.
 async function projMove(cid, pid, quiet){
   const c = projMeta.byId.get(cid) || {}, was = (projById(c.project_id || '') || {}).name;
-  const r = await post('/api/conversation/' + cid + '/move', {project_id: pid, kind: c.kind || (String(cid).startsWith('run-') ? 'run' : 'session')})
-    .catch(() => ({error: 'Could not reach Haskap.'}));
+  const r = await post('/api/conversation/' + cid + '/move', {project_id: pid, kind: c.kind || (String(cid).startsWith('run-') ? 'run' : 'planner')})
+    .catch(() => ({error: T('Could not reach Haskap.')}));
   if (!quiet) { await projLoad(); loadSidebar();
-    projToast(r.ok ? (pid ? 'Moved to ' + ((projById(pid) || {}).name || 'the project') + '.' : 'Removed from ' + (was || 'the project') + '.') : (r.error || 'Not moved.')); }
+    projToast(r.ok ? (pid ? T('Moved to {name}.', {name: (projById(pid) || {}).name || T('the project')})
+      : T('Removed from {name}.', {name: was || T('the project')})) : (r.error || T('Not moved.'))); }
   return r;
 }
 // Renames conversation cid; an empty name puts the automatic title back. Saving the automatic title
@@ -344,29 +328,29 @@ async function projMove(cid, pid, quiet){
 function renameConversation(cid){
   const c = projMeta.byId.get(cid) || {};
   const shown = c.title || '', flat = t => String(t || '').replace(/\s+/g, ' ').trim();
-  projAsk('Rename conversation', 'Title', shown,
-    'Leave it empty to use the title Haskap makes from the task.', 'Save', async title => {
+  projAsk(T('Rename conversation'), T('Title'), shown,
+    T('Leave it empty to use the title Haskap makes from the task.'), T('Save'), async title => {
       if (c.title_source !== 'user' && flat(title) === flat(shown)) return {};
-      const r = await post('/api/conversation/' + cid + '/rename', {title, kind: c.kind || 'session'});
-      if (!r.ok) return {error: r.error || 'The conversation was not renamed.'};
-      await projLoad(); loadSidebar(); if (view.id === cid) render(); projToast('Conversation renamed.'); return {};
+      const r = await post('/api/conversation/' + cid + '/rename', {title, kind: c.kind || 'planner'});
+      if (!r.ok) return {error: r.error || T('The conversation was not renamed.')};
+      await projLoad(); loadSidebar(); if (view.id === cid) render(); projToast(T('Conversation renamed.')); return {};
     });
 }
 // Chooses a project for conversation cid: each project, Ungrouped, or a new one.
 function moveToProject(cid){
   const c = projMeta.byId.get(cid) || {};
-  const {body, foot, close} = sheet(projById(c.project_id || '') ? 'Move to another project' : 'Move to project');
-  const ul = el('div', 'proj-choices'); ul.setAttribute('role', 'radiogroup'); ul.setAttribute('aria-label', 'Project');
-  const choices = [...projMeta.projects.map(p => [p.id, p.name]), ['', 'Ungrouped']];
+  const {body, foot, close} = sheet(projById(c.project_id || '') ? T('Move to another project') : T('Move to project'));
+  const ul = el('div', 'proj-choices'); ul.setAttribute('role', 'radiogroup'); ul.setAttribute('aria-label', T('Project'));
+  const choices = [...projMeta.projects.map(p => [p.id, p.name]), ['', T('Ungrouped')]];
   for (const [pid, name] of choices) {
     const lab = el('label', 'check'); const r = el('input'); r.type = 'radio'; r.name = 'proj-choice'; r.value = pid;
     r.checked = (c.project_id || '') === pid; lab.append(r, ' ' + name); ul.append(lab);
   }
   body.append(ul);
-  const mk = el('button', 'link', 'New project…'); mk.type = 'button'; mk.onclick = () => { close(); projCreateDialog(cid); };
+  const mk = el('button', 'link', T('New project…')); mk.type = 'button'; mk.onclick = () => { close(); projCreateDialog(cid); };
   body.append(mk);
-  const cancel = el('button', null, 'Cancel'); cancel.type = 'button'; cancel.onclick = close;
-  const ok = el('button', 'primary', 'Move'); ok.type = 'button'; ok.dataset.part = 'proj-move';
+  const cancel = el('button', null, T('Cancel')); cancel.type = 'button'; cancel.onclick = close;
+  const ok = el('button', 'primary', T('Move')); ok.type = 'button'; ok.dataset.part = 'proj-move';
   ok.onclick = async () => { const ch = ul.querySelector('input:checked'); if (!ch) return; ok.disabled = true; close(); await projMove(cid, ch.value); };
   foot.append(cancel, ok);
 }
@@ -383,53 +367,24 @@ function projShort(name){
 // from <project>" (the whole name in its tooltip and accessible name); Ungrouped, "Move to project".
 function projMenuItems(cid){
   const p = projById((projMeta.byId.get(cid) || {}).project_id || '');
-  const items = [{id: 'menu-rename', label: 'Rename', run: () => renameConversation(cid)},
-    {id: 'menu-move', label: p ? 'Move to another project' : 'Move to project', run: () => moveToProject(cid)}];
-  if (p) items.push({id: 'menu-unproject', label: 'Remove from ' + projShort(p.name), title: 'Remove from ' + p.name,
-    aria: 'Remove from ' + p.name, run: () => removeFromProject(cid)});
+  const items = [{id: 'menu-rename', label: T('Rename'), run: () => renameConversation(cid)},
+    {id: 'menu-move', label: p ? T('Move to another project') : T('Move to project'), run: () => moveToProject(cid)}];
+  if (p) items.push({id: 'menu-unproject', label: T('Remove from {name}', {name: projShort(p.name)}), title: T('Remove from {name}', {name: p.name}),
+    aria: T('Remove from {name}', {name: p.name}), run: () => removeFromProject(cid)});
   // Crews (page/crews.js): Make it a crew, or a crew's Bring people in and Crew settings.
   if (typeof crewMenuItems === 'function') items.push(...crewMenuItems(cid));
   return items;
 }
-// A link that opens conversation or run (kind, id) and reads as text.
-function projLink(kind, id, text){
-  const a = el('a', null, text); a.href = '#' + kind + '/' + id; a.dataset.part = 'related-link';
-  a.onclick = e => { e.preventDefault(); open(kind, id); };
-  return a;
-}
-const PROJ_REL_WORD = {clarification: 'Clarification', revision: 'Revision', resumed: 'Continued in'};
-// The relation lines of conversation cid: "Related to: <title>" for the work it came from, and a link
-// to each conversation that came from it. Returns the element, or null.
-function projRelatedNote(cid){
-  const c = projMeta.byId.get(cid); if (!c) return null;
-  const box = el('div', 'conv-note related'); box.dataset.part = 'related-to';
-  // A conversation in Trash or deleted is not linked to.
-  const gone = id => !!id && (projMeta.hidden.has(id) || !!(projMeta.byId.get(id) || {}).trashed_at);
-  for (const r of c.relations || []) {
-    if (gone(r.conversation) || gone(r.of.id)) continue;
-    const line = el('div'); line.append('Related to: ');
-    const t = r.title || 'the earlier conversation';
-    line.append(r.of.kind === 'run' && !projMeta.byId.has(r.of.id) ? projLink('run', r.of.id, t)
-      : projLink((projMeta.byId.get(r.conversation) || {}).kind || r.of.kind, r.conversation || r.of.id, t));
-    box.append(line);
-  }
-  for (const r of c.related || []) {
-    if (gone(r.id)) continue;
-    const line = el('div'); line.append((PROJ_REL_WORD[r.relation] || 'Related') + ': ', projLink(r.kind, r.id, r.title || 'open it'));
-    box.append(line);
-  }
-  return box.childNodes.length ? box : null;
-}
 // Settings, System, Conversations: the switch for automatic grouping (POST /api/projects/settings).
 // Returns the rows.
 function projSettingsRows(){
-  const line = setSays({true: 'New conversations join a project by their GitHub repository or local folder, or the conversation they continue. Ones you moved stay where you put them.',
-    false: 'New conversations stay Ungrouped until you move them. Existing projects are kept.'}, projMeta.settings.auto_group !== false);
-  const sw = setSwitch(projMeta.settings.auto_group !== false, 'Group into projects automatically', async on => {
+  const line = setSays({true: T('New conversations join a project by their GitHub repository or local folder, or the conversation they continue. Ones you moved stay where you put them.'),
+    false: T('New conversations stay Ungrouped until you move them. Existing projects are kept.')}, projMeta.settings.auto_group !== false);
+  const sw = setSwitch(projMeta.settings.auto_group !== false, T('Group into projects automatically'), async on => {
     const r = await post('/api/projects/settings', {auto_group: on}).catch(() => ({}));
-    if (!r.ok) { announce(r.error || 'Not saved.'); return false; }
-    projMeta.settings = r.settings; line.say(on); announce(on ? 'Automatic grouping on.' : 'Automatic grouping off.'); loadSidebar(); return true; }, 'auto-group');
-  const row = setRow('Group into projects automatically', line, sw);
+    if (!r.ok) { announce(r.error || T('Not saved.')); return false; }
+    projMeta.settings = r.settings; line.say(on); announce(on ? T('Automatic grouping on.') : T('Automatic grouping off.')); loadSidebar(); return true; }, 'auto-group');
+  const row = setRow(T('Group into projects automatically'), line, sw);
   row.dataset.part = 'project-settings';
   projLoad().then(() => { sw.setAttribute('aria-checked', String(projMeta.settings.auto_group !== false)); line.say(projMeta.settings.auto_group !== false); });
   return [row];

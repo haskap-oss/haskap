@@ -37,7 +37,7 @@ def test_a_default_run_installs_the_popular_entries_and_required_only_none(
 @pytest.mark.parametrize('ok', [True, False])
 def test_optional_install_reports_elapsed_time_without_changing_result(monkeypatch, capsys, ok):
     components = [install.Component(name, name, False, 'test', 'missing', installable=True)
-                  for name in ('node', 'writing')]
+                  for name in ('node', 'documents')]
     calls = []
     monkeypatch.setattr(install, 'components', lambda: components)
     monkeypatch.setattr(install, 'missing_required', lambda found: [])
@@ -50,11 +50,11 @@ def test_optional_install_reports_elapsed_time_without_changing_result(monkeypat
     ticks = iter([10, 12.25, 20, 25.5])
     monkeypatch.setattr(setup_cli.time, 'monotonic', lambda: next(ticks))
     assert setup_cli._run(args()) == 0
-    assert calls == ['node', 'writing']
+    assert calls == ['node', 'documents']
     text = capsys.readouterr().out
     state = 'completed' if ok else 'failed'
     assert f'node: {state} in 2.2s' in text
-    assert f'writing: {state} in 5.5s' in text
+    assert f'documents: {state} in 5.5s' in text
     assert ('Not installed:' in text) is not ok
     assert ('refused digest' in text) is not ok
 
@@ -73,7 +73,7 @@ def test_required_install_is_timed_even_in_required_only_mode(monkeypatch, capsy
 
 
 def test_interrupted_install_never_reports_completed(monkeypatch, capsys):
-    component = install.Component('writing', 'writing', False, 'test', 'missing', installable=True)
+    component = install.Component('documents', 'documents', False, 'test', 'missing', installable=True)
     monkeypatch.setattr(install, 'components', lambda: [component])
     monkeypatch.setattr(install, 'missing_required', lambda found: [])
 

@@ -31,7 +31,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from harness.agents import chain
 from harness.providers import accounts, connections, limits
 from harness.runtime import provider_keys as pk
 from harness.runtime import proxy as proxy_mod
@@ -182,28 +181,6 @@ def test_identifiers_are_checked_before_they_are_saved_and_only_where_they_apply
     assert pk.saved_key("OPENAI_API_KEY") is None and pk.saved_key("ANTHROPIC_API_KEY") is None
 
 
-# A refused OpenAI organization or project is its own AUTH failure with its own
-# reason on the route; saving the same key without it clears the rejection.
-@pytest.mark.parametrize("ids,setup,code", [
-    ({"organization": "org-wrong"}, {"orgs": {"org-standin1"}}, "openai_organization"),
-    ({"project": "proj_other"}, {"project": "proj_standin1"}, "openai_project_mismatch"),
-])
-def test_a_refused_openai_organization_or_project_is_its_own_recovery(apis, tmp_path, ids,
-                                                                       setup, code):
-    for k, v in setup.items():
-        setattr(apis, k, v)
-    pk.save("openai", OPENAI_KEY, ids=ids)
-    status, failure = _call("openai", {"OPENAI_API_KEY": OPENAI_KEY}, *RESPONSES, tmp_path)
-    assert status == 401 and failure.kind == classify.AUTH and failure.code == code
-    assert chain.note_refusal("openai", chain.cause_of(failure))
-    route = accounts.routes()["openai"]
-    assert route.state == "rejected" and route.reason == pk.REJECTION_REASONS[code]
-    # Correcting the identifier with the same key clears what the wrong one found.
-    pk.save("openai", OPENAI_KEY, ids={})
-    assert accounts.routes()["openai"].state != "rejected"
-    assert _call("openai", {"OPENAI_API_KEY": OPENAI_KEY}, *RESPONSES, tmp_path)[0] == 200
-
-
 # An Anthropic key that needs a workspace, or names an unknown one, is refused
 # with its own code and the card says what to add; the right workspace works.
 def test_an_anthropic_key_without_its_workspace_says_to_add_the_workspace(apis, tmp_path):
@@ -240,23 +217,6 @@ def test_a_kimi_platform_key_goes_to_its_own_regions_endpoint_only(kimi_sites, t
     # Its model list is the China site's too.
     assert pk.refresh_models("kimi")["state"] == "accepted"
     assert [s for s in world.seen if s["method"] == "GET"] == []
-
-
-# A key saved for the wrong region is refused there (AUTH, with what to check),
-# nothing goes to the other site, and saving it with its own region works.
-def test_a_key_saved_for_the_wrong_region_is_refused_there_and_says_to_check_the_region(
-        kimi_sites, tmp_path):
-    _, china = kimi_sites
-    pk.save("kimi", CN_KIMI_KEY)                      # made in China, saved as international
-    status, failure = _call("kimi", {"KIMI_API_KEY": CN_KIMI_KEY}, *KIMI_CHAT, tmp_path)
-    assert status == 401 and failure.kind == classify.AUTH
-    assert [s for s in china.seen if s["method"] == "POST"] == [], "nothing went to the other site"
-    assert failure.view()["explained"], "a refused Kimi key comes with what to check"
-    chain.note_refusal("kimi", chain.cause_of(failure))
-    assert accounts.routes()["kimi"].reason == pk.rejection_reason("kimi")
-    pk.save("kimi", CN_KIMI_KEY, region="cn")         # the same key, its own region
-    assert accounts.routes()["kimi"].state != "rejected"
-    assert _call("kimi", {"KIMI_API_KEY": CN_KIMI_KEY}, *KIMI_CHAT, tmp_path)[0] == 200
 
 
 # The China GLM Coding Plan runs Claude Code against open.bigmodel.cn's coding
@@ -323,7 +283,7 @@ def test_the_guide_names_each_region_as_the_card_shows_it_and_where_requests_go(
     from harness import providers
 
     root = Path(__file__).resolve().parents[2]
-    guide = " ".join((root / "docs" / "providers.md").read_text().split())
+    guide = " ".join((root / "docs" / "models" / "providers.md").read_text().split())
     help_text = (root / "harness" / "ui" / "index.html").read_text()
     entries = {r["id"]: r for c in connections.cards() for r in c["routes"]}
     for route in ("kimi", "glm-coding", "glm"):
@@ -334,21 +294,6 @@ def test_the_guide_names_each_region_as_the_card_shows_it_and_where_requests_go(
     kimi_consoles = [g["host"] for g in entries["kimi"]["key_options"]["regions"]]
     assert kimi_consoles == ["platform.kimi.ai", "platform.kimi.com"]
     assert f"Settings: `{kimi_consoles[0]}`, or `{kimi_consoles[1]}` for China" in help_text
-
-
-# A key's settings reach a sandboxed process only for that key: the handoff
-# carries a fingerprint and region (no key), and another key's value gets
-# none.
-def test_settings_reach_a_sandboxed_process_for_their_own_key_only(here, monkeypatch):
-    pk.save("kimi", CN_KIMI_KEY, region="cn")
-    handed = pk.handoff({"KIMI_API_KEY": CN_KIMI_KEY, "OPENAI_API_KEY": OPENAI_KEY})
-    assert json.loads(handed) == {"KIMI_API_KEY": {"fingerprint": pk.fingerprint(CN_KIMI_KEY),
-                                                   "region": "cn"}}
-    assert CN_KIMI_KEY not in handed
-    monkeypatch.setenv("HASKAP_SANDBOX", "1")
-    monkeypatch.setenv(pk.SETTINGS_ENV, handed)
-    assert pk.settings_for_value("KIMI_API_KEY", CN_KIMI_KEY) == {"region": "cn"}
-    assert pk.settings_for_value("KIMI_API_KEY", "sk-some-other-kimi-key-000000") == {}
 
 
 # ------------------------------------------------------------------ isolation
@@ -471,48 +416,6 @@ def test_a_redirect_is_never_followed_with_a_key(here, monkeypatch, tmp_path):
 # ------------------------------------------------------------------ failures
 
 
-# Each documented OpenAI and Anthropic refusal is classified to its own kind,
-# code and problem, keeps a stated reset, and (unless a rate or outage) says
-# what it is.
-@pytest.mark.parametrize("name,adapter,kind,code,problem", [
-    ("openai_bad_key", "openai", classify.AUTH, "openai_invalid_key", "key_rejected"),
-    ("openai_no_credits", "openai", classify.EXHAUSTED, "openai_insufficient_quota", "balance"),
-    ("openai_quota", "openai", classify.EXHAUSTED, "openai_insufficient_quota", "balance"),
-    ("openai_spend_limit", "openai", classify.EXHAUSTED, "openai_spend_limit", "balance"),
-    ("openai_rate", "openai", classify.RATE_UNKNOWN, "openai_rate_limit", "rate"),
-    ("openai_model", "openai", classify.UNSUPPORTED, "openai_model_not_found", "unsupported"),
-    ("openai_verify", "openai", classify.UNSUPPORTED, "openai_verification_required",
-     "unsupported"),
-    ("openai_country", "openai", classify.REFUSED, "openai_unsupported_region", "refused"),
-    ("anthropic_bad_key", "anthropic", classify.AUTH, "anthropic_invalid_key", "key_rejected"),
-    ("anthropic_credit", "anthropic", classify.EXHAUSTED, "anthropic_credit_balance", "balance"),
-    ("anthropic_billing", "anthropic", classify.EXHAUSTED, "anthropic_credit_balance", "balance"),
-    ("anthropic_own_limit", "anthropic", classify.EXHAUSTED, "anthropic_usage_limit", "balance"),
-    ("anthropic_spend_cap", "anthropic", classify.EXHAUSTED, "anthropic_spend_cap", "balance"),
-    ("anthropic_rate", "anthropic", classify.RATE_UNKNOWN, "anthropic_rate_limit", "rate"),
-    ("anthropic_model", "anthropic", classify.UNSUPPORTED, "anthropic_model_not_found",
-     "unsupported"),
-    ("anthropic_permission", "anthropic", classify.REFUSED, "anthropic_permission", "refused"),
-    ("anthropic_overloaded", "anthropic", classify.OUTAGE, "anthropic_overloaded", "outage"),
-])
-def test_each_documented_refusal_is_its_own_kind_with_its_own_recovery(apis, tmp_path, name,
-                                                                       adapter, kind, code,
-                                                                       problem):
-    reply = provider_standin.DOCUMENTED[name]
-    apis.script = lambda provider, body, n: reply
-    secrets = {"OPENAI_API_KEY": OPENAI_KEY, "ANTHROPIC_API_KEY": ANTHROPIC_KEY}
-    path, body = RESPONSES if adapter == "openai" else MESSAGES
-    status, failure = _call(adapter, secrets, path, body, tmp_path)
-    assert status == reply["status"]
-    assert (failure.kind, failure.code) == (kind, code)
-    assert chain.problem_of(adapter, chain.cause_of(failure)) == problem
-    if reply.get("headers"):
-        assert failure.reset_at is not None, "the provider's reset is kept"
-    if kind not in (classify.RATE_UNKNOWN, classify.OUTAGE):
-        assert failure.view()["explained"] or failure.label != classify.LABELS[kind], \
-            "a refusal a person acts on says what it is"
-
-
 # Z.ai's documented error codes keep their documented kinds, the 1113 balance
 # code differing between the API and the Coding Plan.
 @pytest.mark.parametrize("code,route,kind,recorded", [
@@ -531,17 +434,3 @@ def test_zai_codes_keep_their_documented_kinds(code, route, kind, recorded):
     assert (f.kind, f.code) == (kind, recorded)
 
 
-# Kimi Platform's balance refusal (exhausted, "balance") and its model refusal
-# (unsupported) are distinct.
-def test_kimi_platform_balance_and_model_refusals_are_distinct(kimi_sites, tmp_path):
-    world, _ = kimi_sites
-    pk.save("kimi", kimi_standin.PLATFORM_KEY)
-    secrets = {"KIMI_API_KEY": kimi_standin.PLATFORM_KEY}
-    world.platform_mode = "balance"
-    status, failure = _call("kimi", secrets, *KIMI_CHAT, tmp_path)
-    assert (status, failure.kind) == (429, classify.EXHAUSTED)
-    assert chain.problem_of("kimi", chain.cause_of(failure)) == "balance"
-    world.platform_mode = "ok"
-    path, body = KIMI_CHAT
-    status, failure = _call("kimi", secrets, path, {**body, "model": "kimi-k9"}, tmp_path)
-    assert (status, failure.kind) == (404, classify.UNSUPPORTED)

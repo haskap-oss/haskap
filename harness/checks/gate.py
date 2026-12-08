@@ -1,13 +1,9 @@
 # harness/checks/gate.py
 # Purpose: The deterministic approval gate: joins reviewer verdicts and decides whether a candidate may be approved.
-# Used by: harness.agents.sdk_stages, harness.decide.{change_scope,completeness,execution_evidence,
-#   spec_guard,ticket_gate}, harness.loop.{detectors,judge}, harness.pipeline, harness.review.blind,
-#   harness.runtime.pathguard, scripts.negative_control.run.
-#   Also harness.host.checks, harness.checks.candidate, harness.runtime.sandbox.
-#   Moved from harness.decide.gate, kept there as a re-export of this module for the old
-#   system until it is deleted.
+# Used by: harness.checks.candidate, harness.host.checks, harness.review.blind,
+#   harness.runtime.sandbox.
 # No model calls and no SDK, LLM client or network imports
-# (tests/review_gate/test_gate_is_deterministic.py checks every module in harness/decide).
+# (tests/review_gate/test_gate_is_deterministic.py holds it to that rule).
 # The gate is the backstop that does not depend on how persuasive an agent was. Diff
 # limits, the path denylist, the configured required checks and the human-approval switch
 # come from harness.config.GateConfig; the caller passes the run's own required checks, the
@@ -15,18 +11,16 @@
 # Decision policy (DECISION_POLICY): every block a reviewer casts holds against its
 # candidate for the round, whatever the evidence re-run found; the re-run's outcome is
 # recorded and shown, not decisive. Every layer that judges verdicts uses cast_blocks:
-# resolve_consensus (the `consensus` event and the synthesizer's input), the pipeline's
-# selection refusal and `evaluate` (both through reviewer_findings);
-# tests/planning/test_decision_policy.py holds the three to the same answer.
+# resolve_consensus (the `consensus` event) and `evaluate` (through reviewer_findings), so
+# the two give the same answer.
 # What `evaluate` requires for GateResult.passed (every finding passes): every required
 # check (configured plus `also_required`) reported a truthy result; no changed path matches
 # the denylist; no protected input changed, was deleted or moved; the diff is within the
 # file and line limits; every verdict's diff_sha256 equals the reviewed diff's sha256;
 # every expected reviewer answered with one verdict of its own; no block was cast; no pass
 # is incomplete or inconsistent; and human approval is recorded when the configuration
-# requires it. harness.pipeline records `awaiting_approval` when the only failed finding is
-# human_approval (or every finding passed with acceptance criteria not all shown met), and
-# `ready_for_pr` when every finding passed and the criteria are complete. Path matching is
+# requires it. harness.host.checks counts a result whose only failed finding is
+# human_approval as passed, awaiting the person. Path matching is
 # fail-closed: an ambiguous glob matches (blocks), case-insensitively.
 
 from __future__ import annotations
@@ -85,9 +79,9 @@ def incomplete_passes(verdicts: Iterable) -> list:
                  or unsubstantiated(v))]
 
 
-# Returns: Why a pass is not a review: the `invalid` reasons the review stage stamped after
-#   its retry (harness.decide.review_quality), or "gave no reasoning" for a pass with empty
-#   reasoning (so a verdict that did not come through review_branch cannot slip past);
+# Returns: Why a pass is not a review: the `invalid` reasons on its verdict
+#   (ReviewVerdict.invalid), or "gave no reasoning" for a pass with empty
+#   reasoning;
 #   "" otherwise and for every verdict that is not a pass.
 def unsubstantiated(verdict) -> str:
     if verdict.verdict.value != "pass":
@@ -101,9 +95,7 @@ def unsubstantiated(verdict) -> str:
 
 # Returns: The passes whose own changed-test analysis says protection was lost
 #   (non-empty test_changes_lost). They cannot approve and are not rewritten as blocks (the
-#   analysis is a model judgement). The review stage first moves a loss on a test whose
-#   requirement change was approved out of test_changes_lost
-#   (harness.decide.requirement_changes).
+#   analysis is a model judgement).
 def inconsistent_passes(verdicts: Iterable) -> list:
     return [v for v in verdicts
             if v.verdict.value == "pass" and getattr(v, "test_changes_lost", ())]
@@ -191,8 +183,7 @@ def _normalise(path: str) -> str:
 # Returns: path in one spelling, relative to the repository: _normalise() (git quoting,
 #   "./", a leading "/", backslashes), then "." and ".." parts resolved (never above the
 #   top) and doubled or trailing "/" removed; "" for none. The one spelling every
-#   comparison of a changed path with a ticket's entry uses (protected_hits(),
-#   harness.decide.change_scope).
+#   comparison of a changed path with a ticket's protected entries uses (protected_hits()).
 def canonical_path(path) -> str:
     p = _normalise(str(path))
     return posixpath.normpath("/" + p).lstrip("/") if p else ""
@@ -342,72 +333,6 @@ def reviewer_findings(outcome: ConsensusOutcome) -> list[GateFinding]:
             analysis]
 
 
-# Returns: A "diff --git a/<p> b/<p>" line's b-side path; "" for any other line.
-def _diff_path(line: str) -> str:
-    return line.rsplit(" b/", 1)[-1] if line.startswith("diff --git ") and " b/" in line else ""
-
-
-# The one rule for the CAD exports a patch may show as generated: only those Haskap's CAD check
-# of this candidate made (generated, Diff.generated: harness.cad.check.verified_exports, the
-# check's record bound to the candidate's commit and tree, each file's blob the one the check
-# found the same as its own export). Any other file, a manifest or a STEP file beside one
-# included, is shown in full and counted.
-# Returns: {path: (lines added and removed, the model source)} of each such export with
-#   changed lines in the patch; {} when none.
-def _cad_bound(patch: str, generated: Mapping[str, str]) -> dict[str, tuple[int, str]]:
-    if not generated:
-        return {}
-    per: dict[str, int] = {}
-    cur = ""
-    for line in str(patch or "").splitlines():
-        if line.startswith("diff --git "):
-            cur = _diff_path(line)
-            per[cur] = 0
-        elif cur and not line.startswith(("+++", "---")) and line[:1] in ("+", "-"):
-            per[cur] += 1
-    return {p: (n, str(generated[p])) for p, n in per.items() if n and p in generated}
-
-
-# Returns: {path: lines added and removed} of the CAD exports Haskap's CAD check of this
-#   candidate made, in a patch (_cad_bound). {} when none.
-def cad_exports(patch: str, generated: Mapping[str, str]) -> dict[str, int]:
-    return {p: n for p, (n, _source) in _cad_bound(patch, generated).items()}
-
-
-# Returns: {path: the one line a reader is shown in place of its text} for each export
-#   _cad_bound gives: "<path>: the same file Haskap's CAD check of this candidate exported from
-#   <source> (apart from the time stamp in its header); N lines, not shown".
-def cad_export_notes(patch: str, generated: Mapping[str, str]) -> dict[str, str]:
-    return {p: f"{p}: the same file Haskap's CAD check of this candidate exported from "
-               f"{source or 'the model source'} (apart from the time stamp in its header); "
-               f"{n} line{'' if n == 1 else 's'}, not shown"
-            for p, (n, source) in _cad_bound(patch, generated).items()}
-
-
-# Returns: (patch with each export cad_export_notes names folded: its hunks replaced by its note
-#   line under the file's own header lines; the notes). The patch unchanged with {} when it
-#   holds none.
-def fold_cad_exports(patch: str, generated: Mapping[str, str]) -> tuple[str, dict[str, str]]:
-    notes = cad_export_notes(patch, generated)
-    if not notes:
-        return patch, {}
-    out: list[str] = []
-    note = ""
-    for line in str(patch).splitlines(keepends=True):
-        if line.startswith("diff --git "):
-            note = notes.get(_diff_path(line.rstrip("\n")), "")
-            out.append(line)
-        elif not note:
-            out.append(line)
-        elif line.startswith(("@@", "Binary files ", "GIT binary patch")):
-            if note != "shown":
-                out.append(note + "\n")
-                note = "shown"
-        elif note != "shown":
-            out.append(line)
-    return "".join(out), notes
-
-
 # Runs every gate rule; all are evaluated even after a failure so the escalation summary
 #   can report everything at once.
 # Inputs: diff is the full candidate diff (what would ship); outcome the joined verdicts;
@@ -454,7 +379,7 @@ def evaluate(
             # would send a reader to the build event to learn that the suite
             # never ran, and the gate is the artifact people read first. The
             # detail is "<name>: <word>", then a U+2014 dash and the reason
-            # (harness.record.claims.gate_status parses it).
+            # (harness.host.checks reads the part before the dash).
             why = (check_details or {}).get(name, "")
             word = "passed" if ok else "incomplete" if result is None else "failed"
             if ok and why.startswith("not applicable: "):
@@ -508,29 +433,21 @@ def evaluate(
                 detail=(f"{len(extra)} changed file{'' if len(extra) == 1 else 's'} the task "
                         f"does not list: {shown}")))
 
-    # 3. Diff size: what a person reads. The CAD exports Haskap's CAD check of this candidate
-    # made (cad_exports: Diff.generated, from the check's record) are not counted, said.
-    exports = cad_exports(diff.patch, dict(diff.generated))
-    file_count = len(diff.files) - len(exports)
-    lines = diff.lines_changed - sum(exports.values())
-    not_counted = (f"; {sum(exports.values())} lines of CAD exports Haskap's CAD check made in "
-                   f"{len(exports)} file{'' if len(exports) == 1 else 's'} not counted"
-                   if exports else "")
+    # 3. Diff size: what a person reads.
+    file_count = len(diff.files)
+    lines = diff.lines_changed
     findings.append(
         GateFinding(
             check="max_diff_files",
             passed=file_count <= config.max_diff_files,
-            detail=f"{file_count} files changed (limit {config.max_diff_files}){not_counted}",
+            detail=f"{file_count} files changed (limit {config.max_diff_files})",
         )
     )
     findings.append(
         GateFinding(
             check="max_diff_lines",
             passed=lines <= config.max_diff_lines,
-            detail=(
-                f"{lines} lines changed "
-                f"(limit {config.max_diff_lines}){not_counted}"
-            ),
+            detail=f"{lines} lines changed (limit {config.max_diff_lines})",
         )
     )
 
@@ -541,9 +458,8 @@ def evaluate(
     # outcome. Every other check asks about the full diff, because that is
     # what would ship. Defaults to `diff`, so a caller that does not know
     # about the distinction gets the stricter comparison.
-    # A workflow with no code independent review (a CAD workflow: its candidate is a
-    # parametric model its own CAD Reviewer judges in 3D and Haskap's CAD check measures)
-    # has no verdicts to be fresh and no reviewer coverage or consensus to check.
+    # A workflow with no code independent review has no verdicts to be fresh and no reviewer
+    # coverage or consensus to check.
     if review_expected:
         judged = reviewed_diff or diff
         # `diff_sha256` is the verdict's identity sha (the reviewable diff before

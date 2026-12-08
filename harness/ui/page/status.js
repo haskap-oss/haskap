@@ -1,9 +1,7 @@
 // harness/ui/page/status.js
 // Purpose: One table of operational states (colour token, glyph, word) and the marks drawn from it, as window.HaskapStatus.
-// Used by: inlined into the page by harness.ui.server.page_bytes; index.html runHeader, candSt,
-//   activityPanel, helperGroup; page/changes.js verdictLine, apvReviewLine; page/search.js
-//   searchActivityRows; page/trust.js ckItem, reviewDashboard, reviewSections; page/graph.js
-//   stateIcon (all through window.HaskapStatus).
+// Used by: inlined into the page by harness.ui.server.page_bytes; page/graph.js stateIcon,
+//   page/new_planner.js and page/voice_call.js (all through window.HaskapStatus).
 //
 // Operational status, the same everywhere: one table of states,
 // each with its own colour token (index.html's --st-*, apart from the brand
@@ -18,27 +16,27 @@
   'use strict';
   // state: [colour token, word, glyph, hollow (a ring: nothing has happened)]
   const STATES = {
-    planned: ['--st-planned', 'Planned', 'planned', true],
-    queued: ['--st-planned', 'Queued', 'queued', true],
-    running: ['--st-running', 'Running', 'working'],
-    retrying: ['--st-retrying', 'Retrying', 'retrying'],
-    repeating: ['--st-retrying', 'Repeating', 'repeating'],
-    waiting: ['--st-waiting', 'Waiting', 'waiting'],
-    paused: ['--st-paused', 'Paused', 'paused'],
-    stopped: ['--st-paused', 'Stopped', 'stopped'],
-    completed: ['--st-completed', 'Completed', 'completed'],
-    warning: ['--st-warning', 'Warning', 'warning'],
-    blocked: ['--st-blocked', 'Blocked', 'blocked'],
-    failed: ['--st-failed', 'Failed', 'failed'],
-    interrupted: ['--st-interrupted', 'Interrupted', 'interrupted'],
-    not_reached: ['--st-not-reached', 'Not reached', 'not_reached', true],
-    skipped: ['--st-skipped', 'Skipped', 'skipped', true],
-    not_applicable: ['--st-not-reached', 'Not applicable', 'not_applicable', true],
-    // A historical record: neutral, read-only (harness/ui/standing.py); never a pass mark.
-    record: ['--st-planned', 'Historical record', 'record'],
+    planned: ['--st-planned', T('Planned'), 'planned', true],
+    queued: ['--st-planned', T('Queued'), 'queued', true],
+    running: ['--st-running', T('Running'), 'working'],
+    retrying: ['--st-retrying', T('Retrying'), 'retrying'],
+    repeating: ['--st-retrying', T('Repeating'), 'repeating'],
+    waiting: ['--st-waiting', T('Waiting'), 'waiting'],
+    paused: ['--st-paused', T('Paused'), 'paused'],
+    stopped: ['--st-paused', T('Stopped'), 'stopped'],
+    completed: ['--st-completed', T('Completed'), 'completed'],
+    warning: ['--st-warning', T('Warning'), 'warning'],
+    blocked: ['--st-blocked', T('Blocked'), 'blocked'],
+    failed: ['--st-failed', T('Failed'), 'failed'],
+    interrupted: ['--st-interrupted', T('Interrupted'), 'interrupted'],
+    not_reached: ['--st-not-reached', T('Not reached'), 'not_reached', true],
+    skipped: ['--st-skipped', T('Skipped'), 'skipped', true],
+    not_applicable: ['--st-not-reached', T('Not applicable'), 'not_applicable', true],
+    // A historical record: neutral, read-only; never a pass mark.
+    record: ['--st-planned', T('Historical record'), 'record'],
     // An open conversation with nothing going on: ready for your next message (a speech bubble
     // in the theme's accent), never the hollow ring of "nothing has happened yet".
-    open: ['--accent', 'Open', 'open'],
+    open: ['--accent', T('Open{#a conversation’s status: not finished}'), 'open'],
   };
   // Glyphs of the states the graph does not draw: a record's lines of text.
   const OWN = {record: 'M-2.6 -1.9 H2.6 M-2.6 0 H2.6 M-2.6 1.9 H0.9',
@@ -102,13 +100,13 @@ ${MARKS}[class]{width:12px;height:12px;background:var(--st-c);border-radius:0;
     // Activity: a row's state as its glyph, its word where the sentence does
     // not say it, and a bar in its colour for work under way or stopped.
     out += `
-.tl-what > .st-ic{margin-right:6px}
+.tl-what > .st-ic{margin-inline-end:6px}
 .tl-tag[data-st]{color:var(--st-c)}
 li.tl[data-st]{--st-c:var(--st-planned)}
 ${Object.keys(STATES).map(k => `li.tl[data-st=${k}]{--st-c:var(${STATES[k][0]})}`).join('\n')}
 li.tl:is([data-st=running],[data-st=retrying],[data-st=repeating],[data-st=paused],[data-st=waiting],[data-st=interrupted],[data-st=blocked],[data-st=failed],[data-st=warning]){box-shadow:inset 3px 0 0 var(--st-c)}
 li.tl:is([data-st=running],[data-st=retrying],[data-st=repeating]) .tl-what{color:var(--st-c)}
-.run-head .headline > .st-ic{width:16px;height:16px;margin-right:8px;vertical-align:-1px}
+.run-head .headline > .st-ic{width:16px;height:16px;margin-inline-end:8px;vertical-align:-1px}
 .activity .act-mark{${vars('planned')};border:0;width:12px;height:12px;border-radius:0;background:var(--st-c);
   -webkit-mask:var(--st-m) center/contain no-repeat;mask:var(--st-m) center/contain no-repeat}
 .activity .act.done .act-mark{${vars('completed')};background:var(--st-c)}
@@ -141,7 +139,7 @@ li.tl:is([data-st=running],[data-st=retrying],[data-st=repeating]) .tl-what{colo
     return e;
   }
 
-  // An Activity entry's state (harness/ui/story.py's timeline): work under way again is a retry (an
+  // An Activity entry's state (a run's timeline): work under way again is a retry (an
   // earlier try of the same step in the same round failed or was interrupted) or a repetition (the
   // same step in an earlier round).
   //

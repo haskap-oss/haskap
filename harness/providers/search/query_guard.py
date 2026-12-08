@@ -1,7 +1,6 @@
 # harness/providers/search/query_guard.py
 # Purpose: Refuses a web search query that is too long, carries a credential or looks like pasted code.
-# Used by: harness.haskap_agents.researcher (the Researcher's web search), harness.research.tools
-#   (through its earlier name, harness.research.query_guard).
+# Used by: harness.haskap_agents.researcher, harness.providers.search.key_search.
 
 # Checks a query that Haskap's own web_search tool is about to send for an agent
 # (through a helper turn on another subscription, or the paid Kimi Platform search).
@@ -45,9 +44,3 @@ def problem(query: str) -> str:
     return ""
 
 
-# Returns the form of a refused query that the record keeps: whitespace normalized,
-# redacted, then cut to MAX_CHARS characters.
-def recorded(query: str) -> str:
-    from harness.record.redaction import redact
-
-    return redact(" ".join(str(query or "").split()))[:MAX_CHARS]

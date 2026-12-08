@@ -1,15 +1,15 @@
 # harness/record/conversations.py
 # Purpose: Keeps each conversation's own metadata (title, project, pin, trash, last activity, relations) and the Projects that group conversations.
 # Used by: harness.ui.server, harness.ui.conversation_list, harness.ui.conversation_care,
-#   harness.ui.agents_routes, harness.decide.conversation_trash,
+#   harness.ui.agents_routes, harness.record.conversation_trash,
 #   harness.context.project_context, harness.haskap_agents.workspace_tools (whether a
-#   conversation is in Trash); the old system's imports through its earlier name,
-#   harness.decide.conversations (the same module).
-# A conversation is a conversation with Haskap (its id is the session id, kind "session") or
+#   conversation is in Trash), harness.ui.run_naming, harness.ui.workspace_routes,
+#   harness.ui.project_context_view.
+# A conversation is a conversation with Haskap (its id is "planner-<id>", kind "planner") or
 # a run started with no conversation (its id is the run id, kind "run"). Their own records
-# (the session file, the run's audit log) stay as they are: this store only adds what a
-# person decides about them and how the sidebar groups them. One JSON document,
-# <tickets>/conversations.json, beside the sessions folder:
+# (the conversation's file, the run's audit log) stay as they are: this store only adds what
+# a person decides about them and how the sidebar groups them. One JSON document,
+# <tickets>/conversations.json:
 #   {"v": 1, "settings": {"auto_group": true, ...},
 #    "projects": {pid: {"id", "name", "source" (manual|auto), "repo" (owner/name, lower
 #                 case, or ""), "workspace" (a resolved path, or ""), "collapsed",
@@ -47,7 +47,7 @@ from harness.runtime import private_json
 STORE_NAME = "conversations.json"
 _LOCK_NAME = ".conversations.lock"
 FORMAT_VERSION = 1
-KINDS = ("session", "run", "planner")
+KINDS = ("planner", "run")
 RELATIONS = ("clarification", "revision", "resumed")
 # The longest automatic title, and the longest name a person may give.
 TITLE_MAX = 60
@@ -106,7 +106,7 @@ def _stamp(v: object) -> str:
 
 # Returns: The conversation record for cid with every field present: raw's usable values,
 #   the defaults for the rest.
-def _conversation(cid: str, raw: object, kind: str = "session") -> dict:
+def _conversation(cid: str, raw: object, kind: str = "planner") -> dict:
     raw = raw if isinstance(raw, dict) else {}
     rels = []
     for r in raw.get("relations") or []:
@@ -190,7 +190,7 @@ def _load(tickets_root: Path | str) -> dict:
 
 # Returns: The whole store for a reader: {"settings", "projects" {pid: record},
 #   "conversations" {cid: record}, "problem"}; a damaged file reads as empty with its
-#   problem said, never as an error. Reads one small file, no session or run.
+#   problem said, never as an error. Reads one small file, no conversation or run.
 def read_all(tickets_root: Path | str) -> dict:
     try:
         doc = _load(tickets_root)
@@ -273,7 +273,7 @@ def get(tickets_root: Path | str, cid: str) -> dict:
 #   ""), title and title_source ("" or "user").
 # Returns: The record as written.
 # Errors: ConversationError for an unknown field or a value of the wrong shape.
-def update(tickets_root: Path | str, cid: str, *, kind: str = "session", **fields) -> dict:
+def update(tickets_root: Path | str, cid: str, *, kind: str = "planner", **fields) -> dict:
     _cid(cid)
     for k, v in fields.items():
         if k == "pinned" and not isinstance(v, bool):
@@ -306,7 +306,7 @@ def forget(tickets_root: Path | str, cid: str) -> bool:
 #   puts the automatic one back.
 # Returns: The record as written.
 # Errors: ConversationError for a title longer than NAME_MAX.
-def set_title(tickets_root: Path | str, cid: str, title: str, *, kind: str = "session") -> dict:
+def set_title(tickets_root: Path | str, cid: str, title: str, *, kind: str = "planner") -> dict:
     _cid(cid)
     flat = " ".join(str(title or "").split())
     if len(flat) > NAME_MAX:
@@ -325,7 +325,7 @@ def set_title(tickets_root: Path | str, cid: str, title: str, *, kind: str = "se
 #   of "declined") and later conversations of it are grouped there.
 # Returns: The record as written.
 # Errors: ConversationError for a project that does not exist.
-def set_project(tickets_root: Path | str, cid: str, project_id: str, *, kind: str = "session") -> dict:
+def set_project(tickets_root: Path | str, cid: str, project_id: str, *, kind: str = "planner") -> dict:
     _cid(cid)
 
     def change(doc):
@@ -447,7 +447,7 @@ def set_sharing(tickets_root: Path | str, project_id: str, on: bool) -> dict:
 #   project's setting turned off (harness.context.project_context reads both).
 # Returns: The conversation record.
 # Errors: ConversationError for an unusable id or kind, or a value that is not true or false.
-def set_use_context(tickets_root: Path | str, cid: str, on: bool, *, kind: str = "session") -> dict:
+def set_use_context(tickets_root: Path | str, cid: str, on: bool, *, kind: str = "planner") -> dict:
     _cid(cid)
     if not isinstance(on, bool):
         raise ConversationError("use_context is true or false")
@@ -466,7 +466,7 @@ def set_use_context(tickets_root: Path | str, cid: str, on: bool, *, kind: str =
 # Inputs: title, when given, is cid's automatic title (a person's title is kept).
 # Returns: The record as written.
 # Errors: ConversationError for an unknown relation, kind or id.
-def relate(tickets_root: Path | str, cid: str, *, kind: str = "session", relation: str,
+def relate(tickets_root: Path | str, cid: str, *, kind: str = "planner", relation: str,
            of_kind: str, of_id: str, origin: str = "", title: str = "") -> dict:
     _cid(cid)
     _cid(of_id)
@@ -499,12 +499,12 @@ def settings(tickets_root: Path | str) -> dict:
 
 # Saves conversation settings and keeps the others.
 # Inputs: auto_group (bool); the deletion and cleanup settings of
-#   harness.decide.conversation_trash (ask_before_delete, auto_cleanup, auto_cleanup_days),
+#   harness.record.conversation_trash (ask_before_delete, auto_cleanup, auto_cleanup_days),
 #   checked by its validate_changes.
 # Returns: The settings as written.
 # Errors: ConversationError for an unknown setting or a value of the wrong shape.
 def save_settings(tickets_root: Path | str, **changes) -> dict:
-    from harness.decide import conversation_trash
+    from harness.record import conversation_trash
 
     for k, v in changes.items():
         if k == "auto_group":
@@ -714,7 +714,7 @@ def group(tickets_root: Path | str, found: list[dict]) -> list[str]:
             order += ready
             rest = [f for f in rest if f not in ready]
         for f in order:
-            rec = _entry(doc, f["id"], f.get("kind") or "session")
+            rec = _entry(doc, f["id"], f.get("kind") or "planner")
             if rec["project_source"]:
                 continue
             if f.get("origin"):

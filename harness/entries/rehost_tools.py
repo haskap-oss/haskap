@@ -9,8 +9,7 @@
 # Used by: harness.entries.rehost (Conversation).
 #
 # The framing is MCP's stdio framing, one JSON-RPC message per line, on a Unix socket the
-# plan runtime reaches through Haskap's MCP bridge (harness.subscription.mcp_bridge), as
-# Haskap's own tool server (harness.subscription.tool_server).
+# plan runtime reaches through Haskap's MCP bridge (harness.subscription.mcp_bridge).
 
 from __future__ import annotations
 
@@ -50,9 +49,8 @@ class Tools:
         self.tools = {t.name: t for t in tools}
         self.events = events
         # Bound in a private 0700 folder and made 0600 there, then moved to ``parent`` under
-        # the name the plan broker accepts for a session's tool server
-        # (harness.subscription.broker.TOOLS_SOCKET: /tmp/haskap-tools-*.sock), so a
-        # sandboxed run's plan sessions can reach it too.
+        # the name the Mac's native plan runtimes accept for a session's tool server
+        # (haskap-tools-*.sock: harness.subscription.native_claude, native_codex).
         self._dir = Path(tempfile.mkdtemp(prefix="hxr-", dir=parent))
         os.chmod(self._dir, 0o700)
         staged = self._dir / "tools.sock"

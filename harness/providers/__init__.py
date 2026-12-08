@@ -1,16 +1,9 @@
 # harness/providers/__init__.py
 # Purpose: Declares one adapter per way of reaching a model (endpoint, protocol, credential, billing, card) and lookups over them.
-# Used by: harness.agents (chain, image_gate, roles, sdk_stages, spec),
-#   harness.catalog.capabilities, harness.cli, harness.context.observe, harness.decide
-#   (image_inspection, postrun), harness.delegation (package, agents), harness.github.drafts,
-#   harness.providers (accounts, availability, check_command, connections, last_used, limits, quota,
-#   quota_kimi, usage_command), harness.record.prices, harness.research (evidence_gate, fetch,
-#   routes, run, search, search_policy, search_switch), harness.review.families, harness.runtime
-#   (agent_profiles, credentials, dispatch_gate, profile_defaults, provider_keys, proxy, recommend,
-#   switchgate), harness.subscription (broker, claude_code, claude_runtime, claude_signin,
-#   continuation, kimi_server, kimi_signin, openai_signin, plan_role, policy), harness.ui
-#   (connections, plain, search_settings_view, search_view, server, story), harness.workflow
-#   (agents, connection_problems, resolve, v4).
+# Used by: adapters._shared.host_agents, adapters._shared.model_env,
+#   adapters.codex_adapter.runner, adapters.goose_adapter.runner,
+#   adapters.gpt_researcher_adapter.runner, adapters.hermes_agent_adapter.runner and 52 other
+#   modules.
 # An adapter says what the harness needs to know about one route to a provider: its
 # endpoint and wire protocol, its credential and how it is presented, how it is
 # billed (per token or against a subscription, from the capability registry) and
@@ -21,7 +14,7 @@
 # the other only through an entry of its agent's chain. The ChatGPT plan and the
 # Claude subscription share their model ids with an API adapter (``models_of``): an
 # ``openai/...`` or ``anthropic/...`` model is billed by the connection its chain
-# entry names (``policy.RunBilling.backend_for``). Adding a provider: an adapter here,
+# entry names. Adding a provider: an adapter here,
 # its models in ``harness/catalog/models.yaml`` and, for per-token routes, its prices
 # in ``config/prices.yaml``.
 
@@ -398,7 +391,7 @@ _ADAPTERS: tuple[Adapter, ...] = (
                      "(harness.providers.kimi_usage)"),
         notes=(("Runs through the pinned Kimi Code CLI after you sign in to your Kimi Code "
                 "membership in it. A membership key is kept but not used: Haskap's own "
-                "client may not send it (docs/providers-policy.md)."),),
+                "client may not send it (docs/models/providers-policy.md)."),),
         regions=KIMI_CODE_REGIONS),
     Adapter(
         id="glm", name="GLM API", card="glm", card_label="API",
@@ -554,11 +547,6 @@ def with_keys() -> list[Adapter]:
     return [a for a in _ADAPTERS if a.env]
 
 
-# The adapter whose credential is named ``env``, or None.
-def by_env(env: str) -> Adapter | None:
-    return next((a for a in _ADAPTERS if a.env and a.env == env), None)
-
-
 # ``(adapter id, model id)`` of a model reference; ``("", ref)`` when it has no ``/``.
 def split(ref: str) -> tuple[str, str]:
     head, sep, rest = (ref or "").partition("/")
@@ -572,17 +560,6 @@ def adapter_of(ref: str) -> Adapter | None:
     head, _ = split(ref)
     a = adapter(head)
     return a
-
-
-# The model name the model client (litellm, through the SDK) is given: the adapter's
-# client prefix and the model id. Unchanged for an undeclared adapter or one with no
-# wire protocol.
-def client_model(ref: str) -> str:
-    a = adapter_of(ref)
-    if a is None or not a.protocols:
-        return ref
-    _, model = split(ref)
-    return f"{a.client_prefix}/{model}"
 
 
 # The model family of a reference's adapter, or "" when undeclared.

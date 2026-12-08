@@ -1,7 +1,6 @@
 # harness/subscription/openai_signin.py
 # Purpose: Sign in with ChatGPT (PKCE, loopback callback, verified ID token), token renewal, model listing and sign-out.
-# Used by: harness.ui.server, harness.subscription.broker, harness.providers (accounts, connections, quota_codex),
-#   scripts.plan_check, scripts.plan_probe.
+# Used by: harness.ui.server, harness.subscription.broker, harness.providers (accounts, connections, quota_codex).
 # The documented flow for a locally hosted app
 # (developers.openai.com/siwc/token-sharing-open-source/sign-in): a listener on
 # ``127.0.0.1`` (a free port, path ``/auth/callback``) starts before the browser opens

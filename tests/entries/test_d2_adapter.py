@@ -24,10 +24,10 @@ import pytest
 
 from adapters._shared import outputs as collect_outputs
 from harness.entries import broker, install, registry, support
+from harness.entries import kinds as artifacts
 from harness.entries import run as entry_run
 from harness.entries.contract import RunContext
 from harness.entries.manifest import CONNECTIONS
-from harness.workflow import artifacts
 from tests.entries.test_run_entry import _bwrap_works
 
 GOOD = ("vars: {d2-config: {layout-engine: elk}}\n"
@@ -149,7 +149,7 @@ def test_its_manifest_calls_no_model_and_draws_typed_pictures():
     # The picture kind holds exactly the formats it writes, and a workflow step may declare
     # it (Haskap's own "diagram" kind is only Haskap's).
     assert {"svg", "png"} <= set(artifacts.get("image").formats)
-    assert artifacts.step_output_problem("image") == ""
+    assert artifacts.agent_output_problem("image") == ""
     assert "png" in artifacts.get("image").formats
 
 

@@ -76,6 +76,10 @@ def test_the_list_shows_every_state(auth, voice_world, tmp_path):  # noqa: F811
             "Everything runs on this computer. Nothing you say is sent anywhere to be written down.")
         assert page.js("return document.getElementById('voice-ready').textContent") == (
             "The microphone is ready (Whisper base).")
+        # Smart Turn works on calls without a row of its own in Settings.
+        assert page.js("return !document.querySelector('[data-part=voice-turn-row]')")
+        # The voices of more languages are folded away, closed.
+        assert page.js("return document.querySelector('[data-part=voice-more-languages]').open") is False
         # Haskap's voice: Kokoro's state and its voice select, as before.
         page.js("await until(() => /Kokoro, on this computer · /.test((document.getElementById("
                 "'haskap-voice-state') || {}).textContent || ''), 10000); return 1")

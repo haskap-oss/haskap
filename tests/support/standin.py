@@ -163,11 +163,10 @@ SCRIPTED = textwrap.dedent('''
 
 # Writes a pipeline config with every root under `tmp` and the test command on this Python.
 # Inputs: modes also copies the committed config/modes.
-# Returns: the path of the written pipeline.yaml (agents.yaml is copied beside it).
+# Returns: the path of the written pipeline.yaml.
 def write_config(tmp: Path, *, modes: bool = False) -> Path:
     cfg = tmp / "cfg"
     cfg.mkdir()
-    (cfg / "agents.yaml").write_text((ROOT / "config/agents.yaml").read_text())
     lines = []
     for line in (ROOT / "config/pipeline.yaml").read_text().splitlines():
         key = line.split(":", 1)[0]
@@ -429,7 +428,7 @@ async def _with_spec(**kw):
     return await _by_role(**kw)
 
 
-# A revision after Request changes (harness.record.revision), scripted by the person's
+# A revision after Request changes, scripted by the person's
 # feedback: Haskap's revision plan, and the revision's builder, which first reads
 # src/paginate.py and says whether the reviewed candidate's change was in its worktree.
 async def _revision(kw, props):
@@ -1365,31 +1364,6 @@ async def _bp_leads(**kw):
 llm_mod.litellm_acompletion = _bp_leads
 """
 
-# Installed after every scenario: what this child holds as each credential, as fingerprints
-# only, for the isolation test (tests/journeys/test_demo_isolation.py).
-KEY_REPORT = """
-_before_report = llm_mod.litellm_acompletion
-
-
-async def _report_keys(**kw):
-    # "{run}": the command's own run directory, the one place of the runs
-    # folder it may write (harness.runtime.sandbox.binds_for).
-    _report = _os.environ.get("HASKAP_JOURNEY_KEY_REPORT", "").replace(
-        "{run}", _os.environ.get("HASKAP_SANDBOX_RUN_ID", ""))
-    if _report:
-        import json as _rj
-
-        from harness.runtime.credentials import secret_for as _sf
-        from harness.runtime.provider_keys import fingerprint as _fp
-        with open(_report, "w") as _fh:
-            _fh.write(_rj.dumps({_k: _fp(_sf(_k) or "") for _k in (
-                "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "GITHUB_TOKEN")}))
-    return await _before_report(**kw)
-
-llm_mod.litellm_acompletion = _report_keys
-"""
-
-
 PROXIED = """
 # ---------------------------------------------------------------- the proxy
 # The scripted decisions above still answer every call, and an error they
@@ -1529,49 +1503,20 @@ def switches_dir(kind: str, name: str) -> Path:
     return made
 
 
-# The CAD journeys' stand-ins (tests/support/cad_standin.py): Haskap of a CAD request,
-# the CAD Builder (real source, the real CAD tools) and the CAD Reviewer (the real 3D tool), each
-# answering only its own requests; anything else goes on to the scripts beneath.
-CAD = """
-# ---------------------------------------------------------------- cad
-from tests.support import cad_standin as _cad
-
-_base_cad = llm_mod.litellm_acompletion
-
-
-def _cad_finish(**fields):
-    return scripted_model.tool_call("finish", {"message": "done", **fields})
-
-
-async def _cad_scenario(**kw):
-    props = finish_props(kw)
-    for got in (_cad.revision_plan(kw, props, _cad_finish), _cad.planner(kw, props, _cad_finish),
-                _cad.steps_planner(kw, props, _cad_finish),
-                _cad.builder(kw, props, scripted_model.tool_call, _cad_finish),
-                _cad.reviewer(kw, props, scripted_model.tool_call, _cad_finish)):
-        if got is not None:
-            return got
-    return await _base_cad(**kw)
-
-llm_mod.litellm_acompletion = _cad_scenario
-"""
-
-
 # Writes the harness CLI with the model and GitHub stood in to <where>/scripted_harness.py.
 # Inputs: where must be inside the checkout (git-ignored): agents run in the sandbox, whose /tmp is
 #   private and whose $HOME is hidden except for what it binds, the checkout among them. scenario
-#   adds a scripted scenario ("walkthrough", "newfeature", "webapp" or "cad").
+#   adds a scripted scenario ("walkthrough", "newfeature" or "webapp").
 # Returns: the script path.
 def write_script(where: Path, scenario: str = "") -> Path:
     head, tail = SCRIPTED.format(root=str(ROOT)).split("from harness import cli\n")
     where.mkdir(parents=True, exist_ok=True)
     path = where / "scripted_harness.py"
-    # The walkthrough carries the new-feature task and the CAD stand-ins too: each answers only
-    # its own.
+    # The walkthrough carries the new-feature task too: each answers only its own.
     extra = EXTRA + ({"walkthrough": WALKTHROUGH + WALK_REVISION + NEWFEATURE + WEBAPP + LEADS
-                      + BLUEPRINT_LEADS + CAD,
-                      "newfeature": NEWFEATURE, "webapp": WEBAPP, "cad": CAD}.get(scenario, ""))
-    path.write_text(head + extra + KEY_REPORT + PROXIED + "from harness import cli\n" + tail)
+                      + BLUEPRINT_LEADS,
+                      "newfeature": NEWFEATURE, "webapp": WEBAPP}.get(scenario, ""))
+    path.write_text(head + extra + PROXIED + "from harness import cli\n" + tail)
     return path
 
 
@@ -1620,8 +1565,9 @@ def demo_model_lists(stand_in) -> None:
 # needs), every role on an API route the demo stands in for.
 # Side effects: writes the saved profiles through harness.runtime.agent_profiles.save.
 def save_profiles() -> None:
+    from harness import providers
+    from harness.providers import accounts
     from harness.runtime import agent_profiles as ap
-    from harness.workflow import agents
 
     # A primary choice on the Anthropic route for `model`.
     def claude(model):
@@ -1632,16 +1578,12 @@ def save_profiles() -> None:
         return {"route": "openai", "model": f"openai/{model}"}
 
     plan = {
-        "spec": claude("claude-opus-5"), "planner": claude("claude-opus-5"),
-        "research": gpt("gpt-5.6-terra"), "lead-researcher": gpt("gpt-5.6-terra"),
-        "research-helper": gpt("gpt-5.6-terra"),
-        "builder": claude("claude-sonnet-5"), "lead-builder": claude("claude-sonnet-5"),
-        "builder-helper": claude("claude-sonnet-5"),
+        "spec": claude("claude-opus-5"),
+        "research": gpt("gpt-5.6-terra"),
+        "builder": claude("claude-sonnet-5"),
         "reviewer-security": gpt("gpt-5.6-terra"), "reviewer-architecture": gpt("gpt-5.6-terra"),
-        "lead-reviewer": gpt("gpt-5.6-terra"), "reviewer-helper": gpt("gpt-5.6-terra"),
         "evaluator": gpt("gpt-5.6-terra"),
-        "coordinator": claude("claude-opus-5"), "dependency-check": claude("claude-sonnet-4-6"),
-        "escalation": claude("claude-sonnet-5"), "test-engineer": claude("claude-sonnet-5"),
+        "coordinator": claude("claude-opus-5"), "test-engineer": claude("claude-sonnet-5"),
         "browser-acceptance": claude("claude-sonnet-5"),
         "visual-inspector": claude("claude-sonnet-5"),
         # The Documentation role, on the builders' side (Anthropic).
@@ -1650,7 +1592,8 @@ def save_profiles() -> None:
     # Judged against every route connected: the profile is the person's earlier
     # choice, whether or not a key is there today (journeys that withhold a key
     # then see the choice kept and said unavailable, as a person would).
-    rts = agents.static_routes()
+    rts = {a.id: accounts.Route(adapter=a, connected=True, permitted=True, state="ready")
+           for a in providers.registry().values()}
     for profile, primary in plan.items():
         ap.save(profile, primary, [], rts=rts)
 
@@ -1738,19 +1681,6 @@ def start_ui(data: Path, switches: Path, *, port: int = 0, demo: str = "",
     state.github_api, state.github_git = "https://api.test", git_base
     state.demo = demo
 
-    # Rewrites a harness CLI argv to run the scripted script instead, for spec-turn, run, resume and
-    # publish only.
-    def scripted(argv):
-        # Only the commands that call a model or GitHub. The rest (the test runner probe, for
-        # example) run as they would for a person.
-        argv = list(argv)
-        if argv[1:3] == ["-m", "harness.cli"] and {"spec-turn", "run", "resume", "publish"} & set(argv):
-            argv[1:3] = [str(script)]
-        return argv
-
-    real_argv, real_spawn = state.cli_argv, state.spawn
-    state.cli_argv = lambda *a, **kw: scripted(real_argv(*a, **kw))
-    state.spawn = lambda argv, **kw: real_spawn(scripted(argv), **kw)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{httpd.server_address[1]}"
     return {"httpd": httpd, "state": state, **signin_world(base, mailbox=mailbox),

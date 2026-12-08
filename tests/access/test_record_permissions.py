@@ -11,8 +11,7 @@
 # * availability: the live writer, in-run reads, a reader after the writer closed
 #   (the UI, publish), a restarted or resumed writer, and a frozen candidate all
 #   still work; access is restored and the restoration recorded;
-# * metadata integrity: not prevented by the kernel; the run's own mounts keep
-#   other runs out of reach entirely, and no decision reads a timestamp
+# * metadata integrity: not prevented by the kernel; no decision reads a timestamp
 #   (tests/storage/test_retention.py).
 # Restoring access never follows a link out of its registered root, including
 # when an entry is swapped for a link mid-operation.
@@ -29,11 +28,8 @@ import pytest
 from harness.record import events, reclaim
 from harness.record.audit import AuditLog
 from harness.record.jsonl import read_jsonl
-from harness.runtime import confine, sandbox
-from tests.execution import test_run_frame
+from harness.runtime import confine
 from tests.support import probes
-
-frame = test_run_frame.frame  # the stubbed run frame
 
 pytestmark = pytest.mark.skipif(confine.abi() < 6, reason="no Landlock ABI 6")
 
@@ -50,7 +46,7 @@ def _confined(sh: str, writable: Path) -> subprocess.CompletedProcess:
 def _start(root: Path) -> AuditLog:
     log = AuditLog(root / "runs", "run-x")
     log.record(events.RunStart(objective="o", ticket_path="", config="c", mode="m",
-                               resumed_from="", tool_confinement=8))
+                               resumed_from=""))
     return log
 
 
@@ -170,79 +166,6 @@ def test_a_frozen_candidate_whose_modes_were_taken_is_still_read(tmp_path):
     assert stat.S_IMODE(os.lstat(frozen).st_mode) == 0
     out = git_ops.export_tree(frozen, sha, tmp_path / "wt.check")
     assert (out / "a.py").read_text() == "x = 1\n"
-
-
-# Proves in a real sandbox for one run that its own folder takes a mode change,
-# while another run's records and the archive are absent (the shared roots are
-# hidden), so no change reaches them.
-def test_a_run_s_agents_cannot_reach_another_run_s_records(tmp_path):
-    from harness.config import load_config
-
-    can, why = sandbox.available()
-    if not can:
-        pytest.skip(f"no sandbox here: {why}")
-    root = Path(__file__).resolve().parents[2]
-    cfg = load_config(root / "config/pipeline.yaml").model_copy(update={
-        "runs_root": tmp_path / "runs", "archive_root": tmp_path / "archive"})
-    other = tmp_path / "runs" / "run-other"
-    other.mkdir(parents=True)
-    (other / "audit.jsonl").write_text("{}\n")
-    old = tmp_path / "archive" / "run-old"
-    old.mkdir(parents=True)
-    b = sandbox.binds_for(cfg, harness_root=sandbox.HARNESS_ROOT, run_id="run-me")
-    own = tmp_path / "runs" / "run-me"
-    probe = (f"chmod 700 {own} && echo own-ok; "
-             f"chmod 000 {other}/audit.jsonl 2>&1 || echo other-refused; "
-             f"chmod 000 {old} 2>&1 || echo archive-refused")
-    code = sandbox.run_supervised(
-        ["sh", "-c", f"({probe}) > {own}/out.txt 2>&1"], b, cwd=own)
-    out = (own / "out.txt").read_text()
-    assert code == 0, out
-    assert "own-ok" in out and "other-refused" in out and "archive-refused" in out, out
-    assert "No such file or directory" in out, out
-    assert stat.S_IMODE(os.lstat(other / "audit.jsonl").st_mode) != 0
-    assert stat.S_IMODE(os.lstat(old).st_mode) != 0
-
-
-# Checks the run's binds: its own run, claims and archive folders are writable, the
-# shared runs and archive roots are not, and those roots are hidden, not read-only.
-def test_the_mount_layout_for_a_run(tmp_path):
-    from harness.config import load_config
-
-    root = Path(__file__).resolve().parents[2]
-    cfg = load_config(root / "config/pipeline.yaml").model_copy(update={
-        "runs_root": tmp_path / "runs", "archive_root": tmp_path / "archive"})
-    b = sandbox.binds_for(cfg, harness_root=sandbox.HARNESS_ROOT, run_id="run-me")
-    rw = {str(p) for p in b.writable}
-    assert str(tmp_path / "runs") not in rw and str(tmp_path / "archive") not in rw
-    for p in ("runs/run-me", "runs/claims", "archive/run-me"):
-        assert str(tmp_path / p) in rw
-    # The shared roots are hidden (an empty directory), not mounted read-only.
-    assert str(tmp_path / "runs") not in {str(p) for p in b.read_only}
-    assert {tmp_path / "runs", tmp_path / "archive"} <= set(b.hidden)
-
-
-# Checks that a working copy whose .git modes a builder removed is still reused by
-# the next run.
-def test_a_working_copy_whose_modes_were_taken_is_reused(tmp_path):
-    from harness.runtime import repo_copy
-
-    origin = tmp_path / "origin"
-    origin.mkdir()
-    for args in (["init", "-q", "-b", "main"], ["config", "user.email", "t@t"],
-                 ["config", "user.name", "t"]):
-        subprocess.run(["git", "-C", str(origin), *args], check=True)
-    (origin / "a.py").write_text("x = 1\n")
-    subprocess.run(["git", "-C", str(origin), "add", "-A"], check=True)
-    subprocess.run(["git", "-C", str(origin), "commit", "-qm", "c"], check=True)
-    first = repo_copy.prepare(origin=origin, copy_root=tmp_path / "copies", run_id="run-1")
-    repo_copy.release(first.path)
-    ws = tmp_path / "ws"
-    ws.mkdir()
-    assert _confined(f"find {first.path}/.git -depth -exec chmod 000 {{}} +", ws).returncode == 0
-    again = repo_copy.prepare(origin=origin, copy_root=tmp_path / "copies", run_id="run-2")
-    assert again.reused and (again.path / "a.py").read_text() == "x = 1\n"
-    repo_copy.release(again.path)
 
 
 # --- Restoring never leaves its anchor ---

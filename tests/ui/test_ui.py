@@ -1,13 +1,13 @@
 # tests/ui/test_ui.py
-# Purpose: Checks the UI's guarantees and its run reader: it writes no artifact itself,
-#   it answers only this machine and same-site writes, reopening a planning conversation
-#   re-runs nothing, and run records are read honestly or refused.
+# Purpose: Checks the UI's guarantees: it writes no artifact itself, it answers only this
+#   machine and same-site writes, its readers make no model call, and the page loads nothing
+#   from the network.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # The structural tests read harness/ui/*.py and harness/ui/index.html as source; the
 # reader tests use run directories written by the real writers
 # (tests/support/audit_fixture.py); the server tests run the real UI server on a free
-# loopback port with spec turns taken in this process.
+# loopback port.
 
 from __future__ import annotations
 
@@ -22,7 +22,6 @@ from pathlib import Path
 import pytest
 
 from harness.config import load_config
-from harness.decide import spec_session
 from harness.ui import server
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -115,13 +114,9 @@ def _server_write_calls() -> set[str]:
 
 # Every write server.py causes goes through a named, responsible module, and each one in the
 # table is still called: a new call whose name says it writes fails until it is listed here.
-# The GitHub token is saved only after GitHub accepted it, publishing is spawned as a child,
-# and spec.advance validates a ticket before writing it.
+# The GitHub token is saved only after GitHub accepted it, and nothing here publishes.
 def test_every_write_server_py_causes_goes_through_a_named_module():
     sanctioned = {
-        "spec_session.save": "persists the conversation after every turn",
-        "ticket_doc.write": "writes a task Haskap wrote in a run, after the task check "
-                            "passes again",
         # Connecting GitHub and choosing a repository, each only on request.
         "auth.save_token": "stores the token, 0600, after GitHub accepted it",
         "auth.forget_token": "removes it when the person disconnects",
@@ -143,15 +138,15 @@ def test_every_write_server_py_causes_goes_through_a_named_module():
         "remote_access.enable": "turns remote access on for one address",
         "remote_access.disable": "turns it off",
         "remote_access.save_caddyfile": "saves the gateway's Caddyfile unless it was customised",
+        "remote_access.apply_device_change": "rewrites the gateway's device-certificate files and "
+                                             "restarts the gateway after a device certificate "
+                                             "was made or revoked (harness.access.device_certs)",
         # Agent profiles and settings a person saves.
         "agent_profiles.save": "saves a profile's chain",
         "profile_defaults.apply": "writes the recommended profiles a person applied",
         "profile_defaults.restore": "puts a backup's profiles back",
         "profile_defaults.fill_new_connections": "fills empty profiles once a new subscription "
                                                  "connection is usable",
-        "agent_profiles.set_spread_reviewers": "saves the Spread reviewers across connections switch",
-        "request_settings.save": "saves the model requests per run",
-        "token_settings.save": "saves the task token usage limit",
         "key_spend_cap.save": "saves the spending cap for pay-per-use keys",
         "search_settings_view.save": "saves the web search settings",
         "paid_search_view.save": "saves Paid web search (on or off, and which key)",
@@ -163,29 +158,19 @@ def test_every_write_server_py_causes_goes_through_a_named_module():
         "library_view.delete": "permanently deletes selected Library bytes and records their tombstones",
         "library_view.save_limit": "saves the Library storage limit",
         "download_scope.set_enabled": "saves the Models & usage Safety checks switch",
-        # A run the UI started (an earlier window's) and its records.
-        "run_control.append_event": "appends one of the UI's own events to the run's audit log",
-        "run_control.register_spawn": "writes a 0600 receipt binding a run the UI started to its "
-                                      "token (macOS keeps no environment to read it from)",
-        "drafts.remove_leftovers": "removes what interrupted drafting calls and Haskap "
-                                   "turns left in the runs folder, once their process is gone",
         # (A conversation's paid backups, its larger budget, an edited message, a project chosen at its start and a
         # refused key recorded during its turn went with the earlier planner's turns,
         # M13 S5.)
     }
     # Names that match the verb and write nothing.
     not_writes = {
-        "spec_session.append": "adds a turn in memory; spec_session.save writes it",
-        "spec_session.end_operation": "ends the turn in memory; spec_session.save writes it",
         "download_scope.enabled": "reads whether the Safety checker is enabled",
-        "interruptions.request_for": "reads the exact pending request before recording its decision",
         "agent_profiles.saved": "reads the saved chains",
         "auth.disconnected": "reads the disconnect marker",
         "_gh_auth.disconnected": "reads the disconnect marker",
         "gh_auth.disconnected": "reads the disconnect marker",
         "chain.approved_allowance": "reads the approved allowance",
         "chain.append": "a local list named chain",
-        "lineage.register": "process memory only",
         "library_inputs.register": "process memory only (where the Library is read from)",
         "reclaim.register_config": "process memory only",
         "run_control.end_tree": "signals a run's processes",
@@ -206,16 +191,10 @@ def test_every_write_server_py_causes_goes_through_a_named_module():
     assert "from harness.github.publish import publish" not in text
     assert "stages.execute" not in text and "def start_publish(" not in text
 
-    # And the ticket write is still behind both checks.
-    spec_src = (ROOT / "harness" / "agents" / "spec.py").read_text()
-    writer = spec_src[spec_src.index("async def advance("):]
-    assert "validate(ticket, config" in writer
-    assert writer.index("validate(ticket, config") < writer.index("ticket_doc.write")
-
 
 # The views read from records import no model SDK or network client, so what they show is
 # what was recorded: a run's folders (harness.record.run_dirs, from the old run page's reader,
-# deleted with it, M13 S4), a conversation's report and a host run's results.
+# deleted with it, M13 S4), a connection's name and a host run's results.
 @pytest.mark.parametrize("rel", ["harness/record/run_dirs.py", "harness/ui/troubleshooting.py",
                                  "harness/ui/result_view.py", "harness/ui/conversation_list.py"])
 def test_the_reader_makes_no_model_calls(rel):
@@ -255,8 +234,7 @@ def test_the_ui_never_calls_into_a_running_pipeline():
 # afterwards.
 @pytest.fixture
 def httpd(tmp_path):
-    # The server's runs go under the test's directory: a spec turn is a run,
-    # with an audit log, a trace and a proxy log.
+    # The server's runs go under the test's directory.
     config = load_config(ROOT / "config/pipeline.yaml").model_copy(
         update={"runs_root": tmp_path / "runs"})
     srv = server.serve(config=config, config_path=ROOT / "config/pipeline.yaml",
@@ -307,7 +285,7 @@ def test_the_server_binds_loopback_only(httpd):
 # A request with a non-loopback Host header (DNS rebinding) gets 403.
 def test_a_non_loopback_host_header_is_refused(live):
     with pytest.raises(urllib.error.HTTPError) as exc:
-        _get(live + "/api/sessions", host="evil.example.com")
+        _get(live + "/api/conversations", host="evil.example.com")
     assert exc.value.code == 403
 
 
@@ -357,10 +335,10 @@ def test_the_pages_own_write_still_goes_through(live):
         "refused for its missing path, which means it got past the site check")
 
 
-# The index page and /api/runs are served.
-def test_the_index_and_run_list_are_served(live):
+# The index page and the conversation list are served.
+def test_the_index_and_conversation_list_are_served(live):
     assert "Haskap" in _get(live + "/")
-    assert "sessions" in _get(live + "/api/sessions")
+    assert "conversations" in _get(live + "/api/conversations")
 
 
 # The old run page's routes are gone: a run's address there is a 404, not a crash.
@@ -369,252 +347,6 @@ def test_an_unknown_run_is_a_404_not_a_crash(live):
         with pytest.raises(urllib.error.HTTPError) as exc:
             _get(live + "/api/run/" + tail)
         assert exc.value.code == 404
-
-
-# --------------------------------------------------------------------------
-# Sessions: reconnecting is a read
-# --------------------------------------------------------------------------
-
-# A saved planning session loads with its turns and is awaiting a human and open.
-def test_a_session_round_trips_through_disk(tmp_path):
-    s = spec_session.Session(session_id="spec-abc", objective="fix median")
-    spec_session.append(s, "human", "median is wrong")
-    spec_session.append(s, "spec", "which file?")
-    spec_session.save(s, tmp_path)
-    back = spec_session.load(tmp_path, "spec-abc")
-    assert [t.who for t in back.turns] == ["human", "spec"]
-    assert back.awaiting_human is True
-    assert back.open is True
-
-
-# A session file is written in the tickets folder's sessions directory, not a scratch
-# directory.
-def test_a_session_is_written_beside_the_tickets_not_in_a_scratch_dir(tmp_path):
-    s = spec_session.Session(session_id="spec-abc", objective="x")
-    path = spec_session.save(s, tmp_path)
-    assert path.parent == tmp_path / "sessions"
-    assert ".scratch" not in str(path)
-
-
-# A half-written last line of a session file is skipped and the completed turns load.
-def test_a_torn_session_file_still_loads_its_completed_turns(tmp_path):
-    s = spec_session.Session(session_id="spec-abc", objective="x")
-    spec_session.append(s, "human", "one")
-    p = spec_session.save(s, tmp_path)
-    with p.open("a") as fh:
-        fh.write('{"who": "spe')
-    assert len(spec_session.load(tmp_path, "spec-abc").turns) == 1
-
-
-# A session file with a newer format version raises SessionError.
-def test_a_future_session_format_is_refused(tmp_path):
-    s = spec_session.Session(session_id="spec-abc", objective="x")
-    p = spec_session.save(s, tmp_path)
-    lines = p.read_text().splitlines()
-    head = json.loads(lines[0]); head["v"] = spec_session.FORMAT_VERSION + 1
-    p.write_text(json.dumps(head) + "\n")
-    with pytest.raises(spec_session.SessionError):
-        spec_session.load(tmp_path, "spec-abc")
-
-
-# A save interrupted after a partial write leaves the previous session file unchanged
-# and loadable.
-def test_a_save_that_dies_mid_write_leaves_the_previous_session_intact(
-        monkeypatch, tmp_path):
-    s = spec_session.Session(session_id="spec-abc", objective="x")
-    spec_session.append(s, "human", "one")
-    spec_session.append(s, "spec", "a question?")
-    path = spec_session.save(s, tmp_path)
-    good = path.read_text()
-
-    real = Path.write_text
-
-    # Stand-in Path.write_text that writes a partial file and then raises OSError.
-    def die(self, *a, **k):
-        real(self, "{trunc")          # a partial write, then the process dies
-        raise OSError("disk full")
-
-    monkeypatch.setattr(Path, "write_text", die)
-    spec_session.append(s, "human", "two")
-    with pytest.raises(OSError):
-        spec_session.save(s, tmp_path)
-    monkeypatch.undo()
-
-    assert path.read_text() == good, "the interrupted save destroyed the session"
-    assert len(spec_session.load(tmp_path, "spec-abc").turns) == 2
-    # The partial temporary file the dead save left is never listed as a session.
-    assert [(r["session_id"], r["status"]) for r in spec_session.listing(tmp_path)] == [
-        ("spec-abc", s.status)]
-
-
-# spec.advance on a session awaiting a human answer raises SpecError without a model
-# call, so reconnecting re-sends no turn.
-def test_advancing_a_session_that_awaits_a_human_is_refused(monkeypatch, tmp_path):
-    import asyncio
-
-    from harness.agents import sdk_stages, spec
-
-    # Stand-in model call that fails the test if it is made.
-    async def forbidden(**_kw):
-        raise AssertionError("a model call was made without a new human answer")
-
-    monkeypatch.setattr(sdk_stages, "run_traced_role", forbidden)
-    s = spec_session.Session(session_id="spec-abc", objective="x")
-    spec_session.append(s, "human", "one")
-    spec_session.append(s, "spec", "a question?")
-    with pytest.raises(spec.SpecError):
-        asyncio.run(spec.advance(
-            session=s, config=load_config(ROOT / "config/pipeline.yaml"),
-            config_path=ROOT / "config/pipeline.yaml", tickets_root=tmp_path))
-
-
-# spec.advance on a ready, refused or exhausted session attempts no model call, keeps
-# its status and writes nothing.
-@pytest.mark.parametrize("status", ["ready", "refused", "exhausted"])
-def test_advancing_a_finished_session_makes_no_model_call(monkeypatch, tmp_path,
-                                                          status):
-    import asyncio
-
-    from harness.agents import sdk_stages, spec
-
-    # Stand-in model call that fails the test if it is made.
-    async def forbidden(**_kw):
-        raise AssertionError("a model call was made on a finished session")
-
-    monkeypatch.setattr(sdk_stages, "run_traced_role", forbidden)
-    s = spec_session.Session(session_id="spec-abc", objective="x", status=status)
-    out = asyncio.run(spec.advance(
-        session=s, config=load_config(ROOT / "config/pipeline.yaml"),
-        config_path=ROOT / "config/pipeline.yaml", tickets_root=tmp_path))
-    assert out.status == status
-    assert not (tmp_path / "sessions").exists(), "a read wrote to disk"
-
-
-# GET /api/session three times returns the session awaiting a human and leaves its file
-# unchanged.
-def test_reading_a_session_over_http_never_advances_it(live, tmp_path):
-    s = spec_session.Session(session_id="spec-abc", objective="x")
-    spec_session.append(s, "human", "one")
-    spec_session.append(s, "spec", "a question?")
-    spec_session.save(s, tmp_path / "tickets")
-
-    before = (tmp_path / "tickets" / "sessions" / "spec-abc.jsonl").read_text()
-    for _ in range(3):
-        got = _get(live + "/api/session/spec-abc")
-        assert got["awaiting_human"] is True
-        assert len(got["turns"]) == 2
-    after = (tmp_path / "tickets" / "sessions" / "spec-abc.jsonl").read_text()
-    assert before == after, "a read changed the session on disk"
-
-
-# --------------------------------------------------------------------------
-# Live, finished, stalled
-# --------------------------------------------------------------------------
-
-
-# --------------------------------------------------------------------------
-# Metering and the agent-turn loop
-# --------------------------------------------------------------------------
-
-# A planning run's ledger starts at zero with ceilings reduced by what the session
-# already spent.
-def test_a_spec_run_is_bounded_by_what_its_session_has_left(tmp_path):
-    from harness.agents import spec
-
-    config = load_config(ROOT / "config/pipeline.yaml")
-    s = spec_session.Session(session_id="spec-abc", objective="x", spend_usd=0.75)
-    ledger = spec.spec_ledger(config, s)
-    assert ledger.usd == 0.0, "this run has spent nothing yet"
-    assert ledger.stage_usd_ceilings["spec"] == pytest.approx(
-        config.budget.stage_usd["spec"] - 0.75)
-    assert ledger.run_usd_ceiling == pytest.approx(config.budget.run_usd - 0.75)
-
-
-# Each resumed spec.advance with a fresh ledger adds its own spend to the session's
-# total instead of replacing it.
-def test_spend_survives_a_process_boundary(monkeypatch, tmp_path):
-    import asyncio
-
-    from harness.agents import sdk_stages, spec
-    from harness.agents.schemas import SpecOut
-    from harness.record.budget import Ledger
-
-    config = load_config(ROOT / "config/pipeline.yaml")
-
-    # Stand-in model call that charges 0.10 USD to the ledger and asks a question.
-    async def fake(**kw):
-        kw["ledger"].charge(stage="spec", role="spec", cost_usd=0.10, tokens=10)
-        return SpecOut(ready=False, reply="a question?", ticket=None), None
-
-    monkeypatch.setattr(sdk_stages, "run_traced_role", fake)
-    s = spec_session.Session(session_id="spec-abc", objective="x")
-    spec_session.append(s, "human", "x")
-
-    # Deliberately NOT seeded from the session: this is the shape the CLI has
-    # when it resumes a session that already cost something in an earlier
-    # process. Reading `ledger.usd` directly here would silently reset the
-    # total to whatever this process alone has spent.
-    s.spend_usd = 0.75
-    for expected in (0.85, 0.95, 1.05):
-        ledger = Ledger(run_usd_ceiling=99.0,
-                        stage_usd_ceilings={"spec": 9.0})
-        s = asyncio.run(spec.advance(
-            session=s, config=config, config_path=ROOT / "config/pipeline.yaml",
-            tickets_root=tmp_path, ledger=ledger))
-        assert s.spend_usd == pytest.approx(expected), \
-            "resuming discarded what the session had already spent"
-        spec_session.append(s, "human", "next")
-
-
-# A ticket the gate rejects leaves the session needing the agent, with its problems
-# recorded and fed back as a system turn.
-def test_a_gate_rejection_leaves_the_session_needing_the_agent_not_a_human(
-        monkeypatch, tmp_path):
-    import asyncio
-
-    from harness.agents import sdk_stages, spec
-    from harness.agents.schemas import SpecOut, TicketOut
-
-    # Stand-in model call that returns a ticket naming a file that does not exist.
-    async def bad_ticket(**_kw):
-        return SpecOut(ready=True, reply="here it is", ticket=TicketOut(
-            id="T-1", problem="p", expected_files=["src/does_not_exist.py"],
-            definition_of_done="a test covers the new behaviour")), None
-
-    monkeypatch.setattr(sdk_stages, "run_traced_role", bad_ticket)
-    s = spec_session.Session(session_id="spec-abc", objective="x")
-    spec_session.append(s, "human", "x")
-    s = asyncio.run(spec.advance(
-        session=s, config=load_config(ROOT / "config/pipeline.yaml"),
-        config_path=ROOT / "config/pipeline.yaml", tickets_root=tmp_path))
-
-    assert s.needs_agent is True
-    assert s.awaiting_human is False
-    assert s.problems, "the gate's reason was not recorded for the operator"
-    # Fed back as the harness's turn, not the person's: they did not say it.
-    assert s.turns[-1].who == "system", "the reason was not fed back as the harness's turn"
-    assert s.turns[-1].text.startswith(spec_session.VALIDATION_FEEDBACK)
-
-
-# POSTs a JSON body to url with the signed-in headers and a loopback Host header.
-# Returns: the parsed JSON body, for error statuses too.
-def _post_now(url, body):
-    req = urllib.request.Request(
-        url, data=json.dumps(body).encode(), method="POST",
-        headers={"Content-Type": "application/json", "Host": "127.0.0.1", **SIGNED})
-    try:
-        with urllib.request.urlopen(req, timeout=30) as r:
-            return json.loads(r.read())
-    except urllib.error.HTTPError as exc:
-        return json.loads(exc.read())
-
-
-# POSTs, then waits for any agent turn the request started, as the page does
-# (tests.support.ui_helpers.settle).
-# Returns: the conversation as the page would then show it.
-def _post(url, body):
-    from tests.support.ui_helpers import settle
-    return settle(_post_now, _get, url, body)
 
 
 # Returns harness/ui/index.html with CSS and JS block comments and JS line comments

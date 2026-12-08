@@ -15,7 +15,7 @@ CodeQL, GitHub Copilot CLI, MotherDuck's extension, opengrep-rules, SteamCMD, th
 install and never carried.
 Nothing in Haskap requires any of them. Every entry ships its licence text word for word, in
 its upstream folder. Which licences are free is decided by one list,
-`harness/entries/areas.py` ([Free and non-free entries](docs/entries.md#free-and-non-free-entries)).
+`harness/entries/areas.py` ([Free and non-free entries](docs/guides/entries.md#free-and-non-free-entries)).
 
 ## Included in this repository
 
@@ -128,9 +128,8 @@ Chromium's BSD licence and the notices of its third-party code ship inside each 
 MIT License; the full text is in
 [`harness/ui/model3d_frame/three-0.184.0/LICENSE`](harness/ui/model3d_frame/three-0.184.0/LICENSE).
 Seven files copied unchanged from the npm tarball
-https://registry.npmjs.org/three/-/three-0.184.0.tgz (the integrity that
-`config/cad/viewer/package-lock.json` pins), each pinned by sha256 in
-`PINS.json` beside them and checked before it is served.
+https://registry.npmjs.org/three/-/three-0.184.0.tgz (its integrity and sha256 are pinned in
+`PINS.json`), each pinned by sha256 in `PINS.json` beside them and checked before it is served.
 
 **webgl-noise** (the noise functions every page background shader is given), from
 https://github.com/stegu/webgl-noise. Copyright (C) 2011 Ashima Arts (simplex noise) and
@@ -179,8 +178,7 @@ package declares.
 | pnpm | `config/toolchains.yaml` | npm, `pnpm` | MIT |
 | Google Chrome | current stable | Google's apt repository | Google's terms of service |
 | Caddy (only when the HTTPS gateway is turned on) | `caddy:2` image | Docker Hub | Apache-2.0 |
-| The CAD tools | `config/toolchains.yaml`, `config/cad/requirements.txt` and `config/cad/licences.yaml` | official wheels and npm: see [The CAD tools](#the-cad-tools) | the declared upstream-component policy: see below |
-| The document readers | `config/documents/readers.txt` and `config/cad/licences.yaml` | PyPI wheels: see [The document readers](#the-document-readers) | the same declared policy: see below |
+| The document readers | `config/documents/readers.txt` and `config/licences.yaml` | PyPI wheels: see [The document readers](#the-document-readers) | the declared upstream-component policy: see below |
 | git (only where the computer's git is older than 2.45.1) | `config/toolchains.yaml` | kernel.org source tarball, built here | GPL-2.0: see below |
 | FFmpeg (only on request: `./setup.sh install ffmpeg`) | `config/toolchains.yaml` | PyPI, `portable-ffmpeg-full` 0.5.0 (its `ffmpeg` program only) | GPL-3.0-or-later: see below |
 
@@ -262,9 +260,7 @@ proxy-libintl) with their licence texts in
 `package/vendor/<target>/codex-resources/voice/licenses/` (LGPL-2.1 for the
 GStreamer and GLib libraries, which are separate dynamically loaded files).
 On a Mac, Google Chrome is installed from Google's signed, notarized disk image
-(see `browser:` in `config/toolchains.yaml`; Google's terms of service apply);
-Tectonic and Mermaid CLI install as on Linux from their Mac pins, and Graphviz is
-not installed.
+(see `browser:` in `config/toolchains.yaml`; Google's terms of service apply).
 
 ## Bundled in the Haskap Mac app
 
@@ -284,58 +280,6 @@ app. Electron and its Chromium are under their own licences, which
 electron-builder places in the app's `Contents/Resources` (`LICENSE.electron.txt`,
 `LICENSES.chromium.html`).
 
-## The CAD tools
-
-`./setup.sh` installs the CAD tools into their own folder under the toolchains
-folder (never `.venv`), from official, unmodified PyPI wheels for the machine.
-The complete transitive lock is `config/cad/requirements.txt`: every distribution
-and offered artifact has a pinned sha256 and installation requires hashes and
-binary wheels. Nothing is vendored into the repository or release archive.
-
-`config/cad/licences.yaml` declares the installation policy. Permissive licences
-are allowed freely. Weak copyleft, OFL fonts and named runtime exceptions are
-allowed for unmodified upstream components used as separate programs or
-dynamically linked libraries. Plain GPL/AGPL and unknown licences are blocked
-with the exact item named. This is Haskap's installation policy, not legal advice.
-Upstream fonts and licence texts are kept; `licences/notices.json` lists every
-installed distribution and its retained text files.
-
-| Component | Version | Source | Licence |
-|---|---|---|---|
-| build123d | 0.13.0 | PyPI wheel; its checked source distribution supplies documentation and examples only | Apache-2.0 |
-| bd_warehouse and bd_materials | 0.4.0 and 0.2.5 | PyPI wheels | Apache-2.0, both |
-| cadquery-ocp-novtk and cadquery-ocp-proxy (OCP bindings) | 8.0.1.1.0 | PyPI wheels; no-VTK build | Apache-2.0 |
-| Open CASCADE Technology (OCCT), in the OCP wheel | 8.0.1 | bundled in cadquery-ocp-novtk | LGPL-2.1 with the Open CASCADE exception |
-| numpy, scipy and scikit-learn | 2.5.4, 1.18.1 and 1.9.1 | PyPI wheels in the complete lock | BSD-3-Clause and their own bundled-component notices |
-| three-cad-viewer (model viewer), only its built files | 5.1.3 | npm, from `config/cad/viewer/package-lock.json` | MIT; its built files hold three 0.184.0 (MIT), n8ao 1.10.1 (ISC) and postprocessing 6.39.0 (Zlib), whose licences are installed beside it |
-
-The remaining transitive packages keep their own declared licences and texts.
-The lock and scan cover all 59 distributions, not only this summary. certifi's
-MPL-2.0, Pillow's MIT-CMU, OFL fonts, and the numerical wheels' OpenBLAS and
-GNU Fortran/quadmath runtimes are evaluated on their own declarations, not
-covered by build123d's Apache-2.0 notice or treated as part of the OCCT exception.
-The GNU runtime components retain the GCC Runtime Library Exception. Native
-libraries stay separate and dynamically linked; unknown native libraries remain
-blocked.
-
-**OCCT relinking.** The Open CASCADE exception permits use of the OCCT library
-under LGPL-2.1 with its additional conditions; it is not a blanket LGPL or GPL
-waiver. OCP and the OCCT shared libraries remain replaceable by the user: the
-installer keeps them as separate `.so` files in the CAD tools folder rather than
-statically linking them into Haskap. To relink, install a compatible OCP/OCCT
-wheel set in a separate folder, verify its checksums and the Open CASCADE
-licence/exception, and replace the corresponding OCP and `libTK*` files while
-preserving the Python/native ABI. Haskap does not distribute an alternate build
-in this pass. The complete OCCT licence and exception must accompany any such
-replacement.
-
-The CAD reference in `reference/` holds the installed build123d API, its checked
-Apache-2.0 documentation and examples in `catalog_upstream/`, Haskap's recipes and the
-parametric block registry. The source distribution's `LICENSE` is kept beside
-the index, and every entry names its source. The block library uses local code
-and standard dimension tables only; it does not fetch parts or data from online
-catalogues.
-
 ## The document readers
 
 `./setup.sh` installs the readers that the Documents tools use for PDF and
@@ -343,9 +287,14 @@ Excel files, as part of every installation, into their own folder under the
 toolchains folder (never `.venv`). They are pure Python wheels, each checked
 against the sha256 that `config/documents/readers.txt` pins, installed without
 other dependencies. They are not in this repository or the release archive.
-`harness/documents/install.py` checks the installed folder with the CAD tools'
-licence scan and also refuses any compiled library; nothing is installed when
-it finds one.
+`harness/documents/install.py` checks the installed folder with Haskap's licence
+scan and also refuses any compiled library; nothing is installed when it finds one.
+
+`config/licences.yaml` declares the installation policy. Permissive licences
+are allowed freely. Weak copyleft, OFL fonts and named runtime exceptions are
+allowed for unmodified upstream components used as separate programs or
+dynamically linked libraries. Plain GPL/AGPL and unknown licences are blocked
+with the exact item named. This is Haskap's installation policy, not legal advice.
 
 | Component | Version | Source | Licence |
 |---|---|---|---|
@@ -357,32 +306,6 @@ Word (.docx), OpenDocument (.ods) and CSV files, the SQL queries and the
 charts use only the Python standard library (`sqlite3` with SQLite, which is
 in the public domain) and Haskap's own code. The charts' PNG text is drawn
 with Haskap's own stroke font; no font file is used.
-
-## The writing and diagram tools
-
-`./setup.sh install writing` installs pinned offline tools into their own
-folder under the toolchains folder (never `.venv`). Tectonic 0.17.0 is MIT;
-Graphviz 16.1.0 is EPL-2.0; Mermaid CLI 12.2.0 and Puppeteer 25.18.1 are MIT.
-M4 1.4.20 and Bison 3.8.2 are GPL-3.0 and are used only as separate build
-programs; Flex 2.6.4 is BSD-2-Clause. Their official source archives and
-Graphviz's are pinned by SHA-256 and built in user space. M4 applies the reviewed
-`config/writing/m4-1.4.20-glibc-2.42.patch`, which only removes colliding glibc
-macros before M4's own declarations. The Mermaid production lockfile pins the
-complete dependency graph and is checked by digest.
-`licences/notices.json` lists these components and their retained licence texts.
-Graphviz's `dot_builtins` links its core SVG/layout plugins directly. Its
-PostScript output is converted to PDF offline by the host's `ps2pdf`
-(Ghostscript, AGPL, a separate program); setup requires that converter and
-keeps Mermaid as fallback only when the Graphviz path is genuinely unavailable.
-None of these tools is in the repository or release archive.
-
-The local template skeletons in `config/writing/templates/` are Haskap's own.
-Their TeX classes come from the warmed offline bundle: IEEEtran, elsarticle
-and acmart are LPPL-1.3c; Springer LNCS is CC BY 4.0; the plain arXiv skeleton
-uses the standard LPPL article class. The bundle also holds third-party fonts
-and packages under their own licences, including LPPL, OFL and permissive
-font licences, which remain with that bundle. No publisher template file is
-vendored into this repository.
 
 ## Voice input (installed on request)
 
@@ -422,6 +345,25 @@ Voice calls install, the first time a call starts, and speak with the same sherp
   weights by k2-fsa (huggingface.co/csukuangfj/kokoro-int8-multi-lang-v1_0, whose LICENSE
   is the Apache License 2.0), with its US English lexicon, made by sherpa-onnx's scripts from
   hexgrad/misaki's dictionaries (Apache-2.0). sherpa-onnx 2.0 reads it with no espeak-ng.
+* eSpeak NG 1.52.0 (GPL-3.0-or-later, github.com/espeak-ng/espeak-ng), the libespeak-ng and
+  espeak-ng-data that espeakng-loader 0.2.4's wheel carries (from PyPI, by its sha256), with
+  eSpeak NG's COPYING kept beside it. It gives the phonemes of Spanish, French, Italian,
+  Brazilian Portuguese and Hindi sentences, which Kokoro then says. It is a separate program:
+  only `harness/voice/espeak_phonemizer.py` (GPL-3.0-or-later) loads it, in its own confined
+  process; Haskap sends it lines of text and reads its phonemes back.
+* Japanese's reader as Kokoro's own pipeline calls it: hexgrad/misaki 0.9.4's cutlet reader
+  (misaki/cutlet.py, num2kana.py and data/ja_words.txt; Apache-2.0), with fugashi 1.5.2 (MIT
+  and BSD-3-Clause; its wheel carries MeCab, BSD-3-Clause of its three licences), jaconv 0.5.0
+  (MIT) and UniDic lite 1.0.8 (its package MIT; UniDic 2.1.2, BSD-3-Clause of its three
+  licences), each from PyPI by its sha256, unmodified, in a folder of its own.
+* Supertonic 3 (Supertone Inc.), German and Korean, as exported to ONNX with int8 weights by
+  k2-fsa (sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2, release tts-models, by its
+  sha256). Its model is under the BigScience Open RAIL-M License
+  (huggingface.co/Supertone/supertonic-3, LICENSE at 3cadd1ee), whose Attachment A restricts how
+  it may be used; Supertone's sample code is MIT. It is not installed with the other voices:
+  it is downloaded only once the person has read that licence in Settings, Voice and accepted
+  it (the record keeps who, when and the sha256 of the text), and the licence's text is kept
+  beside the model.
 * Silero VAD (MIT, snakers4/silero-vad), the copy sherpa-onnx's examples use
   (huggingface.co/csukuangfj/vad).
 * Pipecat Smart Turn v3 (BSD-2-Clause, Copyright (c) 2024-2025, Daily), a semantic end-of-turn
@@ -459,7 +401,7 @@ k2-fsa as its publisher.
 ## Machines (installed on request)
 
 `./setup.sh install incus` and `./setup.sh install ansible` install the two programs that place
-a run's steps on another computer ([Machines](docs/machines.md)). Each is run as a separate
+a run's steps on another computer ([Machines](docs/guides/machines.md)). Each is run as a separate
 program from its own folder under the toolchains, never imported, and neither is in this
 repository or the release archive. Their sources are pinned, unmodified, in `system_upstream/`
 (the repository keeps each record).
@@ -482,7 +424,7 @@ repository or the release archive. Their sources are pinned, unmodified, in `sys
 
 ## This Mac's Linux VM (the Mac app, installed on request)
 
-The Mac app sets its Linux VM up only when the person asks ([Machines](docs/machines.md#this-macs-linux-vm)).
+The Mac app sets its Linux VM up only when the person asks ([Machines](docs/guides/machines.md#this-macs-linux-vm)).
 Neither program is in this repository or the release archive; each is downloaded then, pinned
 by size and sha256 in `config/toolchains.yaml` (`vfkit`, `mac_vm_image`), and run unmodified.
 
@@ -499,7 +441,7 @@ Nothing here is installed until the person says "Yes, I want to use local models
 Settings, Models, Local model, and then installs one runtime and downloads models for it. Each
 is downloaded from its publisher, pinned by its sha256 in `config/toolchains.yaml`
 (local_models); Haskap does not distribute any of them. A model's licence is checked against
-Haskap's licence policy (`config/cad/licences.yaml`) before it is downloaded.
+Haskap's licence policy (`config/licences.yaml`) before it is downloaded.
 
 Runtimes (one, the person's choice):
 

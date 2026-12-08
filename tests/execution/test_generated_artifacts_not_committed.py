@@ -31,9 +31,8 @@ def _tree(repo, ref="HEAD") -> set[str]:
 
 
 # Generated files are left out of the candidate commit and stay on disk, tracked .pyc and
-# node_modules files stay in; also when the builder committed everything itself first.
-@pytest.mark.parametrize("builder_commits_itself", [False, True])
-def test_generated_files_stay_out_and_tracked_ones_stay_in(tmp_path, builder_commits_itself):
+# node_modules files stay in.
+def test_generated_files_stay_out_and_tracked_ones_stay_in(tmp_path):
     repo = tmp_path / "repo"
     repo.mkdir()
     _git(repo, "init", "-q", "-b", "main")
@@ -44,7 +43,8 @@ def test_generated_files_stay_out_and_tracked_ones_stay_in(tmp_path, builder_com
     (repo / "node_modules" / "pinned" / "index.js").write_text("module.exports = 1\n")
     _git(repo, "add", "-A")
     _git(repo, "commit", "-qm", "base")
-    wt = git_ops.create_worktree(repo=repo, root=tmp_path / "wt", branch="harness/x-r1/abc")
+    wt = git_ops.Worktree(path=repo, branch="", base_ref=_git(repo, "rev-parse", "HEAD"),
+                          git_dir=git_ops.copy_git_dir(repo))
     w = wt.path
     (w / "app.py").write_text("print('the work')\n")
     (w / "node_modules" / "left").mkdir(parents=True)
@@ -56,10 +56,6 @@ def test_generated_files_stay_out_and_tracked_ones_stay_in(tmp_path, builder_com
     (w / "top.pyc").write_bytes(b"\x00")
     (w / "pkg" / "__pycache__").mkdir(parents=True)
     (w / "pkg" / "__pycache__" / "m.cpython-312.pyc").write_bytes(b"\x00")
-    if builder_commits_itself:
-        _git(w, "add", "-A")
-        _git(w, "commit", "-qm", "the builder's own commit")
-
     sha = git_ops.commit_all(worktree=wt, message="candidate")
 
     files = _tree(w, sha)

@@ -1,9 +1,7 @@
 # harness/providers/search/native.py
 # Purpose: Reads a subscription runtime's own web searches into the run's search records.
-# Used by: harness.research.helper_search, harness.research.planner_search, harness.research.tools,
-#   harness.subscription.broker, harness.subscription.codex_runtime and 1 other module.
-#   Moved from harness.research.native, kept there as a re-export of this module for the old
-#   system until it is deleted.
+# Used by: harness.providers.search.helper_search, harness.subscription.broker,
+#   harness.subscription.codex_runtime.
 
 # Reads a subscription runtime's own web searches, as the runtime reports them, into the
 # run's search records. The plan path turns each runtime's report into one webSearch item
@@ -211,7 +209,7 @@ def result_of(item: Mapping, engine: str) -> SearchResult:
 
 
 # Returns what a failed native search was, in the record's words
-# (harness.research.refusals.kind_of).
+# (harness.providers.search.refusals.kind_of).
 def failure_kind(message: str) -> str:
     from harness.providers.search.refusals import kind_of
 

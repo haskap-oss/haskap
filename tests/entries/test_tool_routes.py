@@ -225,13 +225,11 @@ class _OpenRouter:
 
 
 def _proxy(tmp_path, monkeypatch, up):
-    from harness.record import prices
     from harness.record.budget import Ledger
     from harness.runtime import proxy as proxy_mod
 
     monkeypatch.setitem(proxy_mod.UPSTREAM, "openrouter", up.url + "/api/v1")
     led = Ledger(run_usd_ceiling=5.0, stage_usd_ceilings={}, envelope_usd=5.5)
-    led.prices = prices.snapshot_for([f"openrouter/{MODEL}"])
     led.admit(call_id="call-t", stage="build", role="entry", model=f"openrouter/{MODEL}")
     p = proxy_mod.Proxy({"OPENROUTER_API_KEY": KEY}, log_path=tmp_path / "proxy.jsonl",
                         run_id="run-t", ledger=led).start()

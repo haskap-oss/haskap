@@ -1,4 +1,5 @@
 'use strict';
+require('./page_t');  // (the page's T in every vm context: page_t.js)
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict');
 const root=process.argv[2]||path.resolve(__dirname,'../..');
 const html=fs.readFileSync(path.join(root,'harness/ui/index.html'),'utf8');

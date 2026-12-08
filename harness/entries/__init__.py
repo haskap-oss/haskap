@@ -4,7 +4,7 @@
 #   (catalog_upstream/<id>/). This package reads and checks the adapters' manifests (manifest),
 #   lists the entries (registry), says on which connections and compute an entry is
 #   supported (support), installs them (install) and runs them under Haskap's controls.
-# Used by: harness.cli (`harness entries`), harness.loop (the adapter step), harness.ui.
+# Used by: harness.cli (`harness entries`), harness.host, harness.ui.
 #
 # The Python word "adapter" is avoided here: harness.providers.Adapter already names a
 # connection's declaration. The repository folders keep the owner's names (adapters/,

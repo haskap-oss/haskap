@@ -5,11 +5,9 @@
 #
 # Each failure is injected the way it would happen (a kernel without enough
 # Landlock, a confinement call that did nothing, no socket filter, no seccomp
-# user notification, the connection supervisor dying, the SDK starting another
-# kind of terminal such as tmux after a reset or a session that ignores the
-# shell it was given, bubblewrap missing, a sandbox that is not one), and each
-# test shows the refusal and that the command did not run, beside a control
-# where it does.
+# user notification, the connection supervisor dying, bubblewrap missing, a
+# sandbox that is not one), and each test shows the refusal and that the
+# command did not run, beside a control where it does.
 
 from __future__ import annotations
 
@@ -18,21 +16,12 @@ import os
 import subprocess
 import sys
 import time
-import types
 from pathlib import Path
 
 import pytest
 
-from harness.agents import confined_terminal as ct
-from harness.agents.confined_tools import CONFINED_SHELL
-from harness.runtime import confine, confine_check, host_view, sandbox, terminal_net
+from harness.runtime import confine, confine_check, host_view, sandbox
 from harness.runtime.confine_check import ConfinementRefused
-from tests.security.test_confined_tools import (  # noqa: F401 - the fixtures
-    _run,
-    _terminal,
-    model,
-    world,
-)
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFINE_DIR = str(Path(confine.CONFINE_PY).parent)
@@ -178,42 +167,6 @@ def _no_landlock(monkeypatch):
     monkeypatch.setattr(confine, "abi", lambda: 0)
 
 
-# Boundary: every start site without Landlock. Every untrusted.run kind,
-# confined git, the file editor's worker, the archive reader and the agent's
-# terminal refuse, and no command or terminal session starts.
-def test_each_start_site_refuses_without_landlock(monkeypatch, tmp_path):
-    from harness.agents import archive_tool
-    from harness.agents.confined_tools import ConfinedEditorExecutor
-    from harness.runtime import host_git, untrusted
-
-    _no_landlock(monkeypatch)
-    marker = tmp_path / "ran"
-    for kind in untrusted.NETWORK:
-        with pytest.raises(ConfinementRefused, match="Landlock ABI 0"):
-            untrusted.run(["/bin/sh", "-c", f"touch {marker}"], kind=kind, cwd=tmp_path)
-    assert not marker.exists()
-    with pytest.raises(ConfinementRefused, match="git in a repository"):
-        host_git.run_confined(tmp_path, "status")
-    with pytest.raises(ConfinementRefused, match="file editor"):
-        ConfinedEditorExecutor(str(tmp_path), [str(tmp_path)], str(tmp_path))._start()
-    got = archive_tool.inspect(tmp_path / "x.zip", command="list")
-    assert "archive reader unconfined" in got.get("refused", ""), got
-    started = []
-    monkeypatch.setattr(ct, "create_session", lambda **kw: started.append(kw))
-    with pytest.raises(ConfinementRefused, match="terminal unconfined"):
-        ct.ConfinedTerminalExecutor(str(tmp_path), shell_path=str(CONFINED_SHELL),
-                                    env=_terminal_env(tmp_path, "none"))
-    assert started == []
-
-
-# Boundary: a terminal without seccomp user notification is refused.
-def test_a_terminal_refuses_without_seccomp_notification(monkeypatch, tmp_path):
-    monkeypatch.setattr(confine_check, "notify_available", lambda: False)
-    with pytest.raises(ConfinementRefused, match="user notification"):
-        ct.ConfinedTerminalExecutor(str(tmp_path), shell_path=str(CONFINED_SHELL),
-                                    env=_terminal_env(tmp_path, "none"))
-
-
 # Boundary: a check with no network where the architecture has no seccomp
 # network filter is refused.
 def test_a_check_without_network_refuses_where_there_is_no_socket_filter(monkeypatch, tmp_path):
@@ -221,146 +174,12 @@ def test_a_check_without_network_refuses_where_there_is_no_socket_filter(monkeyp
 
     monkeypatch.setattr(confine, "_SECCOMP_ARCH", {})
     with pytest.raises(ConfinementRefused, match="no seccomp network filter"):
-        untrusted.run(["/bin/true"], kind=untrusted.DOC_EXAMPLES, cwd=tmp_path)
+        untrusted.run(["/bin/true"], kind=untrusted.PROBES, cwd=tmp_path)
 
 
-# Boundary: terminals not started through the confined shell. An automatic,
-# tmux, PowerShell or unknown terminal type, a plain bash, a missing network
-# mode or another confine.py are refused as unconfined, and no session starts.
-@pytest.mark.parametrize("change", [{"terminal_type": None}, {"terminal_type": "tmux"},
-                                    {"terminal_type": "powershell"}, {"terminal_type": "screen"},
-                                    {"shell_path": "/bin/bash"}, {"net": ""},
-                                    {"confine_py": "/tmp/confine.py"}],
-                         ids=["auto", "tmux", "powershell", "unknown", "bash", "no-network-mode",
-                              "other-confine"])
-def test_a_terminal_not_started_through_the_confined_shell_is_refused(monkeypatch, tmp_path,
-                                                                       change):
-    started = []
-    monkeypatch.setattr(ct, "create_session", lambda **kw: started.append(kw))
-    env = _terminal_env(tmp_path, change.get("net", "none"))
-    if "confine_py" in change:
-        env["HASKAP_CONFINE_PY"] = change["confine_py"]
-    with pytest.raises(ConfinementRefused, match="unconfined"):
-        ct.ConfinedTerminalExecutor(
-            str(tmp_path), terminal_type=change.get("terminal_type", "subprocess"),
-            shell_path=change.get("shell_path", str(CONFINED_SHELL)), env=env)
-    assert started == []
+# ------------------------------------------------------------------ the confinement probe
 
-
-# Returns the environment a confined terminal is started with for `work` and
-# network mode `net`.
-def _terminal_env(work: Path, net: str) -> dict[str, str]:
-    return {"PATH": os.environ["PATH"], "TERM": "xterm", "HOME": str(work),
-            confine.ENV_NET: net, confine.ENV_WRITE: str(work),
-            "HASKAP_CONFINE_PYTHON": sys.executable, "HASKAP_CONFINE_PY": str(confine.CONFINE_PY),
-            "HASKAP_CONFINE_SHELL": "/bin/bash"}
-
-
-# A shell whose confinement is refused (an unknown network mode) leaves no
-# terminal ("did not start"); the control terminal with a mode runs with
-# NoNewPrivs and seccomp filtering.
-@needs_landlock
-def test_a_shell_whose_confinement_is_refused_leaves_no_terminal(tmp_path):
-    from openhands.tools.terminal.definition import TerminalAction
-
-    with pytest.raises(ConfinementRefused, match="did not start"):
-        ct.ConfinedTerminalExecutor(str(tmp_path), shell_path=str(CONFINED_SHELL),
-                                    env=_terminal_env(tmp_path, "bogus"))
-    ex = ct.ConfinedTerminalExecutor(str(tmp_path), shell_path=str(CONFINED_SHELL),
-                                     env=_terminal_env(tmp_path, "none"))
-    try:
-        # In a call's scope, as every terminal command is made.
-        with terminal_net.recording(tmp_path / "call-run", "builder"):
-            out = ex(TerminalAction(command="grep -E 'NoNewPrivs|^Seccomp:' /proc/self/status"))
-        assert "NoNewPrivs:\t1" in out.text and "Seccomp:\t2" in out.text, out.text
-    finally:
-        ex.close()
-
-
-# In a fresh process, the module every role's tools come from registers the
-# confined terminal under the SDK's terminal name, without a duplicate-name
-# error.
-def test_the_terminal_name_resolves_to_the_confined_terminal_wherever_tools_are_made():
-    code = ("import harness.agents.confined_tools; from openhands.sdk.tool import registry; "
-            "print(registry.get_tool_module_qualnames()['terminal'])")
-    p = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120,
-                       check=False, cwd=ROOT, env={**os.environ, "OPENHANDS_SUPPRESS_BANNER": "1"})
-    assert p.stdout.strip().splitlines()[-1] == "harness.agents.confined_terminal", p.stderr[-2000:]
-    assert "Duplicate tool name" not in p.stdout + p.stderr
-
-
-# ------------------------------------------------------------------ the SDK's terminal, driven
-
-# Makes `tmux -V` answer, and makes a session the SDK starts with no type (as it
-# picks tmux) run plain /bin/bash with nothing of Haskap's (tmux itself is not
-# installed here).
-def _tmux_installed(monkeypatch, tmp_path) -> None:
-    fake = tmp_path / "bin"
-    fake.mkdir(exist_ok=True)
-    (fake / "tmux").write_text('#!/bin/sh\n[ "$1" = "-V" ] && echo "tmux 3.4" && exit 0\nexit 1\n')
-    (fake / "tmux").chmod(0o755)
-    monkeypatch.setenv("PATH", f"{fake}{os.pathsep}{os.environ['PATH']}")
-    from openhands.tools.terminal import impl
-    from openhands.tools.terminal.terminal import factory
-
-    real = factory.create_terminal_session
-
-    # Stand-in session factory: no type or tmux becomes a plain bash subprocess.
-    def create(*, terminal_type=None, shell_path=None, **kw):
-        if terminal_type in (None, "tmux"):
-            return real(terminal_type="subprocess", shell_path="/bin/bash", **kw)
-        return real(terminal_type=terminal_type, shell_path=shell_path, **kw)
-
-    monkeypatch.setattr(factory, "create_terminal_session", create)
-    monkeypatch.setattr(impl, "create_terminal_session", create)
-
-
-# Boundary: terminal resets. The SDK remakes a reset session with no type
-# (tmux where it is installed); the agent's command after `reset: true` still
-# runs in the confined shell (NoNewPrivs 1 before and after).
-@needs_landlock
-def test_a_reset_where_tmux_is_installed_is_the_confined_shell_again(model, world, config,  # noqa: F811
-                                                                     tmp_path, monkeypatch):
-    _tmux_installed(monkeypatch, tmp_path)
-    model["script"] = [
-        _terminal("grep NoNewPrivs /proc/self/status > before.txt"),
-        ("tool", ("terminal", {"command": "grep NoNewPrivs /proc/self/status > after.txt",
-                               "reset": True})),
-        ("finish", "done")]
-    result, _ = _run(world, config)
-    assert result is not None
-    assert (world["wt"] / "before.txt").read_text().split() == ["NoNewPrivs:", "1"]
-    assert (world["wt"] / "after.txt").read_text().split() == ["NoNewPrivs:", "1"]
-
-
-# Boundary: sessions that ignore their shell. A session started on plain bash
-# (its maker, ct.create_session, ignoring the shell it is given) is checked once
-# up, refused as unconfined, and the agent's command never reaches it.
-@needs_landlock
-def test_a_session_the_sdk_starts_unconfined_is_refused_before_any_command(model, world, config,  # noqa: F811
-                                                                           tmp_path, monkeypatch):
-    real = ct.create_session
-
-    # Stand-in for the session maker that ignores the shell it is given.
-    def ignores_the_shell(*, shell_path=None, **kw):
-        return real(shell_path="/bin/bash", **kw)
-
-    monkeypatch.setattr(ct, "create_session", ignores_the_shell)
-    model["script"] = [_terminal("grep NoNewPrivs /proc/self/status > leaked.txt"),
-                       ("finish", "done")]
-    try:
-        _run(world, config)
-    except Exception as exc:  # noqa: BLE001 - the refusal, however the loop reports it
-        refused = str(exc)
-    else:
-        refused = ""
-    assert not (world["wt"] / "leaked.txt").exists()
-    assert "will not start an agent's terminal unconfined" in refused, refused
-
-
-# ------------------------------------------------------------------ the run's probe
-
-# The run's start-up probe checks each confinement mode from inside and reports
+# sandbox-check's confinement probe checks each confinement mode from inside and reports
 # the Landlock ABI and the modes checked.
 @needs_landlock
 def test_the_runs_probe_checks_each_confinement_from_inside():
@@ -386,40 +205,17 @@ def test_the_runs_probe_reports_a_confinement_that_fails(monkeypatch):
     assert summary == "" and any("Landlock ABI 0" in p for p in problems)
 
 
-# Boundary: a sandboxed command's start. When the probe fails, _enter_sandbox refuses with
-# exit 7 before any agent and says why, and the command never runs.
-def test_a_run_whose_probe_fails_is_refused_before_any_agent(monkeypatch, capsys):
-    from harness import cli
-
-    monkeypatch.setattr(sandbox, "verify", list)
-    monkeypatch.setattr(confine_check, "probe",
-                        lambda: ("", ["open: no seccomp filter"]))
-    ran = []
-
-    # A stand-in for a sandboxed command that calls a model (the loop's run went with the loop
-    # CLI, M13 S5, and the Designer's draft with the Designer): refused before it runs, saying
-    # why.
-    def agent_command(a):
-        ran.append(a)
-        return 0
-
-    args = cli.argparse.Namespace(func=agent_command, tickets_root="tickets",
-                                  config="config/pipeline.yaml")
-    assert cli._enter_sandbox(args, ["agent-command"]) == 7
-    assert ran == []
-    err = capsys.readouterr().err
-    assert "refusing to run agents" in err and "open: no seccomp filter" in err
-
-
-# `harness sandbox-check` reports the confinement, the verified platform, the
-# unverified ones and the known restrictions.
+# `harness sandbox-check` reports an entry's jail, the confinement of Haskap's checks, the
+# verified platform, the unverified ones and the known restrictions.
 @pytest.mark.skipif(not sandbox.available()[0], reason="no sandbox here")
 def test_the_sandbox_check_reports_the_confinement_and_the_platform():
     from tests.security.test_boundaries import _cli
 
     out = _cli(["sandbox-check"])
     assert out.returncode == 0, out.stdout + out.stderr
-    assert f"agent confinement: Landlock ABI {confine.abi()}" in out.stdout, out.stdout
+    assert "entry jail (harness/runtime/jail.py): probed" in out.stdout, out.stdout
+    assert (f"confinement of Haskap's checks: Landlock ABI {confine.abi()}"
+            in out.stdout), out.stdout
     assert "verified on: Ubuntu 26.04.1 LTS" in out.stdout
     assert "not verified: macOS and Windows" in out.stdout
     assert "known restriction: snap-installed commands" in out.stdout
@@ -470,12 +266,11 @@ def test_each_provider_runtimes_sandbox_is_checked(monkeypatch, tmp_path):
             claude_code.jail_argv(["--version"])
 
 
-# Without bubblewrap the sandbox is unavailable, and the Codex runtime and the
-# browser worker refuse to start.
+# Without bubblewrap the sandbox is unavailable, the Codex runtime refuses to start, and
+# sandbox-check's jail probe says no jail can be made (so it is not contained).
 def test_without_bubblewrap_nothing_sandboxed_starts(monkeypatch, tmp_path):
     import shutil
 
-    from harness.specialists import browser
     from harness.subscription import codex_runtime
 
     real = shutil.which
@@ -485,8 +280,8 @@ def test_without_bubblewrap_nothing_sandboxed_starts(monkeypatch, tmp_path):
     assert not ok and "bwrap" in why
     with pytest.raises(codex_runtime.RuntimeUnavailable, match="bubblewrap"):
         codex_runtime.jail_argv(["codex"], home=tmp_path, workdir=tmp_path, binary_dir=tmp_path)
-    with pytest.raises(browser.BrowserError, match="bubblewrap"):
-        browser.worker_argv(["true"], sandbox.Binds(), tmp_path)
+    found = confine_check.jail_probe(paths=["/usr/bin"], sockets=[])
+    assert found.paths == {} and any("bubblewrap" in p for p in found.problems), found
 
 
 # A bubblewrap that fails to create a namespace is no sandbox, with the reason.
@@ -501,40 +296,11 @@ def test_a_failing_bubblewrap_is_no_sandbox(monkeypatch, tmp_path):
     assert not ok and "could not create a namespace" in why and "uid map" in why
 
 
-# The browser sandbox is refused where the host's view cannot be narrowed,
-# with the declared reason.
-def test_the_browser_sandbox_is_refused_where_the_host_cannot_be_narrowed(monkeypatch, tmp_path):
-    from harness.specialists import browser
-
-    monkeypatch.setattr(host_view, "refusal", lambda environ=None: "git is outside: declare it")
-    with pytest.raises(browser.BrowserError, match="declare it"):
-        browser.worker_argv(["true"], sandbox.Binds(), tmp_path)
-
-
-# The browser worker's own check: outside its sandbox (no PID 1 bubblewrap, a
-# network) it answers why (exit 3) and starts no application.
-def test_the_browser_worker_starts_nothing_outside_its_sandbox(tmp_path):
-    from harness.specialists import browser
-
-    marker = tmp_path / "started"
-    cfg = {"app_dir": str(tmp_path), "artifacts": str(tmp_path),
-           "services": [{"name": "app", "start": f"touch {marker}", "port": 9017}]}
-    p = subprocess.run([sys.executable, "-I", str(browser.WORKER), json.dumps(cfg)],
-                       capture_output=True, text=True, timeout=60, check=False,
-                       env={**os.environ, sandbox.MARKER: "1"}, stdin=subprocess.DEVNULL)
-    assert p.returncode == 3, p.stderr
-    said = json.loads(p.stdout.strip().splitlines()[0])
-    assert said["ready"] is False and "not confined" in said["error"], said
-    assert "PID 1" in said["error"] and "network" in said["error"]
-    assert not marker.exists()
-
-
 # ------------------------------------------------------------------ the host's view
 
 # Boundary: the host's view. A basic tool outside the system places (a git
 # first on PATH elsewhere, as on a Nix host) makes the sandbox unavailable with
-# how to declare it, and supervised runs are refused; once declared, the whole
-# root is shown and said.
+# how to declare it; once declared, the whole root is shown and said.
 def test_a_host_needing_the_whole_root_is_refused_unless_it_was_declared(monkeypatch, tmp_path):
     fake = tmp_path / "nix" / "bin"
     fake.mkdir(parents=True)
@@ -548,79 +314,12 @@ def test_a_host_needing_the_whole_root_is_refused_unless_it_was_declared(monkeyp
     assert host_view.view().fallback == ""
     ok, said = sandbox.available()
     assert not ok and said == why
-    with pytest.raises(ConfinementRefused, match="cannot be narrowed"):
-        sandbox.run_supervised(["true"], sandbox.Binds(), cwd=tmp_path)
     monkeypatch.setenv(host_view.WHOLE_ROOT_ENV, "a Nix host")
     assert host_view.refusal() == ""
     assert host_view.view().fallback.startswith(f"{host_view.WHOLE_ROOT_ENV} is set (a Nix host")
 
 
 # ------------------------------------------------------------------ git in agent-written trees
-
-# Runs git in `repo` with no global config and returns its stripped stdout;
-# raises CalledProcessError on failure.
-def _git(repo: Path, *args: str) -> str:
-    return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True,
-                          text=True, env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull}
-                          ).stdout.strip()
-
-
-# Creates a repository with two commits whose agent-writable config names
-# commands (an external diff, a text conversion, a clean filter and an
-# fsmonitor), each leaving a mark; returns it, both commits and the mark path.
-def _trapped_repo(tmp_path: Path) -> tuple[Path, str, str, Path]:
-    repo = tmp_path / "copy"
-    repo.mkdir()
-    mark = tmp_path / "trap-ran"
-    _git(repo, "init", "-q")
-    _git(repo, "config", "user.email", "t@example.com")
-    _git(repo, "config", "user.name", "t")
-    (repo / "app.py").write_text("VALUE = 1\n")
-    _git(repo, "add", "-A")
-    _git(repo, "commit", "-qm", "base")
-    base = _git(repo, "rev-parse", "HEAD")
-    (repo / "app.py").write_text("VALUE = 2\n")
-    _git(repo, "commit", "-qam", "change")
-    commit = _git(repo, "rev-parse", "HEAD")
-    trap = f"sh -c 'touch {mark}; cat' #"
-    for key, value in (("diff.external", f"sh -c 'touch {mark}' #"),
-                       ("diff.trap.textconv", trap), ("filter.trap.clean", trap),
-                       ("core.fsmonitor", f"sh -c 'touch {mark}' #")):
-        _git(repo, "config", key, value)
-    (repo / ".git" / "info" / "attributes").write_text("* diff=trap filter=trap\n")
-    return repo, base, commit, mark
-
-
-# Boundary: the UI's reads of an agent-written repository. execution_evidence
-# (run on the host, outside every sandbox) reads the candidate's change, file
-# content and object without running any command the config names.
-def test_the_ui_reads_an_agent_written_repository_without_running_its_commands(tmp_path):
-    from harness.decide import execution_evidence as xe
-
-    repo, base, commit, mark = _trapped_repo(tmp_path)
-    build = types.SimpleNamespace(worktree_path=str(repo), commit_sha=commit, base_ref=base)
-    files, patch = xe.candidate_change([], build)
-    assert files == ["app.py"] and "+VALUE = 2" in patch, (files, patch)
-    assert xe._content(str(repo), commit, "app.py") not in (None, "absent")
-    assert xe._object(str(repo), commit, "app.py") not in (None, "absent")
-    assert not mark.exists()
-
-
-# Boundary: the test engineer's worktree. engine reads its changes and head
-# with git confined, so a clean filter the repository names cannot run in the
-# orchestrator.
-@needs_landlock
-def test_the_test_engineers_worktree_is_read_with_git_confined(tmp_path):
-    from harness.specialists import engine
-
-    repo, base, _commit, mark = _trapped_repo(tmp_path)
-    (repo / "app.py").write_text("VALUE = 3\n")
-    (repo / "new_test.py").write_text("def test(): pass\n")
-    assert engine._changed_since(repo, base) == ["app.py", "new_test.py"]
-    added, changed = engine._changes(repo, base)
-    assert added == ["new_test.py"] and changed == ["app.py"]
-    assert not mark.exists()
-    assert engine._head(repo) == _git(repo, "rev-parse", "HEAD")
 
 
 VANISHED = r"""

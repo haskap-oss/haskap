@@ -18,9 +18,9 @@ import stat
 import time
 
 from harness.haskap_agents import ledger
-from harness.record import artifacts
 from harness.ui import host_runs
 from tests.haskap_agents.test_haskap_agents import CLAUDE, TASK
+from tests.support import library_items
 from tests.ui.test_catalog_and_results import call, ui  # noqa: F401 - the fixture
 from tests.ui.test_plan_on_host import _until, world  # noqa: F401 - the fixture
 
@@ -45,11 +45,8 @@ BUILD = {**TASK, "plan": [{"entry": "superpowers", "does": "plan and build the f
 
 # Puts run outputs in the window's runs folder: the Library's items. Returns: {name: id}.
 def _library(state, files: dict) -> dict:
-    run_dir = state.runs_root / "run-lib"
-    (run_dir / "rec").mkdir(parents=True, exist_ok=True)
     for name, data in files.items():
-        (run_dir / "rec" / name).write_bytes(data)
-        artifacts.record(run_dir, name=name, kind="files", step="build", store=f"rec/{name}")
+        library_items.add(state.tickets_root, name, data)
     _status, out = call_items(state)
     return {i["name"]: i["id"] for i in out["items"]}
 

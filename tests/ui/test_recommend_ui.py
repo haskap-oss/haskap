@@ -14,11 +14,9 @@ from __future__ import annotations
 
 import json
 import time
-from pathlib import Path
 
 import pytest
 
-from harness.decide import spec_session
 from harness.providers import accounts
 from harness.runtime import agent_profiles as ap
 from harness.runtime import profile_defaults as pd
@@ -42,7 +40,7 @@ FULL = ("claude-code", "chatgpt", "kimi-code", "glm-coding", "openai", "kimi")
 # Kimi refused it for this account.
 OPUS = {"route": "claude-code", "model": "anthropic/claude-opus-5-5"}
 LOPSIDED = {"spec": OPUS, "research": {"route": "kimi-code", "model": HS},
-            "builder": OPUS, "lead-builder": OPUS, "builder-helper": OPUS,
+            "builder": OPUS,
             "reviewer-security": OPUS, "reviewer-architecture": OPUS, "coordinator": OPUS,
             "test-engineer": OPUS}
 
@@ -131,27 +129,6 @@ def test_the_profiles_page_offers_only_apply_and_restore(world, tmp_path, size):
         _shot(page, f"profiles-actions-{size}.png", "#profiles-heading")
     finally:
         page.quit()
-
-
-TICKET = ("# T-1: Add a CSV export.\n\n<!-- haskap-ticket v2 -->\n"
-          "<!-- written 2026-01-01 00:00:00Z by spec -->\n\n## Problem\n\nNo export.\n\n"
-          "## Expected files\n\n- src/export.py\n- tests/test_export.py\n\n"
-          "## Definition of done\n\n1. Export writes a CSV. 2. The suite passes.\n\n"
-          "## Notes\n\n(none)\n")
-
-
-# Writes ticket T-1 and a ready spec session recommending a stack for it.
-# Returns: the session id.
-def _task(ui) -> str:
-    tickets = Path(ui["state"].tickets_root)
-    tickets.mkdir(parents=True, exist_ok=True)
-    (tickets / "0001-T-1.md").write_text(TICKET)
-    s = spec_session.Session(session_id=spec_session.new_session_id(), objective="add export",
-                             status="ready", recommendation={"stack": [
-                                 "prepare", "test-design", "implement-delegated", "independent-review"]})
-    s.ticket_path = str(tickets / "0001-T-1.md")
-    spec_session.save(s, tickets)
-    return s.session_id
 
 
 BORDERED = """return Object.fromEntries([...document.querySelectorAll(%s)].map(e => {

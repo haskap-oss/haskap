@@ -15,7 +15,8 @@
 // API (globals):
 //   uiMenuOpen(el, anchor, opts?) -> el   el is on the page and placed: it is shown with the open
 //     motion. anchor is the control that opened it; its side picks where the motion comes from
-//     (opts.from 'top'|'bottom' and opts.side 'left'|'center'|'right' say it instead). A menu of
+//     (opts.from 'top'|'bottom' and opts.side 'left'|'center'|'right' say it instead; a named side
+//     is the left-to-right page's and is mirrored when the page is right to left). A menu of
 //     the same anchor still closing is removed first: never two from one control. An el still
 //     closing is opened again where it is.
 //   uiMenuClose(el, opts?) -> void        el closes with the close motion, then is removed (or
@@ -75,6 +76,9 @@
   // Where the motion comes from: the side of el nearest anchor.
   function aim(el, anchor, opts) {
     let from = opts.from, side = opts.side;
+    // A side named by the caller is the left-to-right page's: mirrored on a right-to-left page.
+    if ((side === 'left' || side === 'right') && document.documentElement.dir === 'rtl')
+      side = side === 'left' ? 'right' : 'left';
     if (anchor && anchor.getBoundingClientRect && (!from || !side)) {
       const a = anchor.getBoundingClientRect(), m = el.getBoundingClientRect();
       if (!from) from = m.top + m.height / 2 < a.top + a.height / 2 ? 'bottom' : 'top';

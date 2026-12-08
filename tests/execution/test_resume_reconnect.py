@@ -1,14 +1,13 @@
 # tests/execution/test_resume_reconnect.py
 # Purpose: Checks that connecting a provider again after a Disconnect makes it usable for new
-#   processes while every proxy, key copy, sandboxed run and subscription session from before
-#   the Disconnect stays refused.
+#   processes while every proxy, key copy and subscription session from before the Disconnect
+#   stays refused.
 # Used by: pytest (scripts/run_tests.py collects it).
 # A Disconnect starts the connection's next generation and revokes the fingerprints of the
 # credentials it removed (harness.providers.accounts). Connecting again (a new key saved, a
-# sign-in completed) admits new processes, such as the next run or a resumed paused run,
-# while anything from before stays refused where a request is dispatched
-# (harness.runtime.switchgate): an uninformed proxy and its queued retry, a key exported in
-# an old shell, a sandboxed run handed keys read before, and an old subscription session,
+# sign-in completed) admits new processes, such as the next run, while anything from before
+# stays refused where a request is dispatched (harness.runtime.switchgate): an uninformed
+# proxy and its queued retry, a key exported in an old shell, and an old subscription session,
 # whose thread is never reattached. The same key saved again is a new generation. Measured on
 # the providers' stand-ins (tests/support/race_world.py records each request's credential as
 # a fingerprint); nothing leaves 127.0.0.1.
@@ -19,19 +18,17 @@ import json
 import os
 import subprocess
 import sys
-import time
 from pathlib import Path
 from typing import ClassVar
 
 import pytest
 
-from harness.agents import chain
-from harness.providers import accounts
+from harness.providers import accounts, chain
 from harness.runtime import provider_keys as pk
 from harness.runtime import proxy as proxy_mod
 from harness.runtime import sandbox, switchgate
 from tests.providers import test_switch_race as _race
-from tests.providers.test_switch_race import SCRIPT, _lines
+from tests.providers.test_switch_race import _lines
 from tests.support import race_world
 
 standin = _race.standin           # the stand-in fixture
@@ -173,45 +170,6 @@ def test_a_process_reads_the_credentials_and_their_generation_as_they_are_when_i
     assert got == {"new": True, "old": False, "gens": {"anthropic": 1}, "environ": False}
 
 
-# A supervisor handed the key and generation read before the Disconnect, started after the
-# reconnect, finds nothing disconnected yet sends nothing, since every request carries the
-# handed generation and key; handed the current key and generation it is admitted.
-@needs_sandbox
-@pytest.mark.parametrize("standin", [0.0], indirect=True, ids=["answered-at-once"])
-def test_a_sandboxed_run_handed_keys_read_before_the_disconnect_sends_nothing_after_reconnecting(
-        standin, tmp_path):
-    pk.save("anthropic", OLD)
-    snapshot = json.dumps({"anthropic": accounts.generation("anthropic")})
-    accounts.disconnect("anthropic")
-    pk.save("anthropic", NEW)
-    for name, key, gens, ok in (("stale", OLD, snapshot, False),
-                                ("current", NEW, json.dumps({"anthropic": 1}), True)):
-        out = tmp_path / name
-        out.mkdir()
-        (out / "burst").write_text("1")     # nothing to wait for
-        sup = subprocess.Popen([sys.executable, SCRIPT, "supervise", str(tmp_path), str(out),
-                                standin["base"], "2", "8", key, gens])
-        try:
-            assert sup.wait(120) == 0
-        finally:
-            if sup.poll() is None:
-                sup.kill()
-                sup.wait(10)
-        res = json.loads((out / "results.json").read_text())
-        statuses = {r["status"] for r in res["burst"] + res["hammer"]}
-        if not ok:
-            assert json.loads((out / "held-at-start.json").read_text())["dropped"] == [], \
-                "nothing was disconnected any more when it started"
-            assert statuses <= {403} and {r["status"] for r in res["retry"]} == {403}
-            assert _lines(standin["log"]) == [], "nothing it was handed reached the provider"
-            rows = _lines(out / "proxy.jsonl")
-            assert rows and all(r["sent_mono"] is None and "disconnected" in r["reason"]
-                                for r in rows)
-        else:
-            assert 200 in statuses
-    assert set(_tags(standin["log"])) == {race_world.key_tag(NEW)}
-
-
 # ------------------------------------------------------------------ a session from before
 
 
@@ -308,19 +266,3 @@ def test_a_session_from_before_the_disconnect_takes_no_turn_and_its_thread_is_ne
         old.close()
 
 
-# A pause caused by credentials is never due for automatic resumption, even with
-# resume_automatically and a reset long past; the same pause for a limit is due.
-def test_reconnecting_alone_never_resumes_a_paused_run_by_itself(tmp_path, monkeypatch):
-    from harness.subscription import continuation
-
-    run = tmp_path / "run"
-    (run / "checkpoints").mkdir(parents=True)
-    (run / "audit.jsonl").write_text(json.dumps(
-        {"event": "ticket_outcome", "status": "paused_limit"}) + "\n")
-    content = {"kind": "plan_limit", "reason": "credentials", "on_limit": "resume_automatically",
-               "reset_at": time.time() - 3600, "failure": {"kind": "refused"}}
-    cp = {"checkpoint_id": "cp-1", "sha256": "x", "content": content}
-    monkeypatch.setattr(continuation, "checkpoint", lambda run_dir: cp)
-    assert continuation.due(run, time.time() + 86400, "connected")[0] is False
-    content["reason"] = "limit"
-    assert continuation.due(run, time.time() + 86400, "connected")[0] is True

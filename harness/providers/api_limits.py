@@ -1,8 +1,8 @@
 # harness/providers/api_limits.py
 # Purpose: Keeps what an API key's provider refused (balance, rate, outage, model) beyond the run, per key fingerprint.
-# Used by: harness.providers.accounts, harness.agents.chain, harness.subscription.broker.
+# Used by: harness.providers.accounts, harness.subscription.broker.
 # A run that finds an API connection out of money, rate-limited or not given a model
-# keeps that for its own remaining calls (``harness.agents.chain.Block``). What the
+# keeps that for its own remaining calls. What the
 # provider answered is also kept here, so the next run, the cards, the pickers, the
 # Haskap and run setup do not offer or send to a connection the provider has
 # already refused, until what stopped it is over. Kinds (``problem_of``): balance used
@@ -14,8 +14,7 @@
 # own allowance or anything inferred from spending. Records are per route for the key
 # in use, by fingerprint: a record made for another key reads as empty, and removing
 # the key forgets it. Its own file (``paths.api_limits_path``), 0600, written
-# atomically under a lock; no key or other secret is written. A run's sandbox cannot
-# write it: its supervisor does, told through the run's broker.
+# atomically under a lock; no key or other secret is written.
 
 from __future__ import annotations
 

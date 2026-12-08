@@ -68,8 +68,8 @@ def _assert_grouped(rows, where=""):
 
 # For each listed profile, the choices are grouped subscriptions first, both
 # kinds are offered, and no subscription connection follows an API one.
-@pytest.mark.parametrize("profile", ["builder", "lead-builder", "spec", "reviewer-security",
-                                     "research", "browser-acceptance", "builder-helper"])
+@pytest.mark.parametrize("profile", ["builder", "spec", "reviewer-security",
+                                     "research", "browser-acceptance", "coordinator"])
 def test_every_profile_s_choices_list_subscriptions_first_and_apis_last(mixed, profile):
     rows = availability.options(profile, rts=mixed)
     first_api = _assert_grouped(rows, profile)

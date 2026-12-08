@@ -21,6 +21,11 @@
 # (``second_refusal``: an entry point that takes one, or a machine for an entry whose
 # two agents each need a jail of their own), and skills from the working copy on a
 # machine (``workspace_skills_refusal``); each is on the entry page (``declared``).
+# Each reason is its English, keeping its saying (harness.runtime.language.kept): what a model, a
+# log, a record or code that matches its words reads is the English as written; the page shows it
+# in the person's language (language.shown). A part from elsewhere (a sandbox need's problem, a
+# machine's, this Mac's Linux VM's) is kept as a part of the sentence, so it is said too; the
+# reasons written in an entry's manifest stay as written.
 
 from __future__ import annotations
 
@@ -28,6 +33,8 @@ import functools
 import sys
 
 from harness.entries.manifest import CONNECTIONS, EntryManifest
+from harness.runtime.language import kept
+from harness.ui.words import N_, known_saying, saying
 
 COMPUTE = ("local", "machine")
 
@@ -56,7 +63,7 @@ NATIVE_CLIENTS = {"chatgpt_sub": "codex", "claude_sub": "claude-code"}
 # entry holds only its grant. "gate": through an allow-list gate to the plan's own hosts
 # alone (harness.subscription.zai_gate: CONNECT on port 443, the TLS session the client's
 # own), with the client's own sign-in in its sandbox (manifest Sandbox.signin), because the
-# plan's rules let only that client hold or send its credential (docs/providers-policy.md,
+# plan's rules let only that client hold or send its credential (docs/models/providers-policy.md,
 # Claude subscription through Claude Code). On a machine the gated plan's own client is relayed
 # instead (MACHINE_RELAY), its sign-in kept on this computer.
 NATIVE_WAY = {"chatgpt_sub": "relay", "claude_sub": "gate"}
@@ -122,23 +129,40 @@ def connection_of(route: str) -> str:
 
 # What each missing piece is, in the person's words.
 _MISSING = {
-    "rehost": "needs re-hosting through that plan's own client, which is not built yet",
-    "native": "needs the plan's own sign-in inside its sandbox, which is not built yet",
-    "machine": "running a whole entry on a machine is not built yet",
-    "display": "needs a virtual display, which is not built yet",
-    "container": "needs a container sandbox, which is not built yet",
-    "container-engine": "needs the container engine for the containers it starts, which is not built yet",
-    "container-daemon": "needs a container daemon for the containers its skills build and run, which is not built yet",
-    "gpu": "needs a GPU passed into its sandbox, which is not built yet",
-    "browser": "needs a browser in a sandbox of its own, which is not built yet",
-    "service-stack": "needs a server stack of its own on its pinned images, which is not built yet",
+    "rehost": N_("needs re-hosting through that plan's own client, which is not built yet"),
+    "native": N_("needs the plan's own sign-in inside its sandbox, which is not built yet"),
+    "machine": N_("running a whole entry on a machine is not built yet"),
+    "display": N_("needs a virtual display, which is not built yet"),
+    "container": N_("needs a container sandbox, which is not built yet"),
+    "container-engine": N_("needs the container engine for the containers it starts, which is "
+                           "not built yet"),
+    "container-daemon": N_("needs a container daemon for the containers its skills build and "
+                           "run, which is not built yet"),
+    "gpu": N_("needs a GPU passed into its sandbox, which is not built yet"),
+    "browser": N_("needs a browser in a sandbox of its own, which is not built yet"),
+    "service-stack": N_("needs a server stack of its own on its pinned images, which is not "
+                        "built yet"),
+}
+# The same pieces as a need given only on this computer so far says them (_machine_gap).
+_MISSING_HERE = {
+    "rehost": N_("needs re-hosting through that plan's own client"),
+    "native": N_("needs the plan's own sign-in inside its sandbox"),
+    "machine": N_("running a whole entry on a machine is not built yet"),
+    "display": N_("needs a virtual display"),
+    "container": N_("needs a container sandbox"),
+    "container-engine": N_("needs the container engine for the containers it starts"),
+    "container-daemon": N_("needs a container daemon for the containers its skills build and "
+                           "run"),
+    "gpu": N_("needs a GPU passed into its sandbox"),
+    "browser": N_("needs a browser in a sandbox of its own"),
+    "service-stack": N_("needs a server stack of its own on its pinned images"),
 }
 
 _CONNECTION_NAMES = {
-    "api_key": "an API key", "openrouter": "OpenRouter", "local": "a local model",
-    "claude_sub": "a Claude plan", "chatgpt_sub": "a ChatGPT plan",
-    "kimi_sub": "a Kimi Code plan", "glm_sub": "a GLM Coding Plan",
-    "copilot_sub": "a GitHub Copilot plan",
+    "api_key": N_("an API key"), "openrouter": "OpenRouter", "local": N_("a local model"),
+    "claude_sub": N_("a Claude plan"), "chatgpt_sub": N_("a ChatGPT plan"),
+    "kimi_sub": N_("a Kimi Code plan"), "glm_sub": N_("a GLM Coding Plan"),
+    "copilot_sub": N_("a GitHub Copilot plan"),
 }
 _PLATFORM_NAMES = {"linux-x64": "Linux x86-64", "linux-arm64": "Linux ARM64",
                    "darwin-x64": "macOS on Intel", "darwin-arm64": "macOS on Apple silicon",
@@ -148,6 +172,19 @@ _PLATFORM_NAMES = {"linux-x64": "Linux x86-64", "linux-arm64": "Linux ARM64",
 # Returns: ``connection`` in the person's words ("a local model").
 def connection_name(connection: str) -> str:
     return _CONNECTION_NAMES.get(connection, connection)
+
+
+# Returns: connection_name(connection) as a part of a sentence kept with its saying, so it is
+#   said in the person's language too (a name Haskap does not know, as it is).
+def _connection_said(connection: str):
+    name = connection_name(connection)
+    return known_saying(name) if connection in _CONNECTION_NAMES else name
+
+
+# Returns: "<name> <why>": an entry's name and what it lacks (a part of a sentence, kept with its
+#   saying or as it is), as one reason kept with its saying.
+def _of(name: str, why) -> str:
+    return kept(saying("{name} {why}", name=name, why=why))
 
 
 # Returns: ``platform`` (harness.entries.install.platform_key) in the person's words.
@@ -197,8 +234,13 @@ def adapter_refusal(m: EntryManifest, connection: str, compute: str = "local") -
     _known(connection, compute)
     x = m.exception(connection, compute)
     if x is not None:
-        where = " on a machine" if compute == "machine" else ""
-        return f"{m.name} does not work on {connection_name(connection)}{where}: {x.reason}"
+        # (The reason is its manifest's, as written.)
+        if compute == "machine":
+            return kept(saying("{name} does not work on {connection} on a machine: {reason}",
+                               name=m.name, connection=_connection_said(connection),
+                               reason=x.reason))
+        return kept(saying("{name} does not work on {connection}: {reason}", name=m.name,
+                           connection=_connection_said(connection), reason=x.reason))
     return gap(m, connection, compute)
 
 
@@ -218,17 +260,18 @@ def gap(m: EntryManifest, connection: str, compute: str = "local") -> str:
             return why
     if compute == "machine":
         if not m.compute.machine:
-            return f"{m.name}'s adapter does not run it on a machine"
+            return kept(saying("{name}'s adapter does not run it on a machine", name=m.name))
         if "machine" not in AVAILABLE_COMPUTE:
-            return f"{m.name}: {_MISSING['machine']}"
+            return kept(saying("{name}: {why}", name=m.name,
+                               why=known_saying(_MISSING["machine"])))
         why = _machine_gap(m, connection)
         if why:
             return why
     elif not m.compute.local:
-        return f"{m.name} does not run on this computer"
+        return kept(saying("{name} does not run on this computer", name=m.name))
     for need in _needs_of(m):
         if need not in AVAILABLE_NEEDS:
-            return f"{m.name} {_MISSING[need]}"
+            return _of(m.name, known_saying(_MISSING[need]))
     return ""
 
 
@@ -258,13 +301,14 @@ def here_refusal(m: EntryManifest, connection: str, compute: str = "local") -> s
 
     here = install.platform_key()
     if here not in m.platforms:
-        return (f"{m.name} runs only on {platforms_name(m.platforms)}, "
-                f"and this computer is {platform_name(here)}")
+        return kept(saying("{name} runs only on {platforms}, and this computer is {platform}",
+                           name=m.name, platforms=platforms_name(m.platforms),
+                           platform=platform_name(here)))
     if compute == "machine":
         from harness.machines import placement
 
         why = placement.any_ready()
-        return f"{m.name} {why}" if why else ""
+        return _of(m.name, why) if why else ""
     if sys.platform == "darwin":
         why = _mac_refusal(m)
         if why:
@@ -274,7 +318,7 @@ def here_refusal(m: EntryManifest, connection: str, compute: str = "local") -> s
             from harness.subscription import native_claude
 
             if native_claude.enabled():
-                return f"{m.name} {MAC_CLAUDE_PLAN}"
+                return _of(m.name, known_saying(MAC_CLAUDE_PLAN))
     if sys.platform == "win32":
         why = _windows_refusal(m)
         if why:
@@ -287,27 +331,28 @@ def here_refusal(m: EntryManifest, connection: str, compute: str = "local") -> s
     for need in _needs_of(m):
         why = needs.problem(need)
         if why:
-            return f"{m.name} {why}"
+            return _of(m.name, why)
     why = needs.network_problem(m)
     if why:
-        return f"{m.name} {why}"
+        return _of(m.name, why)
     if (m.controls.get("risky_commands") == "execve-audit"
             or (m.pack is not None and m.pack.exec_check)):
         if sys.platform == "darwin":
-            return f"{m.name} {MAC_EXEC_CHECK}"
+            return _of(m.name, known_saying(MAC_EXEC_CHECK))
         if sys.platform == "win32":
-            return f"{m.name} {WINDOWS_EXEC_CHECK}"
+            return _of(m.name, known_saying(WINDOWS_EXEC_CHECK))
         if not _exec_check_here():
-            return (f"{m.name} checks every command at exec, which needs Linux seccomp user "
-                    "notification, and this computer's kernel does not offer it")
+            return kept(saying("{name} checks every command at exec, which needs Linux seccomp "
+                               "user notification, and this computer's kernel does not offer it",
+                               name=m.name))
     if sys.platform == "darwin":
         why = mac_readiness()
         if why:
-            return f"{m.name} {why}"
+            return _of(m.name, why)
     if sys.platform == "win32":
         why = windows_readiness()
         if why:
-            return f"{m.name} {why}"
+            return _of(m.name, why)
     return ""
 
 
@@ -315,10 +360,10 @@ def here_refusal(m: EntryManifest, connection: str, compute: str = "local") -> s
 # way for an ordinary user's program to stop each process creation of another and ask about it
 # first (a kernel driver's process-creation callback needs an administrator and a signed
 # driver; a job object reports a new process only after it started).
-WINDOWS_EXEC_CHECK = ("checks every command before it runs, which needs Linux seccomp user "
-                      "notification; Windows has no equivalent Haskap can use without an "
-                      "administrator (only a signed kernel driver can stop a program before it "
-                      "starts, and a job object reports it after)")
+WINDOWS_EXEC_CHECK = N_("checks every command before it runs, which needs Linux seccomp user "
+                        "notification; Windows has no equivalent Haskap can use without an "
+                        "administrator (only a signed kernel driver can stop a program before it "
+                        "starts, and a job object reports it after)")
 
 
 # Returns: Why catalog entries do not run on this Windows PC now ("" when they do): the native
@@ -327,13 +372,13 @@ WINDOWS_EXEC_CHECK = ("checks every command before it runs, which needs Linux se
 #   any network; its way out working; its job ending every process it started), run once per
 #   process. In the Windows app the launcher ran them at startup and recorded its decision
 #   (HASKAP_NATIVE_WORKFLOWS "1" only after every control passed). "0" is the owner's off
-#   switch.
+#   switch. Its English, keeping its saying (the sandbox's own reason inside as it is).
 def windows_readiness() -> str:
     import os
 
     if os.environ.get("HASKAP_NATIVE_WORKFLOWS") == "0":
-        return ("runs only behind the verified Windows sandbox, and it is switched off "
-                "(HASKAP_NATIVE_WORKFLOWS=0)")
+        return kept(saying("runs only behind the verified Windows sandbox, and it is switched "
+                           "off (HASKAP_NATIVE_WORKFLOWS=0)"))
     if os.environ.get("HASKAP_NATIVE_DESKTOP") == "1" \
             and os.environ.get("HASKAP_NATIVE_WORKFLOWS") == "1":
         return ""
@@ -351,8 +396,8 @@ def windows_readiness() -> str:
     if ok:
         _WINDOWS_FAILED_AT.clear()
         return ""
-    return ("runs only behind the verified Windows sandbox, and its checks did not pass: "
-            + (why or "no result"))
+    return kept(saying("runs only behind the verified Windows sandbox, and its checks did not "
+                       "pass: {why}", why=why or known_saying(N_("no result"))))
 
 
 WINDOWS_RECHECK_SECONDS = 60
@@ -378,7 +423,8 @@ def _windows_refusal(m: EntryManifest) -> str:
 
     why = windows_jail.problem()
     if why:
-        return f"{m.name} cannot be kept in a sandbox here: {why}"
+        return kept(saying("{name} cannot be kept in a sandbox here: {why}", name=m.name,
+                           why=why))
     return ""
 
 
@@ -389,17 +435,18 @@ def _windows_refusal(m: EntryManifest) -> str:
 # Seatbelt policy's process-exec allow-list is fixed when the policy is applied and cannot ask
 # about each command; DYLD interposition is skipped by static and hardened programs and by
 # direct system calls; kqueue's NOTE_EXEC reports an exec only after it ran.
-MAC_EXEC_CHECK = ("checks every command before it runs, which needs Linux seccomp user "
-                  "notification; macOS has no equivalent Haskap can use without root "
-                  "(Endpoint Security needs Apple's entitlement and root, and a Seatbelt "
-                  "policy cannot ask about each command)")
+MAC_EXEC_CHECK = N_("checks every command before it runs, which needs Linux seccomp user "
+                    "notification; macOS has no equivalent Haskap can use without root "
+                    "(Endpoint Security needs Apple's entitlement and root, and a Seatbelt "
+                    "policy cannot ask about each command)")
 # Why an entry that signs in to the Claude plan itself (models.connections claude_sub: native)
 # cannot run on the plan in the Mac app: the official Claude Code keeps that sign-in in the
 # Keychain (harness.subscription.native_claude), which Haskap neither reads nor opens to a
 # sandbox, so inside the jail it starts "Not logged in" and ends at once.
-MAC_CLAUDE_PLAN = ("signs in to the Claude plan itself, and on this Mac the plan's sign-in is in "
-                   "the Keychain, which Haskap's sandbox does not open: run it on an Anthropic "
-                   "API key, or use another agent (such as Codex on a ChatGPT plan) for this step")
+MAC_CLAUDE_PLAN = N_("signs in to the Claude plan itself, and on this Mac the plan's sign-in is "
+                     "in the Keychain, which Haskap's sandbox does not open: run it on an "
+                     "Anthropic API key, or use another agent (such as Codex on a ChatGPT plan) "
+                     "for this step")
 
 
 # Returns: Why catalog entries do not run on this Mac now ("" when they do): exactly the native
@@ -407,6 +454,7 @@ MAC_CLAUDE_PLAN = ("signs in to the Claude plan itself, and on this Mac the plan
 #   .available(). In the Mac app the launcher ran them at startup and recorded its decision
 #   (HASKAP_NATIVE_WORKFLOWS "1" only after every control passed, else "0" with its plain
 #   reason); anywhere else they are run here, once per process. "0" is the owner's off switch.
+#   Its English, keeping its saying (the sandbox's own reason inside as it is).
 def mac_readiness() -> str:
     import os
 
@@ -414,15 +462,16 @@ def mac_readiness() -> str:
 
     if macos_sandbox.switched_off():
         why = macos_sandbox.startup_refusal() or macos_sandbox.DISABLED_REASON
-        return f"runs only behind the verified macOS sandbox, and it is not ready: {why}"
+        return kept(saying("runs only behind the verified macOS sandbox, and it is not ready: "
+                           "{why}", why=why))
     if os.environ.get("HASKAP_NATIVE_DESKTOP") == "1" \
             and os.environ.get(macos_sandbox.WORKFLOWS_ENV) == "1":
         return ""
     ok, why = _mac_available()
     if ok:
         return ""
-    return ("runs only behind the verified macOS sandbox, and its checks did not pass: "
-            + (why or "no result"))
+    return kept(saying("runs only behind the verified macOS sandbox, and its checks did not "
+                       "pass: {why}", why=why or known_saying(N_("no result"))))
 
 
 @functools.cache
@@ -445,7 +494,8 @@ def _mac_refusal(m: EntryManifest) -> str:
 
     why = macos_jail.problem()
     if why:
-        return f"{m.name} cannot be kept in a sandbox here: {why}"
+        return kept(saying("{name} cannot be kept in a sandbox here: {why}", name=m.name,
+                           why=why))
     return ""
 
 
@@ -466,13 +516,15 @@ def _needs_of(m: EntryManifest) -> list[str]:
 def second_refusal(m: EntryManifest, entry_point: str = "", compute: str = "local") -> str:
     most = m.models.max_connections if m.models is not None else 1
     if most < 2:
-        return f"{m.name} takes one connection"
+        return kept(saying("{name} takes one connection", name=m.name))
     point = next((p for p in m.entry_points if p.id == entry_point), None)
     if point is not None and point.max_connections == 1:
-        return f"{m.name}'s {point.id} takes one connection: {point.one_connection}"
+        return kept(saying("{name}'s {point} takes one connection: {reason}", name=m.name,
+                           point=point.id, reason=point.one_connection))
     if compute == "machine":
-        return (f"{m.name} takes one connection on a machine: with two, its agents each "
-                "run in a jail of their own, which Haskap gives only on this computer so far")
+        return kept(saying("{name} takes one connection on a machine: with two, its agents each "
+                           "run in a jail of their own, which Haskap gives only on this "
+                           "computer so far", name=m.name))
     return ""
 
 
@@ -482,11 +534,11 @@ def second_refusal(m: EntryManifest, entry_point: str = "", compute: str = "loca
 #   refused before anything starts, harness.entries.run).
 def workspace_skills_refusal(m: EntryManifest, compute: str = "local") -> str:
     if m.kind != "host-agent":
-        return (f"{m.name} is not a host agent; only a host agent is offered skills from the "
-                "working copy")
+        return kept(saying("{name} is not a host agent; only a host agent is offered skills "
+                           "from the working copy", name=m.name))
     if compute == "machine":
-        return ("skills from the working copy are offered only on this computer so far, not on "
-                "a machine")
+        return kept(saying("skills from the working copy are offered only on this computer so "
+                           "far, not on a machine"))
     return ""
 
 
@@ -536,8 +588,8 @@ def _exec_check_here() -> bool:
 def _machine_gap(m: EntryManifest, connection: str) -> str:
     for need in _needs_of(m):
         if need not in REMOTE_NEEDS:
-            return (f"{m.name} {_MISSING[need].split(', which')[0]}, which Haskap gives only "
-                    "on this computer so far")
+            return kept(saying("{name} {why}, which Haskap gives only on this computer so far",
+                               name=m.name, why=known_saying(_MISSING_HERE[need])))
     # (An orchestrator that can run OpenCode reaches the plan through it there, re-hosted, as
     # OpenCode itself does on every connection: adapters/_shared/host_agents.choose. The plan's
     # own client itself, the pinned Claude Code, is relayed there: real Claude Code on the
@@ -548,17 +600,19 @@ def _machine_gap(m: EntryManifest, connection: str) -> str:
             and NATIVE_WAY.get(connection) == "gate"
             and not relayed_on_machine(m, connection)
             and "opencode" not in (getattr(m, "agents", ()) or ())):
-        return (f"{m.name} on {connection_name(connection)} uses the plan's own sign-in, "
-                "which never leaves this computer")
+        return kept(saying("{name} on {connection} uses the plan's own sign-in, which never "
+                           "leaves this computer", name=m.name,
+                           connection=_connection_said(connection)))
     # On the ChatGPT plan its agent is the plan's own client, Codex; driven in its terminal,
     # it needs Haskap's checked shell as its login shell (harness.entries.broker), which
     # Haskap gives only on this computer so far.
     if (connection == "chatgpt_sub" and "codex" in getattr(m.sandbox, "terminal_agents", ())
             and m.models.connections.get(connection) == "native"
             and "opencode" not in (getattr(m, "agents", ()) or ())):
-        return (f"{m.name} on {connection_name(connection)} runs Codex's terminal, whose "
-                "commands Haskap checks through a login shell of its own, given only on this "
-                "computer so far")
+        return kept(saying("{name} on {connection} runs Codex's terminal, whose commands Haskap "
+                           "checks through a login shell of its own, given only on this "
+                           "computer so far", name=m.name,
+                           connection=_connection_said(connection)))
     return ""
 
 
@@ -567,38 +621,45 @@ def _machine_gap(m: EntryManifest, connection: str) -> str:
 #   (harness.entries.packs.gap).
 def _connection_gap(m: EntryManifest, connection: str, compute: str) -> str:
     if connection not in AVAILABLE_CONNECTIONS:
-        return f"{connection_name(connection)} is not a connection Haskap has yet"
+        return kept(saying("{connection} is not a connection Haskap has yet",
+                           connection=_connection_said(connection)))
     if m.kind == "skill-pack":
         from harness.entries import packs
 
         return packs.gap(m, connection, compute)
     route = m.models.connections[connection]
-    name = connection_name(connection)
+    name = _connection_said(connection)
     if route == "unsupported":
-        return f"{m.name} does not work on {name}"
+        return kept(saying("{name} does not work on {connection}", name=m.name,
+                           connection=name))
     if route not in AVAILABLE_ROUTES:
-        return f"{m.name} on {name} {_MISSING[route]}"
+        return kept(saying("{name} on {connection} {why}", name=m.name, connection=name,
+                           why=known_saying(_MISSING[route])))
     if route == "proxy":
         unreached = _unreached_providers(m, connection)
         if unreached:
-            return (f"{m.name}'s model client speaks {m.models.protocol}, which Haskap does not "
-                    f"carry to {', '.join(unreached)} on {name} yet")
+            return kept(saying("{name}'s model client speaks {protocol}, which Haskap does not "
+                               "carry to {providers} on {connection} yet", name=m.name,
+                               protocol=m.models.protocol, providers=", ".join(unreached),
+                               connection=name))
     if route == "rehost":
         if connection not in REHOST_PLANS | TRANSLATED:
-            return (f"{m.name} on {name} needs its requests translated into a protocol that "
-                    "connection speaks, which is not built yet")
+            return kept(saying("{name} on {connection} needs its requests translated into a "
+                               "protocol that connection speaks, which is not built yet",
+                               name=m.name, connection=name))
         if m.models.protocol not in REHOST_PROTOCOLS:
-            return (f"{m.name}'s model client speaks {m.models.protocol}, which re-hosting "
-                    "does not answer yet")
+            return kept(saying("{name}'s model client speaks {protocol}, which re-hosting does "
+                               "not answer yet", name=m.name, protocol=m.models.protocol))
     if route == "native":
         client = NATIVE_CLIENTS.get(connection)
         if client is None:
-            return f"{m.name} on {name} {_MISSING[route]}"
+            return kept(saying("{name} on {connection} {why}", name=m.name, connection=name,
+                               why=known_saying(_MISSING[route])))
         # The plan's own client itself, or an orchestrator whose sub-agents it is (manifest
         # ``agents``: its pinned binary, configured as its own adapter does).
         if m.install.toolchain != client and client not in getattr(m, "agents", ()):
-            return (f"{m.name} is not {name}'s own client, so it cannot use the plan's "
-                    "sign-in")
+            return kept(saying("{name} is not {connection}'s own client, so it cannot use the "
+                               "plan's sign-in", name=m.name, connection=name))
     return ""
 
 
@@ -629,17 +690,9 @@ def runs_on(m: EntryManifest, model: str) -> bool:
     return not refusal(m, connection)
 
 
-# Returns: The whole matrix: {connection: {compute: reason or ""}}.
-def matrix(m: EntryManifest) -> dict[str, dict[str, str]]:
-    return {c: {k: refusal(m, c, k) for k in COMPUTE} for c in CONNECTIONS}
-
-
 # Returns: The matrix of what the adapter does not do: {connection: {compute: reason or
 #   ""}}, this computer's own lacks left out (the contract test's view).
 def adapter_matrix(m: EntryManifest) -> dict[str, dict[str, str]]:
     return {c: {k: adapter_refusal(m, c, k) for k in COMPUTE} for c in CONNECTIONS}
 
 
-# Returns: Whether ``m`` is supported in every cell (a catalog entry, not a preview).
-def fully_supported(m: EntryManifest) -> bool:
-    return all(not why for row in matrix(m).values() for why in row.values())

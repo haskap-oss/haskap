@@ -89,8 +89,8 @@ def test_replace_keeps_what_is_wrong_and_names_the_menu():
     cases = {
         "Not installed yet: ./setup.sh installs it (a run that failed is kept).":
             "Not installed yet; ",
-        "CAD tools: broken (no step). ./setup.sh install cad installs them again.":
-            "CAD tools: broken (no step); ",
+        "Document readers: broken (no step). ./setup.sh install documents installs them again.":
+            "Document readers: broken (no step); ",
         "In the Haskap checkout: ./setup.sh install node (Node from nodejs.org).":
             "This is not ready; ",
         "Install bubblewrap (Ubuntu: sudo apt install bubblewrap).": "Install bubblewrap; ",
@@ -173,7 +173,7 @@ def test_execution_computer_hints(linux, monkeypatch):
     assert capabilities.setup_hint("bubblewrap") == capabilities.SETUP["bubblewrap"]
     assert capabilities.setup_hint("python3") == capabilities.SETUP["python3"]
     monkeypatch.setenv("HASKAP_DESKTOP_CONTAINER", "1")
-    for need in ("bubblewrap", "git", "playwright", "node", "cad", "documents", "tectonic"):
+    for need in ("bubblewrap", "git", "playwright", "node", "documents"):
         hint = capabilities.setup_hint(need)
         assert hint.startswith(f"{need} is missing from the backend; ")
         _no_command(hint)

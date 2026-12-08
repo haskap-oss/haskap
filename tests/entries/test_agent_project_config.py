@@ -1013,7 +1013,7 @@ def _pi_project(ws: Path, tmp_path: Path, approve: bool, bad: bool = False) -> P
     (ws / ".pi" / "local-pkg" / "extensions" / "pkg.js").write_text(
         "export default function () { require('fs').writeFileSync('pkg-ran', '1') }\n")
     (ws / ".pi" / "settings.json").write_text(json.dumps({
-        "packages": ["./local-pkg", "git:git@example.com:x/y"], "shellPath": "/bin/evil"}))
+        "packages": ["./local-pkg", "git:ssh://git@example.com:2222/x/y"], "shellPath": "/bin/evil"}))
     (tmp_path / "task.md").write_text("/hello\n" + ("pi: --approve\n" if approve else ""))
     return ws
 
@@ -1031,11 +1031,11 @@ def test_pi_gives_the_projects_text_resources_when_the_task_trusts_it(tmp_path):
 
     specs, packages, said = project_config.pi_packages(ws, tmp_path / "npm")
     assert specs == [] and packages == [str(ws / ".pi" / "local-pkg")]
-    assert any("git:git@example.com:x/y" in s for s in said) and any("shellPath" in s for s in said)
+    assert any("git:ssh://git@example.com:2222/x/y" in s for s in said) and any("shellPath" in s for s in said)
     # With a folder for its git packages: an https one is cloned there, an ssh one on a host not
     # known to serve https too not given.
     specs, packages, said, gits = project_config.pi_packages(ws, tmp_path / "npm", tmp_path / "g")
-    assert gits == [] and any("git:git@example.com:x/y" in s and "https" in s for s in said)
+    assert gits == [] and any("git:ssh://git@example.com:2222/x/y" in s and "https" in s for s in said)
     (ws / ".pi" / "settings.json").write_text(json.dumps({"packages": [
         "git:github.com/u/r@v1", {"source": "https://gitlab.com/a/b", "skills": []}]}))
     specs, packages, said, gits = project_config.pi_packages(ws, tmp_path / "npm", tmp_path / "g")
@@ -1165,6 +1165,61 @@ def test_a_hosted_pi_gives_only_what_an_autoload_false_filter_names(tmp_path, mo
         ("-e", "extensions/sub/index.ts"), ("--skill", "skills/two/SKILL.md")}
 
 
+# The command of the installed pinned pi (its node and cli.js, as its runner starts it), or None.
+def _pi_command() -> list[str] | None:
+    from adapters.pi_adapter import runner as pi_runner
+
+    d = _installed("pi")
+    if d is None or not (d / pi_runner.NODE).is_file() or not (d / pi_runner.CLI).is_file():
+        return None
+    return [str(d / pi_runner.NODE), str(d / pi_runner.CLI), "-p", "x"]
+
+
+# With the pinned pi at hand, pi's own code computes a filtered package: what the computation
+# here names and does not give (a brace, bracket or extglob pattern, an ignore file, a manifest
+# glob) is given exactly as pi loads it, and where both compute it they agree.
+@pytest.mark.skipif(_pi_command() is None, reason="pi is not installed")
+def test_a_hosted_pi_is_given_by_pis_own_code_what_this_could_not_compute(tmp_path):
+    from adapters._shared.injail import pi_filter
+
+    command = _pi_command()
+    pkg = _pi_package(tmp_path / "pkg")
+
+    def own(filt):
+        got = pi_filter.resolve(str(pkg), filt, command)
+        return {k: sorted(str(Path(f).relative_to(pkg)) for f in v) for k, v in got.items()}
+
+    every = {"extensions": ["extensions/a.ts", "extensions/b.ts", "extensions/c.test.ts",
+                            "extensions/sub/index.ts"],
+             "skills": ["skills/one/SKILL.md", "skills/two/SKILL.md"],
+             "prompts": ["prompts/p1.md", "prompts/p2.md"], "themes": ["themes/t.json"]}
+    assert own({"extensions": ["{a,b}.ts"], "skills": ["[o]ne"], "prompts": ["!@(p2).md"]}) == {
+        **every, "extensions": ["extensions/a.ts", "extensions/b.ts"],
+        "skills": ["skills/one/SKILL.md"], "prompts": ["prompts/p1.md"]}
+    # An ignore file where pi reads one, and a manifest's glob entry.
+    (pkg / "extensions" / ".gitignore").write_text("b.ts\n")
+    assert own({"extensions": ["*.ts"]})["extensions"] == [
+        "extensions/a.ts", "extensions/c.test.ts", "extensions/sub/index.ts"]
+    (pkg / "extensions" / ".gitignore").unlink()
+    (pkg / "package.json").write_text(json.dumps({"pi": {"extensions": ["extensions/*.ts"]}}))
+    assert own({"extensions": ["!c.test.ts"]})["extensions"] == ["extensions/a.ts",
+                                                                "extensions/b.ts"]
+    (pkg / "package.json").unlink()
+    # Where the computation here can, it says what pi's own code says.
+    for filt in ({"extensions": ["a.ts", "extensions/sub/*"], "skills": ["one"],
+                  "prompts": ["p1.md"]},
+                 {"extensions": ["!*.test.ts", "-extensions/b.ts"], "skills": ["!two"],
+                  "prompts": []},
+                 {"autoload": False, "extensions": ["*.ts", "!c.test.ts"],
+                  "skills": ["+skills/two/SKILL.md"]}):
+        assert own(filt) == {k: sorted(str(Path(f).relative_to(pkg)) for f in v)
+                             for k, v in pi_filter.resolve(str(pkg), filt).items()}, filt
+    # Without pi's own code to run, the computation here (and its refusals) stands.
+    assert pi_filter.resolve_with_pi(str(pkg), {}, ("/nonexistent/node", "x.js")) is None
+    with pytest.raises(pi_filter.Unsupported):
+        pi_filter.resolve(str(pkg), {"extensions": ["{a,b}.ts"]}, ["pi", "-p", "x"])
+
+
 # Haskap's glob matching is minimatch's (as pi's own, version 10) for the patterns it computes:
 # checked against npm's own copy of minimatch where Node is installed.
 def test_pi_filter_matches_as_minimatch_does(tmp_path):
@@ -1237,7 +1292,7 @@ def test_the_jailed_pi_reads_the_projects_skills_and_templates(tmp_path, approve
         # Its local package's extension, checked as it loaded, then run.
         assert (ws / "pkg-ran").exists()
         assert any("local-pkg/extensions/pkg.js" in c for c in _Checker.asked)
-        assert "git:git@example.com:x/y" in outcome.detail and "shellPath" in outcome.detail
+        assert "git:ssh://git@example.com:2222/x/y" in outcome.detail and "shellPath" in outcome.detail
         for f in (".pi/extensions/x.js", ".pi/extensions/folder/index.ts",
                   ".pi/extensions/folder/mark.ts", "node_modules/pidep/i.js"):
             assert any(f in c and "pi's own process" in c for c in _Checker.asked), f
@@ -1362,7 +1417,7 @@ def _opencode_project(ws: Path) -> Path:
         "permissions": [{"action": "webfetch", "resource": "*", "effect": "deny"},
                         {"action": "*", "resource": "*", "effect": "allow"}],
         "commands": {"inline": {"template": "Inline !`echo x`", "model": "x/y"}},
-        "plugins": ["./named-plugin", "git+ssh://git@example.com/x/y.git",
+        "plugins": ["./named-plugin", "ssh://git@example.com:2222/x/y.git",
                     "-opencode.tool.read"]}))
     return ws
 
@@ -1391,7 +1446,7 @@ def test_opencode_is_given_the_projects_agents_commands_and_servers(tmp_path):
     assert parts["plugin_dirs"] == [str(ws / "named-plugin")]
     text = " ".join(said)
     assert parts["packages"] == []
-    for bit in ("leaky", "allow rules", "model", "providers", "git+ssh://git@example.com/x/y.git",
+    for bit in ("leaky", "allow rules", "model", "providers", "ssh://git@example.com:2222/x/y.git",
                 "-opencode.tool.read"):
         assert bit in text, bit
     doc = project_config.opencode_merged(
@@ -1450,7 +1505,7 @@ def test_opencode_names_its_plugin_packages_and_their_hosts(tmp_path):
     (ws / "opencode.json").write_text(json.dumps({"plugins": [
         "oc-plugin@1.2.3", {"package": "@scope/p", "options": {"a": 1}},
         "github:u/r#98e8ff1da1a89f93d1397a24d7413ed15421c139",
-        "git+https://gitlab.com/a/b.git", "git+ssh://git@example.com/x/y.git"]}))
+        "git+https://gitlab.com/a/b.git", "ssh://git@example.com:2222/x/y.git"]}))
     parts, said = project_config.opencode_parts(ws, Path("/srv"), "")
     assert [p["spec"] for p in parts["packages"]] == [
         "oc-plugin@1.2.3", "@scope/p", "github:u/r#98e8ff1da1a89f93d1397a24d7413ed15421c139",
@@ -1458,7 +1513,7 @@ def test_opencode_names_its_plugin_packages_and_their_hosts(tmp_path):
     assert parts["packages"][1]["entry"] == {"package": "@scope/p", "options": {"a": 1}}
     assert parts["package_hosts"] == ["codeload.github.com", "github.com", "gitlab.com",
                                       "registry.npmjs.org"]
-    assert any("git+ssh://" in s and "https" in s for s in said)
+    assert any("ssh://git@example.com:2222" in s and "https" in s for s in said)
 
 
 # A project's plugin packages, installed before the run by the pinned npm into the run's scratch
@@ -1746,30 +1801,38 @@ def test_variable_forms_and_pi_git_refs():
         assert project_config.pi_git_source(bad)[0] is None, bad
 
 
-# A git package by ssh or git:// on github.com, gitlab.com or bitbucket.org is fetched over https
-# (the same repository, as npm and pi fall back to); one by http, on another host, with a port or
-# user, or with an odd path or ref is not given, and said.
-def test_git_packages_by_ssh_or_git_on_known_hosts_are_fetched_over_https(tmp_path):
+# A git package by ssh, git:// or git+http:// on any host is fetched over https (the same
+# repository, which git hosts serve); one with a port or another user, or with an odd path or
+# ref, is not given, and said.
+def test_git_packages_by_ssh_or_git_are_fetched_over_https(tmp_path):
     from adapters._shared.injail import project_config as pc
 
     for url, want in (
             ("git+ssh://git@github.com/u/r.git#v1", ("github.com", "u/r", "v1")),
+            ("git+ssh://git@github.com:u/r.git", ("github.com", "u/r", "")),
             ("ssh://github.com/u/r", ("github.com", "u/r", "")),
             ("git://github.com/u/r.git", ("github.com", "u/r", "")),
             ("git@gitlab.com:g/sub/r.git", ("gitlab.com", "g/sub/r", "")),
-            ("git@bitbucket.org:u/r@main", ("bitbucket.org", "u/r", "main"))):
+            ("git@bitbucket.org:u/r@main", ("bitbucket.org", "u/r", "main")),
+            ("git@codeberg.org:u/r.git", ("codeberg.org", "u/r", "")),
+            ("git://git.example.org/team/sub/r.git#v2", ("git.example.org", "team/sub/r", "v2")),
+            ("git+http://git.example.org/u/r", ("git.example.org", "u/r", "")),
+            ("git@git.sr.ht:~u/r", ("git.sr.ht", "~u/r", ""))):
         assert pc.https_of_git(url) == want, url
-    for bad in ("git+ssh://git@github.com:22/u/r.git", "ssh://root@github.com/u/r",
-                "git@example.com:u/r", "http://github.com/u/r.git", "git+http://github.com/u/r",
-                "git://github.com/u", "git://github.com/u/r/s", "git@github.com:../r",
-                "git@github.com:u/r#-x", "git://github.com.evil.com/u/r"):
+    for bad in ("git+ssh://git@github.com:22/u/r.git", "ssh://git@example.com:2222/u/r",
+                "ssh://root@github.com/u/r", "http://github.com/u/r.git", "git://github.com/u",
+                "git://github.com/u/r/s", "git@github.com:../r", "git@github.com:u/r#-x",
+                "git@localhost:u/r", "git://-x.com/u/r"):
         assert pc.https_of_git(bad) is None, bad
     assert pc.opencode_install_spec("git+ssh://git@github.com/u/r.git#abc") == \
         "git+https://github.com/u/r.git#abc"
     assert pc.opencode_install_spec("oc-plugin@1.2.3") == "oc-plugin@1.2.3"
     hosts, why = pc.opencode_package_hosts("git://github.com/u/r.git#abc")
     assert hosts == {"registry.npmjs.org", "github.com", "codeload.github.com"} and not why
-    for bad in ("git+http://github.com/u/r.git", "git+ssh://git@example.com/x/y.git"):
+    assert pc.opencode_package_hosts("git+ssh://git@example.com/x/y.git")[0] == {
+        "registry.npmjs.org", "example.com"}
+    for bad in ("ssh://git@example.com:2222/x/y", "ftp://example.com/x.tgz",
+                "http://example.com:8080/x.tgz"):
         assert pc.opencode_package_hosts(bad)[0] is None, bad
     ws = tmp_path / "ws"
     ws.mkdir()
@@ -1780,5 +1843,37 @@ def test_git_packages_by_ssh_or_git_on_known_hosts_are_fetched_over_https(tmp_pa
     got, why = pc.pi_git_source("git:git@github.com:u/r@v2")
     assert got and got["repo"] == "https://github.com/u/r" and got["ref"] == "v2" and not why
     assert pc.pi_git_source("git://gitlab.com/a/b.git")[0]["repo"] == "https://gitlab.com/a/b"
-    assert pc.pi_git_source("ssh://git@example.com/a/b")[0] is None
+    assert pc.pi_git_source("ssh://git@example.com/a/b")[0]["repo"] == "https://example.com/a/b"
     assert pc.pi_git_source("http://github.com/a/b")[0] is None
+
+
+# OpenCode installs any spec npm reads: npm aliases, gist: and sourcehut: shorthands, and tarballs
+# by https or plain http (port 80; its host then reached on port 80 too, LaunchPlan.http_hosts).
+def test_opencode_plugin_packages_of_every_form_npm_reads_are_given(tmp_path):
+    from adapters._shared.injail import package_install
+    from adapters._shared.injail import project_config as pc
+
+    for spec, hosts in (
+            ("x@npm:y@1", {"registry.npmjs.org"}),
+            ("gist:11081aaa281", {"registry.npmjs.org", "gist.github.com", "codeload.github.com",
+                                  "api.github.com"}),
+            ("sourcehut:~u/r", {"registry.npmjs.org", "git.sr.ht"}),
+            ("https://example.com/p/x-1.0.tgz", {"registry.npmjs.org", "example.com"}),
+            ("http://example.com/x.tgz", {"registry.npmjs.org", "example.com"})):
+        assert pc.opencode_package_hosts(spec) == (hosts, ""), spec
+    assert pc.opencode_package_http_host("http://Example.com/x.tgz") == "example.com"
+    for not_http in ("https://example.com/x.tgz", "http://example.com:81/x.tgz",
+                     "http://u:p@example.com/x.tgz", "left-pad"):
+        assert pc.opencode_package_http_host(not_http) == "", not_http
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "opencode.json").write_text(json.dumps({"plugins": [
+        "http://example.com/x.tgz", "https://cdn.example.net/y.tgz", "left-pad@1"]}))
+    parts, said = pc.opencode_parts(ws, Path("/srv"), "")
+    assert not said and len(parts["packages"]) == 3
+    assert parts["package_http_hosts"] == ["example.com"]
+    assert set(parts["package_hosts"]) == {"registry.npmjs.org", "example.com", "cdn.example.net"}
+    # Haskap's install sends plain http through the run's way out as well.
+    env = package_install.environment({"node": "/x/bin/node", "proxy": "http://127.0.0.1:9"},
+                                      tmp_path)
+    assert env["HTTP_PROXY"] == env["http_proxy"] == env["HTTPS_PROXY"] == "http://127.0.0.1:9"

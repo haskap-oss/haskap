@@ -6,9 +6,8 @@
 #   manifest gives (limits.requests), or no limit of requests when it gives none. An adapter only
 #   supplies that number: it never caps what the person chose. A run's time limits and spending
 #   limits hold whatever is chosen here.
-# Used by: harness.entries.run (which limit a run has), harness.cli (the hand-off to a sandboxed
-#   command), harness.host.modifiers, harness.haskap_agents.planner (a plan's chip),
-#   harness.ui.server and harness.ui.entries_routes.
+# Used by: harness.entries.run (which limit a run has), harness.host.modifiers,
+#   harness.haskap_agents.planner (a plan's chip), harness.ui.entries_routes.
 #
 # Kept beside the request settings in <config dir>/run-requests.json:
 #     {..., "request_limit": {"all": "recommended" | "none" | 120, "entries": {"goose": 200},
@@ -141,13 +140,6 @@ def current() -> Settings:
         except ValueError:
             return Settings(problems=(f"{ENV} cannot be read, so Recommended is used",))
     return _of(_file().get(KEY))
-
-
-# Returns: The choices in effect as the JSON text for ENV.
-def handoff() -> str:
-    s = current()
-    return json.dumps({"all": s.all, "entries": s.entries, "saved_at": s.saved_at},
-                      sort_keys=True)
 
 
 # Returns: The limit of one run. ``ids`` are the entry ids a choice may be saved under, the most

@@ -22,7 +22,9 @@
 # written at run time beyond the index.
 #
 # Keyword mode: BM25 (k1 1.5, b 0.75) over the same text, lightly stemmed, used when the model
-# is not installed or cannot run here; the answer says that search is in its simpler mode.
+# is not installed or cannot run here; the answer says that search is in its simpler mode. Its
+# words are of any script (Chinese, Japanese and Korean as pairs of characters); a word in
+# Latin letters has its accents dropped and its English ending taken off (tokens).
 
 from __future__ import annotations
 
@@ -33,13 +35,13 @@ import json
 import math
 import operator
 import os
-import re
 import sys
 import threading
 from collections import Counter
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
+from harness.runtime import text_words
 from harness.tool_search import library
 
 DEFAULT_K = 20
@@ -256,9 +258,18 @@ def stem(word: str) -> str:
     return word
 
 
-# Returns: The stemmed words of text, lower case, without stop words.
+# Returns: The stemmed words of text, lower case, without stop words, in any language
+#   (harness.runtime.text_words: Chinese, Japanese and Korean as pairs of characters); a word in
+#   Latin letters with its accents dropped ("configuración" meets "configuracion") and its
+#   English ending taken off; a word of another script as it is.
 def tokens(text: str) -> list[str]:
-    return [stem(w) for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in STOP]
+    out = []
+    for w in text_words.words(text):
+        if w in STOP:
+            continue
+        folded = text_words.latin_folded(w)
+        out.append(stem(folded) if folded.isascii() else w)
+    return out
 
 
 # BM25 (Okapi) over documents' tokens, with rank_bm25's floor for common words' idf.

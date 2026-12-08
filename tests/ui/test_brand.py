@@ -2,7 +2,7 @@
 # Purpose: Checks the brand: the blue #526B98 (82, 107, 152) through the page's theme
 #   tokens in light and dark, the served logo and symbol, and versioned asset URLs.
 # Used by: pytest (scripts/run_tests.py collects it); imported by
-#   tests/ui/test_status_colours.py (_purple, _rgb, contrast).
+#   tests/ui/test_status_colours.py (_purple, _rgb, contrast, served).
 #
 # The served logo is the logo art itself, haskap-oss.svg (the purple berry); every favicon
 # and icon is rendered from it in memory (harness.ui.brand) and carries the SVG's digest as its

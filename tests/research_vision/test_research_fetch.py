@@ -18,8 +18,8 @@ import time
 
 import pytest
 
-from harness.research import fetch as F
-from harness.research.fetch import FetchFailed, FetchRefused, Limits, fetch
+from harness.providers.search import fetch as F
+from harness.providers.search.fetch import FetchFailed, FetchRefused, Limits, fetch
 from tests.support import research_standin as W
 from tests.support.product import USER_AGENT
 

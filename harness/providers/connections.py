@@ -22,6 +22,8 @@ from pathlib import Path
 
 from harness import desktop_host, providers
 from harness.providers import accounts, availability
+from harness.runtime.language import shown
+from harness.ui.words import N_, tr, tr_known, translator
 
 # A connection's card asks about no role: a model on it is Available or
 # Unavailable for what concerns the connection (connected, permitted, signed in,
@@ -36,68 +38,83 @@ NO_ROLE = ()
 # of charging past the plan: usage credits, bought credits, Extra
 # Usage, a balance's automatic recharge). Nothing more is said on the card: each
 # card ends with one Learn more link to its provider's Help section
-# (``help_id``), where the detail lives, with docs/providers.md. Nothing here is
+# (``help_id``), where the detail lives, with docs/models/providers.md. Nothing here is
 # a promise that a provider cannot charge, and nothing here is a gate: no
 # acknowledgement is asked.
 WARNINGS: dict[str, str] = {
-    "openrouter": "Billed per token to your OpenRouter balance, within the API spending limit you approve in Haskap.",
-    "anthropic": "Billed per token to your Anthropic account.",
-    "claude-code": ("With usage credits on in your Claude account, Anthropic bills use past the "
-                    "plan's limits to them, up to any monthly spend limit set."),
-    "openai": "Billed per token to your OpenAI account.",
-    "chatgpt": ("Past the plan's limits, Codex can use credits bought for your ChatGPT account "
-                "or workspace."),
-    "kimi": "Billed per token on the Kimi Open Platform.",
-    "kimi-code": ("If Extra Usage is on in your Kimi account, use past the membership limit is "
-                  "charged to its Extra Usage balance, up to any monthly cap."),
-    "glm": "Billed per token to your Z.ai balance.",
-    "gemini": ("Billed per token to the Google Cloud project the key belongs to; Google Search "
-               "grounding is billed per search past the free allowance."),
-    "qwen": ("Billed per token to your Alibaba Cloud account, in the key's region; once "
-             "Singapore's free quota for new accounts is used up, billing goes on unless Free "
-             "Quota Only is on."),
-    "glm-coding": ("Plan use draws only on plan credits, never your Z.ai balance; whether "
-                   "automatic recharge tops that balance up from a card is not verified."),
-    "copilot": ("If paid usage past the plan is allowed for your account or organization, GitHub "
-                "bills premium requests or AI credits past the plan's allowance."),
+    "openrouter": N_("Billed per token to your OpenRouter balance, within the API spending "
+                     "limit you approve in Haskap."),
+    "anthropic": N_("Billed per token to your Anthropic account."),
+    "claude-code": N_("With usage credits on in your Claude account, Anthropic bills use past "
+                      "the plan's limits to them, up to any monthly spend limit set."),
+    "openai": N_("Billed per token to your OpenAI account."),
+    "chatgpt": N_("Past the plan's limits, Codex can use credits bought for your ChatGPT "
+                  "account or workspace."),
+    "kimi": N_("Billed per token on the Kimi Open Platform."),
+    "kimi-code": N_("If Extra Usage is on in your Kimi account, use past the membership limit "
+                    "is charged to its Extra Usage balance, up to any monthly cap."),
+    "glm": N_("Billed per token to your Z.ai balance."),
+    "gemini": N_("Billed per token to the Google Cloud project the key belongs to; Google "
+                 "Search grounding is billed per search past the free allowance."),
+    "qwen": N_("Billed per token to your Alibaba Cloud account, in the key's region; once "
+               "Singapore's free quota for new accounts is used up, billing goes on unless Free "
+               "Quota Only is on."),
+    "glm-coding": N_("Plan use draws only on plan credits, never your Z.ai balance; whether "
+                     "automatic recharge tops that balance up from a card is not verified."),
+    "copilot": N_("If paid usage past the plan is allowed for your account or organization, "
+                  "GitHub bills premium requests or AI credits past the plan's allowance."),
 }
 
 
 # What a connection's Connect pop-up says before its sign-in or key field, for connections
 # whose words the server gives (the page keeps its own for the others): "what" it is, and the
 # "steps". Cost, billing past the limit, region and web search come from the entry itself.
+# Each text is marked for translators (N_) and said in the person's language on the card
+# (_connect).
 CONNECT: dict[str, dict] = {
     "gemini": {
-        "what": ("A pay-per-use key for Google's Gemini models, from Google AI Studio. Every "
-                 "request is billed to the key's Google Cloud project, within your spending "
-                 "cap."),
-        "steps": ["Open aistudio.google.com, then Get API key, then Create API key.",
-                  "Turn on billing for its project (the paid tier), then paste the key below.",
-                  "Haskap checks it and reads its Gemini models."]},
+        "what": N_("A pay-per-use key for Google's Gemini models, from Google AI Studio. Every "
+                   "request is billed to the key's Google Cloud project, within your spending "
+                   "cap."),
+        "steps": [N_("Open aistudio.google.com, then Get API key, then Create API key."),
+                  N_("Turn on billing for its project (the paid tier), then paste the key "
+                     "below."),
+                  N_("Haskap checks it and reads its Gemini models.")]},
     "qwen": {
-        "what": ("A pay-per-use key from Alibaba Cloud Model Studio, for Qwen models. Every "
-                 "request is billed to your Alibaba Cloud account, within your spending cap."),
-        "steps": [("Open Model Studio in the region you use (Singapore: "
-                   "modelstudio.console.alibabacloud.com; China: bailian.console.aliyun.com), "
-                   "then API Key, then Create."),
-                  "Choose that region below and paste the key. A key works only in its region.",
-                  "Haskap checks it and reads its Qwen models and their prices."]},
+        "what": N_("A pay-per-use key from Alibaba Cloud Model Studio, for Qwen models. Every "
+                   "request is billed to your Alibaba Cloud account, within your spending "
+                   "cap."),
+        "steps": [N_("Open Model Studio in the region you use (Singapore: "
+                     "modelstudio.console.alibabacloud.com; China: bailian.console.aliyun.com), "
+                     "then API Key, then Create."),
+                  N_("Choose that region below and paste the key. A key works only in its "
+                     "region."),
+                  N_("Haskap checks it and reads its Qwen models and their prices.")]},
     # Z.ai's pay-per-use GLM API (providers.ZAI_API_REGIONS): where its Standard API Keys are
     # made (docs.z.ai/devpack/notice/api-key-management, docs.bigmodel.cn/cn/api/introduction,
     # read 2026-11-20), and the two things to know before pasting one.
     "glm": {
-        "what": ("A pay-per-use key from Z.ai, for GLM models. Every request is billed per "
-                 "token to your Z.ai balance, within your spending cap."),
-        "steps": [("Open API Keys where your account is (International: "
-                   "z.ai/manage-apikey/apikey-list; China: "
-                   "bigmodel.cn/usercenter/proj-mgmt/apikeys), then create a Standard API Key."),
-                  "Choose that region below and paste the key. A key works only in its region.",
-                  "Haskap saves it. Its models are the ones listed in Haskap."],
-        "notes": [("A GLM Coding Plan key is a different key: it is not taken here. Use it on "
-                   "the GLM Coding Plan."),
-                  ("Z.ai has no model list to read, so Haskap pins its GLM models from Z.ai's "
-                   "docs (read 2026-11-20) at the prices on Z.ai's pricing page.")]},
+        "what": N_("A pay-per-use key from Z.ai, for GLM models. Every request is billed per "
+                   "token to your Z.ai balance, within your spending cap."),
+        "steps": [N_("Open API Keys where your account is (International: "
+                     "z.ai/manage-apikey/apikey-list; China: "
+                     "bigmodel.cn/usercenter/proj-mgmt/apikeys), then create a Standard API "
+                     "Key."),
+                  N_("Choose that region below and paste the key. A key works only in its "
+                     "region."),
+                  N_("Haskap saves it. Its models are the ones listed in Haskap.")],
+        "notes": [N_("A GLM Coding Plan key is a different key: it is not taken here. Use it "
+                     "on the GLM Coding Plan."),
+                  N_("Z.ai has no model list to read, so Haskap pins its GLM models from Z.ai's "
+                     "docs (read 2026-11-20) at the prices on Z.ai's pricing page.")]},
 }
+
+
+# Returns: route_id's CONNECT words in the person's language.
+def _connect(route_id: str) -> dict:
+    say = translator()
+    return {k: [say(t) for t in v] if isinstance(v, list) else say(v)
+            for k, v in CONNECT[route_id].items()}
 
 
 # The Help section id about one provider connection (``#help/<id>``).
@@ -148,22 +165,23 @@ COMPONENT = {"claude-code": "claude-code", "glm-coding": "claude-code", "chatgpt
 
 # What the Claude card's sign-in says in the native Mac app, in place of the Linux
 # terminal command for Haskap's pinned Claude Code (which the Mac app does not have).
-MAC_CLAUDE_SIGNIN = ("In the Mac app, Claude connects through the official Claude Code "
-                     "sign-in on this Mac: see Mac accounts above. Workflows on this card "
-                     "need Haskap's native workflow runtime, which is not enabled yet.")
+MAC_CLAUDE_SIGNIN = N_("In the Mac app, Claude connects through the official Claude Code "
+                       "sign-in on this Mac: see Mac accounts above. Workflows on this card "
+                       "need Haskap's native workflow runtime, which is not enabled yet.")
 
 
 # MAC_CLAUDE_SIGNIN, or, when the launcher's startup check left native workflows off
-# as NOT READY, the same sign-in sentence with that check's plain reason.
+# as NOT READY, the same sign-in sentence with that check's plain reason; in the person's
+# language (the card's).
 def mac_claude_signin() -> str:
     from harness.runtime import macos_sandbox
 
     startup = macos_sandbox.startup_refusal()
     if not startup:
-        return MAC_CLAUDE_SIGNIN
-    return ("In the Mac app, Claude connects through the official Claude Code sign-in on "
-            "this Mac: see Mac accounts above. Workflows on this card are not started: the "
-            f"Mac's native workflow sandbox is NOT READY. {startup}")
+        return tr_known(MAC_CLAUDE_SIGNIN)
+    return tr("In the Mac app, Claude connects through the official Claude Code sign-in on "
+              "this Mac: see Mac accounts above. Workflows on this card are not started: the "
+              "Mac's native workflow sandbox is NOT READY. {startup}", startup=startup)
 
 
 # The card's main status, Available or Unavailable (``availability.connection_status``,
@@ -173,13 +191,13 @@ def _status_text(r: accounts.Route) -> str:
 
 
 # The connection's own state as a secondary detail: Disconnected, Not connected,
-# Connected (a key route) or Signed in.
+# Connected (a key route) or Signed in, in the person's language (the page shows it as it is).
 def _detail(r: accounts.Route) -> str:
     if r.disconnected:
-        return "Disconnected"
+        return tr("Disconnected")
     if not r.connected:
-        return "Not connected"
-    return "Connected" if r.adapter.env else "Signed in"
+        return tr("Not connected")
+    return tr("Connected") if r.adapter.env else tr("Signed in")
 
 
 # Whether the runtime a route needs is installed on this computer; None for a route
@@ -263,14 +281,14 @@ def _models(r: accounts.Route, rts: dict) -> list[dict]:
         # usable whenever the connection is.
         return [{"id": providers.split(ref)[1], "ref": ref, "name": providers.split(ref)[1],
                  "available": r.usable, "state": "Available" if r.usable else "Unavailable",
-                 "reason": "" if r.usable else (r.reason or "Unavailable.")}
+                 "reason": "" if r.usable else (shown(r.reason) or tr("Unavailable."))}
                 for ref in availability.route_models("local")]
     out = []
     for ref in availability.route_models(r.adapter.id):
         a = availability.of({"route": r.adapter.id, "model": ref}, NO_ROLE, rts=rts)
         # On its own card a connection that is turned off is said as that (the
         # card holds the switch); elsewhere the reason names where to turn it on.
-        why = "Turned off." if a["kind"] == "not_permitted" else a["reason"]
+        why = tr("Turned off.") if a["kind"] == "not_permitted" else shown(a["reason"])
         out.append({"id": providers.split(ref)[1], "ref": ref,
                     "name": model_info(ref).get("name") or providers.split(ref)[1],
                     "available": a["available"], "state": a["state"], "reason": why})
@@ -372,7 +390,8 @@ def _signin(route_id: str) -> dict | None:
         if why := claude_signin.relay_refusal():
             # Claude Code's own sign-in, in a terminal on the execution
             # computer: the page shows the command, never a code field.
-            out.update(relay=False, relay_reason=why, terminal=claude_signin.terminal_command(),
+            out.update(relay=False, relay_reason=shown(why),
+                       terminal=claude_signin.terminal_command(),
                        terminal_where=claude_signin.terminal_where())
         from harness.subscription import native_claude
         from harness.ui import platform_text
@@ -455,19 +474,22 @@ def _models_limit(r: accounts.Route) -> dict | None:
 
 # The fields a key form shows beside the key, only for the routes they apply
 # to, each with one line saying what it is for. Not secret.
+# (Each said in the person's language on the card: key_options.)
 ID_FIELDS = {
-    "organization": ("Organization ID (optional)",
-                     ("Only if you belong to several OpenAI organizations or use a legacy user "
-                      "key; usage is billed to it.")),
-    "project": ("Project ID (optional)",
-                "Only for a legacy user key; a project key already belongs to its project."),
-    "workspace": ("Workspace ID (optional)",
-                  ("Only for a key not made inside one workspace; Anthropic then "
-                   "requires it.")),
+    "organization": (N_("Organization ID (optional)"),
+                     N_("Only if you belong to several OpenAI organizations or use a legacy "
+                        "user key; usage is billed to it.")),
+    "project": (N_("Project ID (optional)"),
+                N_("Only for a legacy user key; a project key already belongs to its "
+                   "project.")),
+    "workspace": (N_("Workspace ID (optional)"),
+                  N_("Only for a key not made inside one workspace; Anthropic then "
+                     "requires it.")),
 }
-REGION_HELP = "Keys from the international and China platforms are separate; choose where yours was made."
-CHINA_PRICES = ("The China platform bills in CNY at its own prices; Haskap's spending limits use "
-                "the international USD prices, so they are approximate for this key.")
+REGION_HELP = N_("Keys from the international and China platforms are separate; choose where "
+                 "yours was made.")
+CHINA_PRICES = N_("The China platform bills in CNY at its own prices; Haskap's spending limits "
+                  "use the international USD prices, so they are approximate for this key.")
 
 
 # What a key route's form asks besides the key, with what is saved now: regions (with
@@ -483,11 +505,12 @@ def key_options(a, saved: dict) -> dict | None:
         out.update(regions=[{"id": g.id, "label": g.label,
                              "host": g.console or (urlsplit(g.base_url).hostname or "")}
                             for g in a.regions],
-                   region=region, region_help=REGION_HELP,
+                   region=region, region_help=tr_known(REGION_HELP),
                    # Shown while a region other than the first is chosen.
-                   region_note=CHINA_PRICES if a.route == providers.API else "")
+                   region_note=tr_known(CHINA_PRICES) if a.route == providers.API else "")
     if a.id_fields:
-        out["ids"] = [{"name": n, "label": ID_FIELDS[n][0], "help": ID_FIELDS[n][1],
+        out["ids"] = [{"name": n, "label": tr_known(ID_FIELDS[n][0]),
+                       "help": tr_known(ID_FIELDS[n][1]),
                        "value": saved.get(n, "")} for n in a.id_fields]
     return out or None
 
@@ -504,9 +527,9 @@ def unused_keys(card: str, cwd: Path | None = None) -> list[dict]:
         masked = provider_keys.masked(a.id)
         if masked:
             out.append({"route": a.id, "name": a.name, "masked": masked,
-                        "note": (f"A {a.name} key is still saved but not used: Haskap no "
-                                 f"longer supports the {a.name}. You can delete it here "
-                                 "(this does not revoke it at the provider)."),
+                        "note": tr("A {name} key is still saved but not used: Haskap no "
+                                   "longer supports the {name}. You can delete it here "
+                                   "(this does not revoke it at the provider).", name=a.name),
                         "can_delete": True})
     return out
 
@@ -518,19 +541,21 @@ def route_entry(r: accounts.Route, rts: dict, *, cwd: Path | None = None) -> dic
     out: dict = {
         "id": a.id, "name": a.name, "label": a.card_label, "route": a.route, "key": bool(a.env),
         "connected": r.connected, "usable": r.usable, "disconnected": r.disconnected,
-        "can_disconnect": r.connected, "state": r.state, "reason": r.reason,
+        "can_disconnect": r.connected, "state": r.state, "reason": shown(r.reason),
         "status": _status_text(r), "switch": r.on,
         # The main status's one short reason ("Turned off.", "Not connected.")
         # and the connection's own state as a detail: a connection turned off
         # keeps its credentials (its switch turns it back on: nothing to
         # connect again).
-        "status_reason": availability.connection_status(r)["reason"], "detail": _detail(r),
+        "status_reason": shown(availability.connection_status(r)["reason"]),
+        "detail": _detail(r),
         "masked": "", "models": _models(r, rts), "account": _account(a.id) if r.connected else None,
         "manage_url": _manage_url(a.id),
         # What the route can charge (one sentence after **Warning:**) and the
         # provider's Help section, the card's one Learn more.
-        "warning": WARNINGS.get(a.id, ""), "warning_label": "Warning", "help": help_id(a.id),
-        **({"connect": CONNECT[a.id]} if a.id in CONNECT else {}),
+        "warning": tr_known(WARNINGS[a.id]) if a.id in WARNINGS else "",
+        "warning_label": tr("Warning"), "help": help_id(a.id),
+        **({"connect": _connect(a.id)} if a.id in CONNECT else {}),
         # The recorded usage limit as the one rule reads it (``accounts.limit_state``)
         # while one stands or one attempt is allowed; what the card offers (Try
         # again, or when it returns) is read from this and nothing else.
@@ -562,7 +587,7 @@ def route_entry(r: accounts.Route, rts: dict, *, cwd: Path | None = None) -> dic
             local["advanced"] = local_models.params_view()
         out["local"] = local
     # What the provider's rules keep Haskap from doing on this connection
-    # (harness.providers.route_policy, docs/providers-policy.md): the whole
+    # (harness.providers.route_policy, docs/models/providers-policy.md): the whole
     # connection, or one way into it (a membership key sent by Haskap's own
     # client) or one step of it (a sign-in relayed through this page).
     from harness.providers import route_policy
@@ -574,7 +599,7 @@ def route_entry(r: accounts.Route, rts: dict, *, cwd: Path | None = None) -> dic
         # provider's word, else the person's choice).
         from harness.providers import quota
 
-        out["quota"] = quota.view(a.id, cwd=cwd) if r.connected else None
+        out["quota"] = quota.page_view(quota.view(a.id, cwd=cwd)) if r.connected else None
         out["tier"] = accounts.plan_tier(a.id, cwd=cwd) if r.connected else None
         if out["tier"] is not None:
             # Whether the plan changes eligibility, and whether the card offers a choice
@@ -666,7 +691,8 @@ def connections(rts: dict | None = None) -> list[dict]:
     rts = accounts.routes() if rts is None else rts
     return [{"id": r.adapter.id, "name": r.adapter.name, "card": r.adapter.card,
              "kind": r.adapter.route, "connected": r.connected, "usable": r.usable,
-             "status": _status_text(r), "status_reason": availability.connection_status(r)["reason"],
+             "status": _status_text(r),
+             "status_reason": shown(availability.connection_status(r)["reason"]),
              "detail": _detail(r)} for r in rts.values()
             # A connection Haskap no longer supports (none at present) is offered
             # nowhere; a saved choice of it says so in its own entry.

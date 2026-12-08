@@ -21,7 +21,7 @@ import pytest
 
 from harness import paths, providers
 from harness.providers import accounts
-from harness.research import search_policy
+from harness.providers.search import search_policy
 from harness.runtime import agent_profiles as ap
 from harness.runtime import dispatch_gate as dg
 from harness.runtime import profile_defaults as pd
@@ -87,7 +87,7 @@ def test_an_unusable_paid_search_switch_never_allows_paid_search(bad):
 # dispatch decision allows is still allowed for the same reasons as before.
 @pytest.mark.parametrize("bad", NOT_WHOLE + [101, 7])
 def test_a_saved_search_limit_of_any_kind_is_retired_and_ignored(bad):
-    from harness.research import routes
+    from harness.providers.search import routes
 
     _put(ss.NAME, {"version": 1})
     assert ss.saved().limit_per_run is None is routes.MAX_SEARCHES_PER_RUN
@@ -126,40 +126,23 @@ def test_a_partly_written_web_search_file_reads_as_the_defaults(raw):
 # ------------------------------------------------------------------ request and token limits
 
 
-# A request limit that cannot be read is the strictest the setting allows (never the default
-# 500 or more): the ceiling a run can be given, the margin, the threshold for asking, and the
-# Haskap's requests; the valid fields beside it are kept; the page names each. (0 is a
-# valid margin, so it is left out here; it is below the ceiling's range in the next case.)
-@pytest.mark.parametrize("bad", [x for x in NOT_WHOLE if x != 0] + [-5, 10001])
-def test_an_unusable_request_limit_is_the_strictest_never_wider(bad):
-    from harness.subscription import planning_requests, request_budget
-
-    path = _put(rs.NAME, {"version": 1, "ceiling": bad, "margin_pct": bad, "fallback": 250,
-                          "ask_above_pct": bad, "planning": bad, "revisions": bad,
-                          "tokens": {"task_limit": 900_000}})
+# Haskap's requests per conversation that cannot be read are the strictest the setting allows
+# (never the default 100 or more); the token limit beside them is kept and the file is left as
+# it was.
+@pytest.mark.parametrize("bad", NOT_WHOLE + [4, 1001])
+def test_unusable_requests_per_conversation_are_the_strictest_never_wider(bad):
+    path = _put(rs.NAME, {"version": 1, "planning": bad, "tokens": {"task_limit": 900_000}})
     before = path.read_bytes()
-    s = rs.current()
-    assert (s.ceiling, s.margin_pct, s.ask_above_pct, s.planning, s.revisions) == (10, 0, 0, 5, 1)
-    assert s.fallback == 250, "a valid field beside it is kept"
-    assert request_budget.ceiling() == 10
-    assert planning_requests.default_allowance() == 5
-    assert request_budget.approve_above(40) <= 40, "no room above the allowance without asking"
+    assert rs.current().planning == rs.PLANNING_MIN == 5
     assert ts.current().task_limit == 900_000
-    notice = s.view()["notice"]
-    for words in rs.WORDS.values():
-        if words != rs.WORDS["fallback"]:
-            assert words in notice
-    assert rs.WORDS["fallback"] not in notice
-    # The sandboxed run is handed the strict values, never the defaults.
-    assert json.loads(rs.handoff())["ceiling"] == 10
     assert path.read_bytes() == before
 
 
-# A missing request settings file, or one with none of the fields, gives the defaults.
+# A missing request settings file, or one without "planning", gives the default.
 def test_missing_request_fields_are_their_defaults():
     assert rs.current() == rs.Settings()
     _put(rs.NAME, {"version": 1, "tokens": {"task_limit": 900_000}})
-    assert rs.current().ceiling == rs.CEILING_DEFAULT and rs.current().view()["notice"] == ""
+    assert rs.current().planning == rs.PLANNING_DEFAULT
 
 
 # A task token limit that cannot be read (or a tokens value of the wrong type) is the lowest
@@ -169,16 +152,15 @@ def test_missing_request_fields_are_their_defaults():
 def test_an_unusable_task_token_limit_is_the_lowest(bad):
     from harness.subscription import token_enforcement
 
-    _put(rs.NAME, {"ceiling": 300, "tokens": bad})
+    _put(rs.NAME, {"planning": 300, "tokens": bad})
     s = ts.current()
     if bad is None:
         assert s.task_limit == ts.TASK_DEFAULT and not s.saved
         return
     assert s.task_limit == 500_000 and s.saved
     assert token_enforcement.run_input_limit() == 500_000
-    assert json.loads(ts.handoff())["task_limit"] == 500_000
     assert "Task token usage limit" in s.view()["notice"]
-    assert rs.current().ceiling == 300
+    assert rs.current().planning == 300
 
 
 # ------------------------------------------------------------------ provider switches

@@ -108,10 +108,10 @@ PROJECT = """<?xml version="1.0" encoding="utf-8"?>
 # its containers given the machine's copies of the run's places.
 @pytest.mark.parametrize("where", ["here", "machine"])
 def test_codex_edits_footage_in_its_container_as_the_brief_says(tmp_path, where, monkeypatch):
+    from harness.entries import kinds as artifacts
     from harness.entries import remote
     from harness.entries import run as entry_run
     from harness.runtime import proxy
-    from harness.workflow import artifacts
     from tests.entries.test_codex_pack_mcp import Checker
     from tests.support.standin_responses import Responses, call, text
 

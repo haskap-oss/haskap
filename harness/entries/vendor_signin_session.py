@@ -251,15 +251,22 @@ def _read(s: _Session) -> None:
 def _notify(s: _Session, signed: bool) -> None:
     if (s.action == "signout") == bool(signed):
         return
+    from harness.ui.words import as_sayings, tr
+
     name = s.entry.manifest.name
-    title = f"Signed in to {s.vendor}" if signed else f"Signed out of {s.vendor}"
-    words = (f"{name} can use your {s.vendor} account now." if signed
-             else f"{name} no longer uses your {s.vendor} account.")
+    # (Kept with their sayings: the list says them in the language in force when read.)
+    with as_sayings():
+        title = tr("Signed in to {vendor}", vendor=s.vendor) if signed else \
+            tr("Signed out of {vendor}", vendor=s.vendor)
+        words = (tr("{name} can use your {vendor} account now.", name=name, vendor=s.vendor)
+                 if signed else
+                 tr("{name} no longer uses your {vendor} account.", name=name, vendor=s.vendor))
+        where = tr("Catalog · {name}", name=name)
     with contextlib.suppress(Exception):
         from harness.runtime import notifications
 
         notifications.record(event="done", title=title, words=words,
-                             where=f"Catalog · {name}",
+                             where=where,
                              open={"kind": "catalog", "id": s.entry_id},
                              part="entry-signin-toast")
 

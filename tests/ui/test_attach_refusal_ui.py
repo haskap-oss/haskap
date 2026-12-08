@@ -61,6 +61,10 @@ def test_an_unsupported_file_is_refused_in_the_page_with_the_sentence(journey, t
         assert mp3["files"] == []
         md = page.js(ATTACH % '["notes.md", [35, 32, 78, 111, 116, 101, 115, 10]]')
         assert md["files"] == ["notes.md"] and not md["note"].startswith("notes.md"), md
+        # (An attached file is read in the background, as the page says ("Reading…"): waited for,
+        # as a person waits to send, so no reader is still running when the page closes.)
+        page.js("await until(() => fileRecs.size && [...fileRecs.values()].every(r => r.state !== 'processing'),"
+                " 30000); return 1", timeout=40)
         accept = page.js("return document.getElementById('file').accept")
         assert ".docx" in accept and ".sqlite" in accept and ".exe" not in accept
         assert page.errors == [], page.errors

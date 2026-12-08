@@ -1,6 +1,6 @@
 # tests/support/stream_standin.py
 # Purpose: A local stand-in provider that streams, in the shapes the providers document.
-# Used by: tests/providers/test_proxy_streaming.py, tests/providers/test_reply_stream.py,
+# Used by: tests/providers/test_proxy_streaming.py,
 #   tests/journeys/test_prelive_stream_faults.py; the scripted CLI that tests/support/standin.py
 #   writes uses anthropic_events and chat_events.
 # Anthropic Messages (`POST /v1/messages`: message_start, content_block_*, message_delta with the

@@ -36,19 +36,19 @@
 
 const PLAN_CSS = `
 .plan-card{background:var(--raised);border:1px solid var(--line);border-radius:var(--r-card);padding:14px 16px;
-  margin:4px 0 14px 42px;display:flex;flex-direction:column;gap:10px;min-width:0}
+  margin-block:4px 14px;margin-inline:42px 0;display:flex;flex-direction:column;gap:10px;min-width:0}
 .plan-card .plan-hd{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 12px}
 .plan-card .plan-hd h2{margin:0;font-size:15px;font-weight:600}
 .plan-card .plan-hd .ctx-used{margin-top:0}
 /* Its fold: the whole header is the button, as tall as a finger (44px) without taking more room. */
 .plan-card .plan-hd h2:has(.plan-fold){flex:1;min-width:0}
 .plan-card .plan-fold{font:inherit;color:inherit;display:flex;align-items:center;justify-content:flex-start;gap:10px;width:calc(100% + 32px);min-height:44px;
-  margin:-11px -16px;padding:10px 16px;border:0;border-radius:var(--r-card);background:none;box-shadow:none;text-align:left;cursor:pointer}
+  margin:-11px -16px;padding:10px 16px;border:0;border-radius:var(--r-card);background:none;box-shadow:none;text-align:start;cursor:pointer}
 .plan-card .plan-fold:hover{background:var(--accent-soft)}
 .plan-card .plan-fold-name{flex:none}
 .plan-card .plan-fold-line{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .plan-card .plan-fold[aria-expanded=true] .plan-fold-line{display:none}
-.plan-card .plan-fold-v{flex:none;margin-left:auto}
+.plan-card .plan-fold-v{flex:none;margin-inline-start:auto}
 .plan-card .plan-fold-line,.plan-card .plan-fold-v{font-size:13px;font-weight:400;color:var(--dim)}
 .plan-card[data-collapsed] > :not(.plan-hd){display:none}
 .plan-card[data-folding]{overflow:clip}.plan-card[data-folding] > *{flex:none}
@@ -59,38 +59,38 @@ const PLAN_CSS = `
 .plan-card .plan-facts{display:grid;grid-template-columns:max-content 1fr;gap:8px 16px;margin:0;font-size:14px}
 .plan-card .plan-facts dt{color:var(--dim)}
 .plan-card .plan-facts dd{margin:0;min-width:0;overflow-wrap:anywhere}
-.plan-card ol.plan-steps{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:3px}
+.plan-card ol.plan-steps{margin:0;padding-inline-start:20px;display:flex;flex-direction:column;gap:3px}
 .plan-card ol.plan-steps .when{color:var(--dim)}
 .plan-card .plan-checks{color:var(--dim);font-size:13px;margin-top:4px}
-.plan-card ul.plan-library{margin:0;padding-left:18px;display:grid;gap:4px;font-size:13.5px}
+.plan-card ul.plan-library{margin:0;padding-inline-start:18px;display:grid;gap:4px;font-size:13.5px}
 .plan-card .plan-res{display:flex;flex-direction:column;gap:2px}
 .plan-card .plan-res .request-limit{margin:0}
 .plan-card .plan-shown:empty{display:none}
 .plan-card .plan-shown p{margin:0;font-size:14px}
 .plan-card .plan-shown .sec{margin:0;padding:0;border:0}
 .plan-card .plan-acts{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}
-.plan-card .plan-acts .plan-details-link{margin-left:auto;font-size:13.5px}
+.plan-card .plan-acts .plan-details-link{margin-inline-start:auto;font-size:13.5px}
 .plan-card details.plan-more > summary{cursor:pointer;color:var(--dim);font-size:13.5px}
 .plan-card details.plan-more[open] > summary{margin-bottom:8px}
 .plan-card .plan-loading{color:var(--dim);font-size:13.5px}
-.plan-started{margin:4px 0 14px 42px;padding:10px 14px;border:1px solid var(--line);border-radius:var(--r-card);
+.plan-started{margin-block:4px 14px;margin-inline:42px 0;padding:10px 14px;border:1px solid var(--line);border-radius:var(--r-card);
   font-size:14px;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;min-width:0}
 .plan-started b{font-weight:600}
 .plan-started .dim{overflow-wrap:anywhere}
 @media (max-width:640px){
-  .plan-card{margin-left:0;padding:12px}
+  .plan-card{margin-inline-start:0;padding:12px}
   .plan-card .plan-fold{width:calc(100% + 24px);margin:-11px -12px;padding:10px 12px;gap:8px}
   .plan-card .plan-facts{grid-template-columns:1fr;gap:2px}
   .plan-card .plan-facts dd{margin-bottom:8px}
-  .plan-card .plan-acts .plan-details-link{margin-left:0}
-  .plan-started{margin-left:0}
+  .plan-card .plan-acts .plan-details-link{margin-inline-start:0}
+  .plan-started{margin-inline-start:0}
 }
 .plan-card .plan-credit{color:var(--dim);font-size:12.5px;overflow-wrap:anywhere}
 .plan-card .plan-choice{display:grid;gap:6px;margin-top:6px}.plan-card .plan-choice label{display:flex;gap:8px;align-items:baseline}
 .plan-card .plan-choice small{display:block;color:var(--dim)}
 .plan-card .plan-field{display:grid;gap:3px;margin-top:6px}.plan-card .plan-field input[type=number]{max-width:10em}
 .plan-card .plan-runs{display:grid;gap:6px}
-.plan-card ol.plan-wf{margin:6px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:3px;font-size:13.5px}
+.plan-card ol.plan-wf{margin:6px 0 0;padding-inline-start:20px;display:flex;flex-direction:column;gap:3px;font-size:13.5px}
 .plan-card ol.plan-wf .dim{font-size:12.5px}
 .plan-card .plan-wf-ends{color:var(--dim);font-size:12.5px;margin-top:4px}
 .plan-card .plan-graph{height:min(520px,70vh);min-height:320px;min-width:0;display:flex;flex-direction:column;margin:6px 0}
@@ -98,7 +98,7 @@ const PLAN_CSS = `
 .plan-card .plan-wf-title{margin:4px 0 0;font-size:14px;font-weight:600}
 .plan-card .plan-setup{margin:0;font-size:13.5px}
 .plan-card .plan-tags{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-.plan-card .plan-tags-label{color:var(--dim);font-size:12.5px;margin-right:2px}
+.plan-card .plan-tags-label{color:var(--dim);font-size:12.5px;margin-inline-end:2px}
 .plan-card .plan-tag{border:1px solid var(--line);border-radius:min(999px,var(--r-cap));padding:2px 10px;font-size:12.5px;background:var(--panel)}
 .plan-card .plan-install{display:grid;gap:5px;margin-top:4px;max-width:440px}
 .plan-card .plan-crew-wait{display:grid;gap:5px;margin-top:4px;max-width:560px}
@@ -166,11 +166,11 @@ function hostPlanCard(v, {say, scope = '', picture = false, fold = null}){
   if (folds) {
     const b = el('button', 'plan-fold'); b.type = 'button'; b.dataset.part = 'plan-fold'; b.setAttribute('aria-expanded', String(open));
     p.line = el('span', 'plan-fold-line'); p.line.dataset.part = 'plan-fold-line';
-    b.append(uiChevron(), el('span', 'plan-fold-name', 'Proposed plan'), ' ', p.line, ' ', el('span', 'plan-fold-v', 'Version ' + (version || 1)));
+    b.append(uiChevron(), el('span', 'plan-fold-name', T('Proposed plan')), ' ', p.line, ' ', el('span', 'plan-fold-v', T('Version {n}', {n: version || 1})));
     b.onclick = () => { hostPlanFold(node, !p.open); hostPlanChose(node); };
     p.button = b; h.append(b); head.append(h); hostPlanLine(node);
     if (!open) node.dataset.collapsed = 'true';
-  } else { h.textContent = 'Proposed plan'; head.append(h, el('span', 'dim', 'Version ' + (version || 1))); }
+  } else { h.textContent = T('Proposed plan'); head.append(h, el('span', 'dim', T('Version {n}', {n: version || 1}))); }
   node.append(head);
   if (!earlier) { const from = hostPlanFromWorkflow(v); if (from) node.append(from); }
   if (open) hostPlanRead(node); else node.filled = Promise.resolve();
@@ -180,10 +180,10 @@ function hostPlanCard(v, {say, scope = '', picture = false, fold = null}){
 // Reads card node's start form and fills it, saying it is being read.
 function hostPlanRead(node){
   const p = node.plan;
-  const loading = uiWorkingLine('div', 'Reading the plan…', 'plan-loading'); loading.setAttribute('role', 'status');
+  const loading = uiWorkingLine('div', T('Reading the plan…'), 'plan-loading'); loading.setAttribute('role', 'status');
   node.append(loading);
   p.read = true;
-  node.filled = hostPlanFill(p.v, node, loading, p).catch(e => { loading.remove(); node.append(el('div', 'problem', 'Could not show the plan: ' + String(e.message || e))); });
+  node.filled = hostPlanFill(p.v, node, loading, p).catch(e => { loading.remove(); node.append(el('div', 'problem', T('Could not show the plan: {error}', {error: String(e.message || e)}))); });
 }
 
 // ---- The plan's versions in the chat, each a card where it was proposed ----
@@ -201,7 +201,7 @@ const hostPlanNodes = new Map(), hostPlanFolds = new Map();
 function hostPlanLine(node){
   const p = node.plan; if (!p || !p.line) return;
   const steps = p.steps != null ? p.steps : (p.v.plan || []).length, title = p.title || (p.v.task || {}).title || '';
-  p.line.textContent = [title, steps + (steps === 1 ? ' step' : ' steps')].filter(Boolean).join(' · ');
+  p.line.textContent = [title, plural(steps, T('{n} step', {n: steps}), T('{n} steps', {n: steps}))].filter(Boolean).join(' · ');
 }
 
 // Keeps what the person chose for card node (folded or open) for this page's redraws.
@@ -516,8 +516,8 @@ function hostChoices(cid, version){
 // reached from its start, each with what it is (a catalog entry's step, an extracted agent, a host
 // agent's turn, Haskap's checks, your decision), where it goes other than on to the next step (a
 // loop back, a branch, with how many times at most), then how it can end. Returns the element.
-const HOST_OUTCOME_WORDS = {completed: 'it finishes', failed: 'it fails', stopped: 'it is stopped', passed: 'it passes',
-  cannot_verify: 'it cannot be checked', accept: 'you accept', revise: 'you ask for changes', reject: 'you reject'};
+const HOST_OUTCOME_WORDS = {completed: T('it finishes'), failed: T('it fails'), stopped: T('it is stopped'), passed: T('it passes'),
+  cannot_verify: T('it cannot be checked'), accept: T('you accept'), revise: T('you ask for changes'), reject: T('you reject')};
 function hostWorkflowWords(wf){
   const box = el('div'); box.dataset.part = 'plan-workflow-steps';
   const nodes = new Map((wf.nodes || []).map(n => [n.id, n])), edges = wf.edges || [];
@@ -527,11 +527,17 @@ function hostWorkflowWords(wf){
   for (const [id, n] of nodes) if (!seen.has(id) && n.type !== 'end') order.push(id);
   const num = new Map(order.map((id, i) => [id, i + 1]));
   // (A step done by one of the person's saved agents names it: "your agent Security Reviewer".)
-  const kind = n => n.type === 'entry' ? (n.check ? 'checks with ' : '') + n.entry + (n.entry_point ? ' · ' + n.entry_point : '')
+  const kind = n => n.type === 'entry' ? (n.check ? T('checks with {entry}', {entry: n.entry + (n.entry_point ? ' · ' + n.entry_point : '')})
+      : n.entry + (n.entry_point ? ' · ' + n.entry_point : ''))
+    : n.type === 'extracted' ? T('{entry}’s agent {agent}', {entry: n.entry, agent: n.agent})
+    : n.type === 'agent' && n.saved_agent ? T('your agent {name}', {name: n.saved_agent.name || n.saved_agent.id})
+    : n.type === 'agent' ? T('a turn of {agent}', {agent: n.agent})
+    : n.type === 'check' ? T('Haskap’s checks') : n.type === 'person' ? T('you decide') : n.type;
+  // (The same in English, to see whether a step's label already says it: labels are English.)
+  const kindWords = n => n.type === 'entry' ? (n.check ? 'checks with ' : '') + n.entry + (n.entry_point ? ' · ' + n.entry_point : '')
     : n.type === 'extracted' ? n.entry + '’s agent ' + n.agent
     : n.type === 'agent' && n.saved_agent ? 'your agent ' + (n.saved_agent.name || n.saved_agent.id)
-    : n.type === 'agent' ? 'a turn of ' + n.agent
-    : n.type === 'check' ? 'Haskap’s checks' : n.type === 'person' ? 'you decide' : n.type;
+    : n.type === 'agent' ? 'a turn of ' + n.agent : n.type;
   const ol = el('ol', 'plan-wf');
   order.forEach((id, i) => {
     const n = nodes.get(id), li = el('li'); li.dataset.node = id;
@@ -539,18 +545,21 @@ function hostWorkflowWords(wf){
     li.append(el('b', null, n.label || kind(n)));
     // What it is, unless its label already says so (Haskap's checks, your decision).
     const same = x => String(x || '').toLowerCase().replace(/[’']/g, "'");
-    if (n.label && same(n.label) !== same(kind(n)) && !['check', 'person'].includes(n.type)) li.append(' ', el('span', 'dim', '(' + kind(n) + ')'));
+    if (n.label && same(n.label) !== same(kindWords(n)) && !['check', 'person'].includes(n.type)) li.append(' ', el('span', 'dim', '(' + kind(n) + ')'));
     for (const e of edges) {
       if (e.from !== id || !num.has(e.to) || e.to === order[i + 1]) continue;
-      const when = (e.when || []).length ? 'If ' + e.when.map(w => HOST_OUTCOME_WORDS[w] || w).join(' or ') + ': ' : 'Otherwise: ';
-      li.append(el('div', 'dim', when + (num.get(e.to) <= i + 1 ? 'back to ' : 'on to ') + num.get(e.to)
-        + (e.max ? ', at most ' + e.max + (e.max === 1 ? ' time' : ' times') : '') + '.'));
+      const to = {n: num.get(e.to), max: e.max}, back = num.get(e.to) <= i + 1;
+      const go = e.max ? (back ? plural(e.max, T('back to {n}, at most {max} time', to), T('back to {n}, at most {max} times', to))
+          : plural(e.max, T('on to {n}, at most {max} time', to), T('on to {n}, at most {max} times', to)))
+        : back ? T('back to {n}', to) : T('on to {n}', to);
+      li.append(el('div', 'dim', (e.when || []).length
+        ? T('If {when}: {go}.', {when: e.when.map(w => HOST_OUTCOME_WORDS[w] || w).join(' ' + T('or') + ' '), go}) : T('Otherwise: {go}.', {go})));
     }
     ol.append(li);
   });
   box.append(ol);
   const ends = [...nodes.values()].filter(n => n.type === 'end' && n.detail).map(n => n.detail);
-  if (ends.length) box.append(el('div', 'plan-wf-ends', 'It ends early when one of these happens: ' + ends.map(x => sentence(x).replace(/\.$/, '')).join('; ') + '.'));
+  if (ends.length) box.append(el('div', 'plan-wf-ends', T('It ends early when one of these happens: {ends}.', {ends: ends.map(x => sentence(x).replace(/\.$/, '')).join('; ')})));
   return box;
 }
 
@@ -574,13 +583,13 @@ function hostWorkflowGraphInto(holder, w, {key, steps = [], file = 'workflow'}){
     gbox.dataset.graph = key;
     // It fills its box inside the card (fill), never wider than the card, fitted (fit): Fit's
     // view once the card has its size, and again whenever that changes.
-    window.HaskapGraph.mountGraph(gbox, w.graph, {key, preview: true, remember: false, poll: false, fill: true, fit: true});
+    window.HaskapGraph.mountGraph(gbox, w.graph, {key, preview: true, poll: false, fill: true, fit: true});
     drawn = key;
   }
-  const words = el('details', 'plan-wf-words'); words.append(el('summary', null, 'The workflow in words'), hostWorkflowWords(w.workflow));
+  const words = el('details', 'plan-wf-words'); words.append(el('summary', null, T('The workflow in words')), hostWorkflowWords(w.workflow));
   words.open = !(w.graph && window.HaskapGraph);
-  const dl = el('button', 'link small', 'Download workflow'); dl.type = 'button'; dl.dataset.part = 'plan-workflow-download';
-  dl.title = 'The workflow as it would run (haskap-host/1). Run it on this computer with harness host run <the file>.';
+  const dl = el('button', 'link small', T('Download workflow')); dl.type = 'button'; dl.dataset.part = 'plan-workflow-download';
+  dl.title = T('The workflow as it would run (haskap-host/1). Run it on this computer with harness host run <the file>.');
   dl.onclick = () => { const url = URL.createObjectURL(new Blob([JSON.stringify(w.workflow, null, 1)], {type: 'application/json'})), a = el('a');
     a.href = url; a.download = file + '-workflow.json'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 30000); };
   words.append(dl);
@@ -625,7 +634,7 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
   const cid = v.id, p = node.plan || null, earlier = !!(p && p.earlier);
   if (loading) loading.remove();
   else { const keep = node.querySelector(':scope > .plan-from'); for (const k of [...node.children]) if (!k.classList.contains('plan-hd') && k !== keep) k.remove(); }
-  if (!f || f.error) { node.append(el('div', 'problem', (f && f.error) || 'The plan could not be read.')); return; }
+  if (!f || f.error) { node.append(el('div', 'problem', (f && f.error) || T('The plan could not be read.'))); return; }
   // (An earlier version's card is drawn from its own task, plan and alternatives.)
   if (earlier) {
     v = {...v, task: f.task, plan: f.plan, alternatives: f.alternatives, from_workflow: f.from_workflow};
@@ -635,19 +644,19 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
   const t = v.task || {}, place = hostPlanGraphAt(cid, scope, p ? p.version : f.task_version);
   const ch = earlier ? {docs: [], workflow: '', version: f.task_version} : hostChoices(cid, f.task_version);
   const facts = el('dl', 'plan-facts');
-  const goal = fact(facts, 'Goal'); goal.dataset.part = 'plan-goal';
+  const goal = fact(facts, T('Goal')); goal.dataset.part = 'plan-goal';
   goal.append(el('b', null, t.title || f.title), el('br'), t.goal || f.goal || '');
   // The full task (what done shows, when to stop, the assumptions).
-  const full = el('details', 'plan-more'); full.append(el('summary', null, 'The full task'));
+  const full = el('details', 'plan-more'); full.append(el('summary', null, T('The full task')));
   if (typeof npTask === 'function') full.append(npTask(v));
   goal.append(full);
-  const stepsDd = fact(facts, 'Steps'); stepsDd.dataset.part = 'plan-steps';
+  const stepsDd = fact(facts, T('Steps')); stepsDd.dataset.part = 'plan-steps';
   const ol = el('ol', 'plan-steps');
   // Why it cannot start (filled below); an entry's install is offered once, on its first step.
   const why = el('div', 'warn-note'), installsShown = new Set();
   for (const st of f.steps || []) {
     const li = el('li'); li.dataset.entry = st.entry;
-    li.append(el('b', null, st.name), st.was ? ' (was ' + st.was + ') ' : ' ', st.does || st.entry_point);
+    li.append(el('b', null, st.name), st.was ? ' ' + T('(was {name})', {name: st.was}) + ' ' : ' ', st.does || st.entry_point);
     const c = st.credit || {}, cr = el('div', 'plan-credit');
     if (c.repo) { const a = el('a', null, c.repo); a.href = c.repo; a.target = '_blank'; a.rel = 'noopener noreferrer'; cr.append(a); }
     if (st.saved_agent) {
@@ -655,11 +664,11 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
       // gone says why (Start waits, in the card's blockers).
       li.dataset.savedAgent = st.saved_agent.id || '';
       const sa = el('div', 'plan-credit'); sa.dataset.part = 'plan-step-saved-agent';
-      sa.append('Your agent, version ' + (st.saved_agent.version || 1) + ' · runs on ' + (c.name || st.entry));
+      sa.append(T('Your agent, version {n} · runs on {name}', {n: st.saved_agent.version || 1, name: c.name || st.entry}));
       li.append(sa);
       if (st.saved_agent.missing) { const m = el('div', 'warn-note', st.saved_agent.missing); m.dataset.part = 'plan-step-agent-missing'; li.append(m); }
     } else {
-      cr.append([typeof catalogVersion === 'function' ? catalogVersion(c) : c.version, c.licence_line || c.licence, st.agent ? 'its extracted agent ' + st.agent : 'run unmodified'].filter(Boolean).map(x => ' · ' + x).join(''));
+      cr.append([typeof catalogVersion === 'function' ? catalogVersion(c) : c.version, c.licence_line || c.licence, st.agent ? T('its extracted agent {agent}', {agent: st.agent}) : T('run unmodified')].filter(Boolean).map(x => ' · ' + x).join(''));
       li.append(cr);
       // What runs what, and the vendor's program it needs.
       if (st.run_by) { const rb = el('div', 'plan-credit', st.run_by); rb.dataset.part = 'plan-step-run-by'; li.append(rb); }
@@ -671,10 +680,11 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
       const ow = el('div', 'plan-credit plan-owner'); ow.dataset.part = 'plan-step-owner';
       const yours = typeof crewYou !== 'undefined' && crewYou && crewYou === st.owner.id;
       if (typeof crewFace === 'function') ow.append(crewFace({id: st.owner.id, name: st.owner.name}, true));
-      ow.append(yours ? 'Runs on your Haskap' : 'Runs on ' + st.owner.name + '’s Haskap');
+      ow.append(yours ? T('Runs on your Haskap') : T('Runs on {name}’s Haskap', {name: st.owner.name}));
       // An entry like it, used in place of the one their Haskap doesn't have.
       if (st.owner.instead_of) {
-        const r = el('span', 'dim', '· in place of ' + st.owner.instead_of + ', which ' + (yours ? 'yours' : 'theirs') + ' doesn’t have');
+        const r = el('span', 'dim', '· ' + (yours ? T('in place of {entry}, which yours doesn’t have', {entry: st.owner.instead_of})
+          : T('in place of {entry}, which theirs doesn’t have', {entry: st.owner.instead_of})));
         r.dataset.part = 'plan-step-instead'; ow.append(r);
       }
       li.append(ow);
@@ -692,8 +702,9 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
     // (nothing waits for it).
     if (st.asked_for) {
       const a = st.asked_for;
-      const where = a.on_you ? 'your Haskap' : a.on ? a.on + '’s Haskap' : 'the host’s Haskap';
-      const note = el('div', 'plan-credit', (a.you ? 'Your Haskap doesn’t' : a.name + '’s Haskap doesn’t') + ' have ' + a.entry_name + ', so it runs on ' + where + (a.you ? '. Install it to take steps like this.' : '.'));
+      const where = a.on_you ? T('your Haskap') : a.on ? T('{name}’s Haskap', {name: a.on}) : T('the host’s Haskap');
+      const note = el('div', 'plan-credit', a.you ? T('Your Haskap doesn’t have {entry}, so it runs on {where}. Install it to take steps like this.', {entry: a.entry_name, where})
+        : T('{name}’s Haskap doesn’t have {entry}, so it runs on {where}.', {name: a.name, entry: a.entry_name, where}));
       note.dataset.part = 'plan-step-asked-for'; li.append(note);
       if (a.you && a.missing && !earlier && !installsShown.has(st.entry)) {
         installsShown.add(st.entry);
@@ -707,25 +718,27 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
     const asked = window.HaskapGraph && window.HaskapGraph.askedWords ? window.HaskapGraph.askedWords(st.asked) : '';
     if (away || st.needs_words || asked) {
       const pl = el('div', 'plan-credit'); pl.dataset.part = 'plan-step-machine';
-      if (away || asked) pl.append('Runs on ' + (away ? st.machine_label || st.machine : 'this computer'));
+      if (away || asked) pl.append(away ? T('Runs on {machine}', {machine: st.machine_label || st.machine}) : T('Runs on this computer'));
       if (asked) { const r = el('span', 'dim', ' · ' + asked); r.dataset.part = 'plan-step-asked'; r.title = (st.asked || []).map(a => '“' + a.text + '”').join('; '); pl.append(r); }
-      if (st.needs_words) pl.append((pl.childNodes.length ? ' · ' : '') + "Haskap's inference: it needs " + st.needs_words + ((st.needs || {}).why ? ' (' + st.needs.why + ')' : '') + '. Tell Haskap if that is wrong.');
+      if (st.needs_words) pl.append((pl.childNodes.length ? ' · ' : '') + ((st.needs || {}).why
+        ? T("Haskap's inference: it needs {needs} ({why}). Tell Haskap if that is wrong.", {needs: st.needs_words, why: st.needs.why})
+        : T("Haskap's inference: it needs {needs}. Tell Haskap if that is wrong.", {needs: st.needs_words})));
       li.append(pl);
     }
     // The model Spread models chose for it, quietly: "· spread" (its reason on hover).
     if (st.spread && st.model_name) {
       const md = el('div', 'plan-credit'); md.dataset.part = 'plan-step-model';
-      const r = el('span', 'dim', ' · spread'); r.dataset.part = 'plan-step-spread'; r.title = st.model_why || '';
-      md.append('Model: ' + st.model_name, r);
+      const r = el('span', 'dim', ' · ' + T('spread')); r.dataset.part = 'plan-step-spread'; r.title = st.model_why || '';
+      md.append(T('Model: {model}', {model: st.model_name}), r);
       li.append(md);
     } else if (st.spread_off) {
       // Haskap's own Spread models pill (its View agent) is off: its steps do not spread.
       const md = el('div', 'plan-credit'); md.dataset.part = 'plan-step-model';
-      const r = el('span', 'dim', (st.model_name ? ' · ' : '') + (st.model_why || 'Spread off for this agent'));
+      const r = el('span', 'dim', (st.model_name ? ' · ' : '') + (st.model_why || T('Spread off for this agent')));
       r.dataset.part = 'plan-step-spread-off';
-      r.title = st.saved_agent ? 'This agent’s Spread models pill is off (its View agent in Agents and workflows), so this step uses the first model of its own list that is available.'
-        : 'Haskap’s Spread models pill is off (its View agent in Agents and workflows), so this step uses Haskap’s model.';
-      if (st.model_name) md.append('Model: ' + st.model_name);
+      r.title = st.saved_agent ? T('This agent’s Spread models pill is off (its View agent in Agents and workflows), so this step uses the first model of its own list that is available.')
+        : T('Haskap’s Spread models pill is off (its View agent in Agents and workflows), so this step uses Haskap’s model.');
+      if (st.model_name) md.append(T('Model: {model}', {model: st.model_name}));
       md.append(r);
       li.append(md);
     }
@@ -735,7 +748,7 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
     }
     ol.append(li);
   }
-  stepsDd.append(ol, el('div', 'plan-checks', 'Then Haskap checks what they made, and your decision.'));
+  stepsDd.append(ol, el('div', 'plan-checks', T('Then Haskap checks what they made, and your decision.')));
   if ((f.library || []).length) facts.append(...hostPlanLibrary(f, cid, () => hostPlanRefill(v, node, {say, scope, picture}), picture || earlier));
   node.append(facts);
   // The workflow that runs the plan, inside the card: its graph (each catalog entry a card that
@@ -744,7 +757,7 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
   const flows = f.workflows || [];
   if (!flows.some(w => w.id === ch.workflow && w.current)) ch.workflow = ((flows.find(w => w.current) || {}).id) || 'plan';
   const wfSec = el('section', 'plan-wf-sec'); wfSec.dataset.part = 'plan-workflow';
-  const wfHead = el('h3', 'plan-wf-title', 'Workflow');
+  const wfHead = el('h3', 'plan-wf-title', T('Workflow'));
   const shownFlow = el('div');
   const drawFlow = () => {
     shownFlow.textContent = '';
@@ -760,7 +773,7 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
     if (key) hostPlanGraphs.set(place, key);
   };
   if (flows.length > 1) {
-    const box = el('div', 'plan-choice'); box.setAttribute('role', 'radiogroup'); box.setAttribute('aria-label', 'Workflow');
+    const box = el('div', 'plan-choice'); box.setAttribute('role', 'radiogroup'); box.setAttribute('aria-label', T('Workflow'));
     for (const w of flows) { const lab = el('label'); const r = el('input'); r.type = 'radio'; r.name = 'plan-wf-' + cid; r.value = w.id;
       r.disabled = !w.current; r.checked = w.id === ch.workflow && w.current; r.onchange = () => { ch.workflow = w.id; drawFlow(); };
       lab.append(r, el('b', null, w.name)); box.append(lab); }
@@ -775,7 +788,7 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
   node.append(setup);
   if ((f.chips || []).length) {
     const tags = el('div', 'plan-tags'); tags.dataset.part = 'plan-modifiers';
-    tags.append(el('span', 'plan-tags-label', 'Modifiers for this run'));
+    tags.append(el('span', 'plan-tags-label', T('Modifiers for this run')));
     for (const c of f.chips) tags.append(el('span', 'plan-tag', c));
     node.append(tags);
   }
@@ -801,7 +814,7 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
   // (page/entry_setup.js entrySigninBox); once signed in the card is read again.
   for (const s of f.signins || []) {
     const row = el('div', 'plan-signin'); row.dataset.part = 'plan-signin'; row.dataset.entry = s.entry;
-    row.append(el('b', null, 'Sign in to ' + (s.vendor || s.name) + ' first.'));
+    row.append(el('b', null, T('Sign in to {name} first.', {name: s.vendor || s.name})));
     if (typeof entrySigninBox === 'function' && !picture) row.append(entrySigninBox(s.entry, s, x => { if (x.signed_in) refill(); }));
     node.append(row);
   }
@@ -817,7 +830,7 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
   why.id = 'plan-blocked'; why.dataset.part = 'plan-blocked'; why.setAttribute('role', 'status');
   why.hidden = !(f.blockers || []).length; why.textContent = (f.blockers || []).join(' ');
   const acts = el('div', 'plan-acts');
-  const go = el('button', 'primary', 'Start run'); go.type = 'button'; go.id = 'plan-start'; go.dataset.part = 'plan-start';
+  const go = el('button', 'primary', T('Start run')); go.type = 'button'; go.id = 'plan-start'; go.dataset.part = 'plan-start';
   const blocked = !!(f.blockers || []).length || (f.needs_model && !(f.setup || {}).model);
   go.disabled = blocked || ticks.some(t => !t.box.checked);
   for (const t of ticks) t.box.onchange = () => { go.disabled = blocked || ticks.some(x => !x.box.checked); };
@@ -826,18 +839,18 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
   const rows = typeof entryRunRows === 'object' ? entryRunRows : {};
   if ((f.runs || []).some(r => r.task_version === f.task_version
       && ['running', 'starting', 'waiting', 'paused', undefined].includes((rows[r.run_id] || {}).state))) {
-    go.disabled = true; out.textContent = 'This plan is running now. Its progress is above.';
+    go.disabled = true; out.textContent = T('This plan is running now. Its progress is above.');
     for (const t of ticks) t.box.disabled = true;
   }
   go.onclick = async () => {
-    go.disabled = true; out.textContent = 'Starting…';
+    go.disabled = true; out.textContent = T('Starting…');
     // How it runs is what Haskap's questions set up (the start form's setup); only the version
     // read, the workflow shown and this card's request id are sent.
     const body = {task_version: f.task_version, workflow: ch.workflow || 'plan', request_id: ch.rid,
       confirmed: ticks.filter(t => t.box.checked).map(t => t.entry)};
     const r = await post('/api/agents/c/' + encodeURIComponent(cid) + '/start', body).catch(e => reachError(e));
     // Refused (a plan revised meanwhile among the reasons): said here; nothing started.
-    if (!r || r.error || !r.run_id) { go.disabled = false; out.textContent = (r && r.error) || 'It could not be started.'; return; }
+    if (!r || r.error || !r.run_id) { go.disabled = false; out.textContent = (r && r.error) || T('It could not be started.'); return; }
     // The run lives in this conversation (page/conversation_run.js): its strip appears at the top
     // and its progress below; nothing opens elsewhere.
     ch.rid = requestId(); out.textContent = '';
@@ -854,9 +867,9 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
 function hostPlanEnd(v, f, node, say, earlier){
   for (const [i, a] of (v.alternatives || []).entries()) {
     const p = el('p', 'dim'); p.dataset.part = 'plan-alternative';
-    p.append('Alternative: ' + a.summary + (a.tradeoff ? ' (' + a.tradeoff + ')' : '') + ' ');
+    p.append((a.tradeoff ? T('Alternative: {summary} ({tradeoff})', {summary: a.summary, tradeoff: a.tradeoff}) : T('Alternative: {summary}', {summary: a.summary})) + ' ');
     if (!earlier) {
-      const use = el('button', 'link small', 'Use this instead'); use.type = 'button';
+      const use = el('button', 'link small', T('Use this instead')); use.type = 'button';
       use.onclick = () => { use.disabled = true; say('Use alternative ' + (i + 1) + ' instead: ' + a.summary); };
       p.append(use);
     }
@@ -876,11 +889,11 @@ function hostPlanEnd(v, f, node, say, earlier){
 // Give it to someone whose Haskap has it (each a new version of the plan).
 function hostPlanCrewWait(v, w, refill){
   const box = el('div', 'plan-crew-wait'); box.dataset.part = 'plan-step-crew-wait';
-  const who = w.owner.name || 'Their';
-  box.append(el('div', 'warn-note', who + '’s Haskap doesn’t have ' + (w.entry_name || w.entry) + ' yet: ' + who + ' is asked to install it. The step waits up to '
-    + w.wait.toLowerCase() + ' for them. Then ' + w.after.charAt(0).toLowerCase() + w.after.slice(1)));
+  const who = w.owner.name || T('Their');
+  box.append(el('div', 'warn-note', T('{name}’s Haskap doesn’t have {entry} yet: {name} is asked to install it. The step waits up to {wait} for them. Then {after}',
+    {name: who, entry: w.entry_name || w.entry, wait: w.wait.toLowerCase(), after: w.after.charAt(0).toLowerCase() + w.after.slice(1)})));
   if (w.stuck) {
-    const st = el('div', 'warn-note', 'No one else in the crew has it, nor your Haskap: if ' + who + ' doesn’t install it, the step ends. Run it here instead installs it on yours.');
+    const st = el('div', 'warn-note', T('No one else in the crew has it, nor your Haskap: if {name} doesn’t install it, the step ends. Run it here instead installs it on yours.', {name: who}));
     st.dataset.part = 'plan-step-crew-stuck'; box.append(st);
   }
   const row = el('div', 'plan-crew-wait-acts'), cid = (v.crew_info || {}).id, version = (v.task || {}).version;
@@ -889,15 +902,15 @@ function hostPlanCrewWait(v, w, refill){
     row.querySelectorAll('button').forEach(b => { b.disabled = true; });
     const r = await post('/api/crews/c/' + cid + '/plan/reown', {version, n: w.n, to}).catch(e => reachError(e));
     row.querySelectorAll('button').forEach(b => { b.disabled = false; });
-    if (!r.ok) { say.textContent = r.error || 'Not changed.'; return; }
+    if (!r.ok) { say.textContent = r.error || T('Not changed.'); return; }
     announce(done); refill();
   };
-  const here = el('button', 'ghost small', 'Run it here instead'); here.type = 'button'; here.dataset.part = 'plan-step-crew-here';
-  here.onclick = () => reown('', 'Step ' + w.n + ' runs on your Haskap: a new version of the plan.');
+  const here = el('button', 'ghost small', T('Run it here instead')); here.type = 'button'; here.dataset.part = 'plan-step-crew-here';
+  here.onclick = () => reown('', T('Step {n} runs on your Haskap: a new version of the plan.', {n: w.n}));
   row.append(here);
   for (const o of (w.others || []).slice(0, 3)) {
-    const g = el('button', 'ghost small', 'Give it to ' + o.name); g.type = 'button'; g.dataset.part = 'plan-step-crew-give'; g.dataset.to = o.id;
-    g.onclick = () => reown(o.id, 'Step ' + w.n + ' is ' + o.name + '’s now: a new version of the plan.');
+    const g = el('button', 'ghost small', T('Give it to {name}', {name: o.name})); g.type = 'button'; g.dataset.part = 'plan-step-crew-give'; g.dataset.to = o.id;
+    g.onclick = () => reown(o.id, T('Step {n} is {name}’s now: a new version of the plan.', {n: w.n, name: o.name}));
     row.append(g);
   }
   row.append(say); box.append(row);
@@ -912,8 +925,8 @@ function hostPlanCrewWait(v, w, refill){
 function hostPlanInstall(st, said, installed){
   const box = el('div', 'plan-install'); box.dataset.part = 'plan-step-install'; box.dataset.entry = st.entry;
   const row = el('div', 'plan-install-row');
-  const words = el('span', 'warn-note', 'Not installed yet · ' + ((st.size || {}).words || 'size not known'));
-  const ins = el('button', 'small', 'Install ' + st.name); ins.type = 'button'; ins.dataset.part = 'plan-step-install-button';
+  const words = el('span', 'warn-note', T('Not installed yet · {size}', {size: (st.size || {}).words || T('size not known')}));
+  const ins = el('button', 'small', T('Install {name}', {name: st.name})); ins.type = 'button'; ins.dataset.part = 'plan-step-install-button';
   row.append(words, ins);
   const prog = el('div', 'entry-install'); prog.dataset.part = 'plan-step-install-progress';
   box.append(row, prog);
@@ -947,10 +960,10 @@ function hostPlanInstall(st, said, installed){
 function hostPlanInstallSaid(f, st, job, why){
   const at = (f.install_blockers || {})[st.entry];
   if (at == null || !job) return;
-  const pct = job.state === 'installing' && job.percent != null ? ' ' + job.percent + '%' : '';
-  f.blockers[at] = job.state === 'installing' ? 'Installing ' + st.name + '…' + pct + '. Start run waits for it.'
-    : job.state === 'queued' ? 'Waiting to install ' + st.name + '. Start run waits for it.'
-    : job.state === 'failed' ? sentence(job.error || st.name + ' could not be installed') + ' Try again on its step.'
+  f.blockers[at] = job.state === 'installing' ? (job.percent != null ? T('Installing {name}… {percent}%. Start run waits for it.', {name: st.name, percent: job.percent})
+      : T('Installing {name}…. Start run waits for it.', {name: st.name}))
+    : job.state === 'queued' ? T('Waiting to install {name}. Start run waits for it.', {name: st.name})
+    : job.state === 'failed' ? sentence(job.error || T('{name} could not be installed', {name: st.name})) + ' ' + T('Try again on its step.')
     : f.blockers[at];
   why.textContent = f.blockers.join(' '); why.hidden = !f.blockers.length;
 }
@@ -961,24 +974,24 @@ function hostPlanInstallSaid(f, st, job, why){
 // /api/agents/c/<id>/library-remove), after which the card is read again (refill). No Remove on a
 // picture of the card. Returns [dt, dd].
 function hostPlanLibrary(f, cid, refill, picture){
-  const dt = el('dt', null, 'From your Library'), dd = el('dd'); dd.dataset.part = 'plan-library';
+  const dt = el('dt', null, T('From your Library')), dd = el('dd'); dd.dataset.part = 'plan-library';
   const ul = el('ul', 'plan-library');
   for (const it of f.library) {
     const li = el('li'); li.dataset.item = it.id; li.dataset.part = 'plan-library-item';
     const steps = it.steps || [];
-    li.append(el('b', null, it.name), ' ', el('span', 'dim', '(' + (it.kind_name || 'File') + ')'), ' ');
+    li.append(el('b', null, it.name), ' ', el('span', 'dim', '(' + (it.kind_name || T('File')) + ')'), ' ');
     const said = el('span', it.taken ? 'dim' : 'warn-note', it.taken
-      ? 'Given to ' + (steps.length === 1 ? 'step ' : 'steps ') + steps.join(', ') + ' as a read-only copy'
-      : 'No step takes ' + (it.words || 'it'));
+      ? plural(steps.length, T('Given to step {steps} as a read-only copy', {steps: steps.join(', ')}), T('Given to steps {steps} as a read-only copy', {steps: steps.join(', ')}))
+      : it.words ? T('No step takes {what}', {what: it.words}) : T('No step takes it'));
     said.dataset.part = it.taken ? 'plan-library-given' : 'plan-library-refused';
     li.append(said);
     if (!picture) {
-      const rm = el('button', 'link small', 'Remove'); rm.type = 'button'; rm.dataset.part = 'plan-library-remove';
-      rm.setAttribute('aria-label', 'Remove ' + it.name + ' from this conversation');
+      const rm = el('button', 'link small', T('Remove')); rm.type = 'button'; rm.dataset.part = 'plan-library-remove';
+      rm.setAttribute('aria-label', T('Remove {name} from this conversation', {name: it.name}));
       rm.onclick = async () => { rm.disabled = true;
         const r = await post('/api/agents/c/' + encodeURIComponent(cid) + '/library-remove', {item: it.id}).catch(e => reachError(e));
-        if (!r || r.error) { rm.disabled = false; li.append(el('span', 'warn-note', ' ' + ((r && r.error) || 'It could not be removed.'))); return; }
-        announce(it.name + ' removed.'); refill();
+        if (!r || r.error) { rm.disabled = false; li.append(el('span', 'warn-note', ' ' + ((r && r.error) || T('It could not be removed.')))); return; }
+        announce(T('{name} removed.', {name: it.name})); refill();
         // The conversation says it was removed (page/new_planner.js reads it again).
         if (typeof npRefresh === 'function' && npRefresh) npRefresh(); };
       li.append(' ', rm);
@@ -996,16 +1009,16 @@ function hostPlanLibrary(f, cid, refill, picture){
 function hostPlanLicenceLine(cid, r, refill, picture){
   const p = el('p', 'dim plan-setup plan-licence-kept'); p.dataset.part = 'plan-licence-remembered'; p.dataset.entry = r.entry;
   p.append(r.answer === 'non-commercial'
-    ? 'Non-commercial use of ' + r.name + ' confirmed for ' + r.project + '.'
-    : 'Use of ' + r.name + ' allowed for ' + r.project + '.');
+    ? T('Non-commercial use of {name} confirmed for {project}.', {name: r.name, project: r.project})
+    : T('Use of {name} allowed for {project}.', {name: r.name, project: r.project}));
   if (!picture) {
-    const fg = el('button', 'link small', 'Forget'); fg.type = 'button'; fg.dataset.part = 'plan-licence-forget';
-    fg.setAttribute('aria-label', 'Forget the licence answer for ' + r.name + ' in ' + r.project);
-    fg.title = 'Haskap asks again before a plan in ' + r.project + ' uses ' + r.name + '.';
+    const fg = el('button', 'link small', T('Forget')); fg.type = 'button'; fg.dataset.part = 'plan-licence-forget';
+    fg.setAttribute('aria-label', T('Forget the licence answer for {name} in {project}', {name: r.name, project: r.project}));
+    fg.title = T('Haskap asks again before a plan in {project} uses {name}.', {name: r.name, project: r.project});
     fg.onclick = async () => { fg.disabled = true;
       const x = await post('/api/agents/c/' + encodeURIComponent(cid) + '/licence-forget', {entry: r.entry}).catch(e => reachError(e));
-      if (!x || x.error) { fg.disabled = false; p.append(el('span', 'warn-note', ' ' + ((x && x.error) || 'It could not be forgotten.'))); return; }
-      announce('Forgotten. Haskap asks again about ' + r.name + ' in ' + r.project + '.'); refill();
+      if (!x || x.error) { fg.disabled = false; p.append(el('span', 'warn-note', ' ' + ((x && x.error) || T('It could not be forgotten.')))); return; }
+      announce(T('Forgotten. Haskap asks again about {name} in {project}.', {name: r.name, project: r.project})); refill();
       if (typeof npRefresh === 'function' && npRefresh) npRefresh(); };
     p.append(' ', fg);
   }
@@ -1018,9 +1031,9 @@ function hostPlanRefill(v, node, {say, scope = '', picture = false}){
   if (!node.isConnected) return;
   const head = node.querySelector('.plan-hd'), from = node.querySelector(':scope > .plan-from');
   node.textContent = ''; if (head) node.append(head); if (from) node.append(from);
-  const loading = uiWorkingLine('div', 'Reading the plan…', 'plan-loading'); loading.setAttribute('role', 'status');
+  const loading = uiWorkingLine('div', T('Reading the plan…'), 'plan-loading'); loading.setAttribute('role', 'status');
   node.append(loading);
-  node.filled = hostPlanFill(v, node, loading, {say, scope, picture}).catch(e => { loading.remove(); node.append(el('div', 'problem', 'Could not show the plan: ' + String(e.message || e))); });
+  node.filled = hostPlanFill(v, node, loading, {say, scope, picture}).catch(e => { loading.remove(); node.append(el('div', 'problem', T('Could not show the plan: {error}', {error: String(e.message || e)}))); });
 }
 
 // One run started from the plan, compact: "Started <run>: <workflow> (version N) · on <model> ·
@@ -1028,11 +1041,12 @@ function hostPlanRefill(v, node, {say, scope = '', picture = false}){
 function hostPlanStarted(r){
   const box = el('div', 'plan-started'); box.dataset.part = 'plan-started'; box.dataset.run = r.run_id;
   const what = el('span');
-  what.append(el('b', null, 'Started ' + r.run_id + ':'), ' ' + (r.workflow || 'the plan') + ' (version ' + (r.task_version || 1) + ')');
-  const res = [r.connection ? 'on ' + r.connection + (r.second_connection ? ' and ' + r.second_connection : '') : 'calls no model',
-    r.where && r.where !== 'This PC' ? 'on ' + r.where : '', r.max_usd != null ? 'spending limit ' + money(r.max_usd) : ''].filter(Boolean);
+  what.append(el('b', null, T('Started {run}:', {run: r.run_id})), ' ' + T('{workflow} (version {n})', {workflow: r.workflow || T('the plan'), n: r.task_version || 1}));
+  const res = [r.connection ? (r.second_connection ? T('on {model} and {second}', {model: r.connection, second: r.second_connection}) : T('on {model}', {model: r.connection}))
+    : T('calls no model'), r.where && r.where !== 'This PC' ? T('on {where}', {where: r.where}) : '',
+    r.max_usd != null ? T('spending limit {limit}', {limit: money(r.max_usd)}) : ''].filter(Boolean);
   // Its Workflow beside the chat, in this conversation (page/conversation_run.js).
-  const go = el('a', null, 'Open the run'); go.href = '#entryrun/' + r.run_id; go.dataset.part = 'plan-started-open';
+  const go = el('a', null, T('Open the run')); go.href = '#entryrun/' + r.run_id; go.dataset.part = 'plan-started-open';
   go.onclick = e => { e.preventDefault();
     if (typeof crOpenPanel === 'function' && typeof view !== 'undefined' && view.kind === 'planner') crOpenPanel(view.id, 'workflow', r.run_id);
     else open('entryrun', r.run_id); };
@@ -1053,25 +1067,30 @@ function hostPlanFromWorkflow(v){
   const p = el('p', 'dim plan-from'); p.dataset.part = 'plan-from-workflow';
   if (fw.deleted) {
     p.dataset.deleted = fw.in_trash ? 'trash' : 'gone';
-    p.append('From your workflow ', el('span', 'plan-from-name', fw.name), '. '
-      + (fw.in_trash ? 'That workflow was deleted and is in Trash. ' : 'That workflow was deleted. ')
-      + 'This plan keeps its own copy.');
+    p.append(...hostPlanParts(fw.in_trash ? T('From your workflow {name}. That workflow was deleted and is in Trash. This plan keeps its own copy.')
+      : T('From your workflow {name}. That workflow was deleted. This plan keeps its own copy.'), el('span', 'plan-from-name', fw.name)));
     return p;
   }
   const a = el('a', null, fw.name); a.href = '#agent-profiles'; a.dataset.part = 'plan-from-workflow-open';
   a.onclick = e => { e.preventDefault(); if (typeof awOpenWorkflow === 'function') awOpenWorkflow(fw.id); else open('profiles'); };
-  p.append('From your workflow ', a);
+  p.append(...hostPlanParts(T('From your workflow {name}'), a));
   return p;
+}
+
+// The pieces of text with its {name} replaced by node, empty ones left out: for append(...).
+function hostPlanParts(text, node){
+  const at = text.indexOf('{name}');
+  return (at < 0 ? [text] : [text.slice(0, at), node, text.slice(at + 6)]).filter(x => x !== '');
 }
 
 // "✓ Saved · Open in Workflows" for saved workflow s ({id, name}): the link opens it on the
 // Workflows tab of Agents and workflows (page/myagents.js awOpenWorkflow). Returns the element.
 function wfSavedLine(s){
   const line = el('span', 'wf-saved'); line.dataset.part = 'workflow-saved'; line.setAttribute('role', 'status');
-  const go = el('a', null, 'Open in Workflows'); go.href = '#agent-profiles'; go.dataset.part = 'workflow-saved-open';
-  go.setAttribute('aria-label', 'Open ' + (s.name || 'the workflow') + ' in Workflows');
+  const go = el('a', null, T('Open in Workflows')); go.href = '#agent-profiles'; go.dataset.part = 'workflow-saved-open';
+  go.setAttribute('aria-label', s.name ? T('Open {name} in Workflows', {name: s.name}) : T('Open the workflow in Workflows'));
   go.onclick = e => { e.preventDefault(); if (typeof awOpenWorkflow === 'function') awOpenWorkflow(s.id); else open('profiles'); };
-  line.append(el('span', 'wf-saved-mark', '✓'), ' Saved · ', go);
+  line.append(el('span', 'wf-saved-mark', '✓'), ' ' + T('Saved') + ' · ', go);
   return line;
 }
 
@@ -1083,14 +1102,14 @@ function wfSavedLine(s){
 function hostPlanSaveWorkflow(v, f, ch){
   const box = el('span', 'plan-save-wf'); box.dataset.part = 'plan-save-workflow';
   if (f.saved_as) { box.append(wfSavedLine(f.saved_as)); return box; }
-  const b = el('button', null, 'Save as workflow'); b.type = 'button'; b.dataset.part = 'plan-save-workflow-button';
-  b.title = 'Keep this workflow on the Workflows tab of Agents and workflows, to use again on another task.';
+  const b = el('button', null, T('Save as workflow')); b.type = 'button'; b.dataset.part = 'plan-save-workflow-button';
+  b.title = T('Keep this workflow on the Workflows tab of Agents and workflows, to use again on another task.');
   const said = el('span', 'warn-note'); said.setAttribute('role', 'status');
   b.onclick = async () => {
     b.disabled = true; said.textContent = '';
     const r = await post('/api/agents/c/' + encodeURIComponent(v.id) + '/save-plan-workflow',
       {task_version: f.task_version, workflow: ch.workflow || 'plan'}).catch(e => reachError(e));
-    if (!r || !r.ok || !r.saved) { b.disabled = false; said.textContent = (r && r.error) || 'Not saved.'; return; }
+    if (!r || !r.ok || !r.saved) { b.disabled = false; said.textContent = (r && r.error) || T('Not saved.'); return; }
     box.textContent = ''; box.append(wfSavedLine(r.saved));
     if (typeof npRefresh === 'function' && npRefresh) npRefresh();
   };

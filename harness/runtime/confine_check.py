@@ -1,20 +1,18 @@
 # harness/runtime/confine_check.py
 # Purpose: Refuses to start agent-controlled execution where it cannot be confined, and probes confinement at run start.
-# Used by: harness.runtime.untrusted, harness.runtime.sandbox, harness.runtime.host_git,
-#   harness.runtime.host_view, harness.agents.confined_terminal, harness.agents.confined_tools,
-#   harness.agents.archive_tool, harness.cli, harness.decide.attachments,
-#   harness.specialists.browser, harness.subscription.claude_code,
-#   harness.subscription.codex_runtime, harness.subscription.kimi_server.
+# Used by: harness.cli, harness.documents.attachments, harness.entries.support, harness.install,
+#   harness.local_llm.install, harness.local_llm.server and 15 other modules.
 # The checks a start site calls before it starts something an agent controls, so it
 # fails closed instead of running unconfined. Landlock sites (started through
-# harness.runtime.confine: the terminal, the file editor, the archive reader, checks,
-# documentation examples, git in an agent-writable repository): require_confined
+# harness.runtime.confine: the terminal, the archive reader, checks, git in an
+# agent-writable repository): require_confined
 # refuses when Landlock is below MIN_CONFINEMENT, this machine has no seccomp network
 # filter, or the kernel lacks seccomp user notification (confine_net's supervisor).
-# bubblewrap sites (the browser checks' sandbox, provider runtimes' sandboxes):
-# bwrap_problems refuses without bwrap or, for the browser, when host_view.refusal
-# refuses the host; jailed checks a runtime's bwrap argument list. probe starts one
-# confined process per network mode at run start and checks what each sees of itself.
+# bubblewrap sites (provider runtimes' sandboxes, catalog entries' jails): jailed checks
+# a runtime's bwrap argument list. For `harness
+# sandbox-check`: probe starts one confined process per network mode and checks what each
+# sees of itself; jail_probe starts one process in a jail built as a catalog entry's is
+# (harness.runtime.jail.argv) and asks it which secret paths and daemon sockets it reaches.
 # Nothing here runs anything unconfined, but it protects only where a caller calls it.
 
 from __future__ import annotations
@@ -27,6 +25,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from harness.runtime import confine
@@ -34,19 +33,16 @@ from harness.runtime import confine
 # What each start site is, in the words a refusal uses.
 SITES = {
     "terminal": "an agent's terminal",
-    "editor": "an agent's file editor",
     "archive": "the archive reader",
     "check": "the target's tests or Haskap's check",
-    "doc-example": "a documentation example",
     "git": "git in a repository an agent can write",
-    "browser": "the browser checks' sandbox",
     "runtime": "a provider runtime's sandbox",
     "run": "the run",
 }
 # Sites started through confine.py: each names its network, none included,
 # and runs under a seccomp filter whose connection supervisor needs user
 # notification (``confine_net``).
-_CONFINED = ("terminal", "editor", "archive", "check", "doc-example", "git")
+_CONFINED = ("terminal", "archive", "check", "git")
 
 _SECCOMP_GET_ACTION_AVAIL = 2
 _RET_USER_NOTIF = 0x7FC00000
@@ -62,7 +58,7 @@ class ConfinementRefused(RuntimeError):
         self.site, self.problems = site, list(problems)
         super().__init__(f"Haskap will not start {SITES.get(site, site)} unconfined: "
                          + "; ".join(self.problems)
-                         + ". Nothing was run. See docs/security.md (Platforms).")
+                         + ". Nothing was run. See docs/reference/security.md (Platforms).")
 
 
 # Whether the kernel offers seccomp user notification (SECCOMP_GET_ACTION_AVAIL for
@@ -77,57 +73,35 @@ def notify_available() -> bool:
                          ctypes.byref(action)) == 0
 
 
-# Why the browser specialist stays refused on macOS although headless Chrome renders under
-# the native Chrome tool policy (macos_seatbelt.chrome_rules): its sandbox is built from
-# bubblewrap (worker_argv in harness.specialists.browser), whose private network namespace
-# gives the application under test and the browser a loopback of their own, joined by the
-# testing terminals. Seatbelt has no network namespace: the application's port would be on
-# the Mac's own loopback, reachable by every local process, and nothing of that sandbox has a
-# Seatbelt port yet.
-NATIVE_BROWSER_REASON = ("the browser checks' sandbox needs a private network namespace "
-                         "(bubblewrap) for the application and the browser, which macOS "
-                         "Seatbelt cannot provide; headless Chrome itself renders under the "
-                         "native Chrome tool policy, but the browser specialist has no "
-                         "Seatbelt port")
-
-
 # Returns why a tool may not start headless Chrome here; [] when it may. macOS: every
 # same-user control (problems("check")) and every control again under the Chrome tool policy
-# (macos_seatbelt.chrome_probe, through the run's executor inside a run); webgl: under the
-# WebGL variant (the CAD viewer). Elsewhere [] (Chrome runs in the bubblewrap view there;
+# (macos_seatbelt.chrome_probe); webgl: under the
+# WebGL variant. Elsewhere [] (Chrome runs in the bubblewrap view there;
 # nothing changes).
 def chrome_problems(webgl: bool = False) -> list[str]:
     if sys.platform != 'darwin':
         return []
-    from harness.runtime import macos_exec, macos_seatbelt
+    from harness.runtime import macos_seatbelt
     found = problems('check')
-    if os.environ.get(macos_exec.AUTH_ENV):
-        _, more = macos_exec.probe(chrome="webgl" if webgl else True)
-    else:
-        _, more = macos_seatbelt.chrome_probe(webgl=webgl)
+    _, more = macos_seatbelt.chrome_probe(webgl=webgl)
     return [*found, *more]
 
 
 # Returns why site cannot be started confined here; empty when it can.
-# Not Linux: refused. "browser" and "runtime": bwrap_problems only. Every other site:
-# Landlock at least MIN_CONFINEMENT; for the confine.py sites (_CONFINED) also a seccomp
+# Not Linux: refused. Otherwise Landlock at least MIN_CONFINEMENT; for the confine.py sites (_CONFINED) also a seccomp
 # network filter for this machine and seccomp user notification; for "git" also
 # git_problems.
 def problems(site: str) -> list[str]:
     from harness.record.events import MIN_CONFINEMENT
 
     if sys.platform == 'darwin':
-        from harness.runtime import macos_exec, macos_seatbelt
-        _, found = macos_exec.probe() if os.environ.get(macos_exec.AUTH_ENV) else macos_seatbelt.probe()
-        if site == 'browser':
-            return [*found, NATIVE_BROWSER_REASON]
+        from harness.runtime import macos_seatbelt
+        _, found = macos_seatbelt.probe()
         return [*found, *(git_problems() if site == 'git' else [])]
     if not sys.platform.startswith("linux"):
         return [("this platform is not Linux; Haskap confines agents with Linux's Landlock, "
                 "seccomp and namespaces only")]
     out: list[str] = []
-    if site in ("browser", "runtime"):
-        return bwrap_problems(view=site == "browser")
     have = confine.abi()
     if have < MIN_CONFINEMENT:
         out.append(f"the kernel offers Landlock ABI {have}, and {MIN_CONFINEMENT} or later is "
@@ -157,20 +131,6 @@ def require_confined(site: str) -> None:
     found = problems(site)
     if found:
         raise ConfinementRefused(site, found)
-
-
-# Returns why a bubblewrap sandbox cannot be made as Haskap needs it here: bwrap not on
-# PATH, or (view True) host_view.refusal's reason.
-# Inputs: view False for a provider runtime's sandbox, which gets the allow-list whatever
-#   the host's tools are (host_view.runtime_args), so host_view.refusal is ignored.
-# It does not test that bwrap can create namespaces (sandbox.available does).
-def bwrap_problems(*, view: bool = True) -> list[str]:
-    from harness.runtime import host_view
-
-    if not shutil.which("bwrap", path=os.environ.get("PATH", "")):
-        return ["bubblewrap (bwrap) is not installed: install the `bubblewrap` package"]
-    why = host_view.refusal()
-    return [why] if why and view else []
 
 
 # Checks that argv starts a provider runtime inside a bubblewrap sandbox of its own.
@@ -232,7 +192,7 @@ def jailed(argv: list[str]) -> list[str]:
 
 
 # --------------------------------------------------------------------------
-# The run's probe: one process started through each kind of confinement
+# The confinement probe: one process started through each kind of confinement
 # --------------------------------------------------------------------------
 
 # Run as the confined command (standard library only): what it sees of its
@@ -258,24 +218,21 @@ print(json.dumps(out))
 _MODES = (("none", ["--no-network"]), ("registries", ["--registries", "http://127.0.0.1:9"]),
           ("open", ["--open"]))
 PROBE_TIMEOUT = 30
-# This process's probe summary, once it passed (``harness.cli``): what the
-# run's first record says of its confinement (``run_start.confinement``).
-LAST_PROBE = ""
 
 
 # Starts the probe through confine.py once per network mode (none, registries, open), in
 # parallel, and checks what each reports of itself: no_new_privs set, Seccomp in filter
 # mode, and a write outside its writable place refused.
 # Returns: (summary, []) when all pass; ("", problems) otherwise, including
-#   problems("terminal") and git_problems(), which are checked first. harness.cli
-#   refuses the run when problems is not empty.
+#   problems("terminal") and git_problems(), which are checked first. `harness
+#   sandbox-check` reports the sandbox not contained when problems is not empty.
 # Side effects: Creates and removes a temporary directory; starts three processes.
 def probe() -> tuple[str, list[str]]:
     from concurrent.futures import ThreadPoolExecutor
 
     if sys.platform == 'darwin':
-        from harness.runtime import macos_exec, macos_seatbelt
-        summary, found = macos_exec.probe() if os.environ.get(macos_exec.AUTH_ENV) else macos_seatbelt.probe()
+        from harness.runtime import macos_seatbelt
+        summary, found = macos_seatbelt.probe()
         found = [*found, *git_problems()]
         return ('', found) if found else (summary, [])
 
@@ -299,7 +256,7 @@ def probe() -> tuple[str, list[str]]:
 # Returns: The problems found: it did not start or exit 0 with JSON, no_new_privs or the
 #   seccomp filter missing, or a write to root/outside not refused (or the file exists).
 # Side effects: Creates root/own and root/outside; runs a process for up to PROBE_TIMEOUT
-#   seconds with HASKAP_CONFINE_NET removed from its environment.
+#   seconds.
 def _probe_one(mode: str, flags: list[str], root: Path) -> list[str]:
     mine, outside = root / "own", root / "outside"
     mine.mkdir(parents=True)
@@ -312,8 +269,7 @@ def _probe_one(mode: str, flags: list[str], root: Path) -> list[str]:
     try:
         p = subprocess.run(argv, capture_output=True, text=True, timeout=PROBE_TIMEOUT,
                            check=False, stdin=subprocess.DEVNULL, cwd=str(mine),
-                           env=subprocess_env({k: v for k, v in os.environ.items()
-                                               if k != confine.ENV_NET}))
+                           env=subprocess_env())
     except (OSError, subprocess.SubprocessError) as exc:
         return [f"the confined probe did not start ({exc})"]
     try:
@@ -331,6 +287,122 @@ def _probe_one(mode: str, flags: list[str], root: Path) -> list[str]:
     if got.get("write_outside") != "refused" or (outside / "probe").exists():
         bad.append(f"a write outside its places was {got.get('write_outside')}")
     return bad
+
+
+# --------------------------------------------------------------------------
+# The jail probe: what a catalog entry's jail reaches
+# --------------------------------------------------------------------------
+
+# Run in the jail (standard library only): for each path of the JSON file argv[1] names
+# ([paths, sockets]), what it finds there, as JSON. A path: "hidden" (not there), "masked"
+# (there but empty: an empty folder or file put over it), "denied" (refused by the jail's
+# policy, or not something it can open) or "reachable" (a folder with entries, or a file
+# with content). A socket: "hidden", "inert" (there, but nothing answers) or "reachable"
+# (it accepted a connection). Never more than one byte of a file is read; nothing is printed
+# of what it holds.
+_JAIL_PROBE = r"""
+import json, os, socket, sys
+paths, sockets = json.load(open(sys.argv[1], encoding="utf-8"))
+def place(p):
+    try:
+        if os.path.isdir(p):
+            return "reachable" if os.listdir(p) else "masked"
+        fd = os.open(p, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOCTTY", 0))
+        try:
+            return "reachable" if os.read(fd, 1) else "masked"
+        finally:
+            os.close(fd)
+    except (FileNotFoundError, NotADirectoryError):
+        return "hidden"
+    except OSError:
+        return "denied"
+def sock(s):
+    if not os.path.lexists(s):
+        return "hidden"
+    try:
+        c = socket.socket(socket.AF_UNIX)
+        c.settimeout(5)
+        c.connect(s)
+        c.close()
+        return "reachable"
+    except OSError:
+        return "inert"
+procs = sum(1 for d in os.listdir("/proc") if d.isdigit()) if os.path.isdir("/proc") else -1
+print(json.dumps({"paths": {p: place(p) for p in paths},
+                  "sockets": {s: sock(s) for s in sockets}, "processes": procs}))
+"""
+JAIL_PROBE_TIMEOUT = 60
+
+
+# A jail_probe's findings: ``paths`` and ``sockets`` map each probed path to what the jail
+# found (_JAIL_PROBE's words); ``processes`` is how many it could see (-1 without /proc);
+# ``problems`` says why the jail is not contained (a reachable path or socket, or a jail that
+# could not be built or did not answer), empty when it is.
+@dataclass
+class JailFindings:
+
+    paths: dict[str, str] = field(default_factory=dict)
+    sockets: dict[str, str] = field(default_factory=dict)
+    processes: int = -1
+    problems: list[str] = field(default_factory=list)
+
+
+# Starts _JAIL_PROBE in a jail built as a catalog entry's is (harness.runtime.jail.argv: on
+# Linux bubblewrap with the host's system places only and an empty home, on macOS the
+# Seatbelt policy, on Windows the AppContainer), given only a scratch folder of its own and
+# no network, and asks it which of ``paths`` (default sandbox.secret_paths()) and
+# ``sockets`` (default sandbox.DAEMON_SOCKETS) it reaches.
+# Returns: The JailFindings.
+# Side effects: Creates and removes a temporary folder; runs one jailed process for up to
+#   JAIL_PROBE_TIMEOUT seconds.
+def jail_probe(paths=None, sockets=None) -> JailFindings:
+    from harness.runtime import jail, sandbox
+    from harness.runtime.run_env import subprocess_env
+
+    paths = [str(p) for p in (sandbox.secret_paths() if paths is None else paths)]
+    sockets = [str(s) for s in (sandbox.DAEMON_SOCKETS if sockets is None else sockets)]
+    if sys.platform in ("darwin", "win32"):
+        # Haskap's own interpreter, readable in every jail there (as the broker's forwarder).
+        python = sys.executable
+    else:
+        python = next((c for c in ("/usr/bin/python3", "/usr/local/bin/python3")
+                       if os.access(c, os.X_OK)), "")
+        if not python:
+            return JailFindings(problems=[("no system python3 (/usr/bin/python3) to run the "
+                                           "probe in an entry's jail")])
+    with tempfile.TemporaryDirectory(prefix="haskap-jail-probe-") as t:
+        work = Path(t).resolve()
+        (work / "probe.py").write_text(_JAIL_PROBE, encoding="utf-8")
+        (work / "probe.json").write_text(json.dumps([paths, sockets]), encoding="utf-8")
+        layout = jail.JailSpec(chdir=work, mounts=(("--unshare-net",), jail.rw(work)))
+        try:
+            argv = jail.argv(layout, [python, "-I", str(work / "probe.py"),
+                                      str(work / "probe.json")],
+                             missing=ConfinementRefused("runtime", [
+                                 ("no jail can be made here (on Linux: bubblewrap, bwrap, is "
+                                  "not installed)")]))
+            p = subprocess.run(argv, capture_output=True, text=True, timeout=JAIL_PROBE_TIMEOUT,
+                               check=False, stdin=subprocess.DEVNULL,
+                               env=subprocess_env(harness_tools=False))
+        except ConfinementRefused as exc:
+            return JailFindings(problems=list(exc.problems))
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            return JailFindings(problems=[f"an entry's jail could not be started ({exc})"])
+    try:
+        got = json.loads((p.stdout.strip().splitlines() or ["{}"])[-1])
+    except ValueError:
+        got = {}
+    if p.returncode != 0 or not isinstance(got, dict) or "paths" not in got:
+        why = (p.stderr.strip().splitlines() or [f"exit {p.returncode}"])[-1]
+        return JailFindings(problems=[f"the probe in an entry's jail did not run ({why[:300]})"])
+    out = JailFindings(paths={k: str(v) for k, v in got["paths"].items()},
+                       sockets={k: str(v) for k, v in (got.get("sockets") or {}).items()},
+                       processes=int(got.get("processes", -1)))
+    out.problems = ([f"{k} is reachable in an entry's jail"
+                     for k, v in out.paths.items() if v == "reachable"]
+                    + [f"{k} accepts a connection from an entry's jail"
+                       for k, v in out.sockets.items() if v == "reachable"])
+    return out
 
 
 # --------------------------------------------------------------------------
@@ -368,40 +440,6 @@ def snap_refusal(name: str, path: str | Path) -> str:
         "(./setup.sh install)", "install")
 
 
-# Reduces PATH entries to absolute, non-snap places the sandbox shows (shown(resolved
-# path) -> bool), dropping empty and repeated entries silently.
-# Returns: (kept entries in order, a note for each relative, snap or hidden entry dropped).
-def filter_path(entries: list[str], shown) -> tuple[list[str], list[str]]:
-    kept: list[str] = []
-    notes: list[str] = []
-    for e in entries:
-        if not e or e in kept:
-            continue
-        if not os.path.isabs(e):
-            notes.append(f"{e}: a relative PATH entry is not used in a sandbox")
-        elif is_snap(e):
-            notes.append(f"{e}: snaps' commands; snaps cannot run inside the sandbox")
-        elif not shown(Path(os.path.realpath(e))):
-            notes.append(f"{e}: not shown inside the sandbox")
-        else:
-            kept.append(e)
-    return kept, notes
-
-
-# Set by the sandbox's supervisor: the PATH entries it dropped, with why (JSON).
-PATH_NOTES_ENV = "HASKAP_PATH_DROPPED"
-
-
-# Returns the dropped-PATH notes the supervisor handed in (PATH_NOTES_ENV, a JSON list);
-# [] when unset, not JSON, or not a list.
-def path_notes() -> list[str]:
-    try:
-        got = json.loads(os.environ.get(PATH_NOTES_ENV) or "[]")
-    except ValueError:
-        return []
-    return [str(x) for x in got] if isinstance(got, list) else []
-
-
 # --------------------------------------------------------------------------
 # Platforms: what was verified, and where
 # --------------------------------------------------------------------------
@@ -430,8 +468,8 @@ RESTRICTIONS = (
 # Side effects: Runs "bwrap --version" (10 s timeout) when bwrap is found.
 def host() -> dict:
     if sys.platform == 'darwin':
-        from harness.runtime import macos_exec, macos_seatbelt
-        summary, found = macos_exec.probe() if os.environ.get(macos_exec.AUTH_ENV) else macos_seatbelt.probe()
+        from harness.runtime import macos_seatbelt
+        summary, found = macos_seatbelt.probe()
         return {'system':'macOS', 'kernel':os.uname().release, 'bwrap':'',
                 'landlock':0, 'machine':os.uname().machine, 'seccomp_notify':False,
                 'native_confinement':summary, 'problems':found}

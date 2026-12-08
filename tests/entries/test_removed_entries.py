@@ -64,14 +64,6 @@ def left(monkeypatch, tmp_path):
     return installs, accounts
 
 
-# A record an earlier version wrote (SteamCMD's own update) still reads.
-def test_an_earlier_runs_record_still_reads():
-    from harness.record import events
-
-    assert events.AdapterControl(ticket_id="t", state="s", entry_id="steamcmd",
-                                 control="self_update", grant_id="g", reason="it is at version 1").control
-
-
 def test_what_one_left_is_named_and_removed_only_when_asked(left):
     installs, accounts = left
     got = {x["id"]: x for x in leftovers.found()}

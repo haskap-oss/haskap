@@ -21,7 +21,7 @@ from pathlib import Path
 import pytest
 
 from harness.entries import broker, install, manifest, packs, registry, support
-from harness.workflow import artifacts
+from harness.entries import kinds as artifacts
 
 APP = ("<html><head><title>Haskap Demo</title></head><body><h1>Hello</h1>"
        "<button onclick=\"document.getElementById('m').textContent='clicked'\">Go</button>"

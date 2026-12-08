@@ -9,9 +9,7 @@
 #
 # On the record: "plan_at" (when the plan on it was proposed, epoch seconds) and "plan_history"
 # ([{"version", "at" (when it was proposed), "until" (when it was replaced), and the fields of
-# KEPT it had}], oldest first, at most MOST: the oldest beyond that are dropped). A conversation
-# started before these were recorded has neither: its plans already replaced are not kept, and
-# the one it holds now is placed by what the conversation did (``_proposed``). Pure functions on
+# KEPT it had}], oldest first, at most MOST: the oldest beyond that are dropped). Pure functions on
 # the record (the caller holds its lock), no files: the record's own save keeps them.
 
 from __future__ import annotations
@@ -31,26 +29,12 @@ def version_of(doc: dict) -> int:
     return int((doc.get("task") or {}).get("version") or 0)
 
 
-# Returns: When the plan on record ``doc`` was proposed (epoch seconds): as recorded, else, for a
-#   conversation from before that was recorded, the last propose_task that was taken (``turns``,
-#   harness.haskap_agents.activity's view), else Haskap's last reply, else None.
-def _proposed(doc: dict, turns: list[dict] | None) -> float | None:
-    if isinstance(doc.get("plan_at"), int | float):
-        return doc["plan_at"]
-    done = [a.get("t1") or a.get("t0") for t in turns or [] for a in t.get("actions") or []
-            if a.get("tool") == "propose_task" and a.get("state") == "done"]
-    said = [m.get("at") for m in doc.get("messages") or []
-            if m.get("who") == "planner" and not m.get("opening")]
-    return next((x for x in reversed([*said, *done]) if isinstance(x, int | float)), None)
-
-
 # Keeps the plan on record ``doc`` (its lock held), which is about to be replaced at ``now``.
-#   turns: the conversation's activity, read only when when it was proposed is not recorded.
-def keep(doc: dict, now: float, turns=None) -> None:
+def keep(doc: dict, now: float) -> None:
     version = version_of(doc)
     if not version:
         return
-    at = _proposed(doc, turns() if callable(turns) and "plan_at" not in doc else None)
+    at = doc.get("plan_at") if isinstance(doc.get("plan_at"), int | float) else None
     rec = {"version": version, "at": at, "until": now,
            **{k: copy.deepcopy(doc[k]) for k in KEPT if doc.get(k) not in (None, [], {})}}
     if doc.get("workflow_from") == "haskap" and doc.get("workflow"):

@@ -1,9 +1,8 @@
 # harness/subscription/kimi_signin.py
 # Purpose: Continue with Kimi: the Kimi Code CLI's device-code sign-in, the account record, status, sign-out and model list.
-# Used by: harness.ui.server, harness.cli, harness.agents.spec, harness.github.drafts,
-#   harness.subscription (broker, continuation),
-#   harness.providers (accounts, connections, kimi_usage, last_used, quota, quota_kimi),
-#   harness.research (refusals, routes).
+# Used by: harness.haskap_agents.hosting, harness.providers.accounts,
+#   harness.providers.client_models, harness.providers.connections, harness.providers.kimi_usage,
+#   harness.providers.last_used and 6 other modules.
 # A Kimi Code account signed in to Haskap's own Kimi Code CLI through the CLI's
 # documented device-code login (its server API ``/api/v1/oauth/login``; ``kimi login``
 # is the same flow in a terminal). ``POST`` starts a device authorization: Kimi
@@ -28,7 +27,9 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from harness.paths import kimi_code_home
+from harness.runtime.language import kept
 from harness.subscription import kimi_server as ks
+from harness.ui.words import saying
 
 ROUTE = "kimi-code"
 # How a run's Kimi Code roles reach the model, decided where the accounts can be read
@@ -367,7 +368,7 @@ def via(cwd: Path | None = None) -> str:
     from harness.providers import route_policy
 
     if route_policy.restriction(ROUTE, "client") is not None:
-        # The membership key is kept but never used (docs/providers-policy.md).
+        # The membership key is kept but never used (docs/models/providers-policy.md).
         return ""
     from harness.runtime import provider_keys
 
@@ -376,17 +377,20 @@ def via(cwd: Path | None = None) -> str:
 
 
 # Why a run cannot use the Kimi sign-in now (none, ended, or the pinned CLI not
-# installed), or "".
+# installed), or "". Kept as its English with its saying (language.kept): a run and a chain
+# read the English; the page says it in the person's language (language.shown).
 def run_refusal() -> str:
     rec = account()
     if rec is None:
-        return "no Kimi account is signed in. Choose Continue with Kimi in Settings, Models"
+        return kept(saying("no Kimi account is signed in. Choose Continue with Kimi in "
+                           "Settings, Models"))
     if rec.get("state") == "expired":
-        return ("the Kimi sign-in has ended. Choose Continue with Kimi again in Settings, Model "
-                "providers")
+        return kept(saying("the Kimi sign-in has ended. Choose Continue with Kimi again in "
+                           "Settings, Model providers"))
     if ks.installed() is None:
-        return (f"Kimi sign-in needs Kimi Code CLI {ks.pinned_version()} on the execution "
-                "computer. Run ./setup.sh install kimi-code there")
+        return kept(saying("Kimi sign-in needs Kimi Code CLI {version} on the execution "
+                           "computer. Run ./setup.sh install kimi-code there",
+                           version=ks.pinned_version()))
     return ""
 
 

@@ -29,6 +29,8 @@ from tests.support.smtp_standin import SMTPStandin
 
 ROOT = Path(__file__).resolve().parents[2]
 REMOTE = "https://haskap.example.com"
+# The gateway's headers. The fixtures that turn remote access on add a device certificate's
+# fingerprint (signin.device_cert_header), which the gateway passes on after its TLS handshake.
 FWD = {"Host": "haskap.example.com", "X-Forwarded-For": "203.0.113.7",
        "X-Forwarded-Proto": "https", "Origin": REMOTE}
 EMAIL = "owner@example.org"
@@ -217,6 +219,7 @@ def gmail(tmp_path, monkeypatch):
     w = World(srv=srv, smtp=smtp, tunnel=signin.Tunnel(srv.server_address[1]), tmp=tmp_path)
     w.access()
     remote_access.enable(REMOTE)
+    FWD.update(signin.device_cert_header())
     yield w
     w.tunnel.close()
     w.srv.shutdown()
@@ -237,6 +240,7 @@ def auth(tmp_path):
     w = World(srv=srv, smtp=smtp, tunnel=signin.Tunnel(srv.server_address[1]), tmp=tmp_path)
     w.access()
     remote_access.enable(REMOTE)
+    FWD.update(signin.device_cert_header())
     yield w
     w.tunnel.close()
     w.srv.shutdown()

@@ -51,8 +51,8 @@ const SETTINGS_KIT_CSS = `
    beside it: On or Off, following aria-checked. */
 button.set-sw{min-height:34px;padding:0 2px;flex:none;gap:8px}
 button.set-sw .switch-label{display:none}
-button.set-sw::after{content:"Off";font-size:13px;font-weight:600;color:var(--ink);min-width:2.2em;text-align:left}
-button.set-sw[aria-checked=true]::after{content:"On"}
+button.set-sw::after{content:${JSON.stringify(T('Off'))};font-size:13px;font-weight:600;color:var(--ink);min-width:2.2em;text-align:start}
+button.set-sw[aria-checked=true]::after{content:${JSON.stringify(T('On'))}}
 /* On | Off in words (setOnOff): the app's segmented control; the one in force is tinted and
    ringed in the accent, with a check before On, so it reads in every theme. */
 .set-seg{display:inline-flex;flex:none;padding:2px;border-radius:min(9px,var(--r-cap));background:var(--panel);box-shadow:inset 0 0 0 1px var(--line-soft)}
@@ -65,7 +65,7 @@ button.set-sw[aria-checked=true]::after{content:"On"}
 @media(forced-colors:active){.set-seg button[aria-pressed=true]{outline:2px solid Highlight}}
 /* A fold: a row whose chevron opens long content under it. */
 .set-fold-head{display:flex;align-items:center;justify-content:flex-end;gap:10px 12px;padding:13px 20px;flex-wrap:wrap;cursor:pointer;min-width:0}
-.set-fold-toggle{display:flex;align-items:center;gap:10px;flex:1 1 200px;min-width:0;border:0;background:none;padding:0;min-height:0;text-align:left;font:inherit;color:inherit;font-weight:400;cursor:pointer;justify-content:flex-start}
+.set-fold-toggle{display:flex;align-items:center;gap:10px;flex:1 1 200px;min-width:0;border:0;background:none;padding:0;min-height:0;text-align:start;font:inherit;color:inherit;font-weight:400;cursor:pointer;justify-content:flex-start}
 .set-fold-toggle:hover:not(:disabled){background:none}
 .set-fold-toggle .set-t{flex:1 1 auto}
 /* A block of commands or a file in a Settings pop-up: it scrolls inside its own box (both ways),
@@ -83,7 +83,7 @@ pre.code.set-code{white-space:pre;overflow:auto;max-width:100%;max-height:260px;
 .set-fold-toggle:has(.set-route-why)>.ui-chev{align-self:flex-start;margin-top:4px}
 /* Turned off with its own switch: its state on the switch's line (the row keeps its shape). */
 .set-route-off{white-space:nowrap}
-.set-fold-body{padding:0 20px 16px 46px;display:grid;gap:10px;font-size:13px;min-width:0}
+.set-fold-body{padding-block:0 16px;padding-inline:46px 20px;display:grid;gap:10px;font-size:13px;min-width:0}
 .set-fold-body[hidden]{display:none}
 .set-fold-body>*{margin:0;min-width:0}
 /* The chevron: New agent's ⌄, pointing right while closed and turned down when open. */
@@ -93,12 +93,15 @@ pre.code.set-code{white-space:pre;overflow:auto;max-width:100%;max-height:260px;
 /* Every <details> in the page: the same chevron, no filled triangle. */
 details>summary{list-style:none}
 details>summary::-webkit-details-marker{display:none}
-details>summary:not(:has(svg)):not(.no-chev):not(.er-dd>summary)::before{content:"";display:inline-block;width:12px;height:12px;margin-right:7px;vertical-align:-1px;flex:none;background:currentColor;opacity:.65;
+details>summary:not(:has(svg)):not(.no-chev):not(.er-dd>summary)::before{content:"";display:inline-block;width:12px;height:12px;margin-inline-end:7px;vertical-align:-1px;flex:none;background:currentColor;opacity:.65;
   -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M4.5 3l3 3-3 3' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat;
   mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M4.5 3l3 3-3 3' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat;
   transition:transform .18s ease}
 details[open]>summary:not(:has(svg)):not(.no-chev):not(.er-dd>summary)::before{transform:rotate(90deg)}
 @media(prefers-reduced-motion:reduce){details>summary::before{transition:none}}
+/* Right to left, a closed chevron points left (toward the inline end, mirrored by scale, which
+   composes with the transform that turns it); open, it still turns down. */
+[dir=rtl] .ui-chev,[dir=rtl] .cmp-mm-chev,[dir=rtl] details>summary:not(:has(svg)):not(.no-chev):not(.er-dd>summary)::before{scale:-1 1}
 .proj-toggle>.ui-chev{width:12px;height:12px}
 @media(forced-colors:active){details>summary:not(:has(svg)):not(.no-chev):not(.er-dd>summary)::before{background:CanvasText}}
 /* A list in a fold: one line each, with its state on the right. */
@@ -120,10 +123,10 @@ details[open]>summary:not(:has(svg)):not(.no-chev):not(.er-dd>summary)::before{t
 .set-facts>div{display:contents}
 .set-facts dt,.set-facts dd{margin:0;padding:9px 0;border-top:1px solid var(--line-soft)}
 .set-facts>div:first-child>dt,.set-facts>div:first-child>dd{border-top:0}
-.set-facts dt{color:var(--dim);font-weight:500;padding-right:18px}
-.set-facts dd{text-align:left;overflow-wrap:anywhere;min-width:0}
+.set-facts dt{color:var(--dim);font-weight:500;padding-inline-end:18px}
+.set-facts dd{text-align:start;overflow-wrap:anywhere;min-width:0}
 @media (max-width:480px){.set-facts{grid-template-columns:minmax(0,1fr)}.set-facts dd{border-top:0;padding-top:0}}
-.set-steps{margin:0;padding-left:20px;display:grid;gap:6px}
+.set-steps{margin:0;padding-inline-start:20px;display:grid;gap:6px}
 .set-choice{display:flex;gap:8px;flex-wrap:wrap;border:0;margin:0;padding:0}
 .set-choice legend{font-size:13px;font-weight:500;padding:0;margin-bottom:6px}
 .set-choice label{border:1px solid var(--line);border-radius:min(10px,var(--r-cap));padding:7px 12px;cursor:pointer;font-size:13px;display:flex;gap:6px;align-items:center}
@@ -157,14 +160,14 @@ details[open]>summary:not(:has(svg)):not(.no-chev):not(.er-dd>summary)::before{t
 #haskap-voice-row .vc-voice-row button{min-height:34px}
 #haskap-voice-row .vc-voice-said{flex-basis:100%;font-size:12.5px;color:var(--dim)}
 #haskap-voice-row .vc-voice-said:empty{display:none}
-@media(max-width:620px){.set-fold-body{padding-left:20px}.set-row,.set-fold-head{padding-left:16px;padding-right:16px}
+@media(max-width:620px){.set-fold-body{padding-inline-start:20px}.set-row,.set-fold-head{padding-inline-start:16px;padding-inline-end:16px}
   /* A connection's row keeps its tag and switch on its line; the key under the name is cut with an ellipsis. */
   .set-fold-head:has(.set-route-label){flex-wrap:nowrap}
   .set-fold-head:has(.set-route-label) .set-fold-toggle{flex:1 1 0}
   .set-route-label .set-t .set-mono{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;overflow-wrap:normal}
   /* Turned off: "Turned off." stands in its tag's place, so the name keeps its width and the row its shape. */
   .set-fold-head:has(.set-route-off) .set-tag{display:none}
-  .set-card>.set-hd{padding-left:16px;padding-right:16px}.set-card>.set-sub{padding-left:16px;padding-right:16px}
+  .set-card>.set-hd{padding-inline-start:16px;padding-inline-end:16px}.set-card>.set-sub{padding-inline-start:16px;padding-inline-end:16px}
   .set-row.set-appearance{padding:14px 16px 16px}
   .set-pop-head{padding:14px 16px 4px}.modal.set-pop .sheet>.body{padding:8px 16px 16px}.modal.set-pop{padding:12px}}
 `;
@@ -253,7 +256,7 @@ function setOnOff(on, label, onChange, opts){
   let now = !!on;
   const mk = (value, words) => {
     const b = el('button', null, words); b.type = 'button'; b.dataset.value = value ? 'on' : 'off';
-    b.title = o.action ? o.action(value) : (value ? 'Turn on: ' : 'Turn off: ') + label;
+    b.title = o.action ? o.action(value) : (value ? T('Turn on: {name}', {name: label}) : T('Turn off: {name}', {name: label}));
     b.onclick = async e => {
       e.stopPropagation();
       if (g.dataset.busy === '1' || value === now) return;
@@ -264,7 +267,7 @@ function setOnOff(on, label, onChange, opts){
     };
     return b;
   };
-  const yes = mk(true, o.on || 'On'), no = mk(false, o.off || 'Off');
+  const yes = mk(true, o.on || T('On')), no = mk(false, o.off || T('Off'));
   const set = v => { now = !!v; g.dataset.on = now ? '1' : '0';
     yes.setAttribute('aria-pressed', String(now)); no.setAttribute('aria-pressed', String(!now)); };
   g.append(yes, no); set(now);
@@ -314,7 +317,7 @@ function setPop(title, opts){
   const sh = s.wrap.querySelector('.sheet'); if (o.part) sh.dataset.part = o.part;
   const h = sh.querySelector('h3'), head = el('div', 'set-pop-head');
   h.replaceWith(head);
-  const x = el('button', 'set-x'); x.type = 'button'; x.setAttribute('aria-label', 'Close'); x.dataset.part = 'pop-close';
+  const x = el('button', 'set-x'); x.type = 'button'; x.setAttribute('aria-label', T('Close')); x.dataset.part = 'pop-close';
   x.append(setCross()); x.onclick = s.close;
   head.append(h, x);
   return {...s, x};

@@ -1,4 +1,5 @@
 'use strict';
+require('./page_t');  // (the page's T in every vm context: page_t.js)
 // Runs index.html's own HELP and helpParas on a source checkout and behind each desktop host
 // (argv[3], JSON from harness.desktop_host.describe): Using a terminal shows the checkout's
 // steps (cd, ./setup.sh and its commands, the log) on a checkout, and the app's menus with no

@@ -1,17 +1,15 @@
 # harness/subscription/classify.py
 # Purpose: Classifies a failed plan turn (or API error) into Haskap's failure kinds, from structured signals first.
-# Used by: harness.subscription (plan_role, broker, continuation, policy, claude_runtime, kimi_runtime,
-#   token_enforcement), harness.providers (accounts, api_limits, limits, route_policy, zai), harness.agents
-#   (chain, sdk_stages, spec), harness.runtime (proxy, provider_keys), harness.research (evidence_gate,
-#   helper_search), harness.ui.story, scripts.plan_check, scripts.plan_probe.
+# Used by: harness.haskap_agents.gateway, harness.host.refusals, harness.providers.accounts,
+#   harness.providers.api_limits, harness.providers.chain, harness.providers.limits and 11 other
+#   modules.
 # What a failed plan turn was, and what may follow it. Decided from structured
 # signals: the runtime's ``codexErrorInfo`` and its HTTP status, the provider's JSON
 # error code where the runtime passes the body through, and the rate-limit snapshot
 # the provider reported. Message text is read only where no code was passed, for a
 # documented code named in it or the two known limit wordings (``_LIMIT_WORDS``);
 # otherwise it is only shown. What the signals cannot tell is recorded as unknown.
-# Whether the agent's chain moves to its next entry is ``harness.agents.chain.cause_of``;
-# what the call otherwise ends on is ``plan_role.outcome_for``:
+# What the call ends on:
 #   kind                  retried  moves along the chain           otherwise
 #   allowance_exhausted   no       yes                             pause
 #   rate_limited          backoff  yes, after its retries          pause
@@ -72,7 +70,7 @@ SHARING_LIMIT = "subscription_sharing_usage_limit_exceeded"
 CODE_LABELS = {
     "haskapStreamIdle": "The provider stopped responding",
     # A stop at a token limit (harness.subscription.token_enforcement; its
-    # codes), not at the agent's requests: harness.ui.token_pause says the same.
+    # codes), not at the agent's requests.
     "haskapContextLimit": "A request is too large for its model",
     "haskapRunInputLimit": "The task's token usage limit is reached",
     "zai_auth_failed": "Z.ai rejected the API key",
@@ -122,7 +120,7 @@ CODE_LABELS = {
     "permission_denied_error": "Kimi Platform denied this key access",
     "kimi_invalid_authentication": "Kimi Code rejected the key",
     "kimi_code_model": "Kimi Code does not offer this model",
-    # A connection the person turned off or disconnected (harness.agents.chain: the
+    # A connection the person turned off or disconnected (harness.providers.chain: the
     # "permitted" check, TURNED_OFF, DISCONNECTED): said as that, never as a sign-in.
     "permitted": "Turned off in Model providers",
     "haskap_turned_off": "Turned off in Model providers",

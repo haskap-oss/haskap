@@ -1,22 +1,20 @@
 # harness/runtime/confine.py
 # Purpose: Confines agent-controlled processes with Landlock and seccomp: writes only beneath given paths, a named network.
-# Used by: harness.runtime.untrusted, harness.runtime.sandbox, harness.runtime.host_git,
-#   harness.runtime.confine_check, harness.agents.confined_tools, harness.agents.confined_terminal,
-#   harness.agents.archive_tool, harness.cli, harness.install; run as a program by
-#   harness/runtime/confined_shell (--from-env) and by every argv that command() builds.
-# Confines what agents control (the terminal's shell and its children, the editor
-# worker, the target's tests, confined git, the archive reader) inside the run's
-# bubblewrap sandbox, where the orchestrator itself may write its records. A nested
-# bubblewrap is not used (Ubuntu's AppArmor profile denies user namespaces to what
-# bwrap starts), so the process restricts itself with Landlock, irreversibly, and
-# every child inherits it. Enforced by the kernel for a process started through
-# main(): read and execute anywhere the outer sandbox allows; create, write, rename,
-# truncate or delete only beneath the --write paths and the devices in _DEVICES
-# (checked where the path lands, so a planted symlink does not help); no_new_privs;
+# Used by: harness.install, harness.local_llm (install, server), harness.runtime.untrusted,
+#   harness.runtime.sandbox, harness.runtime.host_git, harness.runtime.confine_check and other
+#   modules; run as a program by every argv that command() builds.
+# Confines what Haskap starts that an agent's work controls (the target's tests and
+# Haskap's checks, project package installs, git in an agent-written tree, the archive
+# reader, a local model server). bubblewrap is not used (Ubuntu's AppArmor profile denies
+# user namespaces to what bwrap starts), so the process restricts itself with Landlock,
+# irreversibly, and every child inherits it. Enforced by the kernel for a process started
+# through main(): read and execute anywhere this user can, except as --hide says; create,
+# write, rename, truncate or delete only beneath the --write paths and the devices in
+# _DEVICES (checked where the path lands, so a planted symlink does not help); no_new_privs;
 # with ABI 6 (MIN_ABI, required), no signal to and no abstract Unix socket of a
 # process outside the domain; Landlock also refuses ptrace of such a process.
-# Every start must name a network (--no-network, --registries PROXY, --open, --loopback,
-# or HASKAP_CONFINE_NET with --from-env), and the command always runs under the
+# Every start must name a network (--no-network, --registries PROXY, --open or --loopback),
+# and the command always runs under the
 # confine_net seccomp supervisor, which checks every connect, bind and listen.
 # --loopback (a model server Haskap runs, harness.local_llm.server) reaches no address but
 # the loopback ports this process tree itself listens on: it may listen on loopback and talk
@@ -25,10 +23,9 @@
 # refused) and Landlock's TCP bind/connect refusal. Fails closed: exit 126 without
 # running the command when Landlock is below MIN_ABI, a step is refused, the
 # self-check fails, no network is named, or the network filter cannot be installed.
-# Reads: anywhere the outer sandbox allows, except beneath the --hide paths (the run's
-# shared places: other agents' working copies, snapshots and scratch, the run's records,
-# the orchestrator's private /tmp), where only the --write paths and what the --read paths
-# keep readable are (readable_roots). Without --hide every file the outer sandbox exposes
+# Reads: anywhere this user can, except beneath the --hide paths (Haskap's own folders and
+# the credential paths its callers name), where only the --write paths and what the --read
+# paths keep readable are (readable_roots). Without --hide every file this user can read
 # is readable. A --read value LIST_ONLY + path lets that directory be listed even though a
 # hidden path is beneath it (readable_roots gives such a directory no rule): Landlock grants
 # it beneath, so names under it can be listed, never read.
@@ -45,12 +42,6 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-ENV_WRITE = "HASKAP_CONFINE_WRITE"
-ENV_NET = "HASKAP_CONFINE_NET"
-# os.pathsep-separated: the places hidden from reads, and the extra read-only places
-# beneath them (--hide and --read with --from-env).
-ENV_HIDE = "HASKAP_CONFINE_HIDE"
-ENV_READ = "HASKAP_CONFINE_READ"
 # Prefix of a --read value that grants listing a directory only (restrict's listable).
 LIST_ONLY = "list:"
 # Where an agent with registry-only egress is told the proxy is: what package
@@ -316,30 +307,22 @@ PASSED_ENV = frozenset({
     # Set by the agent terminal (the SDK) for its prompt and pager handling.
     "PS1", "PS2", "PAGER", "GIT_PAGER", "AI_AGENT", "LD_LIBRARY_PATH", "TMUX", "TMUX_PANE",
     "PYTHONPATH", "PYTHONIOENCODING", "PYTHONUTF8", "PYTHONDONTWRITEBYTECODE",
-    "PYTHONUNBUFFERED", "PYTHONHASHSEED", "VIRTUAL_ENV",
-    # Bounded numerical runtimes (CAD and measurements): no credentials, only thread counts.
+    "PYTHONUNBUFFERED", "PYTHONHASHSEED",
+    # Bounded numerical runtimes (measurements, the confined drivers): no credentials, only
+    # thread counts.
     "OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS",
-    # The run's own Python environment (harness.runtime.run_python): uv's
-    # cache, index and network settings for installs into it. An index URL
-    # carrying a user name or password is dropped (``untrusted_environment``).
-    "UV_CACHE_DIR", "UV_DEFAULT_INDEX", "UV_PYTHON_DOWNLOADS", "UV_OFFLINE", "UV_NO_PROGRESS",
-    # The further indexes, trusted hosts and pip's own settings, as Haskap
-    # names them (harness.runtime.python_index): pip reads no configuration
-    # file (PIP_CONFIG_FILE is the null device).
-    "UV_INDEX", "UV_INSECURE_HOST", "PIP_INDEX_URL", "PIP_EXTRA_INDEX_URL", "PIP_TRUSTED_HOST",
-    "PIP_CONFIG_FILE", "PIP_NO_INDEX",
-    # Installs copy from that shared cache, never link (each candidate's
-    # environment is its own: run_python).
-    "UV_LINK_MODE",
-    # Its shared folder for the browsers ``playwright install`` downloads.
+    # A person's own package index, trusted hosts and offline settings, for what a test
+    # suite or a project install installs itself (UV_DEFAULT_INDEX is also reachable through
+    # the registry proxy: harness.runtime.terminal_net). An index URL carrying a user name
+    # or password is dropped (``untrusted_environment``); no pip configuration file is
+    # passed, since one can hold a password.
+    "UV_DEFAULT_INDEX", "UV_INDEX", "UV_INSECURE_HOST", "UV_OFFLINE",
+    "PIP_INDEX_URL", "PIP_EXTRA_INDEX_URL", "PIP_TRUSTED_HOST", "PIP_NO_INDEX",
+    # Where a person keeps the browsers their own Playwright tests use (HOME is the
+    # process's scratch folder, so the default place is empty there).
     "PLAYWRIGHT_BROWSERS_PATH",
-    # uv for that environment's `pip` / `python -m pip` (uv's pip), and the
-    # token that finds what a check left running (harness.runtime.untrusted).
-    "HASKAP_UV", "HASKAP_CHECK",
-    # The base URL of the application Haskap started for a security test: an app-scoped
-    # terminal and a proof re-run read the only address they may reach from it
-    # (harness.runtime.terminal_net app mode, harness.specialists.proofs).
-    "HASKAP_APP_URL",
+    # The token that finds what a check left running (harness.runtime.untrusted).
+    "HASKAP_CHECK",
     # Set by the harness for commits and for git run against agent-written trees.
     "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL",
     "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_TERMINAL_PROMPT", "GIT_NO_LAZY_FETCH",
@@ -376,42 +359,35 @@ def _no_index_credentials(name: str, value: str) -> bool:
 # agent's open terminal's. In the last two, on loopback only what it listens
 # on itself and the configured indexes (``confine_net``). LOOPBACK is a local service's
 # (a model server Haskap runs): on loopback only what its own tree listens on, nowhere else.
-NONE, REGISTRIES, OPEN, APP, LOOPBACK = "none", "registries", "open", "app", "loopback"
+NONE, REGISTRIES, OPEN, LOOPBACK = "none", "registries", "open", "loopback"
 
 
 # Builds the argv that runs argv through this module (sys.executable -I -S confine.py).
 # Inputs: writable are the only places it may change; hidden are places it may not read
 #   (readable_roots), except writable and readable beneath them; net is NONE (default),
-#   REGISTRIES (needs proxy, the allow-listing proxy's URL), OPEN or APP; indexes
-#   ("address:port" on loopback) are passed only with REGISTRIES or OPEN; app
-#   ("address:port") are the started application's endpoints, passed only with APP, the
-#   only addresses an app-scoped terminal may reach; parent is the pid that will start
+#   REGISTRIES (needs proxy, the allow-listing proxy's URL), OPEN or LOOPBACK; indexes
+#   ("address:port" on loopback) are passed only with REGISTRIES or OPEN; parent is the
+#   pid that will start
 #   it: if that process is gone, confine.py refuses to run, and its supervisor kills the
 #   command and its descendants (confine_net.supervise); chrome (macOS only) gives the
 #   Seatbelt policy macos_seatbelt.chrome_rules, for a tool that runs headless Chrome ("webgl"
 #   adds its WebGL rule); Linux
 #   ignores it (Chrome there runs in bubblewrap's view).
 # Returns: The argv list ending in "--" and argv. Nothing is started here.
-# Errors: ValueError for any other net, REGISTRIES without a proxy, or APP without an
-#   address.
+# Errors: ValueError for any other net or REGISTRIES without a proxy.
 def command(argv: list[str], writable: list[Path | str], *, net: str = NONE,
-            proxy: str = "", indexes: Sequence[str] = (), app: Sequence[str] = (),
-            parent: int = 0,
+            proxy: str = "", indexes: Sequence[str] = (), parent: int = 0,
             hidden: Sequence[Path | str] = (), readable: Sequence[Path | str] = (),
             chrome: bool | str = False) -> list[str]:
     if sys.platform == 'darwin':
         if net == LOOPBACK:
             raise ValueError("a loopback-only process is not confined on macOS yet")
-        from harness.runtime import macos_exec, macos_seatbelt
-        remote = macos_exec.command(argv, writable, readable=readable, hidden=hidden,
-            net=net, proxy=proxy, indexes=indexes, app=app, parent=parent,
-            protected=macos_seatbelt.protected_paths(writable), chrome=chrome)
-        if remote is not None:
-            return remote
-        from harness.runtime import sandbox
+        from harness.runtime import macos_seatbelt, sandbox
+        # A listing-only grant is Landlock's (Seatbelt has no such rule): not passed on.
+        readable = [p for p in readable if not str(p).startswith(LIST_ONLY)]
         return macos_seatbelt.command(argv, writable, net=net, proxy=proxy,
-                                      indexes=indexes, app=app, parent=parent,
-                                      hidden=hidden, readable=[p for p in readable if not str(p).startswith(LIST_ONLY)],
+                                      indexes=indexes, parent=parent,
+                                      hidden=hidden, readable=readable,
                                       denied=sandbox.secret_paths(), chrome=chrome)
     out = [sys.executable, *PYTHON_FLAGS, str(CONFINE_PY)]
     if parent:
@@ -430,14 +406,10 @@ def command(argv: list[str], writable: list[Path | str], *, net: str = NONE,
         out.append("--open")
     elif net == LOOPBACK:
         out.append("--loopback")
-    elif net == APP and app:
-        for x in app:
-            out += ["--app", str(x)]
     else:
         raise ValueError(f"no such network for a confined process: {net!r}"
                          + (" (registry-only needs the proxy's address)" if net == REGISTRIES
-                            else " (app-scoped needs the started application's address)"
-                            if net == APP else ""))
+                            else ""))
     if net in (REGISTRIES, OPEN):
         for x in indexes:
             out += ["--index", x]
@@ -453,7 +425,7 @@ def environment(base: dict[str, str], scratch: Path | str) -> dict[str, str]:
 
 
 # The Landlock ABI below which nothing is started: 6 adds the signal and
-# abstract-socket scoping that keeps a confined process from the orchestrator
+# abstract-socket scoping that keeps a confined process from Haskap itself
 # (harness.record.events.MIN_CONFINEMENT, which this module cannot import).
 MIN_ABI = 6
 _PR_GET_NO_NEW_PRIVS = 39
@@ -536,12 +508,8 @@ def _net_module():
 # runs the command under the confine_net supervisor.
 # Inputs: argv is [flags..., "--", COMMAND, ARGS...]. Flags: --write DIR (repeatable),
 #   --no-network, --registries URL, --open, --loopback, --index ADDR:PORT (repeatable),
-#   --parent PID,
-#   --hide DIR and --read DIR (repeatable), --from-env (adds HASKAP_CONFINE_WRITE,
-#   HASKAP_CONFINE_HIDE and HASKAP_CONFINE_READ, split on os.pathsep, and the network from
-#   HASKAP_CONFINE_NET: "none", "registries=URL", "public=URL", "open", "open=INDEX,...",
-#   "loopback" or "app=TARGETS").
-# Returns: 126 without running the command for an unknown flag or network, a missing
+#   --parent PID, --hide DIR and --read DIR (repeatable).
+# Returns: 126 without running the command for an unknown flag, a missing
 #   command, a --parent that is no longer this process's parent, Landlock below MIN_ABI,
 #   a refused restrict step, a failed self_check, or no network named; through
 #   confine_net.run, 126 when the proxy is not on loopback or the filter cannot be
@@ -561,7 +529,6 @@ def main(argv: list[str]) -> int:
     open_net = False
     loopback = False
     indexes: list[str] = []
-    app_targets: list[str] = []
     parent = 0
     args = list(argv)
     while args and args[0] != "--":
@@ -584,35 +551,6 @@ def main(argv: list[str]) -> int:
             loopback = True
         elif flag == "--index" and args:
             indexes.append(args.pop(0))
-        elif flag == "--app" and args:
-            app_targets.append(args.pop(0))
-        elif flag == "--from-env":
-            writable += [p for p in os.environ.get(ENV_WRITE, "").split(os.pathsep) if p]
-            hidden += [p for p in os.environ.get(ENV_HIDE, "").split(os.pathsep) if p]
-            readable += [p for p in os.environ.get(ENV_READ, "").split(os.pathsep) if p]
-            net = os.environ.get(ENV_NET, "")
-            if net == "none":
-                network = False
-            elif net.startswith("registries="):
-                registries, separator, extra = net.partition("=")[2].partition("|")
-                if separator:
-                    indexes += [x for x in extra.split(",") if x]
-            elif net.startswith("public="):
-                # An Open-downloads terminal (terminal_net.confine_env(OPEN)): the
-                # public proxy, as registry-only, Unix datagrams refused as there.
-                registries, separator, extra = net.partition("=")[2].partition("|")
-                if separator:
-                    indexes += [x for x in extra.split(",") if x]
-            elif net == "open" or net.startswith("open="):
-                open_net = True
-                indexes += [x for x in net.partition("=")[2].split(",") if x]
-            elif net == "loopback":
-                loopback = True
-            elif net.startswith("app="):
-                app_targets += [x for x in net.partition("=")[2].replace(" ", ",").split(",") if x]
-            elif net:
-                print(f"confine: unknown network {net!r}", file=sys.stderr)
-                return 126
         else:
             print(f"confine: unknown argument {flag!r}", file=sys.stderr)
             return 126
@@ -622,17 +560,17 @@ def main(argv: list[str]) -> int:
     if parent and os.getppid() != parent:
         print("confine: the process that started it is gone: nothing was run", file=sys.stderr)
         return 126
-    named = not network or bool(registries) or open_net or bool(app_targets) or loopback
+    named = not network or bool(registries) or open_net or loopback
     command_argv = args[1:]
     resolved = [str(Path(p).resolve()) for p in writable]
     if sys.platform == 'darwin':
-        if loopback and network and not (registries or open_net or app_targets):
+        if loopback and network and not (registries or open_net):
             print("confine: refusing to run: loopback-only is not confined on macOS yet",
                   file=sys.stderr)
             return 126
         return _macos_main(command_argv, resolved, hidden, readable, network=network,
                            registries=registries, open_net=open_net, indexes=indexes,
-                           app_targets=app_targets, parent=parent, named=named)
+                           parent=parent, named=named)
     if abi() < MIN_ABI:
         print(f"confine: refusing to run unconfined: the kernel offers Landlock ABI {abi()}, "
               f"below {MIN_ABI} (signal and socket scoping)", file=sys.stderr)
@@ -668,13 +606,12 @@ def main(argv: list[str]) -> int:
     if network and registries:
         env.update({**dict.fromkeys(PROXY_ENV, registries), "NO_PROXY": NO_PROXY,
                     "no_proxy": NO_PROXY})
-    app = app_targets if network and app_targets and not registries and not open_net else None
     # Loopback-only when it was the only network named (any other named one wins).
-    only_loopback = network and loopback and not registries and not open_net and not app
+    only_loopback = network and loopback and not registries and not open_net
     code = net_mod.run(command_argv, env, proxy=registries if network and registries
                        else None, writable=resolved, scoped=abi() >= 6,
                        open_=network and open_net and not registries,
-                       indexes=indexes if network else [], app=app, parent=parent,
+                       indexes=indexes if network else [], parent=parent,
                        loopback=only_loopback)
     if code < 0:
         # Ended by a signal: so does this process, as the command would have
@@ -689,7 +626,7 @@ def main(argv: list[str]) -> int:
 
 
 def _macos_main(argv, writable, hidden, readable, *, network, registries, open_net,
-                indexes, app_targets, parent, named):
+                indexes, parent, named):
     # Fixed sibling import under -I -S; no workspace code runs before Seatbelt.
     import importlib.util
     spec = importlib.util.spec_from_file_location('_haskap_seatbelt', CONFINE_PY.with_name('macos_seatbelt.py'))
@@ -697,24 +634,16 @@ def _macos_main(argv, writable, hidden, readable, *, network, registries, open_n
     if not named:
         print('confine: refusing to run: no network was named', file=sys.stderr)
         return 126
-    net = NONE if not network else REGISTRIES if registries else OPEN if open_net else APP
+    net = NONE if not network else REGISTRIES if registries else OPEN
     try:
         policy = module.profile(writable, readable=[p for p in readable if not p.startswith(LIST_ONLY)],
                                 hidden=hidden, net=net, proxy=registries,
-                                indexes=indexes, app=app_targets,
-                                protected=__import__('json').loads(os.environ.get('HASKAP_CONFINE_PROTECTED', '[]')),
+                                indexes=indexes,
                                 # Marked, so its supervisor ends every process of it
                                 # (module.mark_rules, module.supervise).
                                 mark=module.new_mark())
         if net == REGISTRIES:
             os.environ.update(dict.fromkeys(PROXY_ENV, registries))
-        bridge_spec = importlib.util.spec_from_file_location('_haskap_macos_exec', CONFINE_PY.with_name('macos_exec.py'))
-        bridge = importlib.util.module_from_spec(bridge_spec); bridge_spec.loader.exec_module(bridge)
-        remote = bridge.command(argv,writable,readable=readable,hidden=hidden,net=net,proxy=registries,
-            indexes=indexes,app=app_targets,parent=parent,
-            protected=__import__('json').loads(os.environ.get('HASKAP_CONFINE_PROTECTED','[]')))
-        if remote is not None:
-            os.execv(remote[0],remote)
         return module.supervise(parent, policy, argv)
     except (OSError, ValueError) as exc:
         print('confine: native confinement refused: ' + str(exc), file=sys.stderr)

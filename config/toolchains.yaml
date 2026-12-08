@@ -177,27 +177,6 @@ claude_code:
     sha256: c4ca1282b0d7bf9cc550268e37fa5d4c2bd19e39c61715cc7466eb5c41d5015a
     binary_sha256: 3ceb285194091d45b150561ac5d58ab5a58cddcdc6d086f883039a652c037cfa
     checked: "2026-12-02"        # sha512 and shasum against the registry's dist; binary_sha256 against the signed manifest's darwin-x64 (signature checked)
-# pnpm installs a pnpm project's dependencies in the application sandbox,
-# from exactly its lockfile (`pnpm install --frozen-lockfile`), as npm ci does
-# an npm project's: through the same registry relay, install scripts off,
-# and never another pnpm (manage-package-manager-versions off). Pinned to the
-# npm package (one bundled file of JavaScript, no dependencies), checked
-# against the registry's sha512 (dist.integrity) and sha1 (dist.shasum) and
-# the sha256 recorded here, and run on the Node declared above. Only on the
-# application sandbox's PATH, not an agent's. `lockfiles`: the lockfile
-# versions it installs with --frozen-lockfile, as tried with this pnpm
-# (tests/execution/test_pnpm_toolchain.py); any other is refused, in words.
-pnpm:
-  version: "10.34.9"
-  package: "pnpm"
-  url: https://registry.npmjs.org/pnpm/-/pnpm-10.34.9.tgz
-  sha512: "9JtajqD97bRLs8DB1ldQkqU8KVDZW3rRXfEfF5dId6LeOgHAfpNOmyjOcW5RwJqUlixzBtCb4uHksYqMh2L9Mg=="
-  shasum: 635d2375c8abb4549d357a84e66404c1755ace43
-  sha256: 7e8a946108e7baab119e51d27c24d6178b46545422643dbc91e34e2f1ee32e0f
-  binary: package/bin/pnpm.cjs
-  command: pnpm
-  lockfiles: ["9.0"]
-  checked: "2026-11-22"          # sha512 and shasum against the registry's dist (pnpm/latest-10)
 # Google Chrome for the browser roles: the current google-chrome-stable from
 # Google's apt repository, taken only after the repository's signed index
 # verifies against Google's Linux package signing key, whose fingerprint is
@@ -533,134 +512,15 @@ kind:
     sha256: 20022bee6cfcd5086cb7234d218e3454e6090022f2a8f55d1fa7fcf42c3867a2
     binary: kind
     checked: "2026-11-21"        # against the GitHub release asset's digest
-# The CAD tools: installed by every `./setup.sh` with the other toolchains (again: `./setup.sh
-# install cad`), into their own folder under the toolchains (never .venv), by
-# harness/cad/install.py. config/cad/requirements.txt is the complete transitive wheel lock:
-# every package and every offered artifact is pinned by sha256, with no source-build fallback.
-# build123d and bd_warehouse are Apache-2.0; OCP's bindings are Apache-2.0 and the OCCT kernel
-# is LGPL-2.1 with the Open CASCADE exception. The declared policy also permits unmodified
-# upstream weak-copyleft/runtime-exception components as separate or dynamically linked libraries.
-# Upstream fonts and every licence text are kept. THIRD_PARTY_NOTICES.md has the rationale.
-cad:
-  python: "3.12"
-  requirements: config/cad/requirements.txt
-  licence_policy: config/cad/licences.yaml
-  upstream:
-    version: "0.13.0"
-    url: https://files.pythonhosted.org/packages/4b/6c/47b531b579d5238e4627b5113375d8f7a7145a24b3447413be318422ee71/build123d-0.13.0.tar.gz
-    sha256: 97c5577a777ff7219714b10f70f253c7109e84bb3ec621eea5d4597b4c7656b4
-  viewer:
-    package: three-cad-viewer
-    version: "5.1.3"
-    sha512: "M4NNX8HyL94O81imLBCW9bFXAmQIUSaR323ROWlkxtg7+lWW+HpkxHUiCWiV2xfxky6hLbsSE0hPz2hW9ap+rg=="
-    url: https://registry.npmjs.org/three-cad-viewer/-/three-cad-viewer-5.1.3.tgz
-    lockfile: config/cad/viewer/package-lock.json
-    lockfile_sha256: 520e6043d6bfff9b52f73a5107a40fa6de7a68943eccd7695cff071605ae3579
-  checked: "2026-11-01"          # complete PyPI/source locks and the declared upstream-component policy
 # The document readers of the Documents tools (read PDF and Excel files): installed by every
 # `./setup.sh` with the other toolchains (again: `./setup.sh install documents`), into their
 # own folder under the toolchains (never .venv), by harness/documents/install.py. Pure Python
-# wheels checked by hash and the same declared licence policy as CAD. Word, OpenDocument and
+# wheels checked by hash and Haskap's declared licence policy. Word, OpenDocument and
 # CSV files, SQL queries (Python's sqlite3) and charts need nothing installed.
 documents:
   readers: config/documents/readers.txt
-  licence_policy: config/cad/licences.yaml
+  licence_policy: config/licences.yaml
   checked: "2026-11-01"          # wheels against PyPI's sha256; declared licence of every installed file
-# Author and Illustrator: offline TeX and diagram engines, each in its own toolchain folder.
-# M4, Bison and Flex are built in user space from pinned sources, then Graphviz is built
-# with the existing recipe. On Linux their configure's gnulib "%n directive" probes are answered
-# from the cache (glibc 2.37+ fortify aborts the probe programs). On macOS Tectonic and Mermaid are pinned (and Mermaid draws with the
-# Google Chrome that setup installs there, browser: above); on Apple Silicon Graphviz is built from
-# the same pinned sources with Kitware's notarized CMake (cmake: below) and renders SVG, PDF and PNG
-# through Apple's Quartz, so no Ghostscript is needed. M4 carries a reviewed glibc-2.42
-# macro-compatibility patch. M4/Bison are separate GPL build programs; Flex is BSD; Graphviz is
-# EPL; CMake (a build program only, removed after the build) is BSD-3-Clause.
-writing:
-  templates: config/writing/templates/registry.yaml
-  tectonic:
-    version: "0.17.0"
-    url: https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%400.17.0/tectonic-0.17.0-x86_64-unknown-linux-musl.tar.gz
-    sha256: 8533d07f9ccbd7a65824b9e0459041bca34af1eb33daba48f59215593753a3b7
-    licence: MIT
-    aarch64:
-      url: https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%400.17.0/tectonic-0.17.0-aarch64-unknown-linux-musl.tar.gz
-      sha256: b10954a95404f3ab2328d2fa59a5ebab8e657f893fab096f98be8db7c0c979b8
-    # macOS: the release's own Mac builds, checked against the sha256 GitHub records for each
-    # asset (the release API's "digest", the same value the Linux pins above carry); they link
-    # only system frameworks.
-    darwin-arm64:
-      url: https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%400.17.0/tectonic-0.17.0-aarch64-apple-darwin.tar.gz
-      sha256: a3f1cac7c5678f01661a92212f58480ae3b0634115d880dbc59e2953ded45667
-      checked: "2026-11-02"      # against the release asset's digest (gh api releases/tags/tectonic@0.17.0)
-    darwin-x64:
-      url: https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%400.17.0/tectonic-0.17.0-x86_64-apple-darwin.tar.gz
-      sha256: 7c90ef5b6ddb1eb1937e4337add5237b79338e4b9676459fa91187d24d6cdf80
-      checked: "2026-11-02"      # against the release asset's digest (gh api releases/tags/tectonic@0.17.0)
-  m4:
-    version: "1.4.20"
-    url: https://ftp.gnu.org/gnu/m4/m4-1.4.20.tar.xz
-    sha256: e236ea3a1ccf5f6c270b1c4bb60726f371fa49459a8eaaebc90b216b328daf2b
-    licence: GPL-3.0
-    compatibility_patch: config/writing/m4-1.4.20-glibc-2.42.patch
-  bison:
-    version: "3.8.2"
-    url: https://ftp.gnu.org/gnu/bison/bison-3.8.2.tar.xz
-    sha256: 9bba0214ccf7f1079c5d59210045227bcf619519840ebfa80cd3849cff5a5bf2
-    licence: GPL-3.0
-  flex:
-    version: "2.6.4"
-    url: https://github.com/westes/flex/releases/download/v2.6.4/flex-2.6.4.tar.gz
-    sha256: e87aae032bf07c26f85ac0ed3250998c37621d95f8bd748b31f15b33c45ee995
-    licence: BSD-2-Clause
-  graphviz:
-    version: "16.1.0"
-    url: https://gitlab.com/graphviz/graphviz/-/archive/16.1.0/graphviz-16.1.0.tar.gz
-    sha256: 1e028b2b3e84e946c1d3e8c47590f8f0741bba1041fe6eff36eee87e598ea249
-    licence: EPL-2.0
-    # macOS (checked 2026-11-03): Graphviz ships no Mac binary, so it is built here from the same
-    # pinned source with the pinned M4, Bison and Flex above and Kitware's CMake (cmake: below),
-    # without Homebrew, MacPorts or XQuartz libraries. Its Quartz plugin (Apple frameworks only)
-    # writes SVG, PDF and PNG, so ps2pdf is not needed. Built and smoke-tested on Apple Silicon
-    # (macOS 27.0.1); an Intel Mac build was never run, so it stays refused there.
-    darwin-arm64:
-      pdf: quartz
-    darwin-x64:
-      unavailable: "Graphviz is built from source on a Mac, and that build has been run and checked only on Apple Silicon, never on an Intel Mac; Mermaid renders diagrams here instead"
-  # CMake, only to build Graphviz on a Mac (Linux uses the system cmake package): Kitware's
-  # universal release, sha256 from Kitware's cmake-4.4.4-SHA-256.txt (equal to GitHub's asset
-  # digest), then CMake.app must pass codesign --strict --deep, team W38PE5Y733 (Kitware Inc.),
-  # identifier org.cmake.cmake and Gatekeeper's notarized Developer ID check. It is unpacked in
-  # the build's temporary folder and removed with it.
-  cmake:
-    version: "4.4.4"
-    licence: BSD-3-Clause
-    darwin-arm64:
-      url: https://github.com/Kitware/CMake/releases/download/v4.4.4/cmake-4.4.4-macos-universal.tar.gz
-      sha256: 4b7b73704b1db9b374e5c9ab8e17ac6148b817b6396ee75cd94a852cbac9d305
-      team_id: W38PE5Y733
-      bundle_id: org.cmake.cmake
-      app: cmake-4.4.4-macos-universal/CMake.app
-      checked: "2026-11-03"      # Kitware's SHA-256.txt and the GitHub asset digest agree
-    darwin-x64:
-      url: https://github.com/Kitware/CMake/releases/download/v4.4.4/cmake-4.4.4-macos-universal.tar.gz
-      sha256: 4b7b73704b1db9b374e5c9ab8e17ac6148b817b6396ee75cd94a852cbac9d305
-      team_id: W38PE5Y733
-      bundle_id: org.cmake.cmake
-      app: cmake-4.4.4-macos-universal/CMake.app
-      checked: "2026-11-03"
-  mermaid:
-    version: "12.2.0"
-    url: https://registry.npmjs.org/@mermaid-js/mermaid-cli/-/mermaid-cli-12.2.0.tgz
-    sha256: 5aea6d89f3c54cfdff969430e1bcdc0212459806d74fd450d4a36d3144869a3b
-    licence: MIT
-    lockfile: config/writing/mermaid/package-lock.json
-    lockfile_sha256: 9ee50b8ce7007f8396af41e26bf4f0c24fc563a3d6db4af3d5e46648ec5b044c
-    puppeteer_version: "25.18.1"
-    puppeteer_sha256: f6d24ed52b9d95424d44afbf29c1ce0fd9c2e4b3e5cd23fff57f6512a45e5be5
-    # macOS uses this same package and lockfile on every machine: the tarball is platform-neutral,
-    # npm ci checks every dependency against the lockfile's sha512 (checked 2026-11-22), and its
-    # install scripts (Puppeteer's browser download) are off; the browser is the verified Chrome.
-  checked: "2026-11-01"          # official source/package digests; tool/template licences in THIRD_PARTY_NOTICES.md
 # git for Haskap's own git calls (harness/runtime/host_git.py), built only where this
 # computer's git is older than host_git.MIN_VERSION (Ubuntu 24.04's 2.43): ./setup.sh builds it
 # from git's source tarball, checked against the sha256 that kernel.org's signed sha256sums.asc
@@ -728,7 +588,7 @@ git:
 # (harness/voice/runtime.py default_id). "model" is the default of the ones made before that.
 voice:
   requirements: config/voice/requirements.txt
-  licence_policy: config/cad/licences.yaml
+  licence_policy: config/licences.yaml
   engine:
     name: sherpa-onnx
     version: "2.0.3"             # released 2026-11-22
@@ -1061,6 +921,123 @@ voice:
         path: LICENSE
         size: 11358
         sha256: cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+      # Mandarin Chinese, read by the engine itself (no phonemizer): sherpa-onnx's Chinese
+      # lexicon (made by its scripts/kokoro/v1.0/generate_lexicon_zh.py from misaki's zh G2P,
+      # Apache-2.0) beside the English one, and its rule FSTs that say phone numbers, dates and
+      # numbers as Chinese words (OfflineTtsConfig.rule_fsts; upstream's
+      # python-api-examples/test-offline-tts-kokoro-multilang-lexicon.py). Checked 2026-12-05:
+      # each file by a download at this revision against its size and sha256.
+      lexicon_zh:
+        path: lexicon-zh.txt
+        size: 2365182
+        sha256: 902bc2d20ac7c449c5ecbbbb23c89d12119c03ed5b8ed27f114f0260c9e35229
+      rules_phone_zh:
+        path: phone-zh.fst
+        size: 88630
+        sha256: 1ac2b6fa56b1442320c4de7db08353bab8963a2b57f365eebcdd3a2d3562f8d7
+      rules_date_zh:
+        path: date-zh.fst
+        size: 59154
+        sha256: eb8aa079ae3cb81d8f4404992f39d61a0cb990947512b5b8d1e54d1f6980e718
+      rules_number_zh:
+        path: number-zh.fst
+        size: 64482
+        sha256: 743f402181fcfebf76cc2f0546b71fa26476e626fbe4e460fb7b4c3a7a8bd5bd
+    # Spanish, French, Hindi, Italian and Brazilian Portuguese, which Kokoro reads from eSpeak
+    # NG's phonemes as its own pipeline does (hexgrad/misaki's EspeakG2P; sherpa-onnx 2.0 no
+    # longer carries eSpeak NG): eSpeak NG 1.52.0 (GPL-3.0-or-later, github.com/espeak-ng/
+    # espeak-ng) as the PyPI wheel espeakng-loader 0.2.4 carries it (libespeak-ng and its
+    # espeak-ng-data; built from that release by github.com/thewh1teagle/espeakng-loader), run
+    # only by its own separate program, harness/voice/espeak_phonemizer.py (GPL-3.0-or-later),
+    # confined, which answers phonemes in lines: never loaded by the Apache-2.0 speech driver.
+    # Only the wheel's espeakng_loader/ files are kept (libespeak-ng, espeak-ng-data), with the
+    # GPL text (COPYING at the release's tag). A computer with no wheel here speaks those
+    # languages' sentences with the English voices, as before. Checked 2026-12-05: each wheel
+    # against PyPI's sha256 and a download, COPYING by a download; on Linux x86-64 each
+    # language's sentences said and transcribed again by Whisper small (character error rate:
+    # Spanish 2.0%, French 0%, Italian 0.7%, Portuguese 2.3%; Hindi 17.5% with its best voice,
+    # where Whisper small's own Hindi is weak and upstream grades its Hindi voices C).
+    phonemizer:
+      name: eSpeak NG 1.52.0 (espeakng-loader 0.2.4)
+      licence: GPL-3.0-or-later
+      source: https://github.com/espeak-ng/espeak-ng/releases/tag/1.52.0
+      keep: espeakng_loader/
+      wheels:
+        linux-x86_64:
+          url: https://files.pythonhosted.org/packages/de/1e/25ec5ab07528c0fbb215a61800a38eca05c8a99445515a02d7fa5debcb32/espeakng_loader-0.2.4-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
+          size: 10078484
+          sha256: 08721baf27d13d461f6be6eed9a65277e70d68234ff484fd8b9897b222cdcb6d
+        linux-aarch64:
+          url: https://files.pythonhosted.org/packages/d9/ad/1b768d8daffc2996e07bbcb6f534d8de3202cd75fce1f1c45eced1ce6465/espeakng_loader-0.2.4-py3-none-manylinux_2_28_aarch64.whl
+          size: 10037736
+          sha256: d1e798141b46a050cdb75fcf3c17db969bb2c40394f3f4a48910655d547508b9
+        darwin-x86_64:
+          url: https://files.pythonhosted.org/packages/f8/92/f44ed7f531143c3c6c97d56e2b0f9be8728dc05e18b96d46eb539230ed46/espeakng_loader-0.2.4-py3-none-macosx_10_12_x86_64.whl
+          size: 9938387
+          sha256: b77477ae2ddf62a748e04e49714eabb2f3a24f344166200b00539083bd669904
+        darwin-arm64:
+          url: https://files.pythonhosted.org/packages/a8/26/258c0cd43b9bc1043301c5f61767d6a6c3b679df82790c9cb43a3277b865/espeakng_loader-0.2.4-py3-none-macosx_11_0_arm64.whl
+          size: 9892565
+          sha256: d27cdca31112226e7299d8562e889d3e38a1e48055c9ee381b45d669072ee59f
+      copying:
+        url: https://raw.githubusercontent.com/espeak-ng/espeak-ng/1.52.0/COPYING
+        size: 35147
+        sha256: 8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903
+    # Japanese, which Kokoro reads from the phonemes of its own pipeline's Japanese reader:
+    # hexgrad/misaki 0.9.4's JAG2P as Kokoro calls it (JAG2P(), whose default is cutlet: MeCab
+    # through fugashi with UniDic, kana as Kokoro's symbols). Only its reader's files are kept
+    # (misaki/cutlet.py, num2kana.py, data/ja_words.txt; Apache-2.0); with fugashi 1.5.2 (MIT and
+    # BSD-3-Clause, carrying MeCab, BSD-3-Clause of its three licences), jaconv 0.5.0 (MIT) and
+    # UniDic lite 1.0.8 (its package MIT, UniDic 2.1.2 BSD-3-Clause of its three; PyPI has only
+    # its source, whose unidic_lite/ folder is data and kept as it is). mojimoji, which cutlet
+    # also imports, has no wheel for Linux on ARM; its two conversions are harness/voice/
+    # kana_width.py (jaconv), the same for every character after NFKC. Each package is unpacked
+    # into a folder of its own and read by the speech driver (all permissive). Not pyopenjtalk:
+    # misaki's pyopenjtalk reader writes other symbols than Kokoro's Japanese voices learnt
+    # (checked 2026-12-05 by Whisper small over five voices and six sentences: 12.2% of
+    # characters wrong with pyopenjtalk-plus 0.4.1.post10, 3.2% with cutlet). Checked 2026-12-05:
+    # each file against PyPI's sha256 and a download; on Linux x86-64 through the confined
+    # speaker.
+    japanese:
+      name: misaki 0.9.4's Japanese reader (cutlet) with fugashi 1.5.2, jaconv 0.5.0 and UniDic lite 1.0.8
+      licence: Apache-2.0 AND MIT AND BSD-3-Clause
+      packages:
+        - name: misaki
+          url: https://files.pythonhosted.org/packages/82/ec/0ee4110ddb54278b8f21c40a140370ae8f687036c4edf578316602697c56/misaki-0.9.4-py3-none-any.whl
+          size: 3617774
+          sha256: 90e2eeb169786c014c429e5058d2ea6bcd02d651f2a24450ba6c9ffc0f8da15a
+          keep: [misaki/__init__.py, misaki/cutlet.py, misaki/num2kana.py, misaki/data/__init__.py,
+                 misaki/data/ja_words.txt, misaki-0.9.4.dist-info/licenses/LICENSE]
+        - name: jaconv
+          url: https://files.pythonhosted.org/packages/3b/da/9657d637bcacdbaf6a914ce504000da5639f9d945f8d3552a940f021d6c0/jaconv-0.5.0-py3-none-any.whl
+          size: 16831
+          sha256: 2914114fe761ca49fc7089e25e6ad4a400c26f262ffce84e13b176916b71610a
+          keep: [jaconv/, jaconv-0.5.0.dist-info/licenses/]
+        - name: unidic_lite
+          url: https://files.pythonhosted.org/packages/55/2b/8cf7514cb57d028abcef625afa847d60ff1ffbf0049c36b78faa7c35046f/unidic-lite-1.0.8.tar.gz
+          size: 47356746
+          sha256: db9d4572d9fdd4d00a97949d4b0741ec480ee05a7e7e2e32f547500dae27b245
+          strip: unidic-lite-1.0.8/
+          keep: [unidic_lite/, LICENSE, LICENSE.unidic]
+        - name: fugashi
+          keep: [fugashi/, fugashi.libs/, fugashi-1.5.2.dist-info/licenses/]
+          wheels:
+            linux-x86_64:
+              url: https://files.pythonhosted.org/packages/cd/30/436dd468ac8e08940f0414384a5808596c2ed8cbfd721dde09d5b78e8ec5/fugashi-1.5.2-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
+              size: 694924
+              sha256: 83bc7bf08f81a3c3992bf10b8c681720898a826c6c3dffa80e1296e005f4bfb8
+            linux-aarch64:
+              url: https://files.pythonhosted.org/packages/6b/5f/549fdaa359e1983927cf1febd8d6b4b31e2312475048a73138b53af8cb6c/fugashi-1.5.2-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.whl
+              size: 677940
+              sha256: ffe760c93e21896cc74066bc5e7dbee6e41a26199807c850b486e2e29b8a3131
+            darwin-x86_64:
+              url: https://files.pythonhosted.org/packages/65/e2/d8fbb71b3e04fe8e99bd7b2653ac638484d8ab46b22cab6ea64250a020ce/fugashi-1.5.2-cp312-cp312-macosx_10_13_x86_64.whl
+              size: 457118
+              sha256: 3d2bb28cc6c6eec1c50729bb2dda44007a45599f0471b14c8fda57b0dde36d50
+            darwin-arm64:
+              url: https://files.pythonhosted.org/packages/42/63/e5e02d885d3ea3eeba7f3be371164eb35f618155faa473f0950cbba2d276/fugashi-1.5.2-cp312-cp312-macosx_11_0_arm64.whl
+              size: 455098
+              sha256: 8c1f64345a7a13b229fb755b567cbc993adb43b5b617ad4089521e5dd4d27b91
     # Hearing when someone talks (barge-in): Silero VAD (MIT, github.com/snakers4/silero-vad),
     # the copy sherpa-onnx's own examples load.
     vad:
@@ -1118,6 +1095,141 @@ voice:
       - {id: theo, name: Theo, speaker: 25, kokoro: bm_fable, sounds: "Gentle and low, British"}
       - {id: ivy, name: Ivy, speaker: 22, kokoro: bf_isabella, sounds: "Crisp, British"}
       - {id: clara, name: Clara, speaker: 5, kokoro: af_kore, sounds: "Quiet, American"}
+      # Mandarin Chinese voices of the same voices.bin (sherpa-onnx's speaker map for
+      # kokoro-multi-lang-v1_0: 45-52 are zf_xiaobei to zm_yunyang). A sentence in Chinese is
+      # said by one of them whichever voice a member has (harness.voice.speech_driver), so it is
+      # spoken with Mandarin's sounds; they can be chosen as a member's voice too.
+      - {id: mei, name: Mei, speaker: 47, kokoro: zf_xiaoxiao, sounds: "Bright, Mandarin", lang: zh}
+      - {id: jun, name: Jun, speaker: 50, kokoro: zm_yunxi, sounds: "Calm, Mandarin", lang: zh}
+      - {id: lan, name: Lan, speaker: 46, kokoro: zf_xiaoni, sounds: "Soft, Mandarin", lang: zh}
+      - {id: kai, name: Kai, speaker: 52, kokoro: zm_yunyang, sounds: "Steady, Mandarin", lang: zh}
+      # Voices of the languages read through eSpeak NG (the phonemizer above), the same
+      # voices.bin's (sherpa-onnx's scripts/kokoro/v1.0/generate_voices_bin.py: 28 ef_dora to 44
+      # pm_santa, 53 em_santa). The first of each language says that language's sentences.
+      - {id: sofia, name: Sofía, speaker: 28, kokoro: ef_dora, sounds: "Warm, Spanish", lang: es}
+      - {id: mateo, name: Mateo, speaker: 29, kokoro: em_alex, sounds: "Calm, Spanish", lang: es}
+      - {id: camille, name: Camille, speaker: 30, kokoro: ff_siwis, sounds: "Clear, French", lang: fr}
+      # (Hindi: the two voices Whisper small heard best, 17.5% and 20.4% characters wrong over
+      # six sentences; hf_beta 28.7%, and hf_alpha, 79%, often not heard at all, are left out.)
+      - {id: rohan, name: Rohan, speaker: 34, kokoro: hm_psi, sounds: "Clear, Hindi", lang: hi}
+      - {id: arjun, name: Arjun, speaker: 33, kokoro: hm_omega, sounds: "Steady, Hindi", lang: hi}
+      - {id: giulia, name: Giulia, speaker: 35, kokoro: if_sara, sounds: "Bright, Italian", lang: it}
+      - {id: marco, name: Marco, speaker: 36, kokoro: im_nicola, sounds: "Calm, Italian", lang: it}
+      - {id: beatriz, name: Beatriz, speaker: 42, kokoro: pf_dora, sounds: "Warm, Brazilian Portuguese", lang: pt}
+      - {id: rafael, name: Rafael, speaker: 44, kokoro: pm_santa, sounds: "Lively, Brazilian Portuguese", lang: pt}
+      # (Japanese, read by misaki's cutlet above: the three voices Whisper small heard best, 1.9%,
+      # 1.9% and 4.0% characters wrong over six sentences; jf_alpha 2.6%, jf_tebukuro 5.8%.)
+      - {id: aoi, name: Aoi, speaker: 38, kokoro: jf_gongitsune, sounds: "Clear, Japanese", lang: ja}
+      - {id: hina, name: Hina, speaker: 39, kokoro: jf_nezumi, sounds: "Soft, Japanese", lang: ja}
+      - {id: ren, name: Ren, speaker: 41, kokoro: jm_kumo, sounds: "Calm and low, Japanese", lang: ja}
+    # German, Korean, Arabic and Indonesian, which Kokoro has no voices for: Supertone's Supertonic 3 (31 languages
+    # read from their letters, no phonemizer), as sherpa-onnx exported it with int8 weights
+    # (its scripts/supertonic, release tts-models), run by the same engine (sherpa-onnx 2.0.3's
+    # OfflineTtsSupertonicModelConfig). Its weights are under the BigScience OpenRAIL-M licence
+    # (terms: the model's LICENSE at its Hugging Face revision; Supertone's sample code is MIT,
+    # the archive's LICENSE), which the licence policy does not allow freely: as every download
+    # under terms of its own (harness.entries.optional_terms), it is never fetched until the
+    # person has read those terms and said yes in Settings, Voice; the record keeps who, when
+    # and the sha256 of the text accepted, and terms that change are asked again
+    # (harness/voice/supertonic.py). It is installed into a folder of its own, not part of the
+    # speech folder's digest. Checked 2026-12-05: the archive against GitHub's sha256 of the
+    # release asset and a download, the terms by a download; on Linux x86-64 each language's
+    # sentences said by every speaker and transcribed again by Whisper small (character error
+    # rate over six sentences, Whisper writing "12" for "zwölf" counted as wrong: German 3.6%
+    # to 7.5%, Korean 5.6% to 7.4%; numbers in German are said as words first, speakable).
+    # Checked 2026-12-07 the same way for Arabic and Indonesian, every speaker over six sentences
+    # (Arabic 3.1% to 10.9%, Indonesian 3.6% to 15.5%), and the chosen ones again on sentences
+    # with numbers: Supertonic misreads Arabic digits and Indonesian times ("14.30"), so their
+    # numbers are written as words first (speakable.arabic_numbers, indonesian_numbers), after
+    # which Whisper wrote each number back as the digits said.
+    # voice.bin's ten speakers are F1-F5 (0-4) and M1-M5 (5-9), the same in every language;
+    # the first voice of each language says that language's sentences whichever voice a member
+    # has, and a Supertonic voice says English with Supertonic too.
+    supertonic:
+      name: Supertonic 3 (int8, sherpa-onnx's export of 2026-05-11)
+      licence: OpenRAIL-M
+      source: https://huggingface.co/Supertone/supertonic-3
+      archive:
+        url: https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2
+        size: 128774318
+        sha256: 82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427
+      strip: sherpa-onnx-supertonic-3-tts-int8-2026-05-11/
+      files:
+        duration_predictor: duration_predictor.int8.onnx
+        text_encoder: text_encoder.int8.onnx
+        vector_estimator: vector_estimator.int8.onnx
+        vocoder: vocoder.int8.onnx
+        tts_json: tts.json
+        unicode_indexer: unicode_indexer.bin
+        voice_style: voice.bin
+        code_licence: LICENSE
+      terms:
+        name: BigScience Open RAIL-M License (Supertonic 3's model)
+        url: https://huggingface.co/Supertone/supertonic-3/resolve/3cadd1ee6394adea1bd021217a0e650ede09a323/LICENSE
+        size: 15007
+        sha256: 0d944a9110fed9a9602d60e0423a272903e7bd21ab060490774efc77c2275e9f
+      # The languages Supertonic says (sherpa-onnx's kSupertonicAvailableLangs) that Haskap
+      # gives it: those with a voice below, and English for its own voices.
+      languages: [de, ko, ar, id]
+      # (Added to the speech driver's memory limit once it is loaded.)
+      memory_mb: 1024
+      # Which speaker each is: by Whisper small's round trip (each the best of its kind) and
+      # its pitch (median: Greta 172 Hz, Jonas 120 Hz, Soyeon 200 Hz, Minjun 107 Hz). said:
+      # the name as its sample says it (a Latin name in a Korean sentence is misread).
+      voices:
+        - {id: greta, name: Greta, speaker: 2, sounds: "Clear, German", lang: de}
+        - {id: jonas, name: Jonas, speaker: 8, sounds: "Steady and low, German", lang: de}
+        - {id: soyeon, name: Soyeon, said: 소연, speaker: 1, sounds: "Bright, Korean", lang: ko}
+        - {id: minjun, name: Minjun, said: 민준, speaker: 7, sounds: "Calm and low, Korean", lang: ko}
+        - {id: layla, name: Layla, said: ليلى, speaker: 2, sounds: "Clear, Arabic", lang: ar}
+        - {id: karim, name: Karim, said: كريم, speaker: 9, sounds: "Calm and low, Arabic", lang: ar}
+        - {id: sari, name: Sari, speaker: 0, sounds: "Bright, Indonesian", lang: id}
+        - {id: budi, name: Budi, speaker: 6, sounds: "Steady and low, Indonesian", lang: id}
+    # Hebrew, which Kokoro-82M and Supertonic 3 have no voice for: kokoro-hebrew-nc (Kokoro's
+    # architecture trained for Hebrew, its one voice he_shaul), read from the phonemes renikud's
+    # Hebrew G2P gives, as kokoro-onnx's examples/hebrew.py makes them (the same files the
+    # kokoro-onnx catalog entry pins). NON-COMMERCIAL: the model is converted from
+    # avris/kokoro-hebrew-saspeech, trained on SASPEECH (the Israeli Public Broadcasting
+    # Corporation's recordings of Shaul Amsterdamski), whose terms (openslr.org/134) allow
+    # non-commercial use only. So, as every non-commercial part Haskap offers (the catalog's
+    # "non-commercial: yes"), nothing is fetched until the person says in Settings, Voice that
+    # their use is non-commercial; the record keeps who, when and the statement's sha256
+    # (harness/voice/hebrew.py). renikud's model (CC-BY-4.0) and its code, renikud-onnx 0.1.1's
+    # wheel (CC-BY-4.0; numpy and onnxruntime, which the speech engine has: its declared
+    # huggingface-hub fetches a model only when none is given), come with it. Each file by its
+    # size and sha256 (Hugging Face's LFS oid for the large ones, PyPI's for the wheel). Checked
+    # 2026-12-07: six Hebrew sentences said and transcribed again by Whisper small (character
+    # error rate 0% to 39%, mean 11.6%, mostly Whisper writing "12" for "שתים עשרה"); its numbers
+    # are written as Hebrew words first (speakable.hebrew_numbers), since the G2P leaves digits
+    # out.
+    hebrew:
+      name: kokoro-hebrew-nc with renikud's Hebrew G2P
+      licence: non-commercial (SASPEECH); renikud CC-BY-4.0
+      source: https://huggingface.co/thewh1teagle/kokoro-hebrew-nc
+      terms:
+        name: SASPEECH's terms (non-commercial use only)
+        url: https://www.openslr.org/134/
+      files:
+        model: {url: "https://huggingface.co/thewh1teagle/kokoro-hebrew-nc/resolve/07e2334fc252d7965cb8dbd503bf7565bad71228/kokoro.onnx",
+                size: 325505393, sha256: 6b9b16fbba87fec17a21cd3b11203286e1e657014dbab236703fdf0cf13a9a2f,
+                to: kokoro.onnx}
+        voices: {url: "https://huggingface.co/thewh1teagle/kokoro-hebrew-nc/resolve/07e2334fc252d7965cb8dbd503bf7565bad71228/voices-hebrew.bin",
+                 size: 522510, sha256: 5efaa05741532c144a535677f02e02fd72c76fd8ec45840d6e3194b38194e9a7,
+                 to: voices-hebrew.bin}
+        config: {url: "https://huggingface.co/thewh1teagle/kokoro-hebrew-nc/resolve/07e2334fc252d7965cb8dbd503bf7565bad71228/config.json",
+                 size: 2526, sha256: 042f62ac55870757c2945a3a8d4b7fb01a9f9f775c12b1ef09f41fef1efd24f5,
+                 to: config.json}
+        g2p: {url: "https://huggingface.co/renikud/renikud/resolve/a59c632c8cbac0f8c63f298cad77ef3a3a2547c9/model.onnx",
+              size: 20620594, sha256: 8b881a3a8f00283d86c6d1feea44d37e09c1ea6609a4de7d820d937e7f3dbbca,
+              to: renikud.onnx}
+        g2p_code: {url: "https://files.pythonhosted.org/packages/e5/d1/3835450b45f8a146c48ab3eb0687d07cd280098208c2ab681a5e97282767/renikud_onnx-0.1.1-py3-none-any.whl",
+                   size: 3942, sha256: 03a8fa35aaef6fa12fd64fe8024a76526a82174417c1b75e18ebeb73d2382963,
+                   to: renikud_onnx-0.1.1-py3-none-any.whl, unpack: [renikud_onnx/__init__.py]}
+      languages: [he]
+      # (Added to the speech driver's memory limit once it is loaded.)
+      memory_mb: 1024
+      voices:
+        - {id: shaul, name: Shaul, said: שאול, speaker: 0, style: he_shaul, sounds: "Calm, Hebrew", lang: he}
   # The voice call's stage (harness/voice/stage.py): Haskap's ink over what is shown (Excalidraw)
   # and its slide decks (reveal.js), installed with the call's first stage into a folder of its
   # own (not part of voice input's pins). Each is the project's own published build at the
@@ -1165,7 +1277,7 @@ voice:
     # and slides in one deck.
     ink_per_turn: 12
     slides_per_deck: 10
-# This Mac's Linux VM (harness/machines/local_vm.py, docs/machines.md "This Mac's Linux VM"): what
+# This Mac's Linux VM (harness/machines/local_vm.py, docs/guides/machines.md "This Mac's Linux VM"): what
 # the Mac app runs the catalog entries in that macOS cannot hold natively (a virtual display,
 # Linux containers, the per-command exec check, the public web and interception, Linux-only
 # builds). Started as the person, no sudo, only when such an entry runs.
@@ -1229,7 +1341,7 @@ linux_vm_image:
   checked: "2026-12-02"          # sha512 against https://cloud.debian.org/images/cloud/trixie/20261123-2671/SHA512SUMS
   aarch64:
     unavailable: "this PC's Linux VM is pinned for x86_64 PCs only"
-# Machines (harness/machines, docs/machines.md): the steps of a run can be placed on this PC's
+# Machines (harness/machines, docs/guides/machines.md): the steps of a run can be placed on this PC's
 # own Incus or on another machine's, each in an Incus instance of its own with the same controls
 # as here. Incus (Apache-2.0, github.com/lxc/incus; its source at this tag in
 # system_upstream/incus) is driven by its own client, pinned here: the release's static
@@ -1308,7 +1420,7 @@ ansible:
 tool_search:
   requirements: config/tool_search/requirements.txt
   check: config/tool_search/check.json
-  licence_policy: config/cad/licences.yaml
+  licence_policy: config/licences.yaml
   engine:
     name: PyTorch (CPU)
     version: "2.15.0"
@@ -1425,7 +1537,7 @@ copilot:
 # sizes from "any laptop" to "a 32 GB computer or a 24 GB card", good at code and tool use,
 # from three families (Alibaba, IBM, OpenAI) so a reviewer of another family can be local too.
 local_models:
-  licence_policy: config/cad/licences.yaml
+  licence_policy: config/licences.yaml
   idle_minutes: 15
   runtimes:
     # llama.cpp's own server, the official CPU release build (v1.0.0 is build b12359;

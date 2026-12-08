@@ -1,7 +1,8 @@
 # harness/catalog/capabilities.py
 # Purpose: The provider capability registry, read from harness/catalog/models.yaml.
-# Used by: harness.agents.roles, harness.config, harness.context.observe, harness.providers,
-#   harness.providers.accounts, and 17 other modules.
+# Used by: adapters._shared.model_env, adapters.gemini_cli_adapter.runner,
+#   adapters.hermes_agent_adapter.runner, adapters.kimi_cli_adapter.runner,
+#   adapters.opencode_adapter.runner, and 27 other modules; tests.
 #
 # What each connection and each model on it can do, read from
 # harness/catalog/models.yaml and nowhere else.
@@ -54,7 +55,6 @@ HARD, BEST_EFFORT, MONITORED = "hard", "best_effort", "monitored"
 THRESHOLDS = ("documented", "undocumented", "absent")
 # What each model figure is, as a model or a connection states it.
 FIGURES = ("context", "context_max", "max_input", "max_output")
-
 
 
 # One compaction setting of a runtime: whether the provider documents it,
@@ -345,15 +345,6 @@ def route(route_id: str) -> Route | None:
     return _ROUTES.get(route_id)
 
 
-# Returns: The first compaction setting of the connection whose name contains
-#   setting, or None.
-def control(route_id: str, setting: str) -> Control | None:
-    r = route(route_id)
-    if r is None:
-        return None
-    return next((c for c in r.compaction.controls if setting in c.setting), None)
-
-
 # Returns: Every connection id, in the file's order.
 def route_ids() -> list[str]:
     route("")
@@ -379,16 +370,6 @@ def billing_of(route_id: str) -> str:
 def family_of(route_id: str) -> str:
     r = route(route_id)
     return r.family if r is not None else ""
-
-
-# Returns: (allowed, why not): whether the provider's rules as recorded allow
-#   running route_id in mode. An unknown connection is not eligible.
-def eligible(route_id: str, mode: str) -> tuple[bool, str]:
-    r = route(route_id)
-    if r is None:
-        return False, f"{route_id!r} is not a connection Haskap knows."
-    why = r.ineligible(mode)
-    return (not why), why
 
 
 # ------------------------------------------------------------------ models
@@ -595,13 +576,3 @@ def image_routes(billing: str = "") -> dict[str, str]:
             if route(r).images and (not billing or billing_of(r) == billing)}
 
 
-# Returns: The model families none of whose recorded models has the vision
-#   capability.
-def text_only_families() -> frozenset[str]:
-    seen: dict[str, bool] = {}
-    for info in models().values():
-        for rid in info.get("served_on") or {}:
-            fam = family_of(rid)
-            if fam:
-                seen[fam] = seen.get(fam, False) or "vision" in (info.get("caps") or ())
-    return frozenset(f for f, vision in seen.items() if not vision)

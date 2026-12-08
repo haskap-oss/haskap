@@ -1,16 +1,12 @@
 # harness/github/publishing.py
-# Purpose: The publishing rules shared by a loop run's Git stages (harness.github.stages) and a
-#   host run's publishing (harness.host.publish): the refusal every publishing step raises,
+# Purpose: The publishing rules of a host run's publishing (harness.host.publish) and its
+#   pull request's card (harness.ui.run_finish): the refusal every publishing step raises,
 #   whether the base branch still holds the run's base, the final commit's id and message,
 #   why a push was refused, whether an open pull request is the run's own, the checks and
 #   reviews on it, and the preconditions of a merge.
-# Used by: harness.github.stages, harness.github.publish and harness.github.identity (which
-#   re-export what they had), harness.host.publish.
+# Used by: harness.github.identity, harness.host.publish, harness.ui.run_finish; tests.
 #
-# Moved here unchanged from harness.github.stages and harness.github.publish so the host's
-# publishing path needs nothing of the loop engine, harness.pipeline, harness.workflow or
-# harness.specialists: this module imports only the GitHub client, git and the standard
-# library (tests/host/test_publish_imports.py holds it to that).
+# This module imports only the GitHub client, git and the standard library.
 
 from __future__ import annotations
 
@@ -343,22 +339,3 @@ def read_pr(client: GitHubClient, full: str, number: int) -> dict:
             "raw_checks": runs, "raw_statuses": statuses}
 
 
-# Returns: The git state of a pull request read from GitHub (read_pr()) whose
-#   approved head is sha: merged, closed_without_merge, draft_pr_opened,
-#   changes_requested, checks_pending, ready_to_merge or pr_ready_for_review.
-def live_state(read: dict, sha: str, methods: dict) -> str:
-    pr = read["pr"]
-    if pr["merged"]:
-        return "merged"
-    if pr["state"] == "closed":
-        return "closed_without_merge"
-    if pr["draft"]:
-        return "draft_pr_opened"
-    if read["reviews"]["state"] == "changes_requested":
-        return "changes_requested"
-    if read["checks"]["state"] == "pending":
-        return "checks_pending"
-    pre = preconditions(read["raw"], sha, "", methods, read["checks"], read["reviews"])
-    if all(p["ok"] is True for p in pre):
-        return "ready_to_merge"
-    return "pr_ready_for_review"

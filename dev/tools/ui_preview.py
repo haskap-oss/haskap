@@ -96,22 +96,6 @@ def page_bytes(ui: Path = UI) -> bytes:
     return module.versioned(page, asset_files(ui), dict.fromkeys(brand.DERIVED, brand.digest()))
 
 
-def workflows() -> list[dict]:
-    rows = [
-        ("implement", "Build a feature", "Turn a clear idea into a reviewed change.", "Features and everyday improvements"),
-        ("diagnose-repair", "Find and fix a bug", "Investigate the cause, fix it and check the result.", "A reproducible failure"),
-        ("independent-review", "Review a change", "Get another model's perspective before you approve.", "An independent second opinion"),
-        ("evidence-research", "Research a question", "Explore sources and return an evidence-backed answer.", "Decisions that need research"),
-        ("browser-validation", "Check an interface", "Exercise the UI and inspect the experience.", "Browser and visual acceptance"),
-        ("cad-design", "Design a part", "Create a parametric model and inspect it in 3D.", "Parts and small assemblies"),
-    ]
-    return [{"id": key, "name": name, "summary": summary, "purpose": summary,
-             "best_for": best, "useful_when": best, "outcome": "A result you can inspect before deciding what to do.",
-             "available": True, "steps": [{"id": "plan", "text": "Plan the work"},
-                {"id": "build", "text": "Make the change"}, {"id": "review", "text": "Review the evidence"}],
-             "roles": [], "options": [], "workflow": "build"} for key, name, summary, best in rows]
-
-
 def providers() -> dict:
     cards, routes = [], []
     for key, name in (("openai", "OpenAI"), ("anthropic", "Anthropic"), ("moonshot", "Moonshot")):
@@ -120,7 +104,7 @@ def providers() -> dict:
                  "connected": False, "enabled": False, "models": [], "warnings": [], "unused_keys": []}
         cards.append({"id": key, "name": name, "routes": [route]})
         routes.append(route)
-    return {"cards": cards, "providers": routes, "running": {"runs": 0}}
+    return {"cards": cards, "providers": routes}
 
 
 def fixture_api(path: str, method: str = "GET", body: dict | None = None,
@@ -150,8 +134,6 @@ def fixture_api(path: str, method: str = "GET", body: dict | None = None,
             return fixture_api(path, state=state)
         if path == "/api/projects/settings":
             return 200, {"ok": True, "auto_group": bool(body.get("auto_group")), "preview": True}
-        if path == "/api/session":
-            return 422, {"error": "This is a UI preview. Start the full app to create a conversation.", "preview": True}
         return 403, {"ok": False, "error": "This action is disabled in the UI preview. No data was saved.", "preview": True}
     if scenario == "review":
         result = _review_module.review_fixture(path)
@@ -161,7 +143,7 @@ def fixture_api(path: str, method: str = "GET", body: dict | None = None,
         result = _review_module.working_fixture(path)
         if result is not None:
             return result
-    if scenario == "error" and path in {"/api/providers", "/api/library"}:
+    if scenario == "error" and path == "/api/providers":
         return 503, {"error": "Preview: the service is temporarily unavailable. Try again.", "preview": True}
     if path == "/api/meta":
         return 200, {"version": "0.7.0-alpha.1", "demo": PREVIEW_NOTE, "repo_chosen": scenario != "empty",
@@ -172,12 +154,8 @@ def fixture_api(path: str, method: str = "GET", body: dict | None = None,
     if path == "/api/planner":
         return 200, {"configured": True, "selected": {"name": "Haskap", "route_kind": "subscription",
                      "route_name": "your connected plan"}, "allowance_usd": 2, "chain": [], "connections": [], "status": {"available": True}}
-    if path == "/api/runs":
-        return 200, {"runs": []}
-    if path == "/api/sessions":
-        return 200, {"sessions": []}
     if path == "/api/conversations":
-        return 200, {"conversations": [], "projects": [], "hidden_sessions": [], "hidden_runs": [], "settings": {"auto_group": True}}
+        return 200, {"conversations": [], "projects": [], "settings": {"auto_group": True}}
     if path == "/api/conversation-settings":
         return 200, {"ask_before_delete": True, "auto_cleanup": False, "cleanup_days": 90,
                      "choices": [7, 30, 60, 90, 180], **state.get("conversation_settings", {})}
@@ -187,26 +165,18 @@ def fixture_api(path: str, method: str = "GET", body: dict | None = None,
         return 200, {"conversations": [], "items": []}
     if path == "/api/providers":
         return 200, providers()
-    if path == "/api/library":
-        return 200, {"workflows": workflows(), "steps_workflows": [], "agents": [], "blueprints": [], "categories": []}
     if path in {"/api/custom/workflows", "/api/custom/agents"}:
         return 200, {"workflows": [], "agents": [], "items": []}
     if path == "/api/agent-profiles":
         return 200, {"profiles": [], "connections": [], "running": {"runs": 0}}
     if path == "/api/recommended-setup":
         return 200, {"available": False, "why": "Preview: connect providers in the full app."}
-    if path == "/api/request-settings":
-        return 200, {"settings": {"ceiling": 300}}
-    if path == "/api/token-settings":
-        return 200, {"settings": {}, "routes": []}
     if path == "/api/machines":
         return 200, {"machines": [], "joins": [], "needs": [], "uses": {}}
     if path == "/api/access":
         return 200, {"owner": {"email": "owner@example.com"}, "devices": [], "account": {}, "remote": {"enabled": False}}
     if path == "/api/install":
         return 200, {"components": [], "preview": True}
-    if re.fullmatch(r"/api/run/[A-Za-z0-9_.-]+/live", path):
-        return 200, {"error": "Preview record", "run_id": "preview", "reason": "starting", "message": "A preview run has no executing backend. Start the full app to inspect a real change."}
     return 404, {"error": "This endpoint is not included in the UI preview.", "preview": True}
 
 
@@ -229,11 +199,11 @@ def export_preview(destination: Path) -> Path:
     for name in brand.DERIVED:
         (destination.parent / "assets" / name).write_bytes(brand.asset(name))
     endpoints = ["/api/auth/status", "/api/setup/status", "/api/meta", "/api/github", "/api/planner",
-                 "/api/runs", "/api/sessions", "/api/conversations", "/api/conversation-settings",
-                 "/api/conversation-settings/preview", "/api/trash", "/api/providers", "/api/library",
+                 "/api/conversations", "/api/conversation-settings",
+                 "/api/conversation-settings/preview", "/api/trash", "/api/providers",
                  "/api/custom/workflows", "/api/custom/agents", "/api/agent-profiles",
-                 "/api/recommended-setup", "/api/request-settings", "/api/token-settings", "/api/machines",
-                 "/api/access", "/api/install", "/api/system/checks", "/api/run/preview/live", "/api/run/preview/diff", "/api/run/preview/graph"]
+                 "/api/recommended-setup", "/api/machines",
+                 "/api/access", "/api/install", "/api/system/checks"]
     fixtures = {scenario: {path: fixture_api(path, scenario=scenario) for path in endpoints}
                 for scenario in sorted(SCENARIOS)}
     serialized = json.dumps(fixtures, separators=(",", ":")).replace("</", "<\\/")

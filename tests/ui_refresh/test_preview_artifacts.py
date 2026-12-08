@@ -182,12 +182,6 @@ class FixtureSafetyTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(state, {"conversation_settings": {"auto_cleanup": True}})
 
-    def test_workflow_cards_have_the_fields_real_ui_reads(self):
-        _, body = preview.fixture_api("/api/library")
-        self.assertGreaterEqual(len(body["workflows"]), 5)
-        for row in body["workflows"]:
-            self.assertTrue(row["id"] and row["name"] and row["summary"] and row["steps"])
-
 
 class PreviewHTTPTests(unittest.TestCase):
     @classmethod
@@ -245,7 +239,7 @@ class PreviewHTTPTests(unittest.TestCase):
 
     def test_foreign_host_and_cross_origin_write_are_refused(self):
         self.assertEqual(self.request("/", headers={"Host": "attacker.example"})[0], 403)
-        self.assertEqual(self.request("/api/session", "POST", {}, {"Origin": "https://attacker.example"})[0], 403)
+        self.assertEqual(self.request("/api/agents/planner", "POST", {}, {"Origin": "https://attacker.example"})[0], 403)
 
     def test_unknown_scenario_is_reported(self):
         self.assertEqual(self.request("/?preview=unknown")[0], 400)

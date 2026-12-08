@@ -1,120 +1,16 @@
 # tests/execution/test_run_history.py
-# Purpose: Checks run history: the spec session a ticket came from is linked and copied into the
-#   run, scanned and archived with it, and read back with cost from spans; and the target
-#   repository and test command checks made before a run.
+# Purpose: Checks the target repository and test command checks (harness.checks.repo_target)
+#   and how the command line sets them.
 # Used by: pytest (scripts/run_tests.py collects it).
-# The link between a run and the spec conversation that produced its ticket is made at run
-# start and the transcript is copied into the run directory, so history shows the conversation
-# as it stood when work began; the session can later be resumed and its ticket edited or deleted.
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import pytest
 
-from harness.decide import archive, spec_session
-from tests.support import audit_fixture
-
-# The repository checkout, and an Anthropic-shaped key for the secret scan.
+# The repository checkout.
 ROOT = Path(__file__).resolve().parents[2]
-SECRET = "sk-ant-" + "q" * 60
-
-
-# Saves a ready spec session spec-abc123def456 with turns that claims ticket_path.
-# Returns: the Session.
-def _session(tickets_root: Path, ticket_path: Path, *, turns=(("human", "fix it"),
-                                                              ("spec", "on it"))):
-    s = spec_session.Session(session_id="spec-abc123def456",
-                             objective="fix the thing")
-    for who, text in turns:
-        spec_session.append(s, who, text)
-    s.ticket_path = str(ticket_path)
-    s.status = "ready"
-    spec_session.save(s, tickets_root)
-    return s
-
-
-# Creates runs/run-hist with a finished ready_for_pr audit and two spans costing 1.25 and
-#   0.75 USD.
-# Returns: the run directory.
-def _run_dir(tmp_path: Path) -> Path:
-    d = tmp_path / "runs" / "run-hist"
-    d.mkdir(parents=True)
-    audit_fixture.finished(d, "ready_for_pr")
-    (d / "spans.jsonl").write_text(
-        json.dumps({"stage": "build", "cost_usd": 1.25, "grant_id": "grant-a"}) + "\n"
-        + json.dumps({"stage": "review", "cost_usd": 0.75, "grant_id": "grant-b"}) + "\n")
-    return d
-
-
-# find_for_ticket finds the session that claims a ticket.
-def test_a_ticket_is_traced_back_to_the_session_that_wrote_it(tmp_path):
-    tickets = tmp_path / "tickets"
-    tickets.mkdir()
-    ticket = tickets / "0001-T-1.md"
-    ticket.write_text("# T-1: x")
-    _session(tickets, ticket)
-
-    found = spec_session.find_for_ticket(tickets, ticket)
-    assert found is not None
-    assert found.stem == "spec-abc123def456"
-
-
-# A relative ticket path (as in `--ticket tickets/x.md`) finds a session that stored the
-#   absolute path.
-def test_a_relative_and_an_absolute_ticket_path_find_the_same_session(tmp_path,
-                                                                     monkeypatch):
-    tickets = tmp_path / "tickets"
-    tickets.mkdir()
-    ticket = tickets / "0001-T-1.md"
-    ticket.write_text("# T-1: x")
-    _session(tickets, ticket)
-
-    monkeypatch.chdir(tmp_path)
-    assert spec_session.find_for_ticket(Path("tickets"),
-                                        "tickets/0001-T-1.md") is not None
-
-
-# copy_into_run with no ticket returns None without an error.
-def test_a_run_from_an_objective_has_no_session_and_that_is_not_an_error(tmp_path):
-    assert spec_session.copy_into_run(
-        tickets_root=tmp_path, ticket_path=None, run_dir=tmp_path / "r") is None
-
-
-# A ticket that no session claims copies nothing.
-def test_a_hand_written_ticket_no_session_claims_copies_nothing(tmp_path):
-    tickets = tmp_path / "tickets"
-    (tickets / "sessions").mkdir(parents=True)
-    other = tickets / "written-by-hand.md"
-    other.write_text("# T-9: x")
-    assert spec_session.copy_into_run(
-        tickets_root=tickets, ticket_path=other, run_dir=tmp_path / "r") is None
-
-
-# A secret in the copied transcript makes archive_run refuse and write nothing: it scans every
-#   file in the run directory, so the transcript needs no write path of its own.
-def test_the_copied_transcript_is_scanned_and_archived_like_any_artifact(tmp_path):
-    run_dir = _run_dir(tmp_path)
-    (run_dir / spec_session.IN_RUN_NAME).write_text(
-        json.dumps({"session_id": "spec-x", "objective": f"key is {SECRET}"}) + "\n")
-
-    with pytest.raises(archive.SecretInArtifactError, match="ANTHROPIC_API_KEY"):
-        archive.archive_run(runs_root=tmp_path / "runs", run_id="run-hist",
-                            destination_root=tmp_path / "durable",
-                            secrets={"ANTHROPIC_API_KEY": SECRET})
-    assert not (tmp_path / "durable" / "run-hist").exists(), (
-        "a refused archive still wrote something")
-
-
-# archive_run notes a missing transcript.
-def test_an_absent_transcript_is_reported_not_assumed_benign(tmp_path):
-    _run_dir(tmp_path)
-    result = archive.archive_run(runs_root=tmp_path / "runs", run_id="run-hist",
-                                 destination_root=tmp_path / "durable",
-                                 secrets={"ANTHROPIC_API_KEY": SECRET})
-    assert any(spec_session.IN_RUN_NAME in n for n in result.notes), result.notes
 
 
 # --------------------------------------------------------------------------
@@ -138,7 +34,7 @@ def test_a_repo_override_is_validated_not_just_applied(tmp_path):
 
 # repo_target.check reports every problem of a target at once, each with a fix.
 def test_every_problem_with_a_target_is_reported_not_just_the_first(tmp_path):
-    from harness.decide import repo_target
+    from harness.checks import repo_target
 
     target = tmp_path / "notarepo"
     target.mkdir()
@@ -156,7 +52,7 @@ def test_every_problem_with_a_target_is_reported_not_just_the_first(tmp_path):
 # A test command that does not split into shell words is a test_command_set problem with a fix,
 #   not an exception.
 def test_a_test_command_that_is_not_shell_words_is_a_problem_not_an_error(tmp_path):
-    from harness.decide import repo_target
+    from harness.checks import repo_target
 
     problems = repo_target.check(repo_path=tmp_path, snapshot_root=tmp_path.parent / "s",
                                  archive_root=tmp_path.parent / "a",
@@ -165,12 +61,11 @@ def test_a_test_command_that_is_not_shell_words_is_a_problem_not_an_error(tmp_pa
     assert "unclosed" in p.detail and p.fix
 
 
-# A repository with no commits is accepted: the run's working copy supplies an empty base
-#   commit to diff and revert against (repo_copy).
+# A repository with no commits is accepted: a new project needs no initial commit.
 def test_a_repo_with_no_commits_is_accepted(tmp_path):
     import subprocess
 
-    from harness.decide import repo_target
+    from harness.checks import repo_target
 
     target = tmp_path / "fresh"
     target.mkdir()
@@ -185,7 +80,7 @@ def test_a_repo_with_no_commits_is_accepted(tmp_path):
 def test_a_subdirectory_of_a_repo_is_refused_with_the_root_named(tmp_path):
     import subprocess
 
-    from harness.decide import repo_target
+    from harness.checks import repo_target
 
     target = tmp_path / "repo"
     (target / "sub").mkdir(parents=True)
@@ -200,7 +95,7 @@ def test_a_subdirectory_of_a_repo_is_refused_with_the_root_named(tmp_path):
 # Targeting this harness (what the shipped config's repo_path "." gives when run from this
 #   checkout without --repo) is a target_is_the_harness problem unless allow_self is set.
 def test_forgetting_the_repo_flag_does_not_run_against_the_harness(tmp_path):
-    from harness.decide import repo_target
+    from harness.checks import repo_target
 
     problems = repo_target.check(
         repo_path=repo_target.harness_root(),
@@ -220,7 +115,7 @@ def test_forgetting_the_repo_flag_does_not_run_against_the_harness(tmp_path):
 def test_another_repository_is_never_mistaken_for_the_harness(tmp_path):
     import subprocess
 
-    from harness.decide import repo_target
+    from harness.checks import repo_target
 
     other = tmp_path / "other"
     other.mkdir()
@@ -243,7 +138,7 @@ def test_the_test_command_can_be_named_without_editing_the_config():
 def test_an_overridden_test_command_is_the_one_checked_in_the_target(tmp_path):
     import subprocess
 
-    from harness.decide import repo_target
+    from harness.checks import repo_target
 
     target = tmp_path / "js"
     target.mkdir()
@@ -284,16 +179,11 @@ def test_every_command_that_reads_tickets_can_find_them(argv):
     parsed = build_parser().parse_args(["--tickets-root", "/elsewhere", *argv])
     assert parsed.tickets_root == "/elsewhere"
 
-# harness.config.harness_root equals pathguard's own root, and repo_target uses the same
-#   function. pathguard computes the root to put it on sys.path, which makes `harness` importable,
-#   so it cannot import the shared one; this test ties the two (as tests/storage/test_archive.py
-#   does for ARCHIVE_MARKER).
+# repo_target uses harness.config.harness_root, the one definition of the harness root.
 def test_one_definition_of_the_harness_root():
+    from harness.checks.repo_target import harness_root as via_repo_target
     from harness.config import harness_root
-    from harness.decide.repo_target import harness_root as via_repo_target
-    from harness.runtime import pathguard
 
-    assert harness_root() == pathguard._REPO_ROOT
     assert via_repo_target is harness_root, (
         "repo_target derives the root again instead of using the one definition")
 
@@ -317,43 +207,13 @@ def test_the_test_command_is_declared_in_one_place():
     assert "test_command" in raw, "nothing declares test_command"
 
 
-# The id that links a ticket to its conversation is the session's own (spec-<id>, what
-#   `harness spec --session-id` takes), not the in-run copy's fixed name spec_session.jsonl.
-def test_the_linked_session_id_is_the_session_not_the_copy(tmp_path):
-    from harness.decide import spec_session
-
-    tickets = tmp_path / "tickets"
-    tickets.mkdir()
-    ticket = tickets / "0001-T-1.md"
-    ticket.write_text("# T-1: x")
-    session = _session(tickets, ticket)
-
-    assert spec_session.session_id_for_ticket(tickets, ticket) == session.session_id
-    assert session.session_id.startswith("spec-")
-    # And the copy it is recorded alongside still lands under its fixed name.
-    out = spec_session.copy_into_run(tickets_root=tickets, ticket_path=ticket,
-                                     run_dir=tmp_path / "run")
-    assert out is not None and out.name == "spec_session.jsonl"
-    assert out.stem != spec_session.session_id_for_ticket(tickets, ticket)
-
-
-# No ticket, or a ticket no session claims (an ordinary hand-written one), gives an empty id.
-def test_no_session_means_no_id_rather_than_a_guess(tmp_path):
-    from harness.decide import spec_session
-
-    tickets = tmp_path / "tickets"
-    (tickets / "sessions").mkdir(parents=True)
-    assert spec_session.session_id_for_ticket(tickets, None) == ""
-    assert spec_session.session_id_for_ticket(tickets, tickets / "nope.md") == ""
-
-
 # The probe looks past leading VAR=value assignments to the runner, since the suite runs as
 #   `/bin/sh -c <test_command>` (a src-layout project needs `PYTHONPATH=src python -m pytest`);
 #   an unknown runner after them is still a problem.
 def test_a_test_command_with_leading_shell_assignments_is_probed_by_its_runner(tmp_path):
     import subprocess
 
-    from harness.decide import repo_target
+    from harness.checks import repo_target
 
     target = tmp_path / "repo"
     target.mkdir()

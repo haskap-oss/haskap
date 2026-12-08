@@ -6,18 +6,11 @@
 from __future__ import annotations
 
 import json
-import types
 
 import pytest
 
+from harness.checks import environment
 from harness.checks.exit_codes import runner_error
-from harness.decide import environment
-
-
-@pytest.fixture(autouse=True)
-def _no_git(monkeypatch):
-    monkeypatch.setattr(environment.host_git, "run",
-                        lambda *a, **k: types.SimpleNamespace(returncode=1))
 
 
 def _js(tmp_path, *lockfiles, test="node --import tsx --test tests/*.test.ts"):
@@ -70,7 +63,7 @@ def test_a_missing_program_is_named():
 # A JavaScript project with a few Python scripts and their tests (or pytest in a requirements
 # file) is tested with its own test script; one set up for pytest keeps pytest.
 def test_a_js_projects_own_script_wins_over_stray_python_tests(tmp_path):
-    from harness.decide.environment import detect_test_command
+    from harness.checks.environment import detect_test_command
 
     (tmp_path / "package.json").write_text('{"scripts": {"test": "node --test"}}')
     (tmp_path / "scripts").mkdir()

@@ -133,7 +133,7 @@ _all = importlib.metadata.distributions
 importlib.metadata.distributions = lambda *a, **k: [
     d for d in _all(*a, **k) if (d.metadata["Name"] or "").lower() != "lmnr-claude-code-proxy"]
 
-import harness, harness.cli, harness.agents.sdk_stages
+import harness, harness.cli
 import openhands.sdk, openhands.sdk.agent.agent, openhands.tools
 from lmnr.opentelemetry_lib.tracing import _instrument_initializers as inits
 assert inits.ClaudeAgentInstrumentorInitializer().init_instrumentor() is None

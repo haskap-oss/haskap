@@ -1,7 +1,7 @@
 # harness/github/remote.py
 # Purpose: Finds which GitHub repository a checkout belongs to, and the URLs git uses.
-# Used by: harness.cli, harness.ui.server, harness.github.publish, harness.github.stages,
-#   harness.github.clones, scripts.trial.seed_disposable_repo.
+# Used by: dev.tools.trial.seed_disposable_repo, harness.github.clones, harness.host.publish,
+#   harness.ui.host_runs, harness.ui.run_finish, harness.ui.server; tests.
 #
 # Deterministic and offline apart from reading the origin URL with git. The
 # parsing accepts the forms `git remote get-url` returns for GitHub (HTTPS with

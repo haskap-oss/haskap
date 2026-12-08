@@ -10,7 +10,7 @@ name: Security suite on ARM64 and x86-64
 # The x86-64 jobs are the control: a failure on ARM64 only is architecture-specific.
 # Nothing here weakens Haskap's own checks. The runner's Ubuntu restricts unprivileged
 # user namespaces through AppArmor; the sandbox needs them (as on any Linux install,
-# docs/security.md), so that host setting is turned off for the job.
+# docs/reference/security.md), so that host setting is turned off for the job.
 # This file is separate from desktop-build.yml on purpose: that workflow builds packages.
 on:
   workflow_dispatch:

@@ -132,16 +132,6 @@ def _without_github_origin(ui):
     git(ui["world"]["clone"], "remote", "remove", "origin")
 
 
-# Returns the second line of run-1's row in the list as rendered ("<when> · <word>"; a run with no
-# conversation is listed by its task).
-# Errors: fails the test unless exactly one such row is found in the list.
-def _sidebar(dom):
-    listed = dom.split('id="list"', 1)[-1]
-    rows = re.findall(r'data-id="run-1"[^>]*>.*?<div class="m">([^<]*)</div>', listed, re.DOTALL)
-    assert len(rows) == 1, rows
-    return rows[0]
-
-
 # Before sign-in is set up, the page shows only the setup command, with no
 # administration commands and no runs.
 def test_before_sign_in_is_set_up_the_page_shows_only_the_setup(world, tmp_path):
@@ -151,7 +141,8 @@ def test_before_sign_in_is_set_up_the_page_shows_only_the_setup(world, tmp_path)
     from harness.ui import server
 
     config = load_config(server.Path(__file__).resolve().parents[2] / "config/pipeline.yaml")
-    srv = server.serve(config=config.model_copy(update={"runs_root": world["run_dir"].parent}),
+    (tmp_path / "runs").mkdir(exist_ok=True)
+    srv = server.serve(config=config.model_copy(update={"runs_root": tmp_path / "runs"}),
                        config_path=server.Path(__file__).resolve().parents[2] / "config/pipeline.yaml",
                        tickets_root=tmp_path / "tickets", port=0)
     threading.Thread(target=srv.serve_forever, daemon=True).start()

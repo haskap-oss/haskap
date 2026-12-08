@@ -276,7 +276,7 @@ def test_every_listed_entry_has_its_graph():
     assert listed
     undrawn = [eid for eid in listed if registry.get(eid).manifest.graph is None]
     missing = [eid for eid in undrawn if eid not in NOT_DRAWN_YET]
-    assert not missing, (f"listed with no graph: section: {missing} (draw it: docs/entries.md, "
+    assert not missing, (f"listed with no graph: section: {missing} (draw it: docs/guides/entries.md, "
                          "\"Its graph\")")
     stale = [eid for eid in NOT_DRAWN_YET if eid not in undrawn]
     assert not stale, f"an exception for an entry that is not listed or has its graph: {stale}"

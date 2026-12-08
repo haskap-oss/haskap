@@ -22,6 +22,8 @@ import secrets
 import time
 from pathlib import Path
 
+from harness.ui.words import Said, saying, saying_text
+
 PROPOSALS = "proposals.json"
 KINDS = ("agent", "machine", "model")
 # The steps a change may touch: a catalog entry's, an extracted agent's or a host agent's turn.
@@ -29,11 +31,28 @@ STEP_TYPES = ("entry", "agent", "extracted")
 MAX_TEXT = 4000
 
 
-# A change that cannot be proposed or applied, said in the person's words.
-class Refused(ValueError):
-    def __init__(self, why: str, status: int = 400):
-        super().__init__(why)
+# A change that cannot be proposed or applied: its English for Haskap's model (str), and in the
+#   person's language for the page (harness.ui.words.said_error_text).
+class ChangeRefused(Said, ValueError):
+    def __init__(self, why="", /, status: int = 400, **values):
+        super().__init__(why, **values)
         self.status = status
+
+
+# (The name every caller catches.)
+Refused = ChangeRefused
+
+
+# Returns: A proposal's refusal fields for ``why`` (a saying): "why" its English (what Haskap's
+#   model reads), "why_say" the saying (proposals_shown says it in the person's language).
+def _why(why: dict) -> dict:
+    return {"why": saying_text(why, english=True)[:400], "why_say": why}
+
+
+# Returns: proposals(folder) as the page shows them: each refusal in the person's language.
+def proposals_shown(folder: Path) -> list[dict]:
+    return [{**p, "why": saying_text(p["why_say"])} if isinstance(p.get("why_say"), dict) else p
+            for p in proposals(folder)]
 
 
 def _read(path: Path):
@@ -125,7 +144,7 @@ def find_machine(machine: str) -> dict | None:
 #   has connected; "" when it can (or the connections cannot be read).
 def model_refusal(model: str) -> str:
     if "/" not in str(model or "") or not str(model).split("/", 1)[1]:
-        return "Name the model as route/model, one of the person's connections."
+        return saying("Name the model as route/model, one of the person's connections.")
     try:
         from harness.haskap_agents import hosting
 
@@ -133,8 +152,8 @@ def model_refusal(model: str) -> str:
     except Exception:  # noqa: BLE001 - connections that cannot be read are not checked
         return ""
     if offered and model not in offered:
-        return (f"{model} is not a model the person has connected. One of: "
-                + ", ".join(offered) + ".")
+        return saying("{model} is not a model the person has connected. One of: {models}.",
+                      model=model, models=", ".join(offered))
     return ""
 
 
@@ -148,21 +167,22 @@ def propose(folder: Path, kind: str, *, step: str = "", agent: dict | None = Non
             by: str = "haskap", working: list[str] | None = None) -> dict:
     folder = Path(folder)
     if kind not in KINDS:
-        raise Refused("A change adds an agent, moves a step to a machine, or changes its model.")
+        raise ChangeRefused("A change adds an agent, moves a step to a machine, or changes its "
+                            "model.")
     wf = _workflow(folder)
     steps = _steps(wf)
     if not steps:
-        raise Refused("This run has no step to change.", 409)
+        raise ChangeRefused("This run has no step to change.", 409)
     done = ran(folder)
     rec = {"id": "prop-" + secrets.token_hex(4), "kind": kind, "status": "open",
            "why": str(why or "")[:400], "text": str(text or "")[:MAX_TEXT], "by": by,
            "at": time.time(), "decided_at": None}
     if kind == "agent":
         if not agent:
-            raise Refused("Say which agent to put in.")
+            raise ChangeRefused("Say which agent to put in.")
         after = find_step(wf, step) if step else None
         if step and after is None:
-            raise Refused(f"This run has no step {step!r}.")
+            raise ChangeRefused("This run has no step “{step}”.", step=step)
         if after is None:
             after = next((n for n in steps if n["id"] in (working or [])), None) or next(
                 (n for n in reversed(steps) if n["id"] not in done), steps[-1])
@@ -173,28 +193,33 @@ def propose(folder: Path, kind: str, *, step: str = "", agent: dict | None = Non
     else:
         node = find_step(wf, step)
         if node is None:
-            raise Refused(f"This run has no step {step!r}." if step else "Say which step.")
+            if step:
+                raise ChangeRefused("This run has no step “{step}”.", step=step)
+            raise ChangeRefused("Say which step.")
         if node["id"] in done:
-            raise Refused(f"{step_name(node)} has run already, so it cannot change now. It can be "
-                          "done again in a second round.", 409)
+            raise ChangeRefused("{step} has run already, so it cannot change now. It can be "
+                                "done again in a second round.", 409, step=step_name(node))
         rec.update(step=node["id"], step_name=step_name(node))
         if kind == "machine":
             m = find_machine(machine)
             if m is None:
-                raise Refused(f"There is no machine {machine!r}. The machines are in Settings, "
-                              "Machines.")
+                raise ChangeRefused("There is no machine “{machine}”. The machines are in "
+                                    "Settings, Machines.", machine=machine)
             if m.get("ready") is False:
-                raise Refused(f"{m['label']} cannot take steps now: {m.get('why') or 'not ready'}.",
-                              409)
+                raise ChangeRefused("{machine} cannot take steps now: {why}.", 409,
+                                    machine=m["label"],
+                                    why=m.get("why") or saying("not ready"))
             if str(node.get("machine") or "local") == m["id"]:
-                raise Refused(f"{step_name(node)} already runs on {m['label']}.")
+                raise ChangeRefused("{step} already runs on {machine}.", step=step_name(node),
+                                    machine=m["label"])
             rec.update(machine=m["id"], machine_name=m["label"])
         else:
             why_not = model_refusal(model)
             if why_not:
-                raise Refused(why_not)
+                raise ChangeRefused(why_not)
             if str(node.get("model") or "") == model:
-                raise Refused(f"{step_name(node)} already runs on {model}.")
+                raise ChangeRefused("{step} already runs on {model}.", step=step_name(node),
+                                    model=model)
             rec.update(model=str(model))
     _write(folder / "host" / PROPOSALS, [*proposals(folder), rec])
     return rec
@@ -213,30 +238,33 @@ def answer(folder: Path, pid: str, decision: str) -> dict:
     props = proposals(folder)
     rec = next((p for p in props if p.get("id") == str(pid or "")), None)
     if rec is None or rec.get("status") != "open":
-        raise Refused("There is no such proposal waiting.")
+        raise ChangeRefused("There is no such proposal waiting.")
     if decision not in ("approve", "not_now"):
-        raise Refused("Apply it, or not now.")
+        raise ChangeRefused("Apply it, or not now.")
     kind = rec.get("kind") or "agent"
     if decision == "not_now":
         rec.update(status="not_now", decided_at=time.time())
     else:
         if (runs.describe(folder) or {}).get("state") == "running":
-            raise Refused("It changes the run while it is paused or waiting for you: pause it "
-                          "first, then apply.", 409)
+            raise ChangeRefused("It changes the run while it is paused or waiting for you: "
+                                "pause it first, then apply.", 409)
         step = rec.get("after") if kind == "agent" else rec.get("step")
         if step in ran(folder) and kind != "agent":
             rec.update(status="refused", decided_at=time.time(),
-                       why=f"{rec.get('step_name')} has run already, so it was not changed")
+                       **_why(saying("{step} has run already, so it was not changed",
+                                     step=rec.get("step_name") or "")))
         elif kind == "agent" and step in set(((runs.describe(folder) or {}).get("status")
                                               or {}).get("trail") or []):
             rec.update(status="refused", decided_at=time.time(),
-                       why=f"{rec.get('after_name')} has run already, so nothing is put in "
-                           "after it")
+                       **_why(saying("{step} has run already, so nothing is put in after it",
+                                     step=rec.get("after_name") or "")))
         else:
             try:
                 wf = _apply(folder, rec)
             except (ValueError, KeyError) as exc:
-                rec.update(status="refused", why=str(exc)[:400], decided_at=time.time())
+                rec.update(status="refused", decided_at=time.time(),
+                           **(_why(exc.say) if isinstance(getattr(exc, "say", None), dict)
+                              else {"why": str(exc)[:400]}))
             else:
                 _write(folder / "host" / "workflow.json", wf)
                 rec.update(status="approved", decided_at=time.time())
@@ -298,5 +326,6 @@ def title(rec: dict) -> str:
     return f"Run “{rec.get('step_name')}” on {str(rec.get('model') or '').split('/', 1)[-1]}"
 
 
-__all__ = ("KINDS", "PROPOSALS", "Refused", "answer", "find_machine", "find_step", "proposals",
+__all__ = ("KINDS", "PROPOSALS", "ChangeRefused", "Refused", "answer", "find_machine", "find_step",
+           "proposals", "proposals_shown",
            "propose", "ran", "step_name", "title")

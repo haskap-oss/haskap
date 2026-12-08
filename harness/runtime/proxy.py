@@ -1,7 +1,8 @@
 # harness/runtime/proxy.py
 # Purpose: The loopback egress proxy for model calls: holds the provider keys, decides, reserves, forwards and records each request.
-# Used by: harness.lifecycle, harness.agents.roles, harness.agents.sdk_stages, harness.cli,
-#   harness.research.search, scripts/live_check.py.
+# Used by: adapters.codex_adapter.runner, harness.entries.search_service, harness.entries.step,
+#   harness.extract.wire, harness.haskap_agents.gateway, harness.haskap_agents.paid_search and 6
+#   other modules.
 # Agents hold no provider key. Every model call made through Haskap's own model clients
 # leaves through this proxy, which holds the real keys and records what went out, so a
 # call is metered by construction. A minted hx- token is useless anywhere but here: an
@@ -21,7 +22,7 @@
 # documents it (Z.ai). A redirect is never followed (it would carry the key elsewhere).
 # A streamed answer is passed on one server-sent event at a time and accounted from its
 # own events (_Handler._relay), reserved and limited before it is sent like a whole one.
-# Tokens are minted per LLM client (harness.agents.roles.build_llm). Each carries a
+# Tokens are minted per LLM client (ProxyState.mint). Each carries a
 # public grant_id written to the proxy log and returned to the caller for the role's
 # record; the token stays in this process. The grant map lives in memory and dies with
 # the proxy.
@@ -247,13 +248,6 @@ def _rehost_plans() -> dict:
     return rehost.PLANS
 
 
-# Returns: The paths a re-hosted entry may send (harness.entries.rehost.PATHS).
-def _rehost_paths() -> dict:
-    from harness.entries import rehost
-
-    return rehost.PATHS
-
-
 # Returns: The model ``name`` a re-hosted or translated client asked for stands for: the run's
 #   model it was given that name for (Grant.model_names), and for a Gemini client (which names
 #   its own utility models: a router, summaries, checks) any name it gives, since its run has
@@ -347,8 +341,8 @@ class Grant:
     # decided on it, with the settings as they are when it is sent.
     auth: Any = None
     # The call its requests are for, as the run's request ledger notes them
-    # (``request_limit.call_note`` where the client was made: role, round,
-    # and the loop operation): this thread does not run in that context.
+    # (where the client was made: role, round and operation): this thread
+    # does not run in that context.
     note: dict | None = None
     # The catalog entry (harness.entries) whose process holds this grant, or "".
     entry_id: str = ""
@@ -510,10 +504,6 @@ class CallRecord:
     status: int
     tokens: int = 0
     reason: str = ""
-    # Whether the request carried its role's instructions: "present",
-    # "altered", "absent" (instructions_in), or "" when not checked (a
-    # refused request, or a body that is not JSON). Only the verdict is logged, never the request.
-    instructions: str = ""
     # The request's id in requests.jsonl, the call it belongs to, the model it
     # named, its token counts by category, and their calculated cost at the
     # run's pinned prices (None when there was no answer to count).
@@ -582,48 +572,6 @@ NOT_PROCESSED = frozenset({400, 401, 403, 404, 413, 422, 429, 529})
 # Returns: Whether an answer stopped at its output limit (wire.truncated).
 def truncated(provider: str, doc) -> bool:
     return wire.truncated(provider, doc)
-
-
-# Checks whether a request body carries the role's full instructions (system_prompt),
-# the last point at which the harness sees what a provider is sent. The verdict is only
-# recorded on the CallRecord; the request is forwarded whatever it is.
-# Returns: "present" when the whole instructions text is in the body's strings;
-#   "altered" when only the first line of UNTRUSTED_CONTENT_DIRECTIVE is; "absent"
-#   when neither is; "" for an unknown role or a body that is not JSON. Only a loop
-#   engine's role has instructions (harness.agents.prompts, read only for one); a catalog
-#   entry's or a host agent's request is not one.
-def instructions_in(role: str, body: bytes) -> str:
-    from harness.models import Role
-
-    try:
-        known = Role(role)
-    except (ValueError, TypeError):
-        return ""
-    from harness.agents.prompts import UNTRUSTED_CONTENT_DIRECTIVE, system_prompt
-
-    try:
-        told = system_prompt(known)
-        doc = json.loads(body)
-    except (KeyError, ValueError, TypeError, RecursionError):
-        return ""
-    texts: list[str] = []
-
-    # Collects every string in a decoded JSON value into texts, depth first; a stack, not
-    # recursion, so JSON nested past the recursion limit is not a crash.
-    stack = [doc]
-    while stack:
-        v = stack.pop()
-        if isinstance(v, str):
-            texts.append(v)
-        elif isinstance(v, list):
-            stack.extend(reversed(v))
-        elif isinstance(v, dict):
-            stack.extend(reversed(list(v.values())))
-    sent = "\n".join(texts)
-    if told in sent:
-        return "present"
-    opening = UNTRUSTED_CONTENT_DIRECTIVE.split("\n", 1)[0]
-    return "altered" if opening in sent else "absent"
 
 
 # The proxy's shared state: the provider keys it holds, the minted grants, the call
@@ -841,7 +789,7 @@ class ProxyState:
     # Mints a token for one LLM client.
     # Inputs: call_id is the admitted call; adapter the provider route every request goes
     #   to ("" routes by path); auth the call's dispatch_gate.Authorization (None: a
-    #   primary's); note the call's request_limit.call_note.
+    #   primary's); note the call's note (role, round and operation).
     # Returns: (token "hx-...", for the LLM client; grant_id "grant-...", the public name).
     # Side effects: Stores the grant in memory until the proxy is gone.
     #   For a catalog entry: entry_id names it, ttl (seconds) makes the grant expire
@@ -1165,7 +1113,6 @@ class ProxyState:
                          (json.dumps(call_line(call, self.run_id)) + "\n").encode("utf-8"))
             except OSError:
                 return
-
 
     # Appends a request about to be forwarded (or refused at admission) to requests.jsonl
     # beside proxy.jsonl, fsynced, so a request with no answer after a killed run is still
@@ -1640,7 +1587,6 @@ class _Handler(BaseHTTPRequestHandler):
     # The request id whose input this handler holds against the task's token limit
     # (_token_check), "" when none.
     _held_tokens = ""
-
 
     # Silences the per-request log BaseHTTPRequestHandler writes to stderr.
     def log_message(self, *args: Any) -> None:
@@ -2647,7 +2593,6 @@ class _Handler(BaseHTTPRequestHandler):
                             else (self.rfile.read(length) if length else b""))
         # The model it names, recorded even for a request refused before it is priced.
         call.model = _model_named(a, body)
-        call.instructions = instructions_in(grant.role, body)
         bridge = None
         if bridged:
             # Read as Chat Completions and sent on as the Messages request it means; from
@@ -4466,7 +4411,7 @@ class _Handler(BaseHTTPRequestHandler):
         owner = prices.owner_output_bound()
         if owner is not None:
             requested = min(requested, owner)
-        # A call with its own output allowance (harness.agents.output_allowance):
+        # A call with its own output allowance (harness.runtime.output_allowance):
         # no more than one answer's limit and than what is left of it.
         from harness.runtime import output_allowance
 
@@ -4572,8 +4517,7 @@ class _Handler(BaseHTTPRequestHandler):
     # gives it back (do_POST), so requests sent at once cannot pass the limit together.
     # Returns: The refusal detail, or "".
     # Side effects: Sets self._input_est (read by _account) and self._held_tokens (the
-    #   request id holding input); on a refusal notes the call's failure and calls
-    #   token_enforcement.refuse, which pauses the call.
+    #   request id holding input); on a refusal notes the call's failure.
     def _token_check(self, grant: Grant, call: CallRecord, size, requested: int = 0,
                      plan: bool = False) -> str:
         from harness.context import observe
@@ -4608,8 +4552,6 @@ class _Handler(BaseHTTPRequestHandler):
         if not code:
             return ""
         self.state.note_failure(grant.call_id, token_enforcement.failure(code, detail))
-        token_enforcement.refuse(grant.call_id, code=code, detail=detail, role=grant.role,
-                                 model=call.model, provider=grant.adapter or call.provider)
         return detail
 
     # Admits a subscription-billed request: no dollars are reserved and the output limit
@@ -4989,31 +4931,6 @@ class _TrackedHTTPS(urllib.request.HTTPSHandler):
                             req, context=self._context)
 
 
-# Stand-in for ProxyState where no socket needs tracking.
-class _Untracked:
-
-    # Does nothing.
-    def opened(self, sock) -> None:
-        return None
-
-
-# Builds urllib handlers for a request Haskap sends on a connection outside this proxy
-# (a run's web search on an API key, harness.research.search): each request on route is
-# written under a lease on its switch (_dispatch_lease, mode "client" when purpose is
-# set).
-# Returns: (_TrackedHTTP, _TrackedHTTPS) with no socket tracking.
-# The requests raise TurnedOff or Disconnected, Refused (dispatch_gate's decision for
-# purpose with auth) or Unknown before a byte is written when none may be sent; a key
-# (fingerprint, read under generation) from before a Disconnect is refused too.
-def leased_handlers(route: str, *, generation: int | None = None,
-                    fingerprint: str | None = None, purpose: str = "", auth=None,
-                    ) -> tuple[urllib.request.BaseHandler, ...]:
-    lease = functools.partial(_dispatch_lease, route, generation=generation,
-                              fingerprint=fingerprint, purpose=purpose, auth=auth,
-                              mode="client" if purpose else "")
-    return (_TrackedHTTP(_Untracked(), lease), _TrackedHTTPS(_Untracked(), lease))
-
-
 # ThreadingHTTPServer whose request threads are kept so Proxy.stop can wait for them.
 class _Server(ThreadingHTTPServer):
     # Many requests at once (a lead's helpers, a burst of tool turns) wait to
@@ -5134,7 +5051,7 @@ _PROXY: ContextVar[Proxy | None] = ContextVar("harness_proxy", default=None)
 
 
 # Starts one run's model-call egress proxy: the one place a Proxy holding this process's
-# credentials is made (tests/security/test_egress.py), holding a copy of its credential store
+# credentials is made, holding a copy of its credential store
 # (credentials._SECRETS) and logging to runs_root/run_id/proxy.jsonl. The caller stops it.
 # Used by egress (below) and harness.haskap_agents.gateway (a planning conversation's proxy,
 # which lives as long as its session, across calls).
@@ -5151,7 +5068,6 @@ def start_egress(*, runs_root: Path, run_id: str, ledger=None) -> Proxy:
 
 # Runs one run's model-call egress: start_egress's proxy, installed in _PROXY for every
 # model call made in this context, and stopped on the way out.
-# Used by harness.lifecycle's run session and scripts/live_check.py.
 # Returns: Yields the started Proxy.
 @contextmanager
 def egress(*, runs_root: Path, run_id: str, ledger=None) -> Iterator[Proxy]:

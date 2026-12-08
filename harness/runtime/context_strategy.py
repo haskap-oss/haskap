@@ -1,7 +1,6 @@
 # harness/runtime/context_strategy.py
 # Purpose: Each agent profile's Context management setting, and how it keeps a conversation inside a given model's window.
-# Used by: harness.agents.roles, harness.subscription.broker, harness.subscription.plan_role,
-#   harness.ui.server, harness.cli.
+# Used by: harness.subscription.broker, harness.ui.server.
 # Each agent profile has one Context management mode, kept apart from its models in
 # <config dir>/context-management.json:
 #     {"version": 1, "profiles": {"<profile id>": "auto" | "quality" | "conserve"},
@@ -49,20 +48,16 @@ PLANNING, RESEARCH, BUILD, REVIEW, DOCUMENTATION = (
     "planning", "research", "build", "review", "documentation")
 # Other agents, by their actual work: combining whole reviews and findings
 # (the Coordinator), a browser session whose screenshots and page states
-# accumulate, and one bounded look (a dependency check, an escalation
-# summary, a screenshot description).
+# accumulate, and one bounded look (a screenshot description, a safety check).
 SYNTHESIS, BROWSER, SHORT = "synthesis", "browser", "short"
-KIND = {"spec": PLANNING, "planner": PLANNING,
-        "research": RESEARCH, "lead-researcher": RESEARCH, "research-helper": RESEARCH,
-        "builder": BUILD, "lead-builder": BUILD, "builder-helper": BUILD, "test-engineer": BUILD,
-        "reviewer-security": REVIEW, "reviewer-architecture": REVIEW, "lead-reviewer": REVIEW,
-        "reviewer-helper": REVIEW, "evaluator": REVIEW,
-        "documentation": DOCUMENTATION, "author": DOCUMENTATION, "illustrator": BUILD,
-        "cad-builder": BUILD, "cad-reviewer": REVIEW, "attacker": BUILD,
+KIND = {"spec": PLANNING,
+        "research": RESEARCH,
+        "builder": BUILD, "test-engineer": BUILD,
+        "reviewer-security": REVIEW, "reviewer-architecture": REVIEW, "evaluator": REVIEW,
+        "documentation": DOCUMENTATION, "attacker": BUILD,
         "coordinator": SYNTHESIS,
         "browser-acceptance": BROWSER,
-        "dependency-check": SHORT, "escalation": SHORT, "visual-inspector": SHORT,
-        "risk-checker": SHORT}
+        "visual-inspector": SHORT, "risk-checker": SHORT}
 # Auto: the behaviour by what the role needs and how complex the task is.
 AUTO_POLICY = {
     # Goals, constraints and decisions, not the whole conversation again: the
@@ -123,32 +118,7 @@ LARGE_WORK = frozenset({"long-horizon", "implement-delegated", "prepare-delegate
                         "computational-research", "measured-optimization"})
 
 
-# Returns a run's task complexity from its definition's parameters.
-# Returns: "large" when the stack holds a LARGE_WORK blueprint, builders is an int above 1,
-#   delegation.enabled is True, or the stack has four or more entries; else "small" when the
-#   stack is non-empty and only SMALL_WORK blueprints; else "standard" (also for no parameters).
-def complexity_of(params: dict | None) -> str:
-    p = params if isinstance(params, dict) else {}
-    names = {str(x) for x in p.get("stack") or [] if isinstance(x, str)}
-    builders = p.get("builders")
-    builders = builders if isinstance(builders, int) and not isinstance(builders, bool) else 1
-    deleg = p.get("delegation") if isinstance(p.get("delegation"), dict) else {}
-    if names & LARGE_WORK or builders > 1 or deleg.get("enabled") is True \
-            or len(p.get("stack") or []) >= 4:
-        return LARGE
-    if names and names <= SMALL_WORK:
-        return SMALL
-    return MEDIUM
-
-
 _TASK: dict = {}
-
-
-# Sets the task complexity of this process (harness.cli calls it once when a run starts); an
-# unknown value is stored as "standard".
-# Side effects: Writes the module-level _TASK.
-def set_task(complexity: str) -> None:
-    _TASK["complexity"] = complexity if complexity in COMPLEXITIES else MEDIUM
 
 
 # Returns the complexity set_task stored, "standard" when none was set.
@@ -207,11 +177,6 @@ def current() -> Settings:
     return _of(_read())
 
 
-# Returns the current modes as the JSON string for ENV: {"profiles": {...}}.
-def handoff() -> str:
-    return json.dumps({"profiles": current().profiles}, sort_keys=True)
-
-
 # Saves one agent profile's Context management mode; its models, its Web search and other
 # profiles are not changed.
 # Inputs: profile_id must be in agent_profiles.BY_ID; mode must be auto, quality or conserve.
@@ -245,7 +210,7 @@ def save_profile(profile_id: str, mode: str) -> dict:
 # requests carried at most 37,475 input tokens (p99 28,824), so half of even the smallest
 # window here (200,000) holds several times the largest working request.
 LEAN_SHARE = 0.5
-# Haskap's condenser on an API key (harness.review.masking): recent tool
+# Haskap's condenser on an API key: recent tool
 # outputs kept, by behaviour, as a share of the model's usual width.
 MASK_SCALE = {FULL: 2.0, STANDARD: 1.0, LEAN: 0.5}
 # Claude Code's documented setting that holds a 1M model to its smaller
@@ -448,13 +413,6 @@ def concrete(route_id: str, model: str, b: str, *, profile: str = "", mode: str 
                     cap.reasoning, settings, MASK_SCALE[b], b == LEAN, suffix, words, unknown)
 
 
-# Returns the Strategy of one call in a run, at the task complexity set_task stored.
-# Inputs: provider is a plan runtime's provider name when plan is True (mapped to its
-#   connection with capabilities.route_of), else an API adapter id used as the route.
-def for_call(profile_id: str, provider: str, model: str, *, plan: bool) -> Strategy:
-    return effective(profile_id, capabilities.route_of(provider) if plan else provider, model)
-
-
 # Returns one Strategy view per chain position, each worked out on that position's own model,
 # with its "slot" ("primary", "backup 1", ...); None for an entry without route or model.
 # Inputs: complexity defaults to "standard" (not the task's); mode as in effective.
@@ -487,6 +445,5 @@ def profile_view(profile_id: str, chain: list[dict], settings: Settings | None =
 
 
 __all__ = ("AUTO", "BEHAVIOURS", "CONSERVE", "ENV", "FULL", "LABEL", "LEAN", "MODES", "QUALITY",
-           "STANDARD", "Settings", "Strategy", "behaviour", "complexity_of", "concrete", "current",
-           "effective", "for_call", "handoff", "positions", "profile_view", "save_profile",
-           "set_task", "task_complexity")
+           "STANDARD", "Settings", "Strategy", "behaviour", "concrete", "current",
+           "effective", "positions", "profile_view", "save_profile", "task_complexity")

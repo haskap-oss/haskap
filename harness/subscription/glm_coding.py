@@ -1,7 +1,8 @@
 # harness/subscription/glm_coding.py
 # Purpose: The GLM Coding Plan connection's own record (key fingerprint, last limit, refusal state); never the key.
-# Used by: harness.providers (accounts, last_used, quota, quota_zai), harness.subscription (broker, continuation),
-#   harness.research (refusals, routes), harness.cli.
+# Used by: harness.providers.accounts, harness.providers.last_used, harness.providers.quota,
+#   harness.providers.quota_zai, harness.providers.search.refusals, harness.providers.search.routes
+#   and 1 other modules.
 # The plan is reached with a Z.ai coding-plan API key saved on the GLM card
 # (``harness.runtime.provider_keys``, adapter ``glm-coding``, ``ZAI_CODING_API_KEY``)
 # or, in a command-line run, exported in its shell. There is no sign-in. Haskap sends
@@ -25,6 +26,8 @@ import time
 from pathlib import Path
 
 from harness.paths import glm_coding_account_path
+from harness.runtime.language import kept
+from harness.ui.words import saying
 
 ROUTE = "glm-coding"
 
@@ -154,22 +157,25 @@ def update_account(**fields) -> dict | None:
 
 # Why a run may not start a GLM Coding Plan session now: no key, Claude Code not
 # installed, or a recorded refusal (``rejected``, ``plan_expired``). Nothing is sent.
-# Returns: The reason, or "".
+# Returns: The reason, or "": kept as its English with its saying (language.kept), which a
+#   run and a plan session read by its words and the page says in the person's language.
 def run_refusal() -> str:
     from harness.subscription import claude_code
 
     if key()[0] is None:
-        return ("no GLM Coding Plan key is saved: add it in Settings, Models, or "
-                "choose another model")
+        return kept(saying("no GLM Coding Plan key is saved: add it in Settings, Models, or "
+                           "choose another model"))
     if claude_code.installed() is None:
-        return (f"the GLM Coding Plan runs through Claude Code {claude_code.pinned_version()}, "
-                "which is not installed on this computer: run ./setup.sh install claude-code")
+        return kept(saying("the GLM Coding Plan runs through Claude Code {version}, which is "
+                           "not installed on this computer: run ./setup.sh install claude-code",
+                           version=claude_code.pinned_version()))
     rec = account() or {}
     if rec.get("state") == "rejected":
-        return ("Z.ai refused the GLM Coding Plan key; replace it in Settings, Models")
+        return kept(saying("Z.ai refused the GLM Coding Plan key; replace it in Settings, Models"))
     if rec.get("state") == "plan_expired":
-        return ("Z.ai says the GLM Coding Plan package has expired: renew it in the Z.ai "
-                "console, then save the key again here (or wait an hour) to try again")
+        return kept(saying("Z.ai says the GLM Coding Plan package has expired: renew it in the "
+                           "Z.ai console, then save the key again here (or wait an hour) to try "
+                           "again"))
     return ""
 
 

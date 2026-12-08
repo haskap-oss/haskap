@@ -64,17 +64,13 @@ def world(connected=SUBS, limits=None, off=()):
 # (none for Kimi Code, GLM Coding, or a GLM model on Claude Code); every profile has a tier.
 def test_the_call_s_profile_and_effort():
     assert rs.profile_for_call("builder") == "builder"
-    assert rs.profile_for_call("builder", delegation="h1") == "lead-builder"
-    assert rs.profile_for_call("security_reviewer", delegation="h") == "lead-reviewer"
-    assert rs.profile_for_call("helper", permissions="reader") == "research-helper"
-    assert rs.profile_for_call("helper", permissions="reviewer") == "reviewer-helper"
     assert rs.profile_for_call("synthesizer") == "coordinator"
-    assert rs.effort_for("lead-builder", "claude-code", "anthropic/claude-opus-5-5") == "high"
-    assert rs.effort_for("lead-builder", "chatgpt", "openai/gpt-6.1-sol") == "medium"
+    assert rs.effort_for("evaluator", "claude-code", "anthropic/claude-opus-5-5") == "high"
+    assert rs.effort_for("evaluator", "chatgpt", "openai/gpt-6.1-sol") == "medium"
     assert rs.effort_for("coordinator", "chatgpt", "openai/gpt-6-luna") == "low"
     assert rs.effort_for("coordinator", "claude-code", "anthropic/claude-haiku-5-5") == "medium"
     assert rs.effort_for("builder", "kimi-code", "kimi-code/kimi-for-coding") is None
-    assert rs.effort_for("reviewer-helper", "glm-coding", "glm-coding/glm-5.3-flash") is None
+    assert rs.effort_for("coordinator", "glm-coding", "glm-coding/glm-5.3-flash") is None
     # A GLM model reached through Claude Code takes no Claude effort either.
     assert rs.effort_for("builder", "claude-code", "glm-coding/glm-5.3") is None
     assert set(rs.TIERS) == {p.id for p in ap.PROFILES}

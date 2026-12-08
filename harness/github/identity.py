@@ -1,6 +1,6 @@
 # harness/github/identity.py
 # Purpose: The one resolver and validator of the Git identity of every commit Haskap publishes: the connected, authorized GitHub account.
-# Used by: harness.github.stages (authorizing and carrying out every Git operation, from the UI and `harness publish --authorization`), harness.ui.server (the Approve tab's commit author, the author of a run's empty base commit).
+# Used by: harness.host.publish; tests.
 #
 # The rules, for the final commit and for an empty repository's first commit alike:
 #   * The identity is the connected GitHub account (resolve()): its name (else its
@@ -152,17 +152,3 @@ def refuse_other_author(facts: dict, identity: dict) -> None:
                              kind="approval_mismatch", recovery="approve the commit again")
 
 
-# Refuses an empty repository's first commit (its facts, commit_facts()) unless it is the
-# empty base by identity (harness.runtime.repo_copy.empty_base_commit): the empty tree, no
-# parent, the message "Initial commit", author and committer identity.
-# Errors: Raises PublishRefused "approval_mismatch" (nothing was pushed).
-def refuse_other_initial(facts: dict, identity: dict) -> None:
-    from harness.runtime.repo_copy import EMPTY_TREE, INITIAL_MESSAGE
-
-    if (facts.get("tree") != EMPTY_TREE or facts.get("parents") != []
-            or facts.get("message") != INITIAL_MESSAGE + "\n"):
-        raise PublishRefused(f"commit {str(facts.get('sha') or '')[:12]} is not an empty "
-                             "repository's first commit (no files, no parent, \"Initial "
-                             "commit\")", kind="approval_mismatch",
-                             recovery="approve the operation again")
-    refuse_other_author(facts, identity)

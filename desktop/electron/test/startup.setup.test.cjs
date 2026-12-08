@@ -27,25 +27,31 @@ function text(n){if(typeof n==='string')return n;return (n.textContent||'')+n.ch
 function all(n,pred,out=[]){if(typeof n!=='string'){if(pred(n))out.push(n);for(const c of n.children)all(c,pred,out);}return out;}
 const byClass=(n,cls)=>all(n,x=>String(x.className).split(' ').includes(cls));
 const buttonNamed=(n,words)=>all(n,x=>x.tagName==='BUTTON'&&text(x)===words)[0];
-function startupWindow({check=async()=>({check:CHECK,sizes:OFFER,installed:null,more:false}),install=async()=>{}}={}){
+function startupWindow({check=async()=>({check:CHECK,sizes:OFFER,installed:null,more:false}),install=async()=>{},words=null}={}){
   const ids=['status','log','log-empty','start','platform-requirements','requirements-title','python-doc','requirements-panel','requirements','startup-state','startup-details','card','welcome-title','lead','loader','loader-text','flow','steps','first-note','footer'];
   const elements=Object.fromEntries(ids.map(id=>[id,node(id==='start'?'button':'div')]));for(const id of ['flow','steps','loader','lead','first-note'])elements[id].hidden=true;
   let onStatus;const calls={check:0,install:[],closed:0,start:0};
-  const desktop={start:async()=>{calls.start++;},check:async()=>{calls.check++;return check();},install:async size=>{calls.install.push(size);return install(size);},closeWindow:async()=>{calls.closed++;},documentation:async()=>{},onStatus:fn=>{onStatus=fn;}};
+  calls.language=[];
+  const desktop={start:async()=>{calls.start++;},check:async()=>{calls.check++;return check();},install:async size=>{calls.install.push(size);return install(size);},closeWindow:async()=>{calls.closed++;},documentation:async()=>{},onStatus:fn=>{onStatus=fn;},
+    ...(words?{words:()=>words,language:async code=>{calls.language.push(code);return{...words,code:code==='auto'?'en':code};}}:{})};
   vm.runInNewContext(fs.readFileSync(path.join(STARTUP,'startup.js'),'utf8'),{document:{createElement:node,getElementById:id=>elements[id],querySelectorAll:()=>[]},window:{haskapDesktop:desktop}});
   return{el:elements,calls,status:value=>onStatus(value)};
 }
 const pills=ui=>ui.el.steps.children.map(p=>({words:p.textContent,on:p.dataset.on==='true'}));
 
-test('first start: the steps, Start goes to the computer check, whose results and the optional Incus show',async()=>{
+test('first start: the language first, then Continue goes to the computer check, whose results and the optional Incus show',async()=>{
   const ui=startupWindow();ui.status({message:'Ready to start Haskap.',busy:false,setup:{mode:'first'}});
-  assert.deepEqual(pills(ui).map(p=>p.words),['1. First start','2. Check this computer','3. Choose what to install','4. Installing','5. Set up the owner']);
-  assert.equal(pills(ui).find(p=>p.on).words,'1. First start');
-  assert.equal(ui.el['welcome-title'].textContent,'Set up Haskap OSS');assert.equal(ui.el.start.textContent,'Start Haskap OSS');assert.equal(ui.el['first-note'].hidden,false);
-  await ui.el.start.onclick();await tick();
+  assert.deepEqual(pills(ui).map(p=>p.words),['1. Language','2. Check this computer','3. Choose what to install','4. Installing','5. Set up the owner']);
+  assert.equal(pills(ui).find(p=>p.on).words,'1. Language');
+  assert.equal(ui.el['welcome-title'].textContent,'Choose your language');
+  assert.equal(ui.el.lead.textContent,'You can change it later in Settings, System, Language.');
+  const choices=byClass(ui.el.flow,'language-choice');
+  assert.equal(text(choices[0]),'Automatic (this computer’s language)');assert.equal(choices[0].getAttribute('aria-pressed'),'true');
+  assert.equal(ui.calls.check,0,'nothing is checked before the language');
+  buttonNamed(ui.el.flow,'Continue').onclick();await tick();
   assert.equal(ui.calls.check,1);assert.equal(ui.calls.start,0,'nothing starts before a size is chosen');
   assert.equal(pills(ui).find(p=>p.on).words,'2. Check this computer');
-  assert.equal(ui.el['welcome-title'].textContent,'Checking this computer');assert.equal(ui.el.lead.textContent,'Nothing has downloaded yet.');
+  assert.equal(ui.el['welcome-title'].textContent,'Checking this computer');assert.equal(ui.el.lead.textContent,'The first start sets Haskap up on this computer. You choose how much to install next. Nothing has downloaded yet.');
   const rows=byClass(ui.el.flow,'checks')[0].children;
   assert.deepEqual(rows.map(r=>text(r.children[1].children[0])),['Linux on x86-64','Sandbox','Google Chrome','Memory','Free disk space','Incus'],'the packages line shows only when something is missing');
   const incus=rows.at(-1);assert.equal(text(incus.children[0]),'!');assert.equal(incus.dataset.state,'warn');
@@ -53,6 +59,29 @@ test('first start: the steps, Start goes to the computer check, whose results an
   assert.equal(text(rows[0].children[0]),'✓');assert.match(rows[0].children[0].className,/mark-ok/);
   buttonNamed(ui.el.flow,'Continue').onclick();
   assert.equal(pills(ui).find(p=>p.on).words,'3. Choose what to install');
+});
+
+// The languages, each in its own name: a choice is the app's (main.cjs haskap:language) and is
+// marked; on another platform, a first launch asks the language, then shows the Start card.
+const ASK={code:'en',words:{},ask:true,choices:[{code:'en',name:'English'},{code:'he',name:'עברית'},{code:'id',name:'Bahasa Indonesia'}]};
+test('the language screen: each in its own name, a choice is the app’s and is marked',async()=>{
+  const ui=startupWindow({words:ASK});ui.status({setup:{mode:'first'}});
+  const names=()=>byClass(ui.el.flow,'language-choice').map(b=>text(b));
+  assert.deepEqual(names(),['Automatic (this computer’s language)','English','עברית','Bahasa Indonesia']);
+  const hebrew=byClass(ui.el.flow,'language-choice')[2];assert.equal(hebrew.lang,'he');
+  await hebrew.onclick();await tick();
+  assert.deepEqual(ui.calls.language,['he']);
+  assert.deepEqual(byClass(ui.el.flow,'language-choice').map(b=>b.getAttribute('aria-pressed')),['false','false','true','false']);
+  buttonNamed(ui.el.flow,'Continue').onclick();await tick();assert.equal(ui.calls.check,1);
+});
+
+test('another platform’s first launch asks the language, then shows the Start card',async()=>{
+  const ui=startupWindow({words:ASK});ui.status({message:'Ready to start Haskap.',busy:false,setup:{mode:'plain'}});
+  assert.equal(ui.el['welcome-title'].textContent,'Choose your language');assert.equal(ui.el.steps.hidden,true);
+  assert.equal(ui.el['startup-state'].hidden,true);
+  buttonNamed(ui.el.flow,'Continue').onclick();
+  assert.equal(ui.el['welcome-title'].textContent,'Set up Haskap OSS');assert.equal(ui.el['startup-state'].hidden,false);
+  assert.equal(ui.el.flow.hidden,true);
 });
 
 test('a required check that fails stops at step 2 and says what to do',async()=>{
@@ -79,7 +108,7 @@ test('the three sizes: Medium is the default, each says its size from install_si
   assert.match(text(options[1]),new RegExp(picked+' everyday catalog entries across the shelves'));
   assert.match(text(options[2]),/Fits: 200 GB free on this computer\./);
   const install=buttonNamed(ui.el.flow,'Install Medium (about '+gb(OFFER.sizes.medium.bytes)+')');assert(install,'the button names the size and its bytes');
-  const box=byClass(ui.el.flow,'what')[0];assert.match(text(box),/Medium includes/);assert.match(text(box),/Not included/);
+  const box=byClass(ui.el.flow,'what')[0];assert.match(text(box),/Medium includes/);assert.equal(box.children.some(c=>text(c)==='Not included'),false,'Medium leaves out only catalog entries, said by its count');
   assert.match(text(box),new RegExp('Which catalog entries \\('+OFFER.sizes.medium.entries.length+'\\)'));
   assert.match(text(box),/Claude Code \(non-free\)/,'non-free entries are labelled where they are listed');
   assert.match(text(ui.el.flow),/Some entries are labelled non-free/);
@@ -133,6 +162,17 @@ test('installing: the rows, the bar and the percent are what the progress file s
   assert.equal(pills(ui).find(p=>p.on).words,'5. Set up the owner');assert.match(ui.el.lead.textContent,/Gmail address, a Haskap password, a Gmail app password/);
 });
 
+// Every part done while Haskap still starts (busy): step 5 at once, "Opening the workspace", not
+// the finished bars until the workspace opens and this window closes.
+test('installing done: step 5 shows while Haskap starts, before the workspace opens',async()=>{
+  const ui=startupWindow();ui.status({setup:{mode:'first'}});await ui.el.start.onclick();await tick();buttonNamed(ui.el.flow,'Continue').onclick();
+  all(ui.el.flow,x=>x.id==='install')[0].onclick();await tick();
+  const done=progressFrom({format:1,size:'medium',state:'done',percent:100,parts:OFFER.sizes.medium.parts.map(p=>({id:p.id,state:'done',bytes:p.bytes,done_bytes:p.bytes}))});
+  ui.status({busy:true,message:'Installing Haskap…',setup:{mode:'resume',size:'medium',installing:true},progress:done});
+  assert.equal(pills(ui).find(p=>p.on).words,'5. Set up the owner');
+  assert.equal(ui.el.loader.hidden,false);assert.match(ui.el['loader-text'].getAttribute('aria-label'),/Opening the workspace/);
+});
+
 test('a reopened window with an install under way shows step 4 at once',()=>{
   const ui=startupWindow();const progress=progressFrom({format:1,size:'full',state:'installing',parts:[{id:'haskap',state:'done'}]},'full');
   ui.status({busy:true,setup:{mode:'resume',size:'full',installing:true},progress});
@@ -160,15 +200,15 @@ test('the classic window is unchanged on other platforms and once installed',()=
 
 function host({profile,launch=async()=> 'http://127.0.0.1:8765/#setup=private',focused=false}={}){
   const windows=[],handlers=new Map(),launches=[],notes=[];let menu;
-  class Window extends EventEmitter{constructor(options){super();this.options=options;this.webContents=new EventEmitter();this.webContents.mainFrame={url:'haskap://startup/index.html'};this.webContents.session={setPermissionRequestHandler(){},setPermissionCheckHandler(){},webRequest:{onBeforeRequest(){}},on(){},removeListener(){}};this.sent=[];this.webContents.send=(channel,value)=>this.sent.push({channel,...value});this.webContents.getURL=()=>this.url||'';this.webContents.setWindowOpenHandler=()=>{};this.visible=true;this.focused=focused;this.destroyed=false;windows.push(this);}
+  class Window extends EventEmitter{constructor(options){super();this.options=options;this.webContents=new EventEmitter();this.webContents.mainFrame={url:'haskap://startup/index.html'};this.webContents.session={setPermissionRequestHandler(){},setPermissionCheckHandler(){},webRequest:{onBeforeRequest(){},onHeadersReceived(){}},on(){},removeListener(){}};this.sent=[];this.webContents.send=(channel,value)=>this.sent.push({channel,...value});this.webContents.getURL=()=>this.url||'';this.webContents.setWindowOpenHandler=()=>{};this.visible=true;this.focused=focused;this.destroyed=false;windows.push(this);}
     isDestroyed(){return this.destroyed;}loadURL(url){this.url=url;return Promise.resolve();}show(){this.visible=true;}hide(){this.visible=false;}focus(){this.focused=true;}isVisible(){return this.visible;}isFocused(){return this.focused;}isMinimized(){return false;}flashFrame(){}
     close(){const e={prevented:false,preventDefault(){this.prevented=true;}};this.emit('close',e);if(!e.prevented){this.destroyed=true;this.emit('closed');}return e;}}
   class Note extends EventEmitter{constructor(options){super();this.options=options;notes.push(this);}show(){this.shown=true;}static isSupported(){return true;}}
   const app=new EventEmitter();Object.assign(app,{isPackaged:false,setPath(){},getPath:()=>profile,requestSingleInstanceLock:()=>true,whenReady:()=>Promise.resolve(),quit(){}});
-  const electron={app,BrowserWindow:Window,Notification:Note,Menu:{buildFromTemplate:x=>x,setApplicationMenu:value=>{menu=value;}},dialog:{showMessageBox:async()=>({response:0})},ipcMain:{handle:(name,fn)=>handlers.set(name,fn)},protocol:{registerSchemesAsPrivileged(){},handle(){}},shell:{openExternal:async()=>{}}};
+  const electron={app,BrowserWindow:Window,Notification:Note,Menu:{buildFromTemplate:x=>x,setApplicationMenu:value=>{menu=value;}},dialog:{showMessageBox:async()=>({response:0})},ipcMain:{handle:(name,fn)=>handlers.set(name,fn),on:(name,fn)=>handlers.set(name,fn)},protocol:{registerSchemesAsPrivileged(){},handle(){}},shell:{openExternal:async()=>{}}};
   const stub={backendFor:()=>'native',stopLocal:async()=>{},prepareRoot:()=>ROOT,launch:async(root,action,options)=>{launches.push({action,size:options.size||null});return launch(root,action,options);}};
   const main=path.join(__dirname,'../main.cjs');
-  const context={require:name=>name==='electron'?electron:name==='./runtime.cjs'?stub:name==='./policy.cjs'?require('../policy.cjs'):name==='./removal.cjs'?{}:name==='./legacy.cjs'?{offerRemoval:async()=>'skipped'}:name==='./setup_flow.cjs'?flow:name==='./signin.cjs'?{...require('../signin.cjs'),openTerminal:async()=>({})}:require(name),__dirname:path.dirname(main),process:{platform:'linux',env:{HASKAP_SKIP_LEGACY_CHECK:'1'},resourcesPath:'',execPath:process.execPath,pid:1},setTimeout,URL,Response,console};
+  const context={require:name=>name==='electron'?electron:name==='./runtime.cjs'?stub:name==='./policy.cjs'?require('../policy.cjs'):name==='./removal.cjs'?{}:name==='./legacy.cjs'?{offerRemoval:async()=>'skipped'}:name==='./words.cjs'?require('../words.cjs'):name==='./setup_flow.cjs'?flow:name==='./signin.cjs'?{...require('../signin.cjs'),openTerminal:async()=>({})}:require(name),__dirname:path.dirname(main),process:{platform:'linux',env:{HASKAP_SKIP_LEGACY_CHECK:'1'},resourcesPath:'',execPath:process.execPath,pid:1},setTimeout,URL,Response,console};
   vm.runInNewContext(fs.readFileSync(main,'utf8'),context,{filename:'main.cjs'});
   const event=()=>{const w=windows.filter(x=>!x.destroyed&&String(x.url).startsWith('haskap://startup/')).at(-1);return{sender:w.webContents,senderFrame:w.webContents.mainFrame};};
   // The startup page's last status (a page load replays the current one, as the window does).
@@ -266,10 +306,14 @@ test('Linux commands: the check and a size are fixed arguments; other backends r
 test('the startup bridge stays minimal: fixed actions, and install takes one of three sizes',async()=>{
   let exposed;const invoked=[];
   vm.runInNewContext(fs.readFileSync(path.join(STARTUP,'preload.cjs'),'utf8'),{require:()=>({contextBridge:{exposeInMainWorld:(_n,api)=>{exposed=api;}},ipcRenderer:{invoke:(...a)=>{invoked.push(a);return Promise.resolve();},on(){},removeListener(){}}})});
-  assert.deepEqual(Object.keys(exposed).sort(),['cancelRemove','check','closeWindow','documentation','install','onRemoveRequest','onStatus','remove','start']);
+  assert.deepEqual(Object.keys(exposed).sort(),['cancelRemove','check','closeWindow','documentation','install','language','onRemoveRequest','onStatus','onWords','remove','start','words']);
+  // words: what main gave on haskap:words (the language's catalogue, plain text only); English when it gave nothing.
+  assert.deepEqual(structuredClone(exposed.words()),{code:'en',words:{}});
   await exposed.install('medium');await assert.rejects(exposed.install('medium; rm'),/Unknown install size/);
   await exposed.check();await exposed.closeWindow();
-  assert.deepEqual(invoked,[['haskap:install','medium'],['haskap:check'],['haskap:close-window']]);
+  // language: the first start's choice, a string only (main.cjs checks it is one of the languages).
+  await exposed.language('he');await assert.rejects(exposed.language({code:'he'}),/Unknown language/);
+  assert.deepEqual(invoked,[['haskap:install','medium'],['haskap:check'],['haskap:close-window'],['haskap:language','he']]);
 });
 
 // ------------------------------------------------------------------ the look and the package

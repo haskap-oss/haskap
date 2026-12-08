@@ -1,9 +1,10 @@
 # harness/providers/route_policy.py
 # Purpose: The product's restrictions on reaching a provider (a connection, a way in, or a step), from its rules.
-# Used by: harness.providers (accounts, connections), harness.runtime.dispatch_gate, harness.subscription
-#   (broker, claude_signin, kimi_signin), harness.agents.chain.
+# Used by: harness.haskap_agents.gateway, harness.providers.accounts,
+#   harness.providers.connections, harness.runtime.dispatch_gate, harness.subscription.broker,
+#   harness.subscription.claude_signin and 1 other modules.
 # Which ways of reaching a provider Haskap may use under that provider's current rules
-# (docs/providers-policy.md records each source, the date read and the passages
+# (docs/models/providers-policy.md records each source, the date read and the passages
 # relied on). A connection, one way into it (``RUNTIME``: the provider's own runtime;
 # ``CLIENT``: Haskap's model client through the egress proxy), a run mode
 # (``INTERACTIVE``, ``UNATTENDED``, from the capability registry's ``modes``) or a
@@ -16,7 +17,7 @@
 # (``failure(route, "runtime")``); ``dispatch_gate.decide`` refuses a request for the
 # way in and for the work's mode (``execution_mode``) before it is sent. What was
 # saved for it (key, sign-in, profile entry, approval) is kept untouched. Lifting one
-# is a code change with its evidence in docs/providers-policy.md. Where a provider's
+# is a code change with its evidence in docs/models/providers-policy.md. Where a provider's
 # rules leave Haskap's use open without prohibiting it, the connection stays usable
 # with a Warning instead (``connections.WARNINGS``).
 
@@ -24,7 +25,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-DOC = "docs/providers-policy.md"
+from harness.runtime.language import kept, shown
+from harness.ui.words import saying
+
+DOC = "docs/models/providers-policy.md"
 # The Help question that summarises this for the page.
 HELP_TOPIC = "providers"
 PREFIX = "Not available in Haskap: "
@@ -60,7 +64,9 @@ class Restriction:
     # or one step of using it (e.g. a sign-in relayed through Haskap's page).
     mode: str
     verdict: str
-    # One sentence, said after PREFIX on the card and everywhere it is chosen.
+    # One sentence, said after PREFIX on the card and everywhere it is chosen; one written
+    # here is kept as its English with its saying (language.kept), so the page says it in the
+    # person's language (language.shown) and a model or a log reads the English.
     reason: str
     # What would have to change for the restriction to be lifted.
     blocker: str
@@ -70,15 +76,18 @@ class Restriction:
     def key(self) -> str:
         return f"{self.route}:{self.mode}"
 
-    # The reason with ``PREFIX`` ("Not available in Haskap: ").
+    # The reason with ``PREFIX`` ("Not available in Haskap: "), kept as its English with
+    # its saying (language.kept): the reason's own saying when it has one, else its words.
     @property
     def text(self) -> str:
-        return PREFIX + self.reason
+        return kept(saying("Not available in Haskap: {reason}", reason=getattr(
+            self.reason, "say", None) or self.reason))
 
-    # The restriction as the page and Help show it.
+    # The restriction as the page and Help show it: its text in the person's language
+    # (language.shown).
     def view(self) -> dict:
         return {"route": self.route, "mode": self.mode, "verdict": self.verdict,
-                "reason": self.text, "blocker": self.blocker, "doc": DOC,
+                "reason": shown(self.text), "blocker": self.blocker, "doc": DOC,
                 "help": HELP_TOPIC}
 
 
@@ -106,8 +115,9 @@ def _mode_restrictions():
 RESTRICTIONS: tuple[Restriction, ...] = (
     Restriction(
         route="claude-code", mode=SIGNIN_RELAY, verdict=UNRESOLVED,
-        reason=("Anthropic does not permit other apps to offer Claude sign-in, so sign in to "
-                "Claude Code itself in a terminal on the execution computer."),
+        reason=kept(saying("Anthropic does not permit other apps to offer Claude sign-in, so "
+                           "sign in to Claude Code itself in a terminal on the execution "
+                           "computer.")),
         blocker=("Anthropic's legal page: developers may not 'offer Claude.ai login into their "
                  "own applications' or 'collect, store, or intermediate Claude.ai credentials', "
                  "while an end user may sign in to the unmodified Claude Code binary. Relaying "
@@ -116,8 +126,9 @@ RESTRICTIONS: tuple[Restriction, ...] = (
                  "a terminal is unaffected, and so is the route.")),
     Restriction(
         route="kimi-code", mode=CLIENT, verdict=UNRESOLVED,
-        reason=("Kimi does not say its membership key may be used by Haskap's own client, and "
-                "forbids posing as a coding tool it lists; sign in with Kimi instead."),
+        reason=kept(saying("Kimi does not say its membership key may be used by Haskap's own "
+                           "client, and forbids posing as a coding tool it lists; sign in with "
+                           "Kimi instead.")),
         blocker=("Kimi Code's rules scope the membership to 'programming scenarios' in agent "
                  "tools ('Compatible with Kimi Code CLI, Claude Code, VS Code, and other "
                  "mainstream agent tools'), send 'your own product' to the Kimi Platform, and call an altered User-Agent a "

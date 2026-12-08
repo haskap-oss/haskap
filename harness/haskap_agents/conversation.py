@@ -525,8 +525,8 @@ class Conversation:
     def idle_for(self) -> float:
         return _clock() - max(self.opened, _lock(self.id).released)
 
-    # Returns: How many model requests this conversation may make in all: Settings, Execution's
-    #   "Model requests per conversation" (Haskap's allowance, default 100), or the
+    # Returns: How many model requests this conversation may make in all: run-requests.json's
+    #   "planning" (harness.runtime.request_settings: Haskap's allowance, default 100), or the
     #   larger budget the person approved for it.
     def request_allowance(self) -> int:
         got = self.doc.get("request_limit")
@@ -865,7 +865,7 @@ def load(cls, cid: str, root: Path | None = None) -> Conversation:
 
 # Returns: Every saved conversation of ``kind`` (newest first): id, kind, title, state,
 #   connection, created, updated, speaking (a turn runs in this process now), stop (the kind of
-#   the turn kept to retry, or ""), continues (the earlier conversation it continues, or ""),
+#   the turn kept to retry, or ""),
 #   runs (the runs started from its plan: [{run_id, at}]).
 def listing(kind: str, root: Path | None = None) -> list[dict]:
     out = []
@@ -889,7 +889,6 @@ def listing(kind: str, root: Path | None = None) -> list[dict]:
                     "state": doc.get("state"), "connection": doc.get("connection"),
                     "created": doc.get("created"), "updated": doc.get("updated"),
                     "speaking": _lock(cid).locked(), "stop": str(stop.get("kind") or ""),
-                    "continues": str((doc.get("continues") or {}).get("session") or ""),
                     "runs": [{"run_id": str(r.get("run_id") or ""), "at": r.get("at")}
                              for r in doc.get("runs") or [] if isinstance(r, dict)]})
     return sorted(out, key=lambda r: -(r.get("updated") or 0))

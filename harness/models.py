@@ -1,6 +1,9 @@
 # harness/models.py
-# Purpose: Domain types of the pipeline: roles, tickets, builds, review packets, verdicts and gate results.
-# Used by: harness.cli, harness.pipeline, harness.agents.sdk_stages, harness.loop.engine, harness.ui.reader and 43 other modules.
+# Purpose: Domain types of a change's checks: roles, tickets, builds, review packets, verdicts and
+#   gate results.
+# Used by: harness.checks.{candidate,gate,requirement_changes,test_changes}, harness.host.checks,
+#   harness.review.blind, harness.record.events, harness.config, harness.runtime.{git_ops,
+#   output_allowance,testing}.
 #
 # The types carry a policy guarantee, not just data: ReviewPacket is the only
 # channel by which work reaches a reviewer, and is defined so that attribution
@@ -18,7 +21,7 @@ from datetime import UTC, datetime
 from enum import Enum
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field
 
 
 # Returns: The current time, timezone-aware UTC.
@@ -54,16 +57,16 @@ class Role(str, Enum):
     # Scores an artifact against criteria Haskap protects (a rubric, a
     # preregistration, claims under reproduction), from another model family
     # than the artifact's producers. It reads and answers; Haskap applies the
-    # thresholds (harness.loop).
+    # thresholds.
     EVALUATOR = "evaluator"
     # Keeps the project's Markdown documentation true to the candidate it is
     # given: it runs after a builder, in its own copy of the
-    # candidate, only when the documentation rule holds for the change
-    # (harness.specialists.documentation), and only the Markdown files it
+    # candidate, only when the documentation rule holds for the change, and only
+    # the Markdown files it
     # changes are taken back. Its model family counts as one of the
     # candidate's authors for reviewer independence.
     DOCUMENTATION = "documentation"
-    # A delegated helper (harness.delegation): part of another role's work,
+    # A delegated helper: part of another role's work,
     # asked for by that role and admitted by the harness, with the asking
     # role's permissions and never more. Its answer goes to the role that
     # asked; it decides nothing.
@@ -74,62 +77,6 @@ REVIEWER_ROLES: frozenset[Role] = frozenset(
     {Role.SECURITY_REVIEWER, Role.ARCHITECTURE_REVIEWER}
 )
 
-# Roles that must never touch a filesystem: they reason over text they were
-# handed and nothing else. Each gets `finish` and no file, shell or repository
-# tool; only the run's extras when given (delegate, web tools, run_records:
-# harness.agents.roles).
-#
-# Reviewers are deliberately NOT here. They get a shell inside a sanitized
-# snapshot (no .git, no branch name, no author) so they can run
-# the suite and write the test a block has to carry. Denying them tools while
-# the schema demands reproducible evidence would leave them able only to
-# fabricate it.
-#
-# Role.SPEC is not here either: it reads the repository, because a ticket
-# written about code nobody looked at is a ticket a human had to write by hand.
-# It gets the file editor, restricted to `view` by the guard (see READ_ONLY_ROLES).
-#
-# Defined here rather than beside the agent builder so the post-run invariants,
-# which may not import the SDK, check the same set the builder applies: every
-# role outside it holds tools, runs under the path guard, and must leave hook
-# records.
-TOOL_LESS_ROLES: frozenset[Role] = frozenset(
-    {Role.SYNTHESIZER, Role.DEPENDENCY_CHECK, Role.ESCALATION, Role.RISK_CHECKER}
-)
-
-# Roles whose tools are the browser of harness.specialists.browser, the web
-# tools when the run allows them, and `finish`: no shell, no file editor, no
-# repository.
-BROWSER_ROLES: frozenset[Role] = frozenset({Role.BROWSER_ACCEPTANCE})
-
-SPECIALIST_ROLES: frozenset[Role] = frozenset(
-    {Role.TEST_ENGINEER, Role.BROWSER_ACCEPTANCE, Role.VISUAL_INSPECTOR, Role.DOCUMENTATION})
-# Roles whose tools may change Markdown files (*.md) and nothing else: the
-# path guard refuses any other write (HARNESS_DOCS_ONLY), and Haskap takes
-# only the Markdown files back from its copy (harness.specialists.documentation).
-DOCS_ONLY_ROLES: frozenset[Role] = frozenset({Role.DOCUMENTATION})
-TOOL_ROLES: frozenset[Role] = frozenset(Role) - TOOL_LESS_ROLES
-
-# Roles that may read their sandbox and do nothing else. `view` is the only
-# FileEditorTool command the guard allows them, and they get no terminal and
-# no task tracker (besides the editor: the archive reader, and the run's
-# extras such as Research's web tools: harness.agents.roles).
-#
-# The planner is here for the reason SPEC is, with more force because it
-# cannot ask: a ticket about code nobody looked at is a guess, and a planner
-# with a shell and no repository would wander the machine looking for one.
-# It reads the working copy, view-only, sandboxed to it.
-#
-# The evaluator reads the artifact it judges and changes nothing: a score it
-# could improve by editing what it scores would not be a score.
-#
-# Research is read-only too. Its blueprint has it investigate "the task in
-# the repository" and name the files each approach rests on, which needs a
-# file tool on every route (Claude Code included). It reads the working copy,
-# view-only, sandboxed to it, like the planner.
-READ_ONLY_ROLES: frozenset[Role] = frozenset({Role.SPEC, Role.PLANNER, Role.EVALUATOR,
-                                              Role.RND_COMPARE})
-
 
 # The phases of a run, in the order they happen. One vocabulary: this is what
 # a span's `stage`, a `stage_skipped` event, a budget ceiling and a proxy grant
@@ -139,19 +86,9 @@ READ_ONLY_ROLES: frozenset[Role] = frozenset({Role.SPEC, Role.PLANNER, Role.EVAL
 # Only phases that produce a span or a skip. The gate is not here because it is
 # code, not a call; evidence re-runs are subprocesses, recorded as their own
 # audit event.
-Stage = Literal[
-    "spec", "plan", "compare", "build", "review", "dependency_check",
-    "synthesize", "escalate",
-    # Specialist stages, each with a threshold that is a share of the run's.
-    "test_design", "acceptance", "inspection",
-    # The evaluator's calls in a loop workflow (harness.loop).
-    "evaluate",
-    # The Documentation role's calls, after a builder.
-    "document",
-    # Drafting a selected candidate's commit message and pull request text, after the run
-    # (harness.github.drafts), in its own record.
-    "git_drafting",
-]
+# "spec" is the conversation with Haskap, whose ceiling (budget.stage_usd.spec) its gateway reads
+# by name (harness.haskap_agents.gateway).
+Stage = Literal["spec", "build", "dependency_check"]
 
 
 # An existing test whose requirement the ticket makes obsolete, approved per
@@ -161,7 +98,7 @@ class RequirementChange(BaseModel):
 
     Declared in the ticket file (`## Requirement changes`), approved per test
     id by the person starting the run, and bound to that file's sha256. See
-    harness.decide.requirement_changes.
+    harness.checks.requirement_changes.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -182,44 +119,6 @@ class RequirementChange(BaseModel):
 REMOVED_REQUIREMENT = "removed"
 
 
-# A loop ticket's fixed evaluator.
-class EvaluatorSpec(BaseModel):
-    """A fixed evaluator (``## Evaluator`` in a ticket): the command Haskap runs
-    on each artifact, the metric it reports in ``metrics.json`` and which way is
-    better, an optional target and noise floor, how many repeats, the files it
-    reads (protected) and the correctness tests a candidate must pass first.
-
-    The target is absolute (``target``: the metric's value to reach) or relative
-    to the baseline Haskap measures (``target_ratio``: how many times better,
-    so 5 with direction min is baseline / 5, with max baseline x 5); Haskap fixes
-    a relative target once the baseline is measured, before any candidate is
-    scored. With neither, a verified improvement beyond the baseline's noise
-    completes the loop, and the outcome says no target was set."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    command: str
-    metric: str
-    direction: Literal["min", "max"] = "min"
-    target: float | None = None
-    target_ratio: float | None = Field(default=None, gt=1.0)
-    min_delta: float = 0.0
-    repeats: int = Field(default=5, ge=1, le=20)
-    files: tuple[str, ...] = ()
-    tests: tuple[str, ...] = ()
-
-    # Errors: Raises ValueError when both target and target_ratio are given.
-    # Returns: self.
-    @model_validator(mode="after")
-    def _one_target(self) -> EvaluatorSpec:
-        if self.target is not None and self.target_ratio is not None:
-            raise ValueError("give a target or a target_ratio, not both")
-        return self
-
-
-VerifyBy = Literal["tests", "measure", "cad_check", "records:protected", "records:scope",
-                   "records:dependencies", "records:delegation", "records:review",
-                   "records:replication", "records:cad_review", "review_only"]
 # The scopes a kind of evidence takes: the whole test suite (tests: suite, its
 # target, shown by Haskap's own suite run); a review of the final candidate or of
 # each milestone's; no new dependency at all, or only ones the dependency
@@ -227,62 +126,6 @@ VerifyBy = Literal["tests", "measure", "cad_check", "records:protected", "record
 VERIFY_SCOPES: dict[str, tuple[str, ...]] = {"tests": ("suite",),
                                              "records:review": ("final", "each_milestone"),
                                              "records:dependencies": ("none", "approved")}
-
-
-# How one acceptance criterion is shown met.
-class CriterionCheck(BaseModel):
-    """How one acceptance criterion is shown met, stated with the task (the
-    planner sets it; ``## Criteria evidence`` in the ticket file):
-    ``verify_by`` the kind of evidence, ``scope`` where it has one
-    (``VERIFY_SCOPES``), ``paths`` the protected inputs it is about, ``metric``
-    the evaluator's metric it is about. Haskap reads only that evidence for it
-    (harness.decide.completeness), and refuses at Start a plan that cannot
-    produce it (harness.decide.criteria_plan). A criterion with several parts
-    (``Only README.md changes; greet.py stays unchanged``) has one entry per
-    part, by the same id: every part is required, and a part met alone never
-    shows the criterion met."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    id: str
-    verify_by: VerifyBy
-    scope: str = ""
-    paths: tuple[str, ...] = ()
-    metric: str = ""
-
-    # Errors: Raises ValueError for a scope that verify_by does not take
-    #   (VERIFY_SCOPES).
-    # Returns: self.
-    @model_validator(mode="after")
-    def _scope(self) -> CriterionCheck:
-        allowed = VERIFY_SCOPES.get(self.verify_by, ())
-        if self.scope and self.scope not in allowed:
-            raise ValueError(f"{self.verify_by} takes no scope {self.scope!r}"
-                             + (f" (one of {', '.join(allowed)})" if allowed else ""))
-        return self
-
-
-# The roles a project context item in a task is shown to (ContextRef.roles): "all", or the
-# audience of one kind of agent (harness.agents.sdk_stages._fmt_ticket).
-CONTEXT_ROLES = ("all", "builder", "researcher", "reviewer", "test_engineer", "evaluator")
-
-
-# One item of project context Haskap relied on, carried in the task for the run's
-# agents (harness.context.planner_context builds it from what Haskap supplied, never from the
-# model's own words): its id in the project context ("K..."), the item key, kind and status
-# (harness.context.project_sources), a short excerpt, where it came from and which roles see it.
-class ContextRef(BaseModel):
-    """One item of project context from another conversation of the same project."""
-
-    model_config = ConfigDict(frozen=True)
-
-    ref: str
-    key: str = ""
-    kind: str
-    status: str
-    text: str
-    source: str = ""
-    roles: tuple[str, ...] = ("all",)
 
 
 # A unit of work scoped by the planner.
@@ -298,7 +141,7 @@ class Ticket(BaseModel):
     definition_of_done: str
     notes: str = ""
     # Files the task creates. They must not exist yet, and must be safe
-    # relative paths inside the repository (harness.decide.ticket_gate).
+    # relative paths inside the repository.
     new_files: tuple[str, ...] = ()
     # Names the task introduces (classes, functions, modules), so the symbol
     # check does not look for them in the repository.
@@ -316,44 +159,13 @@ class Ticket(BaseModel):
     # promise something they asked for: said, briefly, never silent.
     limitations: tuple[str, ...] = ()
     # The acceptance criteria, one checkable statement each, in order: the
-    # first is AC1, the next AC2 and so on. The completeness check
-    # (harness.decide.completeness) links each to evidence. Empty on a ticket
-    # written before they were recorded: the definition of done is then split
-    # into criteria by a fixed rule (completeness.criteria_of).
+    # first is AC1, the next AC2 and so on.
     acceptance_criteria: tuple[str, ...] = ()
     # As parsed from a file, what the ticket declares. Inside a run, only the
     # ones the person starting it approved: the run replaces the declared set
     # with the approved one before the ticket reaches any stage, so nothing
     # downstream (agents included) ever sees an unapproved change.
     requirement_changes: tuple[RequirementChange, ...] = ()
-    # Loop workflows (harness.loop): what holds for the whole run, verbatim
-    # (C1, C2, ... by position); the fixed evaluator a measured loop is scored
-    # by; the protected rubric a refinement loop is judged against. The
-    # evaluator's and the rubric's files must be protected inputs
-    # (harness.decide.ticket_gate), so no candidate can change what scores it.
-    constraints: tuple[str, ...] = ()
-    evaluator: EvaluatorSpec | None = None
-    rubric: str = ""
-    # How each acceptance criterion is shown met (by id), when the task says
-    # so; a criterion without one is classified by fixed words
-    # (harness.decide.criterion_kind), for tickets written before.
-    criteria_checks: tuple[CriterionCheck, ...] = ()
-    # Items from other conversations of the same project Haskap cited
-    # (``context_used``), as Haskap supplied them: reference data for the run's
-    # agents, each shown only to the roles it names (``## Project context``).
-    project_context: tuple[ContextRef, ...] = ()
-
-
-# One candidate approach from research.
-class Approach(BaseModel):
-    """One candidate approach from R&D compare. No code, by directive."""
-
-    model_config = ConfigDict(frozen=True)
-
-    id: str
-    summary: str
-    tradeoffs: str
-    risks: str = ""
 
 
 # The outcome of the project's test command on a branch.
@@ -408,12 +220,6 @@ class Diff(BaseModel):
     patch: str
     files: tuple[str, ...]
     lines_changed: int
-    # The CAD exports in this diff that Haskap's CAD check of the candidate made:
-    # ((path, model source), ...) from the check's record bound to the candidate's
-    # commit and tree (harness.cad.check.generated_for), never from the patch text.
-    # Only these are shown to reviewers as one line and left out of the size limits
-    # (harness.decide.gate.cad_exports); () shows and counts every file.
-    generated: tuple[tuple[str, str], ...] = ()
 
     # Returns: The SHA-256 of the patch text (UTF-8).
     @property
@@ -422,10 +228,10 @@ class Diff(BaseModel):
 
 
 # What a builder produced, with attribution: never handed to a reviewer
-# (harness.review.blind.to_review_packet() builds what is).
+# (harness.review.blind.diff_for_review and scrub build what is).
 class BuildResult(BaseModel):
     """What a builder produced. It carries attribution, so it must never be
-    handed to a reviewer. Use :func:`harness.review.blind.to_review_packet`.
+    handed to a reviewer. Use :func:`harness.review.blind.diff_for_review`.
 
     ``extra="forbid"``: a field passed under a name this model does not have is
     an error, not silently dropped. When `efficacy_verified` became a property,
@@ -474,7 +280,7 @@ class BuildResult(BaseModel):
     # author; this is its ancestry.
     lineage: tuple[str, ...] = ()
     # The code-authoring helpers whose work the builder integrated
-    # (harness.delegation): (node, model, family, commit). Their families
+    # (node, model, family, commit). Their families
     # are kept from reviewing this candidate, as the builder's is.
     helpers: tuple[tuple[str, str, str, str], ...] = ()
     # Other agents whose work is in this candidate besides its builder and
@@ -511,13 +317,8 @@ class BuildResult(BaseModel):
     # The budget stop this build was saved through, or "".
     stopped_by: str = ""
     # How the finished application starts, as the builder's completion states
-    # it (harness.agents.schemas.LaunchOut, dumped), or None when it states
-    # none. Resolved and checked against the candidate before any browser
-    # check (harness.specialists.launch).
+    # it, or None when it states none.
     launch: dict | None = None
-    # The candidate's own Python environment as its checks found it
-    # (harness.runtime.run_python.identity); {} without one.
-    environment: dict = Field(default_factory=dict)
     # Abstention is a success, not a failure to produce output. Given an
     # already-fixed bug where the right move is to do nothing, most models edit
     # the correct code anyway; without a way to say so, the pipeline
@@ -531,7 +332,8 @@ class BuildResult(BaseModel):
     # diff has done nothing measurable until this says "verified".
     efficacy_outcome: str = ""
     efficacy_detail: str = ""
-    # The rule and inputs the outcome was decided with (harness.decide.efficacy.rule_of).
+    # The rule and inputs the outcome was decided with ("v<RULE_VERSION>:...",
+    # harness.checks.efficacy.current).
     efficacy_rule: str = ""
     # When the builder returned and its checks finished. The audit event that
     # records this build is stamped with it, so the log says when the build
@@ -543,14 +345,14 @@ class BuildResult(BaseModel):
     efficacy_already_failing: tuple[str, ...] = ()
     # Whether what would ship changes production code only by removing it:
     # whole-file deletions and text files that only lost lines, established
-    # from the frozen commit's structured changes and blobs
-    # (git_ops.deletes_only). False unless established: a binary change,
+    # from the frozen commit's structured changes and blobs. False unless
+    # established: a binary change,
     # an added line or file, a mode change are all False. What an approved
     # removal's efficacy waiver requires.
     production_deletes_only: bool = False
 
     # Whatever the builder thought was worth saying that the ticket did not ask
-    # about. The builder's answer schema (harness.agents.schemas) tells it to
+    # about. The builder is told to
     # say here when content it was given tried to instruct it, so this is the
     # channel that claim arrives on.
     unrelated_observations: tuple[str, ...] = ()
@@ -572,7 +374,7 @@ class BuildResult(BaseModel):
 
 
 # How a block's witness fared when the orchestrator re-ran it. Recorded, shown
-# to the synthesiser, and decisive of nothing: see harness.decide.gate's
+# to the synthesiser, and decisive of nothing: see harness.checks.gate's
 # DECISION_POLICY. `witness_passed` is a fact about the reviewer's test, not a
 # refutation of the reviewer's claim.
 EvidenceOutcome = Literal["reproduced", "witness_passed", "inconclusive"]
@@ -595,8 +397,8 @@ class Exposure(BaseModel):
     when writing them down -- the reviewer saw the whole thing and the record
     did not keep it. The recorder's cap says nothing about the former.
 
-    Clause S4 of the review contract (harness.decide.review_quality) reads
-    `files_viewed` and `observed_commands` for a pass; nothing else does.
+    `files_viewed` and `observed_commands` are kept on the record; no check
+    reads them.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -609,8 +411,6 @@ class Exposure(BaseModel):
     test_runs_attempted: int = 0
     test_runs_confirmed: int = 0
     # The text of each terminal command whose output the tool returned, capped.
-    # What clause S4 of the review contract reads: a command counts as
-    # inspecting the change only if it names it (harness.decide.review_quality).
     observed_commands: tuple[str, ...] = ()
     observations_clipped_for_reviewer: int = 0
     payloads_clipped_in_trace: int = 0
@@ -625,7 +425,7 @@ class ChangedTest(BaseModel):
     """One existing test the candidate modified or removed, before and after.
 
     Computed deterministically from the base and candidate trees
-    (harness.decide.test_changes). Carried in the review packet so the change
+    (harness.checks.test_changes). Carried in the review packet so the change
     to an existing test is an object the reviewer must answer to, not a few
     diff lines inside a larger patch.
     """
@@ -662,7 +462,7 @@ class TestChangeAnalysis(BaseModel):
     # For a test under an approved requirement change only: the reviewer's
     # statement that what this test lost is exactly the approved requirement
     # and nothing else. False unless the reviewer says so, and without it the
-    # approval excuses nothing (harness.decide.requirement_changes).
+    # approval excuses nothing (harness.checks.requirement_changes).
     only_approved_requirement_lost: bool = False
 
 
@@ -705,7 +505,7 @@ class EvidenceRecord(BaseModel):
     The orchestrator re-runs it in a clean snapshot and records one of three
     outcomes (reproduced / witness_passed / inconclusive) on the verdict. A
     block without this is recorded inconclusive. The block counts whatever the
-    outcome; see harness.decide.gate.DECISION_POLICY.
+    outcome; see harness.checks.gate.DECISION_POLICY.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -763,7 +563,7 @@ class ReviewVerdict(BaseModel):
     span_id: str = ""
     # Set by the orchestrator after re-running the evidence. None means the
     # re-run has not happened yet. Whatever the value, the block holds: see
-    # harness.decide.gate.DECISION_POLICY.
+    # harness.checks.gate.DECISION_POLICY.
     evidence_outcome: EvidenceOutcome | None = None
     rerun_detail: str = ""
     # What the reviewer observably did, from its tool-call spans. None when
@@ -776,11 +576,10 @@ class ReviewVerdict(BaseModel):
     # The defects a block lists, as the reviewer gave them.
     findings: tuple[str, ...] = ()
     # The task's acceptance criteria (AC1, AC2, ...) the reviewer says it
-    # verified itself. Its account, not a measurement: the completeness check
-    # (harness.decide.completeness) labels a criterion covered only this way.
+    # verified itself. Its account, not a measurement.
     criteria_verified: tuple[str, ...] = ()
-    # Whether this is a review at all: harness.decide.review_quality. Stamped
-    # by review_branch, never by the reviewer. `retry_reasons` is why the
+    # Whether this is a review at all: stamped by Haskap, never by the
+    # reviewer. `retry_reasons` is why the
     # slot's first answer was rejected (non-empty: this verdict is the one
     # retry); `invalid` is why this answer fails the contract too. A pass with
     # `invalid` set is incomplete: it cannot approve and does not block. A
@@ -797,13 +596,13 @@ class ReviewVerdict(BaseModel):
     #                              preserved.
     # A pass with missing or unexplained entries is incomplete; a pass with
     # lost entries is inconsistent. Neither can approve, neither blocks; see
-    # harness.decide.gate.incomplete_passes / inconsistent_passes.
+    # harness.checks.gate.incomplete_passes / inconsistent_passes.
     test_changes: tuple[TestChangeAnalysis, ...] = ()
     test_changes_missing: tuple[str, ...] = ()
     test_changes_unexplained: tuple[str, ...] = ()
     test_changes_lost: tuple[str, ...] = ()
     # Lost protection on a test whose requirement change the person starting
-    # the run approved (harness.decide.requirement_changes). Moved out of
+    # the run approved (harness.checks.requirement_changes). Moved out of
     # `test_changes_lost` by review_branch, so it does not make the pass
     # inconsistent; recorded, so the exception is visible.
     test_changes_approved: tuple[str, ...] = ()
@@ -855,16 +654,16 @@ class ConsensusOutcome(BaseModel):
     missing_roles: tuple[Role, ...] = ()
     # Passes that did not analyse every changed existing test, or claimed
     # equivalent protection without saying where. They cannot approve; see
-    # harness.decide.gate.incomplete_passes.
+    # harness.checks.gate.incomplete_passes.
     incomplete_pass_roles: tuple[Role, ...] = ()
     # Passes whose own analysis says protection was lost. The verdict and the
     # analysis are kept as given; the pass cannot approve and is not a block.
-    # See harness.decide.gate.inconsistent_passes.
+    # See harness.checks.gate.inconsistent_passes.
     inconsistent_pass_roles: tuple[Role, ...] = ()
     # Verdicts that are not one reviewer role's own: from a role that is no
     # reviewer (a helper's), or a role's second. A reviewer's helpers are
     # evidence for its verdict, never reviews of their own, so such a set
-    # cannot approve; see harness.decide.gate.not_reviews.
+    # cannot approve; see harness.checks.gate.not_reviews.
     foreign_roles: tuple[Role, ...] = ()
     # Every block that was cast, with how its witness fared. All of them are
     # in `blocking_roles`; this is the evidence accounting beside the decision,
@@ -887,32 +686,6 @@ class ConsensusOutcome(BaseModel):
     @property
     def blocks_reproduced(self) -> int:
         return sum(1 for b in self.block_evidence if b.outcome == "reproduced")
-
-
-# "cannot_decide" mirrors SynthesisOut: the synthesizer may decline to choose,
-# which routes to escalation rather than forcing a least-bad pick.
-SynthesisAction = Literal["select", "merge", "revise", "cannot_decide"]
-
-
-# The coordinator's decision for a round: select, merge, revise (with a
-# proposed repair baseline) or cannot_decide; answered is False when there was
-# no valid answer.
-class SynthesisDecision(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
-    action: SynthesisAction
-    selected_branches: tuple[str, ...] = ()
-    rationale: str = ""
-    revision_instructions: str = ""
-    # For `revise`: the branch every builder in the next round starts from.
-    # A proposal; the pipeline checks it and records what it used.
-    repair_baseline: str = ""
-    # (branch, concern) for defects the coordinator found in eligible
-    # branches that the checks and reviews did not.
-    concerns: tuple[tuple[str, str], ...] = ()
-    # False when there was no valid answer: the call failed, timed out or
-    # returned nothing parseable. A valid answer with no preference is True.
-    answered: bool = True
 
 
 # One gate check's result.

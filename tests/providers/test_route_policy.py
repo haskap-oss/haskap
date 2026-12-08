@@ -1,6 +1,6 @@
 # tests/providers/test_route_policy.py
 # Purpose: Checks the provider rules Haskap's connections are held to
-#   (docs/providers-policy.md, harness.providers.route_policy).
+#   (docs/models/providers-policy.md, harness.providers.route_policy).
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # A way into a connection that its provider's rules do not let Haskap use is
@@ -30,7 +30,6 @@ import urllib.request
 
 import pytest
 
-from harness.agents import chain as chain_mod
 from harness.providers import accounts, availability, connections, route_policy
 from harness.runtime import agent_profiles as ap
 from harness.runtime import provider_keys
@@ -68,34 +67,6 @@ def _known_api_backup() -> dict:
 
 
 # ------------------------------------------------------------------ Kimi Code membership key
-
-# Boundary: the Kimi Code membership key alone. With only the key saved, the
-# route is restricted and unusable with the rule's reason on every model, its
-# card and the run snapshot; a run would not reach Kimi Code with it, and the
-# key itself is kept.
-def test_the_membership_key_alone_is_unavailable_everywhere_and_kept():
-    provider_keys.save("kimi-code", KIMI_KEY)
-    assert kimi_signin.account() is None
-    r = accounts.routes()["kimi-code"]
-    assert r.state == "restricted" and not r.usable and r.connected
-    assert r.reason.startswith(route_policy.PREFIX)
-    # Every model on it, with or without a role's needs.
-    for needs in ((), ("tool_calls",)):
-        a = availability.of({"route": "kimi-code", "model": KIMI_MODEL}, needs)
-        assert (a["available"], a["kind"], a["reason"]) == (False, "restricted", r.reason)
-    # The card: Unavailable with that reason, the key kept (masked), the rule named.
-    card = next(e for c in connections.cards() for e in c["routes"] if e["id"] == "kimi-code")
-    assert card["status"] == "Unavailable" and card["status_reason"] == r.reason
-    # Kimi Code's one rule is named on its card: the key from Haskap's own client.
-    assert card["masked"] and {p["mode"] for p in card["policy"]} == {route_policy.CLIENT}
-    assert all(not m["available"] for m in card["models"])
-    # The snapshot a sandboxed run reads, and the run's own decision on it.
-    snap = chain_mod.snapshot(["kimi-code"])
-    assert snap["kimi-code"]["state"] == "restricted"
-    # How a run would reach Kimi Code: not with the key.
-    assert kimi_signin.via() == ""
-    # The key itself is untouched.
-    assert provider_keys.effective_key("kimi-code")[0] == KIMI_KEY
 
 
 # A profile saved on the membership key while the rule was lifted keeps its

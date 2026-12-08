@@ -3,10 +3,9 @@
 #   review and Start, Model providers and a run's Activity.
 # Used by: pytest (scripts/run_tests.py collects it); imported by
 #   tests/ui/test_search_backend_ui.py (_page, _shot, pytestmark, world),
-#   tests/ui/test_search_connection_box.py (CONTROL, SETTLED, _page, _task),
 #   tests/ui/test_search_strict_ui.py (_page, _shot, world).
 #
-# All of them read the one search record (harness.research.routes, viewed by
+# All of them read the one search record (harness.providers.search.routes, viewed by
 # harness.ui.search_view and page/search.js).
 # The connections are SIMULATED (tests.support.team_world): the Claude subscription,
 # Kimi Code and the ChatGPT plan ready, the GLM Coding Plan turned off, a Kimi Platform
@@ -26,7 +25,6 @@ from pathlib import Path
 
 import pytest
 
-from harness.decide import spec_session
 from harness.runtime import agent_profiles as ap
 from tests.support import signin
 from tests.support import team_world as tw
@@ -39,10 +37,9 @@ pytestmark = [pytest.mark.browser,
 SHOTS = shots_folder("search-ui")
 OPUS = {"route": "claude-code", "model": "anthropic/claude-opus-5-5"}
 KIMI_K3 = {"route": "kimi", "model": "kimi/kimi-k3"}
-TEAM = {"spec": OPUS, "research": KIMI_K3, "builder": OPUS, "lead-builder": OPUS,
-        "builder-helper": OPUS, "reviewer-security": OPUS, "reviewer-architecture": OPUS,
-        "coordinator": OPUS, "test-engineer": OPUS, "documentation": OPUS,
-        "dependency-check": OPUS, "escalation": OPUS}
+TEAM = {"spec": OPUS, "research": KIMI_K3, "builder": OPUS,
+        "reviewer-security": OPUS, "reviewer-architecture": OPUS,
+        "coordinator": OPUS, "test-engineer": OPUS, "documentation": OPUS}
 CLAUDE_SEARCH = "Claude subscription search (Claude Code WebSearch)"
 RUNTIMES = ("codex", "claude", "kimi")
 
@@ -74,9 +71,8 @@ def world(journey, monkeypatch):
     from harness.runtime import search_settings
 
     search_settings.save({"paid_enabled": True})
-    search_settings.save_profile("research", "on")
     searches: list[str] = []
-    from harness.research import helper_search, search
+    from harness.providers.search import helper_search, search
 
     for mod in (search, helper_search):
         for name in dir(mod):
@@ -153,26 +149,6 @@ CONTROL = """const c = document.getElementById(%s); if (!c) return null;
 # tests/ui/test_web_search_policy_ui.py.
 
 
-TICKET = ("# T-1: Compare CSV libraries.\n\n<!-- haskap-ticket v2 -->\n"
-          "<!-- written 2026-01-01 00:00:00Z by spec -->\n\n## Problem\n\nPick a CSV library.\n\n"
-          "## Expected files\n\n- src/export.py\n\n"
-          "## Definition of done\n\n1. The choice cites current sources.\n\n## Notes\n\n(none)\n")
-
-
-# Writes the CSV-library ticket and a ready Haskap session whose recommendation
-# adds rec.
-# Returns: the session id.
-def _task(ui, **rec) -> str:
-    tickets = Path(ui["state"].tickets_root)
-    tickets.mkdir(parents=True, exist_ok=True)
-    (tickets / "0001-T-1.md").write_text(TICKET)
-    s = spec_session.Session(session_id=spec_session.new_session_id(), objective="csv",
-                             status="ready", recommendation={"stack": ["prepare", "implement", "independent-review"], **rec})
-    s.ticket_path = str(tickets / "0001-T-1.md")
-    spec_session.save(s, tickets)
-    return s.session_id
-
-
 SETTLED = ("await until(() => document.querySelector('ul.agent-tree') && !document.querySelector("
            "'ul.agent-tree[aria-busy=true]') && document.getElementById('run-search'), 90000); return 1")
 
@@ -207,7 +183,7 @@ def test_provider_cards_say_each_routes_search(world, tmp_path):
 # Check again button; showing sends nothing, and Check again (a stand-in that succeeds)
 # is the one check sent and restores the card.
 def test_a_refused_routes_card_says_why_and_check_again_is_the_one_search(world, tmp_path):
-    from harness.research import refusals
+    from harness.providers.search import refusals
 
     refusals.record("chatgpt", "http 401 Unauthorized: This ChatPass credential is not "
                                "authorized for the requested operation. (type "
@@ -249,7 +225,7 @@ def test_a_refused_routes_card_says_why_and_check_again_is_the_one_search(world,
 # When Check again is refused again, the card keeps the provider's reason once and the
 # status says only when it was checked.
 def test_check_again_refused_again_says_when_and_never_repeats_the_reason(world, tmp_path):
-    from harness.research import refusals
+    from harness.providers.search import refusals
 
     why = ("http 401 Unauthorized: This ChatPass credential is not authorized for the "
            "requested operation. (type rejected_by_hardened_oauth_boundary)")

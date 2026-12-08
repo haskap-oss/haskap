@@ -1,8 +1,8 @@
 # harness/voice/driver.py
 # Purpose: The confined speech driver: turns one clip of 16-bit PCM into text with the pinned sherpa-onnx engine and the model in use.
 # Used by: harness.voice.transcribe (copied into the run's scratch folder as haskap_voice_driver.py
-#   and run as [python, -I, -S, -B, haskap_voice_driver.py] through harness.cad.confined, the
-#   request as JSON on stdin).
+#   and run as [python, -I, -S, -B, haskap_voice_driver.py] through
+#   harness.runtime.confined_driver, the request as JSON on stdin).
 #
 # It imports nothing of Haskap's: the standard library, and sherpa_onnx from the engine folder
 # the request names (read-only to it). It reads one request, lowers its own limits (CPU seconds,

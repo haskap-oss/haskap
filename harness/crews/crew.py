@@ -22,17 +22,24 @@
 #    "outbox": [{"mid", "text", "at"}] your messages the host has not taken yet (member),
 #    "pause": {"all": bool, "people": [<Crew ID>...]} who paused,
 #    "votes": {"version", "needed", "yes"} the yes the plan's version needs (NO_VOTES: none),
-#    "work_mode": your Crew work mode in this crew (ask | auto_checks | full_auto; member)}
+#    "work_mode": your Crew work mode in this crew (ask | auto_checks | full_auto; member),
+#    "active_at": the last activity (a message, a plan change, a step, a rule, the members:
+#     harness.crews.node.counts; on the host as it emits, on a member as it applies),
+#    "idle_warned_at": when everyone was told the crew ends tomorrow (host),
+#    "mode_set_at": when you last chose your Crew work here (member),
+#    "mode_lowered_at": when your Crew work went back to Ask for inactivity (member)}
 # Pure functions on records; the caller holds the crew's lock and writes it.
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import hashlib
 import json
 import re
 import secrets
 import time
+import unicodedata
 
 from harness.crews import rules as crew_rules
 from harness.crews import store, wire
@@ -106,7 +113,7 @@ def add_member(doc: dict, person: dict) -> dict:
     if found is not None:
         return found
     if len(doc.get("members") or []) >= MAX_MEMBERS:
-        raise store.CrewsError(f"A crew has at most {MAX_MEMBERS} people.")
+        raise store.CrewsError("A crew has at most {n} people.", n=MAX_MEMBERS)
     row = {"id": person["id"], "name": unique_name(doc, person["name"]), "joined": time.time()}
     doc.setdefault("members", []).append(row)
     return row
@@ -114,12 +121,18 @@ def add_member(doc: dict, person: dict) -> dict:
 
 # Returns: ``name`` as it is shown in crew ``doc``: itself, or with the next free number when
 #   someone in it has that name already ("Sam 2"), so a name and an @mention name one person.
+#   Names that look the same count as the same, whatever their case or how their accented
+#   letters are stored ("José" typed as one letter or as e and an accent).
 def unique_name(doc: dict, name: str) -> str:
-    taken = {str(m.get("name") or "").casefold() for m in doc.get("members") or []}
-    if name.casefold() not in taken:
+    def key(text) -> str:
+        return unicodedata.normalize("NFKC", str(text or "")).casefold()
+
+    name = unicodedata.normalize("NFC", name)
+    taken = {key(m.get("name")) for m in doc.get("members") or []}
+    if key(name) not in taken:
         return name
     n = 2
-    while f"{name} {n}".casefold() in taken:
+    while key(f"{name} {n}") in taken:
         n += 1
     return f"{name} {n}"
 
@@ -232,7 +245,8 @@ SHED_FIELDS = ("plan_history", "runs", "workflow_notes", "surveys", "questions",
                "alternatives", "setup", "guests", "workflow")
 # The fields of a message a member's mirror reads (read_message), kept when one is too large.
 _MESSAGE_KEYS = ("who", "text", "at", "from", "name", "guest", "stop", "floor", "turn", "card",
-                 "mid", "agent_name", "kind", "spoken", "opening", "crew_notice", "agent_def")
+                 "mid", "agent_name", "kind", "spoken", "opening", "crew_notice", "agent_def",
+                 "say")
 
 
 # Returns: How many bytes ``value`` takes as JSON on the wire.
@@ -389,7 +403,42 @@ def read_message(raw) -> dict:
             out[key] = True
     if isinstance(raw.get("agent_def"), dict):
         out["agent_def"] = _agent_def(raw["agent_def"])
+    # A crew line as its English and values (harness.ui.words.saying), so it is shown in this
+    #   person's language; one that is not well formed is left out (the line's text stays).
+    if raw.get("say") is not None:
+        with contextlib.suppress(wire.BadMessage):
+            out["say"] = read_saying(raw["say"])
     return out
+
+
+# Returns: A crew line's saying ({"t", "v"}) checked: its English at most 600 characters; at
+#   most 12 values, each a word or number (at most 400 characters), a saying, or a list of at
+#   most 12 sayings; nested at most 3 deep.
+# Errors: wire.BadMessage for one that is not.
+def read_saying(raw, depth: int = 0) -> dict:
+    if depth > 3 or not isinstance(raw, dict) or not isinstance(raw.get("t"), str) \
+            or len(raw["t"]) > 600:
+        raise wire.BadMessage("a saying must be {t, v}")
+    values = raw.get("v") if raw.get("v") is not None else {}
+    if not isinstance(values, dict) or len(values) > 12:
+        raise wire.BadMessage("a saying's values must be an object")
+    out: dict = {}
+    for k, v in values.items():
+        if not isinstance(k, str) or not re.fullmatch(r"\w{1,30}", k):
+            raise wire.BadMessage("a saying's value has no name")
+        if isinstance(v, bool) or v is None:
+            raise wire.BadMessage("a saying's value must be words, a number or a saying")
+        if isinstance(v, (int, float)):
+            out[k] = v
+        elif isinstance(v, str):
+            out[k] = v[:400]
+        elif isinstance(v, dict):
+            out[k] = read_saying(v, depth + 1)
+        elif isinstance(v, list) and len(v) <= 12:
+            out[k] = [read_saying(x, depth + 1) for x in v]
+        else:
+            raise wire.BadMessage("a saying's value must be words, a number or a saying")
+    return {"t": raw["t"], "v": out}
 
 
 # Returns: A teammate's agent definition (what "Save a copy" imports) checked for size and

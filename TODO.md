@@ -3,8 +3,8 @@
 ## Native macOS support
 
 - [x] Run catalog entries natively on macOS, in a Seatbelt jail in place of Linux's sandbox
-  (harness/runtime/macos_jail.py). Documented in docs/macos.md.
-- [x] Add a macOS form for what is refused there today (docs/macos.md, "What does not run on a Mac").
+  (harness/runtime/macos_jail.py). Documented in docs/install/macos.md.
+- [x] Add a macOS form for what is refused there today (docs/install/macos.md, "What does not run on a Mac").
 - [ ] Optional Linux VM on macOS for the entries the Mac sandbox cannot run. Another agent is building it.
 - Add macOS pins where entries and local model runtimes only list Linux today.
 
@@ -33,9 +33,9 @@
 ## Testing
 
 - A live end-to-end run on each supported subscription. The commands, and the matrix cells each
-  run confirms, are in [docs/live-testing.md](docs/live-testing.md); it needs the owner's
+  run confirms, are in [docs/testing/live-testing.md](docs/testing/live-testing.md); it needs the owner's
   accounts.
-- A beta test with outside users. The guide is [docs/beta-testing.md](docs/beta-testing.md) and
+- A beta test with outside users. The guide is [docs/testing/beta-testing.md](docs/testing/beta-testing.md) and
   the issue forms are in `.github/ISSUE_TEMPLATE/`; testers still need inviting.
 - Run `tests/entries/test_routes_every_entry.py` (every model-calling entry on every connection,
   offline) on a machine with every entry installed. On 2026-11-23 a fresh Ubuntu 25.10

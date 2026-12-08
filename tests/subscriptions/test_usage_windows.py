@@ -13,34 +13,15 @@
 
 from __future__ import annotations
 
-import asyncio
-import subprocess
 import time
-from pathlib import Path
 
 import pytest
-from pydantic import BaseModel
 
-from harness.config import ModelSpec, load_config
-from harness.models import Role
-from harness.providers import accounts, connections, usage_windows
-from harness.subscription import plan_role
-from tests.support.claude_standin import needs_claude_code
-from tests.support.plan_standin import needs_codex
+from harness.providers import usage_windows
 
 # Claude sign-in through the page is the dormant path the provider rules keep
-# Haskap from using, exercised against stand-ins only (docs/providers-policy.md).
+# Haskap from using, exercised against stand-ins only (docs/models/providers-policy.md).
 from tests.support.policy_lift import lift_claude_relay  # noqa: F401
-
-ROOT = Path(__file__).resolve().parents[2]
-CONFIG = ROOT / "config/pipeline.yaml"
-
-
-# Returns the Model providers card entry for route.
-def _card(route: str) -> dict:
-    rts = accounts.routes()
-    return connections.route_entry(rts[route], rts)
-
 
 # ------------------------------------------------------------------ Claude, through the pinned Claude Code
 
@@ -63,61 +44,6 @@ def claude(tmp_path, monkeypatch):
     yield w
     claude_signin.cancel()
     w.close()
-
-
-# Runs a builder call on the claude-code route.
-# Returns: The result and the conversation.
-def _claude_run(tmp_path):
-    from harness.agents import schemas
-
-    config = load_config(CONFIG).model_copy(update={"runs_root": tmp_path / "runs",
-                                                    "repo_path": tmp_path})
-    (tmp_path / "ws").mkdir(exist_ok=True)
-    return asyncio.run(plan_role.run_role_on_plan(
-        role=Role.BUILDER, spec=ModelSpec(model="anthropic/claude-sonnet-5",
-                                          api_key_env="ANTHROPIC_API_KEY"),
-        message="Do the task.", response_schema=schemas.BuilderOut, config=config,
-        config_path=CONFIG, workspace=tmp_path / "ws", hook_log=tmp_path / "hooks.jsonl",
-        provider="claude-code", resume_dir=tmp_path / "store"))
-
-
-# Checks that Claude's reported 5-hour and 7-day windows appear on the card with their
-# reset, that Haskap's own count equals the requests sent, and that reading the card
-# sends nothing.
-@pytest.mark.toolchain
-@needs_claude_code()
-def test_claude_s_reported_windows_and_haskap_s_own_count_are_shown_apart(claude, tmp_path):
-    from tests.support.claude_standin import answer_schema, minimal
-
-    reset5, reset7 = int(time.time()) + 3600, int(time.time()) + 5 * 86400
-    claude.reply = lambda body, n: {"structured": minimal(answer_schema(body)), "headers": {
-        "anthropic-ratelimit-unified-5h-utilization": "0.63",
-        "anthropic-ratelimit-unified-5h-reset": str(reset5),
-        "anthropic-ratelimit-unified-7d-utilization": "0.21",
-        "anthropic-ratelimit-unified-7d-reset": str(reset7),
-        "anthropic-ratelimit-unified-reset": str(reset5),
-        "anthropic-ratelimit-unified-representative-claim": "five_hour"}}
-    before = _card("claude-code")["usage_windows"]
-    assert before["reported"]["source"] == "none" and before["reported"]["unknown"]
-    result, conv = _claude_run(tmp_path)
-    assert result is not None
-    sent = len(claude.messages)
-
-    uw = _card("claude-code")["usage_windows"]
-    rep = uw["reported"]
-    assert rep["source"] == "provider" and rep["by"] == "Claude" and not rep["stale"]
-    windows = {w["id"]: w for w in rep["windows"]}
-    assert windows["five_hour"]["used_percent"] == 63.0
-    assert windows["seven_day"]["used_percent"] == 21.0
-    assert windows["five_hour"]["resets_at"].startswith(
-        time.strftime("%Y-%m-%dT%H:%M", time.gmtime(reset5)))
-    # Haskap's own count is its own requests, separate from Claude's share.
-    local = {w["id"]: w["requests"] for w in uw["local"]["windows"]}
-    assert local["5h"] == local["7d"] == conv.usage["requests"] == sent >= 1
-    assert uw["local"]["provider_quota"] is False
-    # Reading the card sent nothing.
-    _card("claude-code")
-    assert len(claude.messages) == sent, "showing usage sent no request"
 
 
 # Function-scoped fixture: points XDG_STATE_HOME at a scratch folder.
@@ -198,11 +124,6 @@ def test_haskap_s_own_count_is_one_count_for_every_subscription_route(state, see
 
 # ------------------------------------------------------------------ ChatGPT, through the pinned Codex
 
-# Small answer schema for the ChatGPT builder call.
-class Out(BaseModel):
-    answer: str
-    note: str = ""
-
 
 # Function-scoped fixture: stand-in OpenAI sign-in and Responses API with a completed
 # sign-in and a short backoff.
@@ -234,77 +155,3 @@ def chatgpt(tmp_path, monkeypatch):
     auth.close()
 
 
-# Checks that ChatGPT's windows reported through Codex appear on the card by name and
-# percent, Haskap's count matches the call, and no extra usage request was sent.
-@pytest.mark.toolchain
-@needs_codex()
-def test_chatgpt_s_reported_windows_come_from_codex_and_nothing_else_is_asked(chatgpt, tmp_path):
-    from harness.runtime import confine
-    from tests.support.standin_responses import text
-
-    if confine.abi() < 1:
-        pytest.skip("no Landlock on this kernel")
-    reset = int(time.time()) + 4000
-    chatgpt["script"] = lambda body, n: text('{"answer": "ok", "note": null}', headers={
-        "x-codex-primary-used-percent": "42", "x-codex-primary-window-minutes": "300",
-        "x-codex-primary-reset-at": str(reset),
-        "x-codex-secondary-used-percent": "7", "x-codex-secondary-window-minutes": "10080",
-        "x-codex-secondary-reset-at": str(reset + 6 * 86400)})
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    subprocess.run(["git", "init", "-q", str(repo)], check=True)
-    (repo / "app.py").write_text("VALUE = 1\n")
-    subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
-    subprocess.run(["git", "-C", str(repo), "commit", "-qm", "base"], check=True)
-    cfg = load_config(CONFIG).model_copy(update={"repo_path": repo, "runs_root": tmp_path / "runs"})
-    result, conv = asyncio.run(plan_role.run_role_on_plan(
-        role=Role.BUILDER, spec=ModelSpec(model="openai/gpt-5.6-terra", api_key_env="OPENAI_API_KEY"),
-        message="say ok", response_schema=Out, config=cfg, config_path=CONFIG, workspace=repo,
-        hook_log=tmp_path / "hooks.jsonl"))
-    assert result is not None
-    asked = [r["path"] for r in chatgpt["api"].requests]
-    uw = _card("chatgpt")["usage_windows"]
-    rep = uw["reported"]
-    assert rep["source"] == "provider" and rep["by"] == "ChatGPT"
-    windows = {w["id"]: w for w in rep["windows"]}
-    assert (windows["primary"]["name"], windows["primary"]["used_percent"]) == ("5-hour window", 42.0)
-    assert (windows["secondary"]["name"], windows["secondary"]["used_percent"]) == ("Weekly window", 7.0)
-    assert {w["id"]: w["requests"] for w in uw["local"]["windows"]}["5h"] == conv.usage["requests"] >= 1
-    assert all("usage" not in p and "rate" not in p.lower() for p in asked), (
-        "only the turn's own requests reached the provider", asked)
-
-
-# Checks the ChatGPT card when OpenAI sends Codex no rate-limit headers, as it did live on the
-# owner's Sign in with ChatGPT (2026-11-19: Codex's snapshot null in every field, planType too):
-# no reading is shown and none is made up, the plan stays the sign-in's (the null planType
-# changes nothing), the card's sentence promises no windows "with each answer", and Haskap's
-# own count still holds the turn's requests.
-@pytest.mark.toolchain
-@needs_codex()
-def test_chatgpt_with_no_windows_from_openai_shows_none_and_keeps_no_plan(chatgpt, tmp_path):
-    from harness.providers import plan_names
-    from harness.runtime import confine
-    from harness.subscription import store
-
-    if confine.abi() < 1:
-        pytest.skip("no Landlock on this kernel")
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    subprocess.run(["git", "init", "-q", str(repo)], check=True)
-    plan_before, name_before = store.public("openai").get("plan"), plan_names.plan("chatgpt")["name"]
-    cfg = load_config(CONFIG).model_copy(update={"repo_path": repo, "runs_root": tmp_path / "runs"})
-    result, conv = asyncio.run(plan_role.run_role_on_plan(
-        role=Role.BUILDER, spec=ModelSpec(model="openai/gpt-5.6-terra", api_key_env="OPENAI_API_KEY"),
-        message="say ok", response_schema=Out, config=cfg, config_path=CONFIG, workspace=repo,
-        hook_log=tmp_path / "hooks.jsonl"))
-    # The fixture's script answers with no headers of its own: no x-codex-* rate-limit headers.
-    assert result is not None
-    uw = _card("chatgpt")["usage_windows"]
-    rep = uw["reported"]
-    assert rep["source"] == "none" and rep["windows"] == []
-    assert rep["unknown"] == usage_windows.UNKNOWN["chatgpt"]
-    assert "with each answer" not in rep["unknown"] and "none came" in rep["unknown"]
-    assert store.public("openai").get("plan") == plan_before, "a null planType changes no plan"
-    assert plan_names.plan("chatgpt")["name"] == name_before
-    assert {w["id"]: w["requests"] for w in uw["local"]["windows"]}["5h"] \
-        == conv.usage["requests"] >= 1

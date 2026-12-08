@@ -26,25 +26,13 @@ LONG_CONTEXT = 500_000
 # a backup on that account rank later (unknown usage is neutral).
 TIGHT_PERCENT = 90.0
 
-# Profiles whose work becomes the candidate (``harness.workflow.agents._contributing``:
-# a builder and everything below it), and the reviewers who must be independent
-# of it (``harness.providers.availability.REVIEWER_PROFILES``).
-# The Documentation role's Markdown changes become part of the candidate too,
-# so it is a writer: reviewers stay outside its family.
-WRITERS = ("lead-builder", "builder", "builder-helper", "documentation", "author", "illustrator")
-# The Evaluator of a loop workflow judges the work as a reviewer does, and is
-# held to the same independence (``harness.agents.chain.is_reviewer``).
-REVIEWERS = ("reviewer-security", "reviewer-architecture", "lead-reviewer", "reviewer-helper",
-             "evaluator")
-# A research helper can serve any lead (``agents.allowed_children``): its
-# primary stays with the builders' families, so under a Lead Builder it adds no
-# new writer, and its backups include a reviewer family, for a Lead Reviewer.
-READER_HELPERS = ("research-helper",)
-# The Evaluator of a loop workflow judges what Research produced as much as a
-# candidate (``harness.workflow.agents._judged``): Start refuses it when every
-# model in its list shares a family with Research's primary or with that of a
-# helper under Research. Research then begins outside the Evaluator's family
-# (``judged_seats``).
+# Profiles whose work becomes the candidate (the builder, and Documentation, whose Markdown
+# changes become part of it too), and the reviewers who must be independent of it
+# (``harness.providers.availability.REVIEWER_PROFILES``), the Evaluator among them.
+WRITERS = ("builder", "documentation")
+REVIEWERS = ("reviewer-security", "reviewer-architecture", "evaluator")
+# The Evaluator judges what Research produced as much as a candidate: Research then begins
+# outside the Evaluator's family (``judged_seats``).
 EVALUATOR = "evaluator"
 
 
@@ -107,7 +95,7 @@ class Aux:
     billing: str = "api"
     agents: tuple[str, ...] = ()
     # For paid web search: the subscription search routes that can be
-    # selected instead now (harness.research.routes), by name.
+    # selected instead now (harness.providers.search.routes), by name.
     alternatives: tuple[str, ...] = ()
     # What one of them may still charge beside its plan (``SearchRoute.billing_note``).
     notes: tuple[str, ...] = ()
@@ -131,14 +119,12 @@ def search_aux_line(x: Aux, *, excluded: bool) -> tuple[str, bool]:
              "connect a subscription that can search, or select paid search for one run."), True)
 
 
-# Returns which side of the work a profile is on: "writer", "reviewer", "reader" or "other".
+# Returns which side of the work a profile is on: "writer", "reviewer" or "other".
 def side_of(profile: str) -> str:
     if profile in WRITERS:
         return "writer"
     if profile in REVIEWERS:
         return "reviewer"
-    if profile in READER_HELPERS:
-        return "reader"
     return "other"
 
 
@@ -191,7 +177,7 @@ def standing_limit(state) -> bool:
 
 # Returns whether an option is unavailable only because of a standing usage limit. The
 # engine places such options after the others instead of dropping them: the limit resets, and
-# which entry a run then uses is the chain's availability fallback (harness.agents.chain).
+# which entry a run then uses is the chain's availability fallback (harness.providers.availability).
 def at_limit(o: Option) -> bool:
     return o.limit and o.kind == "limited"
 
@@ -278,15 +264,15 @@ def option_list(profile_id: str, rts=None) -> list[Option]:
 
 
 # Returns the paid auxiliary routes a setup would use.
-# Returns: [] without a research agent or when research.run.search_route finds no paid search
+# Returns: [] without a research agent or when search.search_route finds no paid search
 #   connection this run may spend on; else one web_search Aux for that connection, with the
 #   selectable subscription search routes as alternatives and their billing notes.
 def aux_routes(rts, research: bool) -> list[Aux]:
     if not research:
         return []
-    from harness.research import run as research_run
+    from harness.providers.search import search
 
-    found = research_run.search_route(rts)
+    found = search.search_route(rts)
     if not found:
         return []
     from harness import providers

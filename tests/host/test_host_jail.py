@@ -24,12 +24,21 @@ from harness.host import graph
 from harness.host import workflow as hw
 from harness.record import events
 from harness.record.audit import AuditLog
-from tests.entries.test_engine_adapter_step import _Allow
 from tests.entries.test_manifest_and_registry import COMMIT, _m
 from tests.entries.test_run_entry import ECHO, RUNNER, _bwrap_works, _Model
 
 pytestmark = pytest.mark.skipif(not _bwrap_works(),
                                 reason="bubblewrap cannot start a sandbox here")
+
+
+# A risk checker that allows every command but one deleting everything.
+class _Allow:
+    # Returns: The decision on action: refused only for `rm -rf`.
+    async def check(self, action, **kw):
+        from harness.runtime import risk_checker
+
+        ok = "rm -rf" not in action.command
+        return risk_checker.Decision(ok, "fine" if ok else "deletes everything")
 
 
 def test_an_entry_node_runs_in_its_own_jail_under_the_runs_controls(tmp_path, monkeypatch):
@@ -53,7 +62,7 @@ def test_an_entry_node_runs_in_its_own_jail_under_the_runs_controls(tmp_path, mo
     monkeypatch.setattr(install, "installed", lambda entry: inst)
     real_get = registry.get
     monkeypatch.setattr(registry, "get", lambda i, base=None: real_get(i, base or co))
-    monkeypatch.setattr(entry_step, "_risk_checker", lambda run_dir, config: _Allow())
+    monkeypatch.setattr(entry_step, "_risk_checker", lambda run_dir: _Allow())
 
     root = Path(tempfile.mkdtemp(prefix="hxh-", dir=tmp_path))
     run_dir = root / "host-jail"

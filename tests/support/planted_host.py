@@ -5,7 +5,7 @@
 #   files with it.
 # Files are planted where SPEC names (the tests use /opt, /srv, /mnt and /run), and in another
 # person's home directory. Standard
-# library only, plus the mount helpers in harness/runtime/protect_mounts.py (as
+# library only, plus the mount helpers in tests/support/mounts.py (as
 # tests/support/readguard.py). It unshares a user and a mount namespace (the user stays itself)
 # and, in it alone:
 # * mounts an empty tmpfs on each directory named in `planted` and writes the files given for it
@@ -44,11 +44,11 @@ def _write(root: str, files: dict) -> None:
 
 
 # Enters the new user and mount namespaces, plants what `spec` asks for and executes `argv`.
-# Errors: OSError (from protect_mounts' error helper) when a mount fails; os.execv does not return.
+# Errors: OSError (from tests/support/mounts.py's error helper) when a mount fails; os.execv does not return.
 def _launch(spec: dict, argv: list[str]) -> None:
     checkout = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     sys.path.insert(0, checkout)
-    from harness.runtime import protect_mounts as pm
+    from tests.support import mounts as pm
 
     uid, gid = os.getuid(), os.getgid()
     os.unshare(os.CLONE_NEWUSER | os.CLONE_NEWNS)

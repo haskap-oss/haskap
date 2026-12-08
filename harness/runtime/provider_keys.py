@@ -1,13 +1,8 @@
 # harness/runtime/provider_keys.py
 # Purpose: Saves, resolves, checks and reports provider API keys (the Providers page's key store).
-# Used by: harness.cli, harness.agents.chain, harness.providers.accounts, harness.providers.api_limits,
-#   harness.providers.connections, harness.providers.kimi_usage, harness.providers.last_used,
-#   harness.providers.quota, harness.providers.usage_windows, harness.record.redaction,
-#   harness.research.search, harness.runtime.credentials, harness.runtime.proxy,
-#   harness.subscription.broker, harness.subscription.claude_runtime,
-#   harness.subscription.claude_signin, harness.subscription.glm_coding,
-#   harness.subscription.kimi_key, harness.subscription.kimi_server,
-#   harness.subscription.kimi_signin, harness.ui.server.
+# Used by: harness.providers.accounts, harness.providers.api_limits,
+#   harness.providers.catalog_refresh, harness.providers.client_models,
+#   harness.providers.connections, harness.providers.kimi_usage and 21 other modules.
 # Keys come from two places: exported in the shell that started a command (applies only to
 # commands started from that shell: run_env.subprocess_env strips every credential from work
 # the page starts), or saved from the Providers page in provider_keys_path(): a JSON file in
@@ -261,19 +256,6 @@ def settings(pid: str) -> dict:
     return settings_for_value(p.env, key)
 
 
-# Builds SETTINGS_ENV's value for the keys a sandboxed process is handed.
-# Returns: JSON of {name: {"fingerprint", settings...}} for the provider keys that have saved
-#   settings, or "" when none has. Holds no key value.
-def handoff(keys: dict[str, str]) -> str:
-    out = {}
-    for env, value in keys.items():
-        if env in BY_ENV and value:
-            s = settings_for_value(env, value)
-            if s:
-                out[env] = {"fingerprint": fingerprint(value), **s}
-    return json.dumps(out, sort_keys=True) if out else ""
-
-
 # The key is the one saved for the route's sibling with other billing (SIBLINGS); saved only
 # when the person confirms (save(shared=True)). With SIBLINGS holding only the Kimi and Z.ai
 # pairs, which save() always refuses with KeyError_, it is not raised at present.
@@ -463,13 +445,13 @@ def apply_saved(store: dict[str, str], sources: dict[str, str]) -> list[str]:
 
 # ------------------------------------------------------------------ resolving
 
-# Whether this process is a command-line run (``harness run`` / ``resume``):
+# Whether this process is a command-line run:
 # there the key exported in the shell is the run's own (``credentials.secret_for``
 # hands it to the run), so its connections are judged with it.
 _COMMAND_LINE: list[bool] = [False]
 
 
-# Marks this process as a command-line run (harness.cli), so effective_key prefers the exported key.
+# Marks this process as a command-line run, so effective_key prefers the exported key.
 def command_line_run() -> None:
     _COMMAND_LINE[0] = True
 
@@ -918,7 +900,3 @@ def masked(pid: str) -> str:
     return mask(key, p.prefix) if key else ""
 
 
-# Returns: status of every provider in PROVIDERS, with the agents that use each (from used).
-def statuses(used: dict[str, list[str]] | None = None) -> list[dict]:
-    used = used or {}
-    return [status(pid, used_by=used.get(pid, [])) for pid in PROVIDERS]

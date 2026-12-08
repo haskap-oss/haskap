@@ -13,7 +13,10 @@
 # pinned container images (toolchains/images/<digest>/). A file linked from two of them (a data
 # file kept once in the shared data store) is counted once. An entry not installed where the
 # estimates were measured is estimated from an earlier pin of it there when one is, else its
-# size is unknown, and said so: its lockfile pins hashes, not sizes.
+# size is unknown, and said so: its lockfile pins hashes, not sizes. An entry that makes
+# embeddings (network.embeddings) installs Haskap's embedding model with it when it is not here
+# yet: its estimate then counts the model too (embedding_bytes), so its install's progress moves
+# through that download and its size is said truly.
 
 from __future__ import annotations
 
@@ -23,6 +26,8 @@ import shutil
 from pathlib import Path
 
 from harness.paths import harness_root
+from harness.runtime.language import kept
+from harness.ui.words import saying
 
 # The estimates, written by scripts/entry_sizes.py.
 DATA = harness_root() / "config" / "entry-sizes.json"
@@ -57,16 +62,17 @@ def data(path: Path | None = None) -> dict:
 
 
 # Returns: ``n`` bytes in words, rounded as a person reads a size: "about 2.1 GB",
-#   "about 340 MB", "under 1 MB".
+#   "about 340 MB", "under 1 MB"; its English, keeping its saying (language.kept), so a
+#   sentence it is part of (room_problem) is said in the person's language on the page.
 def words(n: int | None) -> str:
     if n is None:
         return ""
     if n < 1_000_000:
-        return "under 1 MB"
+        return kept(saying("under 1 MB"))
     if n < 1_000_000_000:
-        return f"about {round(n / 1_000_000):,} MB"
+        return kept(saying("about {n} MB", n=f"{round(n / 1_000_000):,}"))
     gb = n / 1_000_000_000
-    return f"about {gb:.1f} GB" if gb < 100 else f"about {round(gb)} GB"
+    return kept(saying("about {n} GB", n=f"{gb:.1f}" if gb < 100 else f"{round(gb)}"))
 
 
 # Returns: ``n`` bytes exactly enough for a refusal: "1.24 GB", "512 MB".
@@ -78,10 +84,14 @@ def amount(n: int) -> str:
 #   known), "words" ("about 2.1 GB", or "" when not known), "known", "measured" (the date),
 #   "basis" ("measured": an installed copy; "earlier-pin": an earlier pin of it; "unknown"),
 #   "why" (when it is not known), "frees" (what uninstalling its installation frees, in
-#   words: its installation's part when measured, else its whole size; "" when not known)}.
+#   words: its installation's part when measured, else its whole size; "" when not known)};
+#   its words and why are their English, keeping their saying (language.kept), which the page
+#   shows in the person's language (shown()).
 #   The vendor programs it needs (manifest pack.requires: Google's Android SDK) are counted in;
 #   ``here``: without those installed on this computer already, which Install does not fetch.
-def estimate(entry_id: str, here: bool = False) -> dict:
+# (model: whether Haskap's embedding model, when it comes with the entry, is counted: False for a
+#   size that installs it as a part of its own, harness.setup_sizes.)
+def estimate(entry_id: str, here: bool = False, model: bool = True) -> dict:
     d = data()
     rows = d.get("entries") or {}
     row = rows.get(entry_id) or {}
@@ -95,11 +105,14 @@ def estimate(entry_id: str, here: bool = False) -> dict:
             else None
 
     n, own = count(row.get("bytes")), count(row.get("install"))
+    if n is not None and model:
+        n += embedding_bytes(entry_id)
     out = {"bytes": n, "words": words(n), "known": n is not None,
            "measured": str(d.get("measured") or ""), "basis": str(row.get("basis") or "unknown"),
            "frees": words(own if own else n)}
     if n is None:
-        out["why"] = str(row.get("why") or "Its size has not been measured yet.")
+        out["why"] = str(row.get("why") or "") or kept(saying("Its size has not been measured "
+                                                             "yet."))
     # Its GPU environments (install.environments with gpu: nvidia), installed only on a
     # computer with an NVIDIA GPU: their size beside the size above ("gpu_bytes", "gpu_words"),
     # and whether this computer would get them ("gpu_here", counted in by ``needed``).
@@ -107,6 +120,17 @@ def estimate(entry_id: str, here: bool = False) -> dict:
     if gpu:
         out.update(gpu_bytes=gpu, gpu_words=words(gpu), gpu_here=_nvidia_here())
     return out
+
+
+# Returns: An estimate (estimate()) as the page shows it: its words, why and GPU words in the
+#   person's language (harness.runtime.language.shown); anything else (None) as it is.
+def shown(est):
+    from harness.runtime import language
+
+    if not isinstance(est, dict):
+        return est
+    return {k: language.shown(v) if k in ("words", "frees", "why", "gpu_words") else v
+            for k, v in est.items()}
 
 
 # Returns: Whether this computer has an NVIDIA GPU (harness.entries.install.nvidia_here).
@@ -120,6 +144,32 @@ def _nvidia_here() -> bool:
 
 
 # Returns: The vendor programs entry ``entry_id`` needs (its manifest's pack.requires).
+# Returns: The bytes Haskap's embedding model takes (its pinned files, and about 800 MB for its
+#   PyTorch), when entry ``entry_id`` makes embeddings (network.embeddings) and the model is not
+#   installed yet and can be here; else 0.
+def embedding_bytes(entry_id: str) -> int:
+    from harness.entries import registry
+
+    try:
+        e = registry.get(entry_id)
+        if e is None or not getattr(e.manifest.network, "embeddings", False):
+            return 0
+        from harness.tool_search import install as ts_install
+        from harness.tool_search import runtime as ts_runtime
+
+        if ts_runtime.find() is not None or ts_runtime.preflight()["state"] == "unavailable":
+            return 0
+        decl = ts_runtime.declared()
+        return sum(f[2] for f in ts_install.wanted(decl)) + ENGINE_BYTES if decl else 0
+    except Exception:  # noqa: BLE001 - an estimate without it, as before
+        return 0
+
+
+# About how much the embedding model's runtime (PyTorch for the CPU and its packages) takes, as
+# harness.tool_search.install says it.
+ENGINE_BYTES = 800 << 20
+
+
 def _requirements(entry_id: str) -> tuple:
     from harness.entries import install, registry
 
@@ -279,9 +329,22 @@ def room_problem(ids, names=None, ahead=()) -> str:
     if free >= need:
         return ""
     sizes = [estimate(i, here=True) for i in ids]
-    what = ", ".join(f"{n} ({s['words'] or 'size not known'})" for n, s in zip(names, sizes))
-    queued = (f", with the {len(ahead)} entr{'y' if len(ahead) == 1 else 'ies'} waiting before "
-              "it" if ahead else "")
-    return (f"Not enough free disk space to install {what}: it needs {amount(need)} free"
-            f"{queued} (its size, room to unpack, and 1 GB to spare), and this computer has "
-            f"{amount(free)} free. Free some space, then try again.")
+    what = None
+    for n, s in zip(names, sizes):
+        one = saying("{name} ({size})", name=n, size=s["words"] or saying("size not known"))
+        what = one if what is None else saying("{a}, {b}", a=what, b=one)
+    v = {"what": what, "need": amount(need), "free": amount(free)}
+    # (Its English, keeping its saying: the page says it in the person's language.)
+    if not ahead:
+        return kept(saying("Not enough free disk space to install {what}: it needs {need} free "
+                           "(its size, room to unpack, and 1 GB to spare), and this computer has "
+                           "{free} free. Free some space, then try again.", **v))
+    if len(ahead) == 1:
+        return kept(saying("Not enough free disk space to install {what}: it needs {need} free, "
+                           "with the 1 entry waiting before it (its size, room to unpack, and 1 "
+                           "GB to spare), and this computer has {free} free. Free some space, "
+                           "then try again.", **v))
+    return kept(saying("Not enough free disk space to install {what}: it needs {need} free, with "
+                       "the {n} entries waiting before it (its size, room to unpack, and 1 GB to "
+                       "spare), and this computer has {free} free. Free some space, then try "
+                       "again.", n=len(ahead), **v))

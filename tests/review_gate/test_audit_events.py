@@ -1,12 +1,12 @@
 # tests/review_gate/test_audit_events.py
 # Purpose: Checks the audit log's vocabulary (harness.record.events): only declared
-#   events are written, every declared event, outcome and stage is used by the code,
+#   events are written, every declared event and stage is used by the code,
 #   one name per concept, refusal of unreadable logs, and the shared JSONL parsing
 #   contract for incomplete and corrupt lines.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # Most tests read the event registry and the AST of every harness module instead of
-# running a pipeline, so a structural fault (an event never written, a writer that
+# running a run, so a structural fault (an event never written, a writer that
 # bypasses the registry, a concept under two names) fails without a run.
 
 from __future__ import annotations
@@ -20,8 +20,6 @@ import pytest
 from harness.models import Role, Stage
 from harness.record import events
 from harness.record.audit import AuditLog
-from harness.record.observability import Outcome, Span
-from tests.support import audit_fixture as F
 from tests.support.audit_source import recorded
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -33,26 +31,30 @@ def _harness_trees():
     return [(p, ast.parse(p.read_text(encoding="utf-8"))) for p in HARNESS.rglob("*.py")]
 
 
+# Returns: A run_start event as a host run writes it.
+def _run_start() -> events.RunStart:
+    return events.RunStart(objective="o", ticket_path="", config="c", resumed_from="")
+
+
 # ------------------------------------------------------------------ writing
 
 # Checks that AuditLog.record refuses a plain dict with TypeError.
 def test_the_log_refuses_anything_but_a_declared_event(tmp_path):
     log = AuditLog(tmp_path, "run-x")
     with pytest.raises(TypeError, match="AuditEvent"):
-        log.record({"event": "build", "ticket": "T-1"})  # type: ignore[arg-type]
+        log.record({"event": "gate", "ticket": "T-1"})  # type: ignore[arg-type]
 
 
 # Checks that an event without a required field cannot be constructed.
 def test_an_event_missing_a_field_cannot_be_constructed():
     with pytest.raises(ValueError):
-        events.Escalated(ticket_id="T-1", reason="gate")  # no detail, no rounds
+        events.Gate(ticket_id="T-1", round=1)  # no branch, passed, failures or findings
 
 
 # Checks that an event given an undeclared field cannot be constructed.
 def test_an_event_given_a_field_it_does_not_declare_cannot_be_constructed():
     with pytest.raises(ValueError):
-        events.TicketOutcome(ticket_id="T-1", status="ready_for_pr",
-                             rounds_used=1, ticket="T-1")
+        events.HostEnded(kind="completed", detail="", steps=1, ticket="T-1")
 
 
 # Checks that every registered event is constructed somewhere in harness/: no event is
@@ -96,27 +98,31 @@ def test_no_audit_call_takes_a_bare_name_any_more():
 
 # Checks that a written sequence of events parses back equal.
 def test_what_is_written_is_what_is_read(tmp_path):
-    written = [F.run_start(), F.round_start(), F.build(failing_tests=["t::x"]),
-               F.verdict(verdict="block"), F.rerun(outcome="witness_passed"),
-               F.escalated("gate", detail="refused"), F.outcome("escalated_gate"),
-               F.run_end(usd=0.5)]
-    F.write(tmp_path / "run-x", *written)
+    written = [_run_start(),
+               events.HostStarted(workflow="w", workflow_sha256="0" * 64, start="a",
+                                  max_steps=5, nodes=2, thread_id="main"),
+               events.Gate(ticket_id="T-1", round=1, branch="b", passed=False,
+                           failures=["tests"], findings=[{"check": "tests"}]),
+               events.HostEnded(kind="completed", detail="done", steps=2)]
+    log = AuditLog(tmp_path, "run-x")
+    for e in written:
+        log.record(e)
     back = events.parse_all(AuditLog(tmp_path, "run-x").entries())
     assert back == written
 
 
-# Checks that a log whose first record is neither run_start nor spec_start (here a
-# round_start) is refused.
+# Checks that a log whose first record is not run_start (here a host_ended) is refused.
 def test_a_log_that_does_not_open_with_a_start_is_refused():
     with pytest.raises(events.UnreadableEvent, match="opens with"):
-        events.parse_all([F.round_start().to_record("r")])
+        events.parse_all([events.HostEnded(kind="completed", detail="", steps=0)
+                          .to_record("r")])
 
 
 # Checks that a log of an older non-upgradable schema (5), a newer schema or no schema
 # version is refused.
 @pytest.mark.parametrize("version", [5, events.SCHEMA + 1, None])
 def test_a_log_from_another_schema_is_refused(version):
-    head = F.run_start().to_record("r")
+    head = _run_start().to_record("r")
     head["schema_version"] = version
     with pytest.raises(events.UnreadableEvent, match="schema"):
         events.parse_all([head])
@@ -150,12 +156,6 @@ def test_no_event_uses_a_retired_name():
                for cls in events.EVENTS.values()
                if (clash := retired & set(cls.model_fields))]
     assert not clashes, clashes
-
-
-# Checks that Span declares no field under a retired name.
-def test_the_span_uses_the_same_names():
-    retired = {k for k in _RETIRED if " " not in k}
-    assert not retired & set(Span.model_fields)
 
 
 # Checks that every event's `role` field is typed Role and every `stage` field Stage
@@ -194,16 +194,10 @@ def _literal_strings(kw_name: str) -> set[str]:
     return out
 
 
-# Checks that every declared span Outcome value is set somewhere in harness/ through
-# an `outcome=` keyword (the reverse of the check in test_observability.py).
-def test_every_declared_outcome_is_one_the_code_sets():
-    unset = set(typing.get_args(Outcome)) - _literal_strings("outcome")
-    assert not unset, f"declared and never set: {sorted(unset)}"
-
-
-# Checks that every declared Stage value is passed as `stage=` somewhere in harness/.
+# Checks that every declared Stage value is passed as `stage=` somewhere in harness/, except
+# "spec", whose ceiling Haskap's conversation gateway reads by name.
 def test_every_declared_stage_is_one_the_code_uses():
-    unused = set(typing.get_args(Stage)) - _literal_strings("stage")
+    unused = set(typing.get_args(Stage)) - _literal_strings("stage") - {"spec"}
     assert not unused, f"declared and never used: {sorted(unused)}"
 
 
@@ -238,12 +232,12 @@ def test_a_restarted_writer_discards_its_predecessors_unfinished_line(tmp_path):
     from harness.record.jsonl import read
 
     log = AuditLog(tmp_path, "run-1")
-    log.record(events.RunInterrupted())
+    log.record(_run_start())
     with log.path.open("a") as fh:
-        fh.write('{"event": "run_end", "spend": {"us')      # the crash
-    AuditLog(tmp_path, "run-1").record(events.RunInterrupted())
+        fh.write('{"event": "host_ended", "detail": {"us')      # the crash
+    AuditLog(tmp_path, "run-1").record(events.HostEnded(kind="completed", detail="", steps=0))
     got = read(log.path)
     assert got.incomplete is False
     assert [r["event"] for r in got.records] == [
-        "run_interrupted", "incomplete_record_discarded", "run_interrupted"]
-    assert got.records[1]["bytes"] == len('{"event": "run_end", "spend": {"us')
+        "run_start", "incomplete_record_discarded", "host_ended"]
+    assert got.records[1]["bytes"] == len('{"event": "host_ended", "detail": {"us')

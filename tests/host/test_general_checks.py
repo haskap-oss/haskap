@@ -7,7 +7,7 @@
 #   for text, pictures and files it cannot read, an evidence-backed verdict and the answers
 #   that are not one, the request with its pictures, fail closed); re-measuring (the
 #   evaluator read from the repository at the base and hash-checked, the measurement and
-#   the claim); the loop engine's own checks no longer declared by the kinds; a re-hosted
+#   the claim); no special check declared by the kinds; a re-hosted
 #   plan's turn given a request's pictures; lychee's broken links as SARIF.
 # Used by: pytest (scripts/run_tests.py collects it).
 
@@ -102,10 +102,7 @@ def test_a_pdf_and_an_html_page_are_read_as_text(tmp_path):
     assert quotes.source_text(link) == ""
 
 
-def test_the_loop_engine_compares_quotes_with_the_same_normalise():
-    from harness.loop import detectors
-
-    assert detectors.normalise is quotes.normalise
+def test_quotes_are_compared_normalised():
     assert quotes.comparable("“Curly” — and **bold**") == '"curly" - and bold'
 
 
@@ -135,7 +132,6 @@ def test_findings_decide_by_the_threshold(tmp_path):
     assert findings.decide([found[0]], "warning")["passed"]
     assert not findings.decide([found[0]], "note")["passed"]
     assert not findings.decide([], "error", total=1)["passed"]
-    assert findings.threshold_problem("high")
 
 
 def test_a_log_that_is_not_sarif_fails(tmp_path):
@@ -362,14 +358,10 @@ def test_the_evaluator_is_read_at_the_base_and_hash_checked(tmp_path):
 # ------------------------------------------------------------------ kinds and re-hosting
 
 def test_no_kind_declares_a_special_check_any_more():
-    from harness.workflow import artifacts
+    from harness.entries import kinds as artifacts
 
     assert not hasattr(artifacts.Kind, "check") or "check" not in artifacts.Kind.__dataclass_fields__
     assert {k.reviewer for k in artifacts.kinds().values()} <= {"", "code"}
-    # The loop engine still finds its own until it goes.
-    steps = [{"mode": "write", "outputs": [{"kind": "cad-model"}, {"kind": "paper"}]}]
-    assert artifacts.checks_for(steps) == {"cad", "latex"}
-    assert artifacts.reviewers_for(steps) == {"cad_view"}
 
 
 def test_a_rehosted_turn_is_given_the_requests_pictures():

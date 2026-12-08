@@ -19,7 +19,7 @@ import json
 
 import pytest
 
-from harness.subscription import broker, request_limit, search_cap
+from harness.subscription import broker, search_cap
 from harness.subscription import kimi_server as ks
 from tests.subscriptions.test_kimi_runtime import MODEL, ROLE, Tools
 from tests.support.kimi_fixture import needs_real_cli, reset_state
@@ -131,37 +131,6 @@ def test_a_session_recorded_outside_haskaps_kimi_sessions_is_not_loaded_without_
     assert not opened["resumed"] and opened["thread_id"] != tid
     assert not (ks.kimi_code_home() / "elsewhere").exists()
     assert out["status"] == "completed" and offered == ["mcp__haskap__check"]
-
-
-# Checks that each later turn restarts the CLI with its grant as the step limit, loads
-# the same session with its tools, and sends exactly the granted requests.
-def test_every_later_turn_runs_with_its_grant_as_the_clis_step_limit_and_keeps_the_tools(
-        kimi, tools):
-    kimi.real()
-    kimi.sign_in()
-    request_limit.reset()
-    s = _session(tools, max_steps=10)
-    s.open()
-    try:
-        kimi.world.script = lambda body, n: reply_text("ok")
-        assert _turn(s, "TASK", max_requests=10)["status"] == "completed"
-        tid, pid = s.thread_id, s.server.proc.pid
-        for grant, tool in ((3, "terminal"), (1, "mcp__haskap__check"), (2, "terminal"),
-                            (2, "mcp__haskap__check")):
-            kimi.world.script = lambda body, n, tool=tool: reply_call(tool, {"command": str(n)})
-            before, calls = len(kimi.world.chat_requests()), len(tools.calls)
-            out = _turn(s, "MORE", max_requests=grant)
-            sent = kimi.world.chat_requests()[before:]
-            assert out["failure"]["code"] == "haskapRequestBound", out["failure"]
-            assert len(sent) == out["requests"] == grant, (grant, tool, len(sent))
-            assert s.server.steps == grant
-            assert all(_names(r["body"]) == ["mcp__haskap__check"] for r in sent)
-            if tool.startswith("mcp__"):
-                assert len(tools.calls) - calls == grant - 1, "Haskap's tool ran after the reload"
-        assert s.thread_id == tid, "the same session, loaded: nothing replaced it"
-        assert s.server.proc.pid != pid
-    finally:
-        s.close()
 
 
 # Checks that after a strict search stop the reloaded session is offered Haskap's tool

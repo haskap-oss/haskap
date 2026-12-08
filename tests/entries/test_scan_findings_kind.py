@@ -9,7 +9,7 @@ import json
 
 import pytest
 
-from harness.workflow import artifacts
+from harness.entries import kinds as artifacts
 
 
 @pytest.mark.parametrize("doc,ok", [

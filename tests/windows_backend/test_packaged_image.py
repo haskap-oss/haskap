@@ -18,15 +18,6 @@ def load_runtime():
 
 
 class ImageRevisionTests(unittest.TestCase):
-    def test_backend_installs_build_tools_used_by_pinned_writing_builds(self):
-        dockerfile = (BACKEND / 'Dockerfile').read_text()
-        packages = dockerfile.split('apt-get install -y --no-install-recommends', 1)[1].split('&&', 1)[0]
-        self.assertIn('patch', packages.replace('\\', ' ').split())
-        self.assertIn('cmake', packages.replace('\\', ' ').split())
-        self.assertIn('ghostscript', packages.replace('\\', ' ').split())
-        writing = (ROOT / 'harness/writing/install.py').read_text()
-        self.assertIn('"patch"', writing)
-
     def test_stop_commands_have_a_deadline_and_never_delete_the_data_volume(self):
         runtime = load_runtime()
         calls = []

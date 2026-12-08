@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from harness.ui.words import N_
+
 
 @dataclass(frozen=True)
 class Group:
@@ -29,46 +31,46 @@ class Shelf:
 
 
 SHELVES: tuple[Shelf, ...] = (
-    Shelf("software", "Build software", "Software",
-          "Agents that change your code, test it and make it look good. You read every change "
-          "before it is kept.",
-          (Group("coding-agents", "Coding agents"),
-           Group("skills", "Skills for your coding agent"),
-           Group("teams", "Teams of agents"),
-           Group("testing", "Testing"))),
-    Shelf("content", "Create content", "Content",
-          "Videos, voice, music, slides, diagrams, designs and copy.",
-          (Group("video", "Video"),
-           Group("audio", "Voice, podcasts and music"),
-           Group("slides", "Slides"),
-           Group("diagrams", "Diagrams"),
-           Group("design-copy", "Design and copy"))),
-    Shelf("games", "Games and 3D", "Games and 3D",
-          "Design and build games you can play, and models and parts in 3D.",
-          (Group("games", "Games"),
-           Group("3d", "3D models and parts"))),
-    Shelf("research", "Research and science", "Research",
-          "Answer a question from sources, write science, run experiments, or stress-test a "
-          "plan.",
-          (Group("answer", "Answer from sources"),
-           Group("write", "Write science"),
-           Group("experiment", "Experiments and tuning"),
-           Group("plans", "Stress-test a plan"))),
-    Shelf("docs", "Documents and data", "Documents",
-          "Read, convert and translate documents; ask questions of your data.",
-          (Group("documents", "Documents"),
-           Group("data", "Data"))),
-    Shelf("secure", "Secure it", "Security",
-          "Find secrets, vulnerable code and dependencies; test a running app; examine a "
-          "binary.",
-          (Group("code", "Your code"),
-           Group("dependencies", "Dependencies"),
-           Group("apps", "Running apps and binaries"))),
-    Shelf("quality", "Review docs, pages and changes", "Review",
-          "Check docs, web pages and a change, and report what to fix.",
-          (Group("docs", "Docs and writing"),
-           Group("pages", "Web pages and changes"),
-           Group("lint", "Code and scripts"))),
+    Shelf("software", N_("Build software"), N_("Software"),
+          N_("Agents that change your code, test it and make it look good. You read every change "
+          "before it is kept."),
+          (Group("coding-agents", N_("Coding agents")),
+           Group("skills", N_("Skills for your coding agent")),
+           Group("teams", N_("Teams of agents")),
+           Group("testing", N_("Testing")))),
+    Shelf("content", N_("Create content"), N_("Content"),
+          N_("Videos, voice, music, slides, diagrams, designs and copy."),
+          (Group("video", N_("Video")),
+           Group("audio", N_("Voice, podcasts and music")),
+           Group("slides", N_("Slides")),
+           Group("diagrams", N_("Diagrams")),
+           Group("design-copy", N_("Design and copy")))),
+    Shelf("games", N_("Games and 3D"), N_("Games and 3D"),
+          N_("Design and build games you can play, and models and parts in 3D."),
+          (Group("games", N_("Games")),
+           Group("3d", N_("3D models and parts")))),
+    Shelf("research", N_("Research and science"), N_("Research"),
+          N_("Answer a question from sources, write science, run experiments, or stress-test a "
+          "plan."),
+          (Group("answer", N_("Answer from sources")),
+           Group("write", N_("Write science")),
+           Group("experiment", N_("Experiments and tuning")),
+           Group("plans", N_("Stress-test a plan")))),
+    Shelf("docs", N_("Documents and data"), N_("Documents"),
+          N_("Read, convert and translate documents; ask questions of your data."),
+          (Group("documents", N_("Documents")),
+           Group("data", N_("Data")))),
+    Shelf("secure", N_("Secure it"), N_("Security"),
+          N_("Find secrets, vulnerable code and dependencies; test a running app; examine a "
+          "binary."),
+          (Group("code", N_("Your code")),
+           Group("dependencies", N_("Dependencies")),
+           Group("apps", N_("Running apps and binaries")))),
+    Shelf("quality", N_("Review docs, pages and changes"), N_("Review"),
+          N_("Check docs, web pages and a change, and report what to fix."),
+          (Group("docs", N_("Docs and writing")),
+           Group("pages", N_("Web pages and changes")),
+           Group("lint", N_("Code and scripts")))),
 )
 
 BY_ID: dict[str, Shelf] = {s.id: s for s in SHELVES}

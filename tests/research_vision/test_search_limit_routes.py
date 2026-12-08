@@ -1,8 +1,7 @@
 # tests/research_vision/test_search_limit_routes.py
-# Purpose: Checks how each search route keeps a run's search limit and what Strict
-#   search limits deny and keep, across the one record (routes.ENFORCEMENT), the
-#   provider cards, the Settings switch, the hook's own errors, the start check and late
-#   answers.
+# Purpose: Checks how each search route keeps a search limit and what Strict search limits
+#   deny and keep, across the one record (routes.ENFORCEMENT), the provider cards, the
+#   Settings switch, the hook's own errors, the start check and late answers.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # No request leaves this machine; the runtimes' own behaviour is tested in
@@ -19,19 +18,9 @@ import time
 
 import pytest
 
-from harness.research import helper_search as hs
-from harness.research import routes
-from harness.research import run as research_run
-from harness.research.search import UnavailableSearch
+from harness.providers.search import helper_search as hs
+from harness.providers.search import routes
 from tests.research_vision.test_search_routes import rts_of
-
-
-# Returns: A definition whose research agent runs model on the ChatGPT plan, with
-#   params.
-def _team(model: str, **params) -> dict:
-    return {"parameters": {"agents": {"research": {"profile": "research", "chain": [
-        {"route": "chatgpt", "model": model}]}}, **params}}
-
 
 # ------------------------------------------------------------------ the record
 
@@ -83,91 +72,6 @@ def test_a_route_that_can_fail_open_is_never_labelled_hard():
 
 
 # ------------------------------------------------------------------ strict search limits
-
-# Strict search limits are retired with the search limits (2026-11-20): off for every new run
-# whatever was saved, and not saved again; an older run that kept them on keeps its own value.
-def test_strict_limits_are_off_for_new_runs_and_an_old_run_keeps_its_own():
-    from harness.research import search_policy
-    from harness.runtime import search_settings
-
-    assert search_settings.current().strict is False
-    assert routes.strict_of({}) is False
-    kept = search_policy.compute(_team("openai/gpt-5.5")["parameters"])
-    assert kept["strict"] is False and kept["limit"] is None
-    assert search_settings.save({"strict": True})["ok"] is True
-    assert search_settings.current().strict is False
-    assert "strict" not in json.loads(search_settings.handoff())
-    old = {**kept, "strict": True}
-    assert routes.strict_of({"search_policy": old}) is True
-    assert routes.strict_of({"search_policy": old, "search_strict": False}) is False
-
-
-# Under strict limits a GPT-5.5 researcher gets Haskap's web_search through a hooked
-# helper model and never its hosted search; without strict limits it keeps its own.
-@pytest.mark.usefixtures("web_search_on")
-def test_strict_limits_give_a_gpt_5_5_researcher_a_hooked_helper_never_its_hosted_search(
-        monkeypatch, tmp_path):
-    rts = rts_of(monkeypatch)
-    pol = research_run.policy_for(_team("openai/gpt-5.5", search_strict=True), None)
-    pol.rts = rts
-    assert pol.strict is True
-    # No search with its own (hosted) tool ...
-    r = pol.resolve("chatgpt", "gpt-5.5")
-    assert r.ok and r.via == routes.HELPER and r.route.connection == "chatgpt"
-    assert pol.own_grant("chatgpt", "gpt-5.5") is None
-    # ... but Haskap's web_search, as one helper turn on a model that asks first.
-    backend, meta = pol.backend_for("chatgpt")
-    assert isinstance(backend, hs.RuntimeSearch) and backend.strict
-    assert meta["model"] == "openai/gpt-6-luna"
-    assert routes.enforcement("chatgpt", meta["model"]).kind == routes.HOOKED
-    # A model that asks its hook keeps its own search.
-    assert pol.own_grant("chatgpt", "gpt-6-luna") is True
-    # Best effort accepted (strict off): its own hosted search, as before.
-    loose = research_run.policy_for(_team("openai/gpt-5.5", search_strict=False), None)
-    loose.rts = rts
-    assert loose.resolve("chatgpt", "gpt-5.5").via == routes.OWN
-    assert loose.own_grant("chatgpt", "gpt-5.5") is True
-    # A role call set up as a run sets one up: its own runtime gets no
-    # search on gpt-5.5, and its sessions are opened under strict limits.
-    from harness.research.tools import native_grant, uninstall
-    from harness.subscription import plan_role
-
-    rr = research_run.RunResearch(run_dir=tmp_path / "run", roles={}, backend=None,
-                                  policy=pol)
-    from harness.record.budget import Ledger
-
-    handle, _ctx = rr.install(web=frozenset({"web_search"}), label="research",
-                              stage="research", role="research",
-                              ledger=Ledger(run_usd_ceiling=0))
-    try:
-        assert native_grant(handle, "chatgpt", "gpt-5.5") == (handle, None)
-        own, cap = native_grant(handle, "chatgpt", "gpt-6-luna")
-        assert cap is True
-        assert plan_role._search_args(own, "chatgpt").get("search_strict") is True
-    finally:
-        uninstall(handle)
-    # The supervisor grants the helper session, not a gpt-5.5 search session.
-    _, extra = routes.broker_grants(_team("openai/gpt-5.5", search_strict=True)["parameters"],
-                                    rts=rts)
-    assert extra == {("openai", "gpt-6-luna")}
-
-
-# A best-effort helper model is refused under strict limits, and Start says why and
-# where to change it; with strict limits off it starts.
-@pytest.mark.usefixtures("web_search_on")
-def test_a_best_effort_helper_model_is_refused_under_strict_limits_with_the_reason(monkeypatch):
-    rts = rts_of(monkeypatch, connected=("chatgpt",))
-    team = _team("openai/gpt-5.5", search_strict=True, search_model="openai/gpt-5.5",
-                 search_required=True)
-    pol = research_run.policy_for(team, None)
-    pol.rts = rts
-    backend, _meta = pol.backend_for("chatgpt")
-    assert isinstance(backend, UnavailableSearch)
-    assert "strict search limits are on" in backend.reason and "hosted search" in backend.reason
-    why = routes.start_refusal(team["parameters"], rts=rts)
-    assert "strict search limits are on" in why and "new runs have no search limit" in why
-    team["parameters"]["search_strict"] = False
-    assert routes.start_refusal(team["parameters"], rts=rts) == ""
 
 
 # The broker refuses a strict search session on a best-effort model only.
@@ -225,7 +129,7 @@ def test_a_helper_whose_search_was_withdrawn_at_the_start_check_sends_nothing(mo
 # No provider card speaks of a search limit now (web search has none), and a refused route
 # still shows its refusal with Check again.
 def test_no_card_speaks_of_a_search_limit_and_a_refusal_keeps_check_again(monkeypatch):
-    from harness.research import refusals
+    from harness.providers.search import refusals
     from harness.ui import search_view
 
     rts = rts_of(monkeypatch)

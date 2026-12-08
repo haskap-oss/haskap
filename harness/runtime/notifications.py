@@ -11,7 +11,9 @@
 #     {"version": 1, "rev": <int, bumped on every change>, "items": [item, ...] (oldest first),
 #      "seen": {<source>: <what it last read>}}
 # An item: {"id", "at" (time), "kind" ("needs" | "done"), "event" ("approval" | "question" |
-#   "failed" | "done"), "title", "words", "where", "action" (its button's words, needs only),
+#   "failed" | "done"), "title", "words", "where", "action" (its button's words, needs only;
+#   each kept with its saying when worded so, "<field>_say", and shown in the language in force
+#   when read), "name" (the conversation or entry it is about, as named),
 #   "open" ({"kind", "id"}: the page it opens), "conversation", "run", "key" (what it is about,
 #   so one open item per thing), "part" (the card's data-part), "bad", "read", "done" (a needs
 #   item that no longer needs the person)}.
@@ -26,6 +28,7 @@ import secrets
 import time
 
 from harness.runtime import private_json
+from harness.ui.words import tr
 
 NAME = "notifications.json"
 SETTINGS_NAME = "notification-settings.json"
@@ -91,12 +94,26 @@ def _text(v, limit: int = MAX_TEXT) -> str:
     return re.sub(r"\s+", " ", str(v or "")).strip()[:limit]
 
 
+# Returns: Field ``k`` of item ``i`` as the person is shown it now: its saying (kept when it was
+#   recorded, harness.ui.words.as_sayings) in the language in force, else the text kept.
+def _shown(i: dict, k: str, limit: int = MAX_TEXT) -> str:
+    say = i.get(f"{k}_say")
+    if isinstance(say, dict):
+        from harness.ui.words import saying_text
+
+        got = saying_text(say)
+        if got:
+            return _text(got, limit)
+    return _text(i.get(k), limit)
+
+
 def _public(i: dict) -> dict:
     return {"id": i["id"], "at": private_json.number(i.get("at")),
             "kind": i.get("kind") if i.get("kind") in ("needs", "done") else "done",
             "event": i.get("event") if i.get("event") in EVENTS else "done",
-            "title": _text(i.get("title")), "words": _text(i.get("words")),
-            "where": _text(i.get("where")), "action": _text(i.get("action"), 40),
+            "title": _shown(i, "title"), "words": _shown(i, "words"),
+            "where": _shown(i, "where"), "action": _shown(i, "action", 40),
+            "name": _text(i.get("name"), 200),
             "open": i.get("open") if isinstance(i.get("open"), dict) else None,
             "conversation": _text(i.get("conversation"), 80), "run": _text(i.get("run"), 80),
             "part": _text(i.get("part"), 40), "bad": bool(i.get("bad")),
@@ -115,17 +132,23 @@ def view() -> dict:
 # Makes an item (not saved). Errors: ValueError for an event Haskap does not know.
 def _item(event: str, title: str, words: str, where: str, *, key: str, open: dict | None,
           conversation: str, run: str, action: str, part: str, bad: bool, read: bool,
-          at: float | None) -> dict:
+          at: float | None, name: str = "") -> dict:
     if event not in EVENTS:
         raise ValueError(f"unknown event {event!r}")
     kind = EVENTS[event]
-    return {"id": "n-" + secrets.token_hex(8), "at": time.time() if at is None else float(at),
+    item = {"id": "n-" + secrets.token_hex(8), "at": time.time() if at is None else float(at),
             "kind": kind, "event": event, "title": _text(title), "words": _text(words),
             "where": _text(where), "action": _text(action, 40) if kind == "needs" else "",
             "open": dict(open) if isinstance(open, dict) else None,
             "conversation": _text(conversation, 80), "run": _text(run, 80), "key": _text(key, 200),
             "part": _text(part, 40), "bad": bool(bad or event == "failed"), "read": bool(read),
-            "done": False}
+            "done": False, "name": _text(name, 200)}
+    # (A text worded with its saying is kept with it, so the list says it in whatever language
+    # is in force when it is read: harness.ui.words.as_sayings.)
+    for k, v in (("title", title), ("words", words), ("where", where), ("action", action)):
+        if isinstance(getattr(v, "say", None), dict) and item[k]:
+            item[f"{k}_say"] = v.say
+    return item
 
 
 # Adds the items in ``adds`` and marks done the open items whose key is in ``resolves`` (the
@@ -153,9 +176,9 @@ def _apply(doc: dict, adds: list[dict], resolves: set[str]) -> list[dict]:
 def record(event: str, title: str, words: str = "", where: str = "", *, key: str = "",
            open: dict | None = None, conversation: str = "", run: str = "", action: str = "",
            part: str = "", bad: bool = False, read: bool = False,
-           at: float | None = None) -> dict | None:
+           at: float | None = None, name: str = "") -> dict | None:
     item = _item(event, title, words, where, key=key, open=open, conversation=conversation,
-                 run=run, action=action, part=part, bad=bad, read=read, at=at)
+                 run=run, action=action, part=part, bad=bad, read=read, at=at, name=name)
     with private_json.locked(LOCK):
         doc = _doc()
         added = _apply(doc, [item], set())
@@ -181,7 +204,8 @@ def observe(decide) -> list[dict]:
                                a.pop("where", ""), key=a.get("key", ""), open=a.get("open"),
                                conversation=a.get("conversation", ""), run=a.get("run", ""),
                                action=a.get("action", ""), part=a.get("part", ""),
-                               bad=a.get("bad", False), read=a.get("read", False), at=None))
+                               bad=a.get("bad", False), read=a.get("read", False), at=None,
+                               name=a.get("name", "")))
         was_items = json.dumps(doc["items"], sort_keys=True)
         was_seen = json.dumps(doc["seen"], sort_keys=True)
         added = _apply(doc, items, set(resolves or ()))
@@ -270,31 +294,34 @@ def settings() -> dict:
             if isinstance(doc[k], bool):
                 out[k] = doc[k]
             else:
-                problems.append(f"the saved {k} switch could not be read, so it is off")
+                problems.append(tr("the saved {name} switch could not be read, so it is off",
+                                   name=k))
     if "tone" in doc:
         if doc["tone"] in TONES:
             out["tone"] = doc["tone"]
         elif doc["tone"] not in OLD_TONES:
-            problems.append("the saved sound could not be read, so Soft ping is used")
+            problems.append(tr("the saved sound could not be read, so Soft ping is used"))
     kinds = doc.get("kinds") if isinstance(doc.get("kinds"), dict) else {}
     for k in out["kinds"]:
         if k in kinds:
             if isinstance(kinds[k], bool):
                 out["kinds"][k] = kinds[k]
             else:
-                problems.append(f"the saved choice for {k} could not be read, so its default is used")
+                problems.append(tr("the saved choice for {name} could not be read, so its "
+                                   "default is used", name=k))
     quiet = doc.get("quiet") if isinstance(doc.get("quiet"), dict) else {}
     if "on" in quiet:
         if isinstance(quiet["on"], bool):
             out["quiet"]["on"] = quiet["on"]
         else:
-            problems.append("the saved quiet hours switch could not be read, so it is off")
+            problems.append(tr("the saved quiet hours switch could not be read, so it is off"))
     for k in ("from", "to"):
         if k in quiet:
             if isinstance(quiet[k], str) and _TIME.match(quiet[k]):
                 out["quiet"][k] = quiet[k]
             else:
-                problems.append(f"the saved quiet hours time could not be read, so {out['quiet'][k]} is used")
+                problems.append(tr("the saved quiet hours time could not be read, so {time} is "
+                                   "used", time=out["quiet"][k]))
     out["problems"] = problems
     return out
 
@@ -304,28 +331,30 @@ def settings() -> dict:
 #   take, with nothing written. Side effects: holds the lock; rewrites the settings file.
 def save_settings(changes) -> dict:
     if not isinstance(changes, dict) or not changes:
-        return {"ok": False, "error": "Nothing to save."}
+        return {"ok": False, "error": tr("Nothing to save.")}
     unknown = set(changes) - set(DEFAULT_SETTINGS)
     if unknown:
-        return {"ok": False, "error": "Haskap has no notification setting called "
-                                      + ", ".join(sorted(unknown)) + "."}
+        return {"ok": False, "error": tr("Haskap has no notification setting called {names}.",
+                                         names=", ".join(sorted(unknown)))}
     for k in ("system", "sound", "tray"):
         if k in changes and not isinstance(changes[k], bool):
-            return {"ok": False, "error": "A switch is either on or off."}
+            return {"ok": False, "error": tr("A switch is either on or off.")}
     if "tone" in changes and changes["tone"] not in TONES:
-        return {"ok": False, "error": "Haskap has no notification sound called that."}
+        return {"ok": False, "error": tr("Haskap has no notification sound called that.")}
     kinds = changes.get("kinds", {})
     if not isinstance(kinds, dict) or set(kinds) - set(DEFAULT_SETTINGS["kinds"]) \
             or not all(isinstance(v, bool) for v in kinds.values()):
-        return {"ok": False, "error": "Each kind of event either sends a notification or not."}
+        return {"ok": False, "error": tr("Each kind of event either sends a notification "
+                                         "or not.")}
     quiet = changes.get("quiet", {})
     if not isinstance(quiet, dict) or set(quiet) - {"on", "from", "to"}:
-        return {"ok": False, "error": "Quiet hours have a switch and two times."}
+        return {"ok": False, "error": tr("Quiet hours have a switch and two times.")}
     if "on" in quiet and not isinstance(quiet["on"], bool):
-        return {"ok": False, "error": "Quiet hours are either on or off."}
+        return {"ok": False, "error": tr("Quiet hours are either on or off.")}
     for k in ("from", "to"):
         if k in quiet and not (isinstance(quiet[k], str) and _TIME.match(quiet[k])):
-            return {"ok": False, "error": "Give a time as hours and minutes, such as 22:00."}
+            return {"ok": False, "error": tr("Give a time as hours and minutes, such as "
+                                             "22:00.")}
     with private_json.locked(LOCK):
         now = settings()
         now.pop("problems", None)

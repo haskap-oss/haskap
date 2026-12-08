@@ -103,8 +103,8 @@ WORDING: list[tuple[str, str]] = [
     ((r"Haskap did not answer\. On this computer, \./setup\.sh status says whether it is "
      r"running\."), ("Haskap did not answer. In the Haskap app, choose Backend > Start / "
      "reconnect.")),
-    # Runtimes with no macOS sandbox path (harness.specialists.browser; the Kimi Code
-    # CLI's Linux-only message, kept for a Linux answer shown on a Mac).
+    # Runtimes with no macOS sandbox path (the Kimi Code CLI's Linux-only message, and the
+    # earlier browser roles' one, kept for a Linux answer shown on a Mac).
     ((r"Bubblewrap \(bwrap\) is not installed, so the Kimi Code CLI cannot be kept in a "
      r"sandbox of its own\."), _KIMI),
     (r"bubblewrap is not installed, and a browser session needs it",
@@ -147,13 +147,13 @@ WORDING: list[tuple[str, str]] = [
     (r"`?\./setup\.sh install claude-code`?", _CLAUDE),
     (r"`?\./setup\.sh install codex`?", _CODEX),
     (r"`?\./setup\.sh install kimi-code`?", _KIMI),
-    ((r"(?:in the Haskap checkout, )?run `?\./setup\.sh install (?:cad|documents|writing|node)`? "
+    ((r"(?:in the Haskap checkout, )?run `?\./setup\.sh install (?:documents|node)`? "
      r"to repair (?:it|them)"), f"install them again in {TOOLS_PAGE}"),
-    (r"In the Haskap checkout: `?\./setup\.sh install (?:cad|documents|writing|node)`?",
+    (r"In the Haskap checkout: `?\./setup\.sh install (?:documents|node)`?",
      f"Install it in {TOOLS_PAGE}"),
-    (r"`?\./setup\.sh install (?:cad|documents|writing|node)`? installs (?:it|them) again\.?",
+    (r"`?\./setup\.sh install (?:documents|node)`? installs (?:it|them) again\.?",
      f"Install it again in {TOOLS_PAGE}."),
-    (r"`?\./setup\.sh install (?:cad|documents|writing|node)`?", f"Install in {TOOLS_PAGE}"),
+    (r"`?\./setup\.sh install (?:documents|node)`?", f"Install in {TOOLS_PAGE}"),
     ((r"in the Haskap checkout, run `?\./setup\.sh`?(?: again)? to repair (?:it|them|the "
      r"installation)"), f"install it again in {TOOLS_PAGE}"),
     (r"which `?\./setup\.sh`? installs\b", f"which the Mac app installs in {TOOLS_PAGE}"),
@@ -170,6 +170,10 @@ WORDING: list[tuple[str, str]] = [
     (r"`?\./setup\.sh link`?", "Backend > Stop backend, then Backend > Start / reconnect"),
     (r"`?\./setup\.sh (?:status|stop)`?", "the Haskap app's Backend menu"),
     (r"Run `?\./setup\.sh`?\.", "Choose Backend > Start / reconnect in the Haskap app."),
+    # (A whole code span, so none of its arguments or its closing backtick is left behind.)
+    (r"Install it with `\./setup\.sh install [a-z0-9-]+`\.", f"Install it in {TOOLS_PAGE}."),
+    (r"`\./setup\.sh install [a-z0-9-]+`", f"the Install button in {TOOLS_PAGE}"),
+    (r"`\./setup\.sh[^`\n]*`", "the Haskap app (Backend > Start / reconnect)"),
     (r"`?\./setup\.sh`?", "the Haskap app (Backend > Start / reconnect)"),
     # Linux package commands mean nothing on a Mac.
     ((r" ?\((?:On )?(?:Ubuntu|Ubuntu or Debian|Debian or Ubuntu): sudo apt(?:-get)? install "
@@ -182,24 +186,11 @@ WORDING: list[tuple[str, str]] = [
     (r"the execution computer", "this Mac"),
     (r"The execution computer", "This Mac"),
     (r"on this computer", "on this Mac"),
-    # Compute (harness.compute.resources, routing, ui.server): the Mac is "this Mac".
+    # Compute (harness.compute.resources): the Mac is "this Mac".
     (r"\bThis PC\b", "This Mac"),
     (r"\bthis PC\b", "this Mac"),
-    # What enforces a restriction (harness.catalog.enforcement): the native port's
-    # Seatbelt broker, or nothing at all where no macOS path exists.
-    (r"bubblewrap --unshare-net and a fresh browser profile \(harness\.specialists\.browser\)",
-     ("not available in the Mac app: browser roles have no macOS sandbox yet, so they do not "
-     "run")),
-    (r"bubblewrap --unshare-net \(harness\.specialists\.browser\)",
-     ("not available in the Mac app: browser roles have no macOS sandbox yet, so they do not "
-     "run")),
-    (r"the app-scoped terminal mode: a confined shell[\s\S]*",
-     ("not available in the Mac app: the sealed network namespace this mode needs exists only "
-     "on Linux, so the mode is refused")),
-    # Catalog entries (harness.entries.support, needs): the Mac runs them behind Seatbelt
-    # now; an older answer's Linux-only wording says what the Mac does instead.
-    (r"which Haskap gives only on Linux so far",
-     "which the Mac app cannot give (it needs Linux)"),
+    # Catalog entries (harness.entries.support): the exec check's Linux-only wording says what
+    # the Mac does instead.
     ((r"checks every command at exec, which needs Linux seccomp user notification, and this "
       r"computer's kernel does not offer it"),
      ("checks every command before it runs, which needs Linux seccomp user notification; "
@@ -208,16 +199,21 @@ WORDING: list[tuple[str, str]] = [
     (r"Landlock read rules", "Seatbelt read rules"),
     (r"Landlock writes only", "Seatbelt writes only"),
     (r"Landlock, the environment allow-list", "Seatbelt, the environment allow-list"),
-    (r"\bbubblewrap\b", "a macOS sandbox"),
+    # (Not "bubblewrap sandbox": that names a machine's own Linux sandbox, a machine being
+    # Linux whichever computer the page is on.)
+    (r"\bbubblewrap\b(?! sandbox)", "a macOS sandbox"),
 ]
 _COMPILED = [(re.compile(p), r) for p, r in WORDING]
 
 
 def mac_text(text: str) -> str:
-    """text with every Linux-only instruction replaced by what the Mac app offers."""
-    for pattern, replacement in _COMPILED:
-        text = pattern.sub(lambda _m, r=replacement: r, text)
-    return text
+    """text with every Linux-only instruction replaced by what the Mac app offers; a fenced
+    code block (```...```) is left as it is, being what a terminal shows."""
+    parts = re.split(r"(```[\s\S]*?```)", text)
+    for i in range(0, len(parts), 2):
+        for pattern, replacement in _COMPILED:
+            parts[i] = pattern.sub(lambda _m, r=replacement: r, parts[i])
+    return "".join(parts)
 
 
 def localize(value):
@@ -225,8 +221,7 @@ def localize(value):
     if isinstance(value, str):
         return mac_text(value) if ("setup.sh" in value or "computer" in value or "PC" in value
                                    or "bubblewrap" in value or "Landlock" in value
-                                   or "apt" in value or "app-scoped" in value
-                                   or "Linux so far" in value) else value
+                                   or "apt" in value or "seccomp" in value) else value
     if isinstance(value, dict):
         return {k: localize(v) for k, v in value.items()}
     if isinstance(value, (list, tuple)):

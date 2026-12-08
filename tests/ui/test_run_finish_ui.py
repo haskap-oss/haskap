@@ -3,9 +3,13 @@
 #   one card that changes in place, never a second card: Done (what changed, the checks, Approve
 #   and Ask for changes, See the change opening Deliverables, Reject in ⋯), then Approve opening
 #   the pull request ("Pull request #1 is open. GitHub's checks are running.", the checks counted
-#   as GitHub reports them), then Ready with Merge, then merged; a failing check turning it into
+#   as GitHub reports them), then Ready with Merge (how to merge it, among the methods the
+#   repository allows, and the message Haskap drafted, folded under its title and editable;
+#   none for a rebase), then merged; a failing check turning it into
 #   "#1 failed one check: ci / lint" with Fix it (a round that pushes to the same pull request)
-#   and Show me (the check's log); the corner toasts when the pull request is ready or failed
+#   and Show me (the check's log); every failed check named, a review's first comment on a line
+#   quoted when it has no words of its own, and open comments said on Ready with Fix it beside
+#   Merge; the corner toasts when the pull request is ready or failed
 #   while another page is open; Settings' "When you approve, open a pull request". At desktop and
 #   phone width, light and dark.
 # Used by: pytest (scripts/run_tests.py collects it). HASKAP_TEST_SHOTS names a directory for
@@ -140,13 +144,86 @@ def test_the_finish_card_changes_in_place_from_done_to_merged(journey, tmp_path,
         assert "All 2 of GitHub’s checks passed. No one has asked for changes." in got["text"]
         assert got["primary"] == "Merge" and got["n"] == 1 and got["last"], got
         _looks(page, "ready")
+        # How to merge it (the repository allows all three) and the message, folded under its
+        # title; what the method does is said under the button.
+        ui = page.js("const q = s => document.querySelector(s);"
+                     " return {opts: [...q('[data-part=rc-merge-method]').options].map(o => o.text),"
+                     " chosen: q('[data-part=rc-merge-method]').value, says: q('[data-part=rc-merge-says]').innerText,"
+                     " summary: q('[data-part=rc-merge-message] summary').innerText.replace(/\\s+/g, ' '), open: q('[data-part=rc-merge-message]').open,"
+                     " tall: q('[data-part=rc-merge-message] summary').offsetHeight, hover: q('[data-part=rc-merge-message] summary b').title}")
+        assert ui["opts"] == ["Create a merge commit", "Squash and merge", "Rebase and merge"], ui
+        assert ui["chosen"] == "merge" and "merge commit" in ui["says"] and not ui["open"], ui
+        assert ui["summary"].startswith("Commit message ") and ui["summary"].endswith("(#1)"), ui
+        assert ui["tall"] < 30 and ui["hover"].endswith("(#1)"), ui
+        # Squash, the message opened and its title changed; the card drawn again keeps both.
+        page.js("const q = s => document.querySelector(s);"
+                " const sel = q('[data-part=rc-merge-method]'); sel.value = 'squash'; sel.dispatchEvent(new Event('change'));"
+                " q('[data-part=rc-merge-message] summary').click();"
+                " const t = q('[data-part=rc-merge-title]'); t.value = 'Greet properly (#1)'; t.dispatchEvent(new Event('input'));"
+                " return 1")
+        _shot(page, "ready-message.png")
+        _shot(page, "ready-message-phone.png", 390)
+        # Rebase: no message (each commit keeps its own).
+        hidden = page.js("const sel = document.querySelector('[data-part=rc-merge-method]'); sel.value = 'rebase'; sel.dispatchEvent(new Event('change'));"
+                         " const h = document.querySelector('[data-part=rc-merge-message]').hidden;"
+                         " sel.value = 'squash'; sel.dispatchEvent(new Event('change')); return h")
+        assert hidden is True
         assert not g["fake"].merges
         page.js("document.querySelector('[data-part=rc-merge]').click(); return 1")
         got = _until(page, "finish-merged")
         assert got["text"].startswith("Merged #1."), got["text"]
         (m,) = g["fake"].merges
-        assert m["head"] == final
+        assert m["head"] == final and m["method"] == "squash" and m["title"] == "Greet properly (#1)", m
+        assert "app.py" in m["message"], m
         _shot(page, "merged-light.png")
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
+# What GitHub says, whole on the card: a comment on a line while it can be merged (said above the
+# message, Fix it beside Merge), a review asking for changes by its first comment on a line when
+# it has no words of its own, and every check that failed.
+def test_comments_and_every_failed_check_on_the_card(journey, tmp_path, monkeypatch):
+    import time
+
+    from tests.ui.test_run_finish import _thread
+
+    w, g, page = _ready(journey, tmp_path, monkeypatch)
+    st, rid, fake = g["state"], w.run_id, g["fake"]
+    try:
+        page.js(f"location.hash = '#entryrun/{rid}'; return 1")
+        _until(page, "finish-done")
+        runs = [{"name": "ci / test", "status": "completed", "conclusion": "success"},
+                {"name": "ci / lint", "status": "completed", "conclusion": "success"}]
+        fake.check_runs = _EveryCommit(runs)
+        page.js("document.querySelector('[data-part=rc-approve]').click(); return 1")
+        _until(page, "finish-ready")
+        fake.review_threads[1] = [_thread("T1", "Should this read the greeting from config.toml?")]
+        run_finish.poll(st, rid, now=time.time())
+        page.js("await until(() => document.querySelector('[data-part=rc-open-comments]'), 20000); return 1", timeout=40)
+        got = page.js(CARD)
+        assert got["scenario"] == "finish-ready", got
+        assert ("maria left a comment: app.py, line 2: “Should this read the greeting from "
+                "config.toml?”") in got["text"], got["text"]
+        assert got["buttons"][:2] == ["Merge", "Fix it"] and got["primary"] == "Merge", got
+        _looks(page, "ready-comment")
+        fake.review_threads[1].append(_thread("T2", "And a docstring, please.", line=1))
+        fake.reviews[1] = [{"user": {"login": "maria"}, "state": "CHANGES_REQUESTED", "body": "",
+                            "html_url": "https://github.test/acme/widgets/pull/1#review-3"}]
+        run_finish.poll(st, rid, now=time.time())
+        got = _until(page, "finish-changes")
+        assert got["text"].startswith("maria asked for changes on #1: app.py, line 2: “Should this "
+                                      "read the greeting from config.toml?” (and 1 more comment)"), got["text"]
+        _looks(page, "changes-comments")
+        fake.reviews[1], fake.review_threads[1] = [], []
+        runs[0].update(conclusion="failure", output={"title": "2 tests failed"})
+        runs[1].update(conclusion="failure", output={"title": "a line is too long in app.py"})
+        run_finish.poll(st, rid, now=time.time())
+        got = _until(page, "finish-failed")
+        assert got["text"].startswith("#1 failed 2 checks: ci / test (2 tests failed) and ci / lint "
+                                      "(a line is too long in app.py)."), got["text"]
+        _looks(page, "failed-two")
         assert not page.errors, page.errors
     finally:
         page.close()

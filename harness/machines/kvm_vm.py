@@ -58,8 +58,11 @@ import yaml
 
 from harness.machines import local_vm, registry, ssh_machine, tunnel
 from harness.machines.registry import MachineError
+from harness.runtime.language import kept, shown
+from harness.ui.words import N_, known_saying, saying, saying_text, tr, tr_known
 
-LABEL = "This PC's Linux VM"
+# (Said in the person's language on the Machines page: status.)
+LABEL = N_("This PC's Linux VM")
 # Its id in the registry and in /api/machines/<id>/<action>.
 ID = "pc-linux-vm"
 KIND = "kvm"
@@ -210,20 +213,21 @@ def pin() -> dict:
     return dict(toolchains.declared().get("linux_vm_image") or {})
 
 
-# Returns: Why /dev/kvm cannot be used by this user ("" when it can), in plain words; Haskap
-#   never changes that itself.
+# Returns: Why /dev/kvm cannot be used by this user ("" when it can), in plain words (its
+#   English, keeping its saying: language.kept); Haskap never changes that itself.
 def kvm_problem(dev: str = "/dev/kvm") -> str:
     if not os.path.exists(dev):
-        return ("this PC has no KVM (/dev/kvm): its processor's virtualization (Intel VT-x or "
-                "AMD-V) is off in its firmware settings, its kernel has no KVM module loaded, "
-                "or Haskap itself runs in a VM or container that does not pass KVM through")
+        return kept(saying("this PC has no KVM (/dev/kvm): its processor's virtualization (Intel "
+                           "VT-x or AMD-V) is off in its firmware settings, its kernel has no KVM "
+                           "module loaded, or Haskap itself runs in a VM or container that does "
+                           "not pass KVM through"))
     try:
         fd = os.open(dev, os.O_RDWR | os.O_CLOEXEC)
         os.close(fd)
     except OSError:
-        return ("your user cannot open /dev/kvm. Haskap never uses sudo for it: add yourself to "
-                "its group (sudo usermod -aG kvm $USER, then log in again), as your "
-                "distribution's QEMU expects")
+        return kept(saying("your user cannot open /dev/kvm. Haskap never uses sudo for it: add "
+                           "yourself to its group (sudo usermod -aG kvm $USER, then log in "
+                           "again), as your distribution's QEMU expects"))
     return ""
 
 
@@ -241,48 +245,55 @@ def _version_of(binary: str) -> tuple[int, ...]:
     return tuple(int(x) for x in m.groups() if x is not None) if m else ()
 
 
-_INSTALL = ("Install your distribution's QEMU and an ISO tool (Debian, Ubuntu: sudo apt install "
-            "qemu-system-x86 qemu-utils genisoimage; Fedora: sudo dnf install qemu-kvm "
-            "qemu-img genisoimage)")
+_INSTALL = N_("Install your distribution's QEMU and an ISO tool (Debian, Ubuntu: sudo apt "
+              "install qemu-system-x86 qemu-utils genisoimage; Fedora: sudo dnf install qemu-kvm "
+              "qemu-img genisoimage)")
 
 
 # Returns: The programs the VM needs ({"qemu", "qemu_img", "iso", "ssh_keygen", "ssh"}: paths
-#   in the distribution's folders) and why it cannot be started ("" when it can): a missing
-#   program, or a QEMU older than QEMU_MIN.
+#   in the distribution's folders) and why it cannot be started ("" when it can; its English,
+#   keeping its saying: language.kept): a missing program, or a QEMU older than QEMU_MIN.
 def tools(version=_version_of) -> tuple[dict, str]:
     got = {"qemu": _which("qemu-system-x86_64"), "qemu_img": _which("qemu-img"),
            "iso": next((p for p in map(_which, ISO_TOOLS) if p), ""),
            "ssh_keygen": _which("ssh-keygen"), "ssh": _which("ssh")}
     for key, what in (("qemu", "QEMU (qemu-system-x86_64)"), ("qemu_img", "qemu-img"),
-                      ("iso", "an ISO tool (genisoimage, mkisofs or xorriso)")):
+                      ("iso", N_("an ISO tool (genisoimage, mkisofs or xorriso)"))):
         if not got[key]:
-            return got, f"{what} is not installed. " + _INSTALL
+            return got, kept(saying("{what} is not installed. {install}",
+                                    what=known_saying(what) if key == "iso" else what,
+                                    install=known_saying(_INSTALL)))
     if not (got["ssh"] and got["ssh_keygen"]):
-        return got, "ssh and ssh-keygen are not installed (Debian, Ubuntu: openssh-client)"
+        return got, kept(saying("ssh and ssh-keygen are not installed (Debian, Ubuntu: "
+                                "openssh-client)"))
     v = version(got["qemu"])
     if not v:
-        return got, f"{got['qemu']} did not say its version"
+        return got, kept(saying("{qemu} did not say its version", qemu=got["qemu"]))
     if v[:2] < QEMU_MIN:
-        return got, (f"this PC's QEMU is {'.'.join(map(str, v))}, older than the "
-                     f"{'.'.join(map(str, QEMU_MIN))} Haskap starts the VM with. " + _INSTALL)
+        return got, kept(saying("this PC's QEMU is {have}, older than the {need} Haskap starts "
+                                "the VM with. {install}", have=".".join(map(str, v)),
+                                need=".".join(map(str, QEMU_MIN)),
+                                install=known_saying(_INSTALL)))
     return got, ""
 
 
 # Returns: Why the VM cannot be set up or started on this computer ("" when it can): not
-#   Linux, no pin for its processor, no usable KVM, or a program missing or too old.
+#   Linux, no pin for its processor, no usable KVM, or a program missing or too old. Its English,
+#   keeping its saying (language.kept) when it is Haskap's own: the page says it in the
+#   person's language.
 def unavailable(*, kvm=None, tools_=None) -> str:
     from harness.runtime import toolchains
 
     if not sys.platform.startswith("linux"):
-        return "this PC's Linux VM is for a Linux PC (a Mac has its own Linux VM)"
+        return kept(saying("this PC's Linux VM is for a Linux PC (a Mac has its own Linux VM)"))
     d = pin()
     why = toolchains.unavailable(d)
     if why:
         return why
     if toolchains.machine() != "x86_64":
-        return "this PC's Linux VM is pinned for x86_64 PCs only"
+        return kept(saying("this PC's Linux VM is pinned for x86_64 PCs only"))
     if not (d.get("url") and d.get("sha256") and d.get("sha512") and d.get("size")):
-        return "config/toolchains.yaml has no complete pin of the VM's image"
+        return kept(saying("config/toolchains.yaml has no complete pin of the VM's image"))
     why = (kvm or kvm_problem)()
     if why:
         return why
@@ -349,7 +360,8 @@ def _keygen(path: Path, comment: str) -> None:
                         "-C", comment, "-f", str(path)], capture_output=True, text=True,
                        timeout=30, check=False, env=subprocess_env())
     if p.returncode != 0:
-        raise MachineError(f"A key for the Linux VM could not be made: {p.stderr.strip()[:200]}")
+        raise MachineError("A key for the Linux VM could not be made: {why}",
+                           why=p.stderr.strip()[:200])
     os.chmod(path, 0o600)
 
 
@@ -469,8 +481,8 @@ def write_seed(iso: Path, user: str, meta: str, iso_tool: str, *, call=subproces
                   str(work / "user-data"), str(work / "meta-data")], capture_output=True,
                  text=True, timeout=60, check=False, env=subprocess_env())
         if p.returncode != 0:
-            raise MachineError("The Linux VM's first-boot data could not be written: "
-                               + str(p.stderr or "").strip()[-300:])
+            raise MachineError("The Linux VM's first-boot data could not be written: {why}",
+                               why=str(p.stderr or "").strip()[-300:])
         os.chmod(iso, 0o600)
     finally:
         shutil.rmtree(work, ignore_errors=True)
@@ -520,8 +532,8 @@ def argv(qemu: str, conf: dict, *, port: int, first_boot: bool = False) -> list[
     p = _paths()
     for v in p.values():
         if "," in str(v):
-            raise MachineError(f"The Linux VM's folder has a comma in its path ({v}), which "
-                               "QEMU cannot take.")
+            raise MachineError("The Linux VM's folder has a comma in its path ({path}), which "
+                               "QEMU cannot take.", path=str(v))
     net = f"user,id=n0,hostfwd=tcp:127.0.0.1:{int(port)}-:22"
     if not first_boot:
         net += ",restrict=on"
@@ -583,7 +595,7 @@ def create(*, progress=None, opener=urllib.request.urlopen, call=subprocess.run,
     say = progress or (lambda *_a: None)
     why = unavailable(tools_=tools_)
     if why:
-        raise MachineError(f"This PC's Linux VM cannot be set up: {why}.")
+        raise MachineError("This PC's Linux VM cannot be set up: {why}.", why=why)
     got = (tools_ or tools)()[0]
     home()
     p = _paths()
@@ -599,8 +611,8 @@ def create(*, progress=None, opener=urllib.request.urlopen, call=subprocess.run,
                   str(p["base"]), str(part), f"{DISK_GB}G"], capture_output=True, text=True,
                  timeout=120, check=False, env=subprocess_env())
         if r.returncode != 0:
-            raise MachineError("The Linux VM's disk could not be made: "
-                               + str(r.stderr or "").strip()[-300:])
+            raise MachineError("The Linux VM's disk could not be made: {why}",
+                               why=str(r.stderr or "").strip()[-300:])
         os.chmod(part, 0o600)
         os.replace(part, p["disk"])
         _save(created=time.time(), booted=False, ready=False, port=_port(),
@@ -625,7 +637,7 @@ def start(*, popen=subprocess.Popen, wait=None, tools_=None) -> dict:
                                "up the Linux VM).")
         why = unavailable(tools_=tools_)
         if why:
-            raise MachineError(f"This PC's Linux VM cannot start: {why}.")
+            raise MachineError("This PC's Linux VM cannot start: {why}.", why=why)
         check_image(p["base"])
         first = not s.get("booted")
         if first and not p["seed"].is_file():
@@ -669,20 +681,24 @@ def wait_ssh(seconds: float, proc=None, *, ssh_run=tunnel.run) -> None:
             tail = ""
             with contextlib.suppress(OSError, IndexError):
                 tail = _paths()["log"].read_text(errors="replace").strip().splitlines()[-1]
-            raise MachineError(f"This PC's Linux VM did not start: {tail[:300] or 'QEMU ended'}")
+            if not tail[:300]:
+                raise MachineError("This PC's Linux VM did not start: QEMU ended")
+            raise MachineError("This PC's Linux VM did not start: {why}", why=tail[:300])
         try:
             r = ssh_run(record(), f"test -e {READY_FILE}", timeout=20)
             if r.returncode == 0:
                 return
-            last = "its first start has not finished"
+            last = kept(saying("its first start has not finished"))
         except MachineError as exc:
-            last = str(exc)
+            last = kept(exc.say)
             # A host key other than the pinned one: nothing more is sent.
             if "not the one Haskap pinned" in last:
                 break
         time.sleep(2)
-    raise MachineError("This PC's Linux VM did not answer in time"
-                       + (f" ({last[:200]})" if last else "") + ".")
+    if last:
+        raise MachineError("This PC's Linux VM did not answer in time ({why}).",
+                           why=last if len(last) <= 200 else last[:200])
+    raise MachineError("This PC's Linux VM did not answer in time.")
 
 
 def _qmp(command: str, timeout: float = 5.0) -> None:
@@ -761,7 +777,7 @@ def remove() -> str:
         tunnel.unpin(HOST_ALIAS, 22)
         with contextlib.suppress(MachineError):
             registry.remove(ID)
-    return "This PC's Linux VM was removed, with everything installed in it."
+    return kept(saying("This PC's Linux VM was removed, with everything installed in it."))
 
 
 # ---------------------------------------------------------------- set up, check
@@ -774,9 +790,11 @@ def _record_check(*, ssh_run=tunnel.run, prober=None) -> dict:
     rec = record()
     st, detail, facts = ssh_machine.read(rec, ssh_run=ssh_run, prober=prober)
     if st == "ready":
-        detail = ("Ready. Steps run in a Debian VM on this PC, in Haskap's bubblewrap sandbox "
-                  "there; it starts when a step needs it and stops by itself afterwards.")
-    saved = {**rec, "state": st, "detail": detail, "facts": facts, "checked": time.time()}
+        detail = kept(saying("Ready. Steps run in a Debian VM on this PC, in Haskap's bubblewrap "
+                             "sandbox there; it starts when a step needs it and stops by itself "
+                             "afterwards."))
+    saved = {**rec, "state": st, **registry.detail(detail), "facts": facts,
+             "checked": time.time()}
     try:
         return registry.update(ID, lambda r: r.update(saved))
     except MachineError:
@@ -790,8 +808,8 @@ def check(*, ssh_run=tunnel.run, prober=None) -> dict:
         with use():
             return _record_check(ssh_run=ssh_run, prober=prober)
     except MachineError as exc:
-        why = str(exc)
-        return registry.update(ID, lambda r: r.update(state="unreachable", detail=why,
+        why = registry.detail(exc)
+        return registry.update(ID, lambda r: r.update(state="unreachable", **why,
                                                       checked=time.time()))
 
 
@@ -808,6 +826,8 @@ def set_up(progress=None, *, ssh_run=tunnel.run, prober=None) -> dict:
         say("check")
         rec = _record_check(ssh_run=ssh_run, prober=prober)
         if rec.get("state") != "ready":
+            if isinstance(rec.get("detail_say"), dict):
+                raise MachineError(rec["detail_say"])
             raise MachineError(str(rec.get("detail") or "it could not take a step"))
     _save(ready=True, set_up=time.time())
     say("ready")
@@ -824,12 +844,15 @@ def set_up_in_background() -> None:
 
         def work() -> None:
             try:
-                _save(phase="starting", error="")
+                _save(phase="starting", error="", error_say=None)
                 set_up(lambda phase, done=0, total=0: _save(
                     phase=phase, phase_done=int(done), phase_total=int(total)))
-                _save(phase="", error="")
+                _save(phase="", error="", error_say=None)
             except Exception as exc:  # noqa: BLE001 - every failure is shown on the page
-                _save(phase="", error=str(exc)[:600])
+                # (Its saying too, when it keeps one: the page says it in the person's language.)
+                say = getattr(exc, "say", None)
+                _save(phase="", error=str(exc)[:600],
+                      error_say=say if isinstance(say, dict) and len(str(exc)) <= 600 else None)
 
         _setting_up = threading.Thread(target=work, daemon=True, name="pc-linux-vm-setup")
         _setting_up.start()
@@ -895,19 +918,18 @@ def stop_on_quit() -> None:
 # ---------------------------------------------------------------- what the page shows
 
 
-PHASES = {"starting": "Starting the setup", "image": "Downloading Debian",
-          "disk": "Making its disk",
-          "boot": "Starting it for the first time (Debian installs its packages)",
-          "check": "Checking that a step's sandbox works in it", "ready": "Ready"}
+# (Each said in the person's language on the Machines page: status.)
+PHASES = {"starting": N_("Starting the setup"), "image": N_("Downloading Debian"),
+          "disk": N_("Making its disk"),
+          "boot": N_("Starting it for the first time (Debian installs its packages)"),
+          "check": N_("Checking that a step's sandbox works in it"), "ready": N_("Ready")}
 
-ABOUT = ("Steps you place on it run in a small Debian VM on this PC, in Haskap's sandbox there: "
-         "a machine of its own, without a second computer. It starts only when such a step "
-         "runs, stops by itself a few minutes later and when you quit Haskap, and never asks "
-         "for your password (it needs KVM, /dev/kvm, and your distribution's QEMU).")
-SETUP_ABOUT = ("Haskap downloads Debian 13 (about {size}, checked against its pinned "
-               "fingerprints) and starts it with this PC's QEMU, where Debian installs its "
-               "packages. This takes several minutes and a few GB of disk. Nothing is installed "
-               "on this PC itself, and it does not ask for your password.")
+ABOUT = N_("A small Debian VM on this PC for steps you place on it. It starts when a step needs "
+           "it and stops on its own. It needs KVM and QEMU.")
+SETUP_ABOUT = N_("Haskap downloads Debian 13 (about {size}, checked against its pinned "
+                 "fingerprints) and starts it with this PC's QEMU, where Debian installs its "
+                 "packages. This takes several minutes and a few GB of disk. Nothing is "
+                 "installed on this PC itself, and it does not ask for your password.")
 
 
 # Returns: The VM as the Machines page shows it: "state" ("unavailable", "absent",
@@ -916,34 +938,44 @@ SETUP_ABOUT = ("Haskap downloads Debian 13 (about {size}, checked against its pi
 def status() -> dict:
     lim = limits()
     size = download_bytes()
-    out = {"id": ID, "label": LABEL, "where": "this PC", "cores_word": "all its cores but one",
+    out = {"id": ID, "label": tr_known(LABEL), "where": tr("this PC"),
+           "cores_word": tr("all its cores but one"),
            "settings": settings(), "limits": lim, "download_bytes": size, "idle_s": IDLE_S,
-           "about": ABOUT, "setup_about": SETUP_ABOUT.format(size=f"{size // MB} MB")}
+           "about": tr_known(ABOUT), "setup_about": tr_known(SETUP_ABOUT,
+                                                             size=f"{size // MB} MB")}
     why = unavailable()
     s = state()
     busy = _setting_up is not None and _setting_up.is_alive()
     running = bool(pid()) if s.get("created") else False
     out["running"] = running
     if why and not s.get("created"):
-        return {**out, "state": "unavailable", "detail": why[:1].upper() + why[1:] + "."}
+        said = shown(why)
+        return {**out, "state": "unavailable",
+                "detail": tr("{why}.", why=said[:1].upper() + said[1:])}
     with contextlib.suppress(OSError):
         out["disk_bytes"] = _paths()["disk"].stat().st_blocks * 512
     if busy:
         phase = str(s.get("phase") or "starting")
         done, total = int(s.get("phase_done") or 0), int(s.get("phase_total") or 0)
-        pct = f" ({done * 100 // total}%)" if total else ""
-        return {**out, "state": "setting-up", "detail": PHASES.get(phase, phase) + pct + "…"}
+        said = tr_known(PHASES[phase]) if phase in PHASES else phase
+        return {**out, "state": "setting-up",
+                "detail": tr("{phase} ({pct}%)…", phase=said, pct=done * 100 // total)
+                if total else tr("{phase}…", phase=said)}
     if s.get("error") and not s.get("ready"):
-        return {**out, "state": "failed", "detail": "The setup stopped: " + str(s["error"])}
+        return {**out, "state": "failed",
+                "detail": tr("The setup stopped: {error}",
+                             error=saying_text(s["error_say"]) if isinstance(s.get("error_say"), dict)
+                             else str(s["error"]))}
     if not s.get("ready"):
         return {**out, "state": "absent",
-                "detail": "Not set up. Once it is, it is one of the machines steps can run on."}
+                "detail": tr("Steps can run on it once it’s set up.")}
     if why:
-        return {**out, "state": "failed", "detail": f"It cannot start here now: {why}."}
+        return {**out, "state": "failed",
+                "detail": tr("It cannot start here now: {why}.", why=shown(why))}
     if running:
         return {**out, "state": "running",
-                "detail": f"Running. It stops by itself {IDLE_S // 60} minutes after its last "
-                          "step."}
+                "detail": tr("Running. It stops by itself {n} minutes after its last step.",
+                             n=IDLE_S // 60)}
     return {**out, "state": "stopped",
-            "detail": "Ready. It starts when a step placed on it runs and stops by itself "
-                      "afterwards."}
+            "detail": tr("Ready. It starts when a step placed on it runs and stops by itself "
+                         "afterwards.")}

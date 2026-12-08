@@ -1,10 +1,6 @@
 # harness/checks/dependency_status.py
 # Purpose: Maps the dependency check's answers, records and gate findings onto five shared statuses.
-# Used by: harness.decide.execution_evidence, harness.loop.judge, harness.pipeline,
-#   harness.record.{claims,escalation_facts}, harness.ui.{dependency_view,run_graph}.
-#   Also harness.checks.candidate.
-#   Moved from harness.decide.checks.dependency_status, kept there as a re-export of this module for the old
-#   system until it is deleted.
+# Used by: harness.checks.candidate.
 # The same five statuses in the answer, the gate, the loop's final checks, the escalation's
 # facts and every view. satisfied: it approved the dependency changes (risk none or low,
 # nothing it could not establish); its notes never block. failed: it refused them on a risk
@@ -16,7 +12,7 @@
 # the builders. not_checked: a manifest changed and no dependency-check stage ran; fails the
 # gate as incomplete. inapplicable: no dependency manifest or lockfile version changed;
 # passes the gate as not applicable, never as an approval. GATE_VALUE: True for satisfied
-# and inapplicable, False for failed, None (incomplete, harness.decide.gate) otherwise.
+# and inapplicable, False for failed, None (incomplete, harness.checks.gate) otherwise.
 
 from __future__ import annotations
 
@@ -33,7 +29,7 @@ OF_OUTCOME = {APPROVED: SATISFIED, REFUSED: FAILED, INCOMPLETE: UNDETERMINED}
 GATE_VALUE: dict[str, bool | None] = {SATISFIED: True, INAPPLICABLE: True, FAILED: False,
                                       UNDETERMINED: None, NOT_CHECKED: None}
 
-# The gate's words. harness.decide.gate writes the finding's detail as
+# The gate's words. harness.checks.gate writes the finding's detail as
 # "dependency_scan: <word>", then a U+2014 dash and these words.
 INAPPLICABLE_DETAIL = "not applicable: no dependency manifest changed"
 NOT_WIRED = "not checked: no dependency-check stage was wired"
@@ -46,26 +42,7 @@ def _g(e: Any, k: str, default: Any = None) -> Any:
     return e.get(k, default) if isinstance(e, dict) else getattr(e, k, default)
 
 
-# Returns: A dependency_check record's outcome: as recorded when valid; otherwise derived:
-#   approved when `approved`; incomplete when it has unknown_packages and risk none, low or
-#   unset; refused otherwise.
-def outcome_of(e: Any) -> str:
-    oc = str(_g(e, "outcome", "") or "")
-    if oc in OF_OUTCOME:
-        return oc
-    if _g(e, "approved"):
-        return APPROVED
-    if _g(e, "unknown_packages") and str(_g(e, "risk", "") or "") in ("", "none", "low"):
-        return INCOMPLETE
-    return REFUSED
-
-
-# Returns: The status a dependency_check record says.
-def of_record(e: Any) -> str:
-    return OF_OUTCOME[outcome_of(e)]
-
-
-# Returns: The status of an assessment (harness.pipeline.DependencyAssessment); undetermined for None.
+# Returns: The status of an assessment (harness.checks.candidate.DependencyAssessment); undetermined for None.
 def of_answer(answer: Any) -> str:
     if answer is None:
         return UNDETERMINED
@@ -90,20 +67,6 @@ def gate_entry(answer: Any, *, wired: bool = True) -> tuple[bool | None, str]:
                                         "showed no finding")
         return GATE_VALUE[status], COULD_NOT + said.split(": ", 1)[-1]
     return GATE_VALUE[status], "" if status == SATISFIED else said
-
-
-# Returns: The status a gate's required_check:dependency_scan finding says, read back from
-#   the word in its detail (before the U+2014 dash); any unrecognized word is failed.
-def of_gate_finding(finding: Any) -> str:
-    detail = str(_g(finding, "detail", "") or "")
-    word = detail.split(" — ", 1)[0].split(": ", 1)[-1].strip()
-    if word == "not applicable":
-        return INAPPLICABLE
-    if word == "passed":
-        return SATISFIED
-    if word == "incomplete":
-        return NOT_CHECKED if NOT_WIRED in detail else UNDETERMINED
-    return FAILED
 
 
 # Builds the answer Haskap gives itself, without asking the check, when the change's

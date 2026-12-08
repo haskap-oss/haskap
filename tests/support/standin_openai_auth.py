@@ -1,6 +1,6 @@
 # tests/support/standin_openai_auth.py
 # Purpose: A local stand-in for OpenAI's Sign in with ChatGPT server.
-# Used by: scripts/plan_check.py, scripts/plan_probe.py, tests/support/plan_standin.py,
+# Used by: tests/support/plan_standin.py,
 #   tests/support/planner_world.py, tests/support/standin_responses.py and 18 other test modules.
 # It serves, on 127.0.0.1, what harness.subscription.openai_signin uses: the OpenID configuration,
 # a JWKS with a freshly generated RSA key, the authorization page (which "signs in" at once by

@@ -12,7 +12,7 @@
 # that repeats on its own (a loop box round its card: a part at a time, a try again), and a
 # step that runs only on a condition. The ring is never written in a manifest: it is made
 # here from the entry point (its inputs and outputs), identical for every entry, as the
-# controls are. Authoring guide: docs/entries.md, "How an entry is built".
+# controls are. Authoring guide: docs/guides/entries.md, "How an entry is built".
 
 from __future__ import annotations
 
@@ -22,16 +22,19 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from harness.ui.words import N_, catalog_text, tr, tr_known, tr_n
+
 _ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
 # The edge target that leaves the entry's own steps for Haskap's checks.
 END = "end"
-# What each state is called on the graph (graph.js's own words are used where it has them).
-STATES = {"planned": "Planned", "queued": "Queued", "working": "Working", "waiting": "Waiting",
-          "paused": "Paused, work saved", "completed": "Completed",
-          "blocked": "Finished: blocked", "failed": "Failed",
-          "warning": "Finished: not a pass", "interrupted": "Interrupted", "stopped": "Stopped",
-          "skipped": "Skipped", "not_reached": "Not reached",
-          "not_applicable": "Not applicable"}
+# What each state is called on the graph (graph.js's own words are used where it has them), in
+#   English; the graph object carries them in the person's language (states()).
+STATES = {"planned": N_("Planned"), "queued": N_("Queued"), "working": N_("Working"),
+          "waiting": N_("Waiting"), "paused": N_("Paused, work saved"),
+          "completed": N_("Completed"), "blocked": N_("Finished: blocked"), "failed": N_("Failed"),
+          "warning": N_("Finished: not a pass"), "interrupted": N_("Interrupted"),
+          "stopped": N_("Stopped"), "skipped": N_("Skipped"), "not_reached": N_("Not reached"),
+          "not_applicable": N_("Not applicable")}
 # The longest label of a step that repeats (drawn under its card, in its loop box).
 REPEAT_WORDS = 36
 # Output kinds that are a change to the working copy, which gets Haskap's checks of a change.
@@ -304,20 +307,56 @@ def _node(**o) -> dict:
     return n
 
 
+# Returns: The graph's state names in the person's language.
+def states() -> dict[str, str]:
+    return {k: tr_known(v) for k, v in STATES.items()}
+
+
+# Returns: The short tag of a step that runs on a condition (its when_tag, else its rule made
+#   an "If ..." phrase), in English as its manifest has it.
+def tag_of(s: Step) -> str:
+    return s.when_tag.strip() or re.sub(r"^When\b", "If", s.when.strip()).rstrip(".")
+
+
+# Returns: Every text of graph ``g`` (a manifest's `graph:`) the page shows, in English, for the
+#   catalog's translations (harness.ui.words.catalog_keys): its rows', steps' (label, note, what
+#   it does, its condition and tag), loops' and moves' words.
+def texts(g: Graph) -> list[str]:
+    out: list[str] = []
+    for r in g.rows:
+        out.append(r.label)
+        for st in r.steps:
+            out += [st.label, st.note, st.does, st.when, tag_of(st) if st.when else ""]
+    out += [lp.label for lp in g.loops] + [e.label for e in g.edges]
+    return [t for t in out if t and t.strip()]
+
+
+# Returns: Loop ``lp``'s title in the person's language: its own words, else how many times or
+#   rounds.
+def _loop_title(lp: Loop) -> str:
+    if lp.label.strip():
+        return catalog_text(lp.label)
+    return tr_n(lp.rounds or 0, "Up to {n} time", "Up to {n} times") if lp.repeats \
+        else tr_n(lp.rounds or 0, "Up to {n} round", "Up to {n} rounds")
+
+
 def _edge(a: str, b: str, kind: str = "handoff", label: str = "") -> dict:
     return {"id": f"{kind}:{a}->{b}", "from": a, "to": b, "kind": kind, "state": "planned",
             "label": label}
 
 
 def _words(names: list[str]) -> str:
-    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+    return names[0] if len(names) == 1 else tr("{list} and {last}", list=", ".join(names[:-1]),
+                                                last=names[-1])
 
 
+# Returns: The name of output kind ``kid`` in the person's language (the catalog's words,
+#   harness.ui.words.catalog_text), or the id.
 def _kind_name(kid: str) -> str:
     from harness.entries import kinds
 
     k = kinds.get(kid)
-    return k.name if k else kid
+    return catalog_text(k.name) if k else kid
 
 
 # Returns: Haskap's checks of what entry point ``point`` makes, by output kind, as
@@ -326,20 +365,20 @@ def _kind_name(kid: str) -> str:
 def ring_checks(point) -> list[tuple[str, str, str, str]]:
     kinds_out = [o.kind for o in point.outputs]
     names = _words(sorted({_kind_name(k) for k in kinds_out}))
-    out = [("each", "Deliverables checked", "",
-            (f"Haskap checks each deliverable is what it says it is ({names}), and unchanged since "
-             "it was made."))]
+    out = [("each", tr("Deliverables checked"), "",
+            tr("Haskap checks each deliverable is what it says it is ({names}), and unchanged "
+               "since it was made.", names=names))]
     if any(k in CODE_KINDS for k in kinds_out):
-        out.append(("change", "Change checked", "Tests, secrets, reviews",
-                    ("Haskap's checks of the change to your files: the tests in the sandbox, "
-                     "secrets, dependencies and protected paths, and reviews by another model "
-                     "family.")))
+        out.append(("change", tr("Change checked"), tr("Tests, secrets, reviews"),
+                    tr("Haskap's checks of the change to your files: the tests in the sandbox, "
+                       "secrets, dependencies and protected paths, and reviews by another model "
+                       "family.")))
         return out
-    out.append(("review", "Second review", "Another model family",
-                "A model of another family than the one it ran on reviews what it made."))
+    out.append(("review", tr("Second review"), tr("Another model family"),
+                tr("A model of another family than the one it ran on reviews what it made.")))
     if "report" in kinds_out:
-        out.append(("quotes", "Quotes checked", "Against their sources",
-                    "Each quotation in the report is looked up in the source it cites."))
+        out.append(("quotes", tr("Quotes checked"), tr("Against their sources"),
+                    tr("Each quotation in the report is looked up in the source it cites.")))
     return out
 
 
@@ -357,46 +396,51 @@ def graph_object(m, point_id: str = "") -> dict:
     flow = m.graph.flow(point.id)
     loop_of = {r: lp for lp in flow.loops for r in lp.rows}
     # A step repeated on its own: its loop drawn round its card (graph.js `repeats`).
-    repeats = {lp.repeats: lp.title for lp in flow.loops if lp.repeats}
-    rows = [{"id": "row:uses", "label": "Uses", "within": ""}]
-    rows += [{"id": f"row:own-{r.id}", "label": r.label,
+    # (Every word is in the person's language: Haskap's own through tr, the entry's own, from
+    # its manifest, and the kinds' names through the catalog's translations.)
+    repeats = {lp.repeats: _loop_title(lp) for lp in flow.loops if lp.repeats}
+    rows = [{"id": "row:uses", "label": tr("Uses"), "within": ""}]
+    rows += [{"id": f"row:own-{r.id}", "label": catalog_text(r.label),
               "within": f"loop:{loop_of[r.id].id}" if r.id in loop_of else ""}
              for r in flow.rows]
-    rows += [{"id": "row:checks", "label": "Haskap checks", "within": ""},
-             {"id": "row:approve", "label": "Your decision", "within": ""},
-             {"id": "row:produces", "label": "Deliverables", "within": ""}]
-    loops = [{"id": f"loop:{lp.id}", "label": lp.title,
+    rows += [{"id": "row:checks", "label": tr("Haskap checks"), "within": ""},
+             {"id": "row:approve", "label": tr("Your decision"), "within": ""},
+             {"id": "row:produces", "label": tr("Deliverables"), "within": ""}]
+    loops = [{"id": f"loop:{lp.id}", "label": _loop_title(lp),
               "rows": [f"row:own-{r}" for r in lp.rows], "round": 0,
               "max_rounds": lp.rounds or 0, "rounds": []} for lp in flow.loops if lp.rows]
     from harness.entries.manifest import workspace_of
 
     mode = workspace_of(m, point)
-    workspace = {"rw": "a copy of your files to work on", "ro": "your files, read only",
+    workspace = {"rw": tr("a copy of your files to work on"), "ro": tr("your files, read only"),
                  "none": ""}[mode]
-    ins = [_kind_name(i.kind) for i in point.inputs]
-    uses_line = {"rw": "With a copy of your files", "ro": "With your files, read only",
+    # (Each kind once: an entry point may take two inputs of one kind.)
+    ins = list(dict.fromkeys(_kind_name(i.kind) for i in point.inputs))
+    uses_line = {"rw": tr("With a copy of your files"), "ro": tr("With your files, read only"),
                  "none": ""}[mode]
-    gives = ", ".join([*(f"the {n.lower()}" for n in ins), *([workspace] if workspace else [])])
-    nodes = [_node(id="haskap:uses", kind="io", label=_words(ins) if ins else "Your request",
+    gives = ", ".join([*ins, *([workspace] if workspace else [])])
+    nodes = [_node(id="haskap:uses", kind="io", label=_words(ins) if ins else tr("Your request"),
                    line=uses_line, row="row:uses", order=1,
-                   assignment=f"What Haskap gives it: {gives or 'your request'}.")]
+                   assignment=tr("What Haskap gives it: {what}.",
+                                 what=gives or tr("your request")))]
     order = 10
     for r in flow.rows:
         for s in r.steps:
             graph_kind = "agent" if s.kind == "agent" else "check"
-            note = s.note or (f"{m.name}'s own step" if s.kind == "agent" else "")
+            note = catalog_text(s.note) if s.note else (
+                tr("{name}'s own step", name=m.name) if s.kind == "agent" else "")
             cond = {}
             if s.when:
-                rule = s.when.strip()
-                tag = s.when_tag.strip() or re.sub(r"^When\b", "If", rule).rstrip(".")
+                rule, tag = catalog_text(s.when), catalog_text(tag_of(s))
                 cond = {"conditional": True,
                         "condition": {"rule": rule, "short": tag, "tag": tag, "required": False,
                                       "rounds": {"0": {"occurred": None,
-                                                       "reason": "Not decided yet."}}}}
-            nodes.append(_node(id=f"own:{s.id}", kind=graph_kind, label=s.label,
+                                                       "reason": tr("Not decided yet.")}}}}
+            nodes.append(_node(id=f"own:{s.id}", kind=graph_kind, label=catalog_text(s.label),
                                sub=note if graph_kind == "agent" else "",
                                line=note if graph_kind == "check" else "",
-                               row=f"row:own-{r.id}", order=order, assignment=s.does,
+                               row=f"row:own-{r.id}", order=order,
+                               assignment=catalog_text(s.does),
                                repeats=repeats.get(s.id, ""), **cond))
             order += 1
         order += 10 - order % 10
@@ -405,19 +449,22 @@ def graph_object(m, point_id: str = "") -> dict:
         nodes.append(_node(id=f"haskap:check-{cid}", kind="check", label=label, line=line,
                            row="row:checks", order=100 + i, assignment=does))
     nodes.append(_node(
-        id="haskap:approve", kind="human", label="Your approval", row="row:approve", order=200,
-        conditional=True, assignment=("Your approval mode, chosen by the send button, decides "
-                                      "whether you are asked; real-world actions always ask."),
-        condition={"rule": "When Haskap's checks pass.", "short": "If the checks pass",
-                   "tag": "If the checks pass", "required": True,
-                   "rounds": {"0": {"occurred": None, "reason": "Not decided yet."}}}))
-    required = [_kind_name(o.kind) for o in point.outputs if o.required]
-    optional = [_kind_name(o.kind) for o in point.outputs if not o.required]
+        id="haskap:approve", kind="human", label=tr("Your approval"), row="row:approve",
+        order=200, conditional=True,
+        assignment=tr("Your approval mode, chosen by the send button, decides whether you are "
+                      "asked; real-world actions always ask."),
+        condition={"rule": tr("When Haskap's checks pass."), "short": tr("If the checks pass"),
+                   "tag": tr("If the checks pass"), "required": True,
+                   "rounds": {"0": {"occurred": None, "reason": tr("Not decided yet.")}}}))
+    required = list(dict.fromkeys(_kind_name(o.kind) for o in point.outputs if o.required))
+    optional = [k for k in dict.fromkeys(_kind_name(o.kind) for o in point.outputs if not o.required)
+                if k not in required]
     nodes.append(_node(id="haskap:produces", kind="io", label=_words(required) if required
                        else _words(optional), row="row:produces", order=300,
-                       line="To Deliverables" + (f" · if made: {_words(optional)}"
-                                            if required and optional else ""),
-                       assignment="What it made, checked, in the run's Deliverables."))
+                       line=tr("To Deliverables") + (
+                           " · " + tr("if made: {kinds}", kinds=_words(optional))
+                           if required and optional else ""),
+                       assignment=tr("What it made, checked, in the run's Deliverables.")))
     edges = []
     reached = {t for e in flow.edges if not e.back for t in e.to}
     # A step with any move of its own (on, or back into its round) is not led to the end.
@@ -432,19 +479,19 @@ def graph_object(m, point_id: str = "") -> dict:
     for e in flow.edges:
         for i, t in enumerate(e.to):
             if e.back:
-                words = "" if (t, e.label) in said else e.label
+                words = "" if (t, e.label) in said else catalog_text(e.label)
                 said.add((t, e.label))
                 edges.append(_edge(f"own:{e.from_}", f"own:{t}", "revision", words))
             else:
                 edges.append(_edge(f"own:{e.from_}", first_check if t == END else f"own:{t}",
-                                   label="" if i else e.label))
+                                   label="" if i else catalog_text(e.label)))
     for sid in flow.step_ids():
         if sid not in onward:
             edges.append(_edge(f"own:{sid}", first_check))
     for (a, *_x), (b, *_y) in itertools.pairwise(checks):
         edges.append(_edge(f"haskap:check-{a}", f"haskap:check-{b}"))
     edges.append(_edge(f"haskap:check-{checks[-1][0]}", "haskap:approve",
-                       label="If the checks pass"))
+                       label=tr("If the checks pass")))
     edges.append(_edge("haskap:approve", "haskap:produces"))
     rid = f"catalog-{m.id}"
     g = {"rows": rows, "loops": loops, "nodes": nodes, "edges": edges}
@@ -453,9 +500,9 @@ def graph_object(m, point_id: str = "") -> dict:
 
     injection.place_marks(m, point.id, g)
     return {"run_id": rid, "injection": g["injection"], "schema": 1, "version": f"{m.id}:{point.id}:{m.pin[:12]}",
-            "run": {"id": rid, "status": "planned", "phase": "planned", "label": "Planned",
+            "run": {"id": rid, "status": "planned", "phase": "planned", "label": tr("Planned"),
                     "running": False, "started": "", "ended": "", "working": 0, "team": True,
                     "state": "planned", "current_round": 0, "fault": None, "incomplete": [],
                     "preview": True},
-            "rows": rows, "loops": loops, "nodes": nodes, "edges": edges, "states": STATES,
+            "rows": rows, "loops": loops, "nodes": nodes, "edges": edges, "states": states(),
             "available": [], "standing": None}

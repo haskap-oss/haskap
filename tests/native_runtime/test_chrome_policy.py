@@ -4,11 +4,8 @@ The rule-shape tests run anywhere. The real ones need macOS with sandbox-exec an
 Chrome that passes the installer's Developer ID checks (toolchain_install.resolve_chrome_app);
 they skip otherwise. They drive the real Chrome over the DevTools pipe (the way Puppeteer and
 Playwright do) under the real policy: a local page's DOM after its script ran, a screenshot,
-WebGL through SwiftShader (the CAD viewer's flags), every probe control (other processes
+WebGL through SwiftShader (the policy's webgl variant), every probe control (other processes
 included) under the same policy, and that Chrome does not start without the grants.
-
-Mermaid through harness.writing.diagrams.render runs when HASKAP_TOOLCHAINS names a scratch
-toolchains folder with Node and the writing tools' Mermaid installed (HASKAP_MERMAID_TEST=1).
 """
 
 from __future__ import annotations
@@ -27,7 +24,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from harness.runtime import confine, macos_exec, macos_seatbelt
+from harness.runtime import confine, macos_seatbelt
 
 MAC = sys.platform == "darwin" and os.path.isfile(macos_seatbelt.SANDBOX_EXEC)
 
@@ -107,42 +104,11 @@ class RuleShape(unittest.TestCase):
 
     @unittest.skipUnless(sys.platform == "darwin", "the macOS confine path")
     def test_confine_passes_chrome_to_the_seatbelt_policy(self):
-        with mock.patch.object(macos_exec, "authorization", return_value=None), \
-                mock.patch("harness.runtime.sandbox.secret_paths", return_value=[]):
+        with mock.patch("harness.runtime.sandbox.secret_paths", return_value=[]):
             argv = confine.command(["/bin/true"], [self.work], chrome=True)
             plain = confine.command(["/bin/true"], [self.work])
         self.assertIn("launchservicesd", argv[argv.index("--") - 1])
         self.assertNotIn("launchservicesd", plain[plain.index("--") - 1])
-
-    def test_executor_request_validation(self):
-        private = self.tmp / "p"
-        private.mkdir()
-        service = macos_exec.Service(private, readable=[], writable=[self.work])
-        self.addCleanup(service.close)
-        body = {"argv": ["/bin/true"], "writable": [str(self.work)], "readable": [],
-                "hidden": [], "protected": [], "net": "none", "cwd": str(self.work),
-                "env": {}}
-        argv, _env, _cwd = service.validate({**body, "chrome": True})
-        self.assertIn("launchservicesd", argv[argv.index("--") - 1])
-        argv, _env, _cwd = service.validate(body)
-        self.assertNotIn("launchservicesd", argv[argv.index("--") - 1])
-        argv, _env, _cwd = service.validate({**body, "chrome": "webgl"})
-        self.assertIn("IOSurfaceRootUserClient", argv[argv.index("--") - 1])
-        for bad in ("yes", 1, None):
-            with self.assertRaises(ValueError):
-                service.validate({**body, "chrome": bad})
-
-    def test_worker_identity_refuses_chrome(self):
-        private = self.tmp / "p"
-        private.mkdir()
-        service = macos_exec.Service(private, readable=[], writable=[self.work])
-        self.addCleanup(service.close)
-        service.worker = mock.Mock(root=str(self.tmp), tool_probe="/x")
-        body = {"argv": ["/bin/true"], "writable": [str(self.work)], "readable": [],
-                "hidden": [], "protected": [], "net": "none", "cwd": str(self.work),
-                "env": {}, "chrome": True}
-        with self.assertRaisesRegex(ValueError, "not verified under a worker identity"):
-            service.validate_worker(body)
 
 
 # Starts exe under policy with the DevTools pipe on fds 3 and 4 (as Puppeteer and Playwright
@@ -267,17 +233,16 @@ class RealChrome(unittest.TestCase):
         self.assertEqual(shot[:8], b"\x89PNG\r\n\x1a\n")
         self.assertGreater(len(shot), 2000)       # drawn text, not an empty frame
 
-    def test_webgl_through_swiftshader_for_the_cad_viewer(self):
-        from harness.specialists import cad_viewer_worker
-
-        # Draws red with WebGL and reads the pixel back, then takes a screenshot, with the
-        # viewer's own flags (Chrome's --no-sandbox is added by drive).
+    def test_webgl_through_swiftshader(self):
+        # Draws red with WebGL and reads the pixel back, then takes a screenshot, with
+        # SwiftShader's flags (Chrome's --no-sandbox is added by drive).
         draw = ("(() => { const c = document.createElement('canvas'); c.width = c.height = 4;"
                 " const g = c.getContext('webgl'); if (!g) return 'no WebGL';"
                 " g.clearColor(1, 0, 0, 1); g.clear(g.COLOR_BUFFER_BIT);"
                 " const p = new Uint8Array(4); g.readPixels(0, 0, 1, 1, g.RGBA,"
                 " g.UNSIGNED_BYTE, p); return Array.from(p).join(',') })()")
-        args = [a for a in cad_viewer_worker.CHROME_ARGS if a != "--no-sandbox"]
+        args = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--no-first-run",
+                "--disable-extensions", "--disable-background-networking"]
         _html, shot, value = drive(self.policy("webgl"), self.exe, self.root,
                                    (self.root / "page.html").as_uri(), expression=draw,
                                    args=args)
@@ -332,31 +297,6 @@ class RealChrome(unittest.TestCase):
         finally:
             live.kill()
             live.wait()
-
-
-@unittest.skipUnless(MAC and _chrome() is not None and os.environ.get("HASKAP_MERMAID_TEST")
-                     and os.environ.get("HASKAP_TOOLCHAINS"),
-                     "opt-in: HASKAP_MERMAID_TEST=1 and HASKAP_TOOLCHAINS with Node and Mermaid")
-class RealMermaid(unittest.TestCase):
-    def test_mermaid_renders_svg_and_pdf_confined(self):
-        from harness.writing import diagrams, runtime
-
-        if runtime.tool("mmdc") is None:
-            self.skipTest("Mermaid is not installed in HASKAP_TOOLCHAINS")
-        work = Path(tempfile.mkdtemp(prefix="hkmm-")).resolve()
-        self.addCleanup(shutil.rmtree, work, True)
-        (work / "tree").mkdir()
-        source = work / "tree" / "flow.mmd"
-        source.write_text("flowchart LR\n  A[Start] --> B{Check}\n  B --> C[Done]\n")
-        result = diagrams.render(source, out_dir=work / "out")
-        self.assertIn("Start", result["svg"].read_text())
-        self.assertEqual(result["pdf"].read_bytes()[:5], b"%PDF-")
-        self.assertEqual(sorted(p.name for p in (work / "out").iterdir()),
-                         ["flow.pdf", "flow.svg"])
-        with mock.patch.object(macos_seatbelt, "chrome_rules", return_value=[]), \
-                mock.patch("harness.runtime.confine_check.chrome_problems", return_value=[]), \
-                self.assertRaises(diagrams.RenderError):
-            diagrams.render(source, out_dir=work / "out2")
 
 
 if __name__ == "__main__":

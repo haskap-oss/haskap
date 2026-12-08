@@ -10,12 +10,11 @@
 # Used by: adapters/pynguin_adapter/runner.py, adapters/mutmut_adapter/runner.py,
 #   adapters/crewai_adapter/runner.py, tests/entries/test_project_deps.py.
 #
-# The install is the same as Haskap's own of a run tree's declarations
-# (run_python.install_declared): the pinned uv (`uv pip install --target`, for the entry's
-# interpreter), confined as untrusted code (harness.runtime.untrusted, kind INSTALLS: Landlock
-# and seccomp, the package registries only, through Haskap's allow-listing proxy; writable
-# only the target, its cache and a scratch folder; the project read-only), its index the
-# run's (python_index). A package's build runs inside that confinement too. Nothing the project
+# The install: the pinned uv (`uv pip install --target`, for the entry's interpreter),
+# confined as untrusted code (harness.runtime.untrusted, kind INSTALLS: Landlock and seccomp,
+# the package registries only, through Haskap's allow-listing proxy; writable only the target,
+# its cache and a scratch folder; the project read-only), its index the one named to Haskap
+# (python_index). A package's build runs inside that confinement too. Nothing the project
 # declares runs outside it. A failed install does not stop the run: the entry runs without
 # them, and its outcome says why.
 
@@ -102,6 +101,9 @@ def install(ctx, python: Path, project: Path) -> Deps:
     try:
         proc = untrusted.run(
             [str(uv), "pip", "install", "--python", str(python), "--target", str(target),
+             # No uv.toml (/etc/uv, the person's, the project's [tool.uv]): one can hold
+             # an index password, and the project's is the agent's to write.
+             "--no-config",
              "--cache-dir", str(cache), "--no-python-downloads", "--link-mode", "copy",
              *python_index.uv_args(), *args],
             kind=untrusted.INSTALLS, cwd=project, writable=[folder, cache],

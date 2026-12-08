@@ -96,9 +96,9 @@ class _Checker:
 # setting from the task; the edited video is an MP4, shorter than the clip.
 @pytest.mark.skipif(not _ready(), reason="auto-editor or bubblewrap is missing")
 def test_the_jail_cuts_the_silence_out_of_its_example_clip(tmp_path):
+    from harness.entries import kinds as artifacts
     from harness.entries import run as entry_run
     from harness.runtime import proxy
-    from harness.workflow import artifacts
 
     clip = tmp_path / "talk.mp4"
     shutil.copyfile(_entry().source_dir / "example.mp4", clip)

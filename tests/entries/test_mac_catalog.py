@@ -355,20 +355,6 @@ def test_the_relays_loopback_port_serves_the_entrys_jail_alone(monkeypatch, tmp_
         svc.close()
 
 
-def test_the_relay_is_refused_inside_a_confined_worker(monkeypatch, tmp_path):
-    from harness.runtime import browser_relay, macos_exec
-
-    monkeypatch.setattr(browser_relay, "MAC", True)
-    monkeypatch.setenv(macos_exec.AUTH_ENV, "/nowhere")
-    exe = tmp_path / "chrome"
-    exe.write_text("")
-    exe.chmod(0o755)
-    svc = browser_relay.BrowserService(exe, record=None, downloads=tmp_path / "d",
-                                       local=True, parent=tmp_path)
-    with pytest.raises(browser_relay.BrowserError, match="supervisor"):
-        svc.start()
-
-
 # --------------------------------------------------------------- the Chrome policy's controls
 
 def test_the_controls_fixture_is_short_enough_for_a_socket(monkeypatch, tmp_path):
@@ -436,13 +422,6 @@ def test_the_mac_app_offers_catalog_runs_with_its_workflows():
         from harness.runtime import macos_sandbox
 
         assert offered is macos_sandbox.available()[0]
-
-
-def test_mac_wording_for_older_linux_only_refusals():
-    from harness.ui import platform_text
-
-    said = platform_text.mac_text("X needs a GPU, which Haskap gives only on Linux so far")
-    assert "Linux so far" not in said and "Mac app" in said
 
 
 # ------------------------------------------------------------------------- a real Mac

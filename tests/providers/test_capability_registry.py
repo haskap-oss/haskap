@@ -28,91 +28,12 @@ import sys
 from pathlib import Path
 
 import pytest
-import yaml
 
 from harness import providers
 from harness.catalog import capabilities as cap
 from harness.review.families import model_family
 
 ROOT = Path(__file__).resolve().parents[2]
-KINDS = {"hard", "best_effort", "monitored"}
-
-
-# Returns every model reference something in Haskap can select (the catalogue,
-# the search helpers, the profile default tables, config/prices.yaml and
-# config/agents.yaml), each with where it comes from.
-def _refs_selectable() -> dict[str, str]:
-    from harness.catalog.enforcement import known_models
-    from harness.research import routes as search_routes
-    from harness.runtime import profile_defaults as pd
-
-    out = {m: "the catalogue" for m in known_models()}
-    for m in search_routes.HELPER_MODELS.values():
-        out[m] = "research.routes.HELPER_MODELS"
-    for name in dir(pd):
-        table = getattr(pd, name)
-        if isinstance(table, dict):
-            for k in table:
-                if isinstance(k, str) and "/" in k and providers.adapter(k.split("/")[0]):
-                    out[k] = f"profile_defaults.{name}"
-    prices = yaml.safe_load((ROOT / "config/prices.yaml").read_text())
-    for k in (prices.get("models") or prices):
-        if isinstance(k, str) and "/" in k:
-            out[k] = "config/prices.yaml"
-    agents = (ROOT / "config/agents.yaml").read_text()
-    for m in re.findall(r'"((?:anthropic|openai|kimi|kimi-code|glm|glm-coding)/[^"]+)"', agents):
-        out[m] = "config/agents.yaml"
-    return out
-
-
-# Every declared connection has one complete record, and every selectable
-# model has a complete record on each connection serving it: each figure a
-# positive integer or an explicit unknown with its standing, a context window,
-# its reasoning kind and known sources; a ChatGPT plan's window is its own.
-def test_every_selectable_model_has_a_complete_record_on_each_connection_that_serves_it():
-    srcs = cap.sources()
-    adapters = providers.registry()
-    assert set(cap.route_ids()) == set(adapters), "one record per declared connection"
-    for rid in cap.route_ids():
-        r = cap.route(rid)
-        # A router serves several families: its models carry theirs, it has none of its own.
-        # So does a local model's server, whose models are the person's (named in Settings,
-        # none recorded here): each one's family is read from its name.
-        families = {model_family(ref) for ref in cap.models_on(rid)}
-        assert r.billing in cap.BILLINGS and r.runtime, rid
-        # GitHub Copilot is a plan of several families whose models only its own client
-        # lists (harness.providers.client_models): none recorded here, each its name's family.
-        assert r.family or len(families) > 1 or rid in ("local", "copilot"), rid
-        assert set(r.modes) == set(cap.MODES), rid
-        assert all(v == cap.ELIGIBLE or v.endswith(".") for v in r.modes.values()), rid
-        assert r.compaction.threshold in cap.THRESHOLDS and r.compaction.native, rid
-        assert r.output.kind in KINDS, rid
-        assert r.request_bound.kind in {"hard", "best_effort"}, rid
-        # A best-effort bound says how far a turn can go past it; a hard one cannot.
-        assert (r.request_bound.overshoot > 0) == (r.request_bound.kind == "best_effort"), rid
-        assert r.sources and set(r.sources) <= set(srcs), rid
-    for ref, where in _refs_selectable().items():
-        on = list((cap.models().get(ref) or {}).get("served_on") or {})
-        assert on, f"{ref} ({where}) has no record in the capability registry"
-        for rid in on:
-            c = cap.capability(rid, ref)
-            assert c is not None, (rid, ref)
-            # The connection serves the model's own ids.
-            assert adapters[rid].serves == ref.split("/")[0], (rid, ref)
-            for f in cap.FIGURES:
-                v = getattr(c, f)
-                assert v is None or (isinstance(v, int) and v > 0), (rid, ref, f)
-                assert c.standing(f) in cap.STANDINGS, (rid, ref, f)
-                assert (v is None) == (c.standing(f) == cap.UNKNOWN), (rid, ref, f)
-            assert c.context is not None, f"{ref} on {rid}: a window must be recorded"
-            assert c.context_max is None or c.context_max >= c.context, (rid, ref)
-            assert c.reasoning in ("in_output", "reasons", "none", cap.UNKNOWN), (rid, ref)
-            assert c.sources and set(c.sources) <= set(srcs), (rid, ref, c.sources)
-    # A model is never served where nothing records it, and a connection's
-    # window is its own: a ChatGPT plan's is not the API's.
-    assert cap.capability("chatgpt", "claude-opus-5-5") is None
-    assert cap.capability("chatgpt", "openai/gpt-6-astra").context \
-        < cap.capability("openai", "openai/gpt-6-astra").context
 
 
 # Billing follows the connection and its endpoint: subscription or per-token
@@ -165,110 +86,6 @@ def test_the_family_is_the_models_never_the_runtimes():
     # GLM through Claude Code is GLM; Kimi Code's aliases are Moonshot's.
     assert cap.family_of("glm-coding") == "zai" and cap.route("glm-coding").runtime == "claude-code"
     assert cap.family_of("kimi-code") == cap.family_of("kimi") == "moonshot"
-
-
-# Every setting any context strategy gives any runtime, for every model on
-# every connection, is one the registry records as documented by that
-# connection's provider, as the runtime is really given it; each route's
-# threshold control matches its recorded standing; and the runtimes get the
-# windows the registry records.
-def test_haskap_gives_each_runtime_only_settings_its_provider_documents(tmp_path):
-    import tomllib
-
-    from harness.runtime import context_strategy as cs
-    from harness.subscription import claude_runtime, codex_runtime, kimi_server
-
-    # Returns the setting names the registry records as documented for the route
-    # (compaction controls and the output setting).
-    def documented(rid: str) -> set[str]:
-        r = cap.route(rid)
-        names = {c.setting.split("] ")[-1] for c in r.compaction.controls if c.documented}
-        return names | ({r.output.setting} if r.output.documented else set())
-
-    given_any = False
-    for rid in cap.route_ids():
-        for ref in cap.models_on(rid):
-            for b in cs.BEHAVIOURS:
-                s = cs.concrete(rid, ref, b)
-                assert set(s.settings) <= documented(rid), (rid, ref, b, s.settings)
-                runtime = cap.route(rid).runtime
-                if runtime == "claude-code":
-                    model = ref.split("/", 1)[1]
-                    env = claude_runtime.glm_env(model, s) if rid == "glm-coding" else s.settings
-                    passed = {k for k in env
-                              if any(w in k for w in ("COMPACT", "CONTEXT", "BLOCKING"))}
-                elif runtime == "codex":
-                    args = codex_runtime.config_args(base_url="http://127.0.0.1:9",
-                                                     catalog=tmp_path / "c.json", mcp=None,
-                                                     compaction=s.settings)
-                    passed = {a.split("=", 1)[0] for a in args if "compact" in a}
-                elif runtime == "kimi-code-cli":
-                    cfg = tomllib.loads(kimi_server._config_text("", compaction=s.settings))
-                    passed = set(cfg.get("loop_control") or {})
-                else:
-                    passed = set()
-                assert passed <= documented(rid) - {""}, (rid, ref, b, passed)
-                given_any = given_any or bool(passed)
-    assert given_any
-    for rid in cap.route_ids():
-        comp = cap.route(rid).compaction
-        choosers = [c for c in comp.controls if c.effective and c.params.get("sets_threshold", True)]
-        if comp.threshold == "documented":
-            assert any(c.documented for c in choosers), rid
-        elif comp.threshold == "undocumented":
-            assert choosers and not any(c.documented for c in choosers), rid
-        else:
-            assert not choosers, rid
-    # The one Claude Code setting that would choose a point is flagged, and
-    # unused: Claude Code's documented choices are its own compaction near the
-    # window, or the documented 200K hold.
-    blocking = cap.control("claude-code", "CLAUDE_CODE_BLOCKING_LIMIT_OVERRIDE")
-    assert blocking.documented is False and blocking.effective is True
-    assert cap.route("claude-code").compaction.threshold == "undocumented"
-    hold = cap.control("claude-code", "CLAUDE_CODE_DISABLE_1M_CONTEXT")
-    assert hold.documented and hold.params["window"] == 200_000
-    # The runtimes are given what the registry records for their models.
-    assert claude_runtime.glm_model_name("glm-5.3") == "glm-5.3" + cap.capability(
-        "glm-coding", "glm-5.3").large_window
-    assert claude_runtime.glm_env("glm-5.3")["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] == str(
-        cap.capability("glm-coding", "glm-5.3").context)
-
-
-# Each consumer (context observation, the documented output limit, masking
-# windows, request enforcement, the Kimi Code output cap, effort levels) reads
-# the window and limits of the connection it runs on from the registry.
-def test_each_consumer_reads_the_window_and_limits_of_the_connection_it_runs_on():
-    from harness import config
-    from harness.context import observe
-    from harness.review import masking
-    from harness.runtime import role_setup
-    from harness.subscription import claude_runtime, request_enforcement
-
-    for rid in cap.route_ids():
-        for ref in cap.models_on(rid):
-            provider = {v: k for k, v in providers.sessions().items()}.get(rid, "api")
-            if provider != "api" or rid == providers.split(ref)[0]:
-                assert observe.catalogue_window(ref, "" if provider == "api" else provider) \
-                    == cap.window(rid, ref, ""), (rid, ref)
-    for ref, info in cap.models().items():
-        assert config._documented_output_limit(ref) == cap.max_output(ref), ref
-        if info.get("reasoning") in cap.REASONS:
-            assert masking.window_for(ref) == 20, ref
-    for provider, e in request_enforcement.TABLE.items():
-        b = cap.route(cap.route_of(provider) if provider != "api" else "openai").request_bound
-        assert (e.kind, e.overshoot) == (b.kind, b.overshoot), provider
-    from harness.runtime import context_strategy as cs
-
-    for ref in cap.models_on("kimi-code"):
-        # The CLI's documented output cap, at the model's own recorded maximum.
-        got = cs.concrete("kimi-code", ref, cs.STANDARD).settings
-        assert got.get(cap.route("kimi-code").output.setting) == (
-            str(cap.capability("kimi-code", ref).max_output)
-            if cap.capability("kimi-code", ref).max_output else None), ref
-    for rid, (_, levels) in role_setup.ROUTE_EFFORT.items():
-        assert levels and levels <= cap.route(rid).effort_levels, rid
-    assert claude_runtime.EFFORTS == cap.route("claude-code").effort_levels
-    assert set(role_setup.ROUTE_EFFORT) | set(role_setup.NO_EFFORT) == set(cap.subscription_routes())
 
 
 # ------------------------------------------------------------------ the pinned runtimes' catalogues
@@ -361,26 +178,6 @@ def test_the_pinned_claude_code_knows_every_model_and_setting_the_registry_recor
 
 
 # ------------------------------------------------------------------ Kimi Code: every mode
-
-# Kimi Code's record allows the conversation and a run's roles, as every other
-# connection does: no route has an unattended or interactive policy refusal,
-# and no profile sees Kimi Code as restricted.
-def test_kimi_code_is_eligible_for_the_conversation_and_for_a_runs_roles(monkeypatch):
-    from harness.agents import chain
-    from harness.providers import accounts, availability, route_policy
-    from harness.runtime.agent_profiles import PROFILES
-
-    assert cap.route("kimi-code").modes[cap.UNATTENDED] == cap.ELIGIBLE
-    for rid in cap.route_ids():
-        assert not route_policy.reason(rid, route_policy.UNATTENDED), rid
-        assert not route_policy.reason(rid, route_policy.INTERACTIVE), rid
-    monkeypatch.setattr(accounts, "_kimi_code_route",
-                        lambda a, allowed, cwd: accounts.Route(a, True, True, "ready"))
-    rts = chain._from_snapshot(chain.snapshot(["kimi-code"]))
-    assert not rts["kimi-code"].refused_modes
-    sel = {"route": "kimi-code", "model": "kimi-code/kimi-for-coding"}
-    for p in PROFILES:
-        assert availability.of(sel, p.needs, profile=p.id, rts=rts)["kind"] != "restricted", p.id
 
 
 # Boundary: the policy lift. In the suite's own process the Kimi membership-key

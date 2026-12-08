@@ -72,31 +72,32 @@ _PLAIN_BY_EXT: dict[str, str] = {
 _RUN_KINDS_KEPT = frozenset({"report", "plan", "analysis", "assessment", "pdf", "image", "deck",
                              "word", "audio", "video", "3d-model", "document", "data",
                              "scan-findings", "latex-source", "cad-model", "diagram-source",
-                             "figure", "diagram", "paper", "cad-drawing"})
+                             "figure", "diagram", "paper"})
 
-# Where the Library is read from: (run roots, tickets root) as registered by the UI server;
-#   Haskap's own places when none were.
+# Where the Library is read from: (host runs folders, tickets root) as registered by the UI
+#   server; Haskap's own places when none were.
 _PLACES: list[tuple[tuple[Path, ...], Path]] = []
 _LOCK = threading.Lock()
 
 
-# Registers where the Library is read from: the runs folders and the tickets folder (the UI
-#   server does, as harness.ui.library_view reads them).
+# Registers where the Library is read from: the host runs folders and the tickets folder (the
+#   UI server does, as harness.ui.library_view reads them).
 def register(runs_roots, tickets_root) -> None:
     group = (tuple(Path(p) for p in runs_roots if p), Path(tickets_root))
     with _LOCK:
         _PLACES[:] = [group]
 
 
-# Returns: (runs roots, tickets root) the Library is read from.
+# Returns: (host runs folders, tickets root) the Library is read from.
 def places() -> tuple[list[Path], Path]:
     with _LOCK:
         if _PLACES:
             roots, tickets = _PLACES[0]
             return list(roots), tickets
     from harness import paths
+    from harness.host import cli
 
-    return [paths.resolve("runs"), paths.resolve("archive")], paths.resolve("tickets")
+    return [cli.runs_root()], paths.resolve("tickets")
 
 
 # Returns: Every Library item (harness.record.library.index) from ``places``.

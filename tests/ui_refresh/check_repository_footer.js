@@ -1,5 +1,6 @@
 // Actual footer renderers: local folder readiness and GitHub authorization are separate.
 'use strict';
+require('./page_t');  // (the page's T in every vm context: page_t.js)
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');

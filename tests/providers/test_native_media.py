@@ -20,7 +20,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from harness.record import prices
 from harness.record.budget import Ledger
 from harness.runtime import native_media as nm
 
@@ -104,7 +103,6 @@ def _world(monkeypatch, tmp_path, up, adapter, *, keys=None):
     monkeypatch.setitem(proxy_mod.UPSTREAM, "glm", up.url + "/api/paas/v4")
     monkeypatch.setitem(proxy_mod.UPSTREAM, "qwen", up.url + "/compatible-mode/v1")
     led = Ledger(run_usd_ceiling=5.0, stage_usd_ceilings={}, envelope_usd=5.5)
-    led.prices = prices.snapshot_for(["anthropic/claude-sonnet-5"])
     led.admit(call_id="call-n", stage="build", role="entry", model="anthropic/claude-sonnet-5")
     p = proxy_mod.Proxy(keys if keys is not None else {"ZAI_API_KEY": GLM_KEY,
                                                        "DASHSCOPE_API_KEY": QWEN_KEY},

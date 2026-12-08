@@ -1,6 +1,7 @@
 // Execute actual UI functions against a small DOM contract. This verifies
 // behavior and syntax; it is deliberately not described as browser/layout QA.
 'use strict';
+require('./page_t');  // (the page's T in every vm context: page_t.js)
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');

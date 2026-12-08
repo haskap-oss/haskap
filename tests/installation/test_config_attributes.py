@@ -56,7 +56,7 @@ def _not_a_config(value) -> bool:
 def _attribute_uses(path: Path, varname: str) -> set[str]:
     tree = ast.parse(path.read_text(encoding="utf-8"))
     found = set()
-    # A module imported under the name (`from harness.agents import spec`) is
+    # A module imported under the name (`from harness.catalog import custom as spec`) is
     # not a config object.
     imported = {a.asname or a.name.split(".")[0] for n in ast.walk(tree)
                 if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
@@ -107,9 +107,9 @@ def test_the_check_would_catch_a_removed_field(tmp_path):
     (tmp_path / "pkg").mkdir()
     (tmp_path / "pkg" / "bad.py").write_text(
         "def f(config, spec):\n    return config.max_budget_per_agent, spec.no_such_field\n")
-    (tmp_path / "good.py").write_text("def f(config):\n    return config.run_usd\n")
+    (tmp_path / "good.py").write_text("def f(config):\n    return config.runs_root\n")
     (tmp_path / "imported.py").write_text(
-        "from harness.agents import spec\nspec.anything\n")
+        "from harness.catalog import custom as spec\nspec.anything\n")
     # Module specs and dicts that happen to be called spec or config are not config objects.
     (tmp_path / "loaded.py").write_text(
         "import importlib.util\nspec = importlib.util.spec_from_file_location('m', 'm.py')\nspec.loader\n")

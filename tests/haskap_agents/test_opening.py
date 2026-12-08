@@ -3,7 +3,8 @@
 #   (harness.haskap_agents.opening): assembled from the catalog and the names of the repository's
 #   files with no model call, saying what Haskap can make with three suggestions; naming the skill
 #   pack chosen in the Catalog, its suggestions using it; kept as the conversation's first message
-#   (a Haskap message) when the person replies, and told to Haskap with the pack.
+#   (a Haskap message) when the person replies, and told to Haskap with the pack; and in the
+#   person's language, from the server catalogue (German and Japanese here), still with no model.
 # Used by: pytest. Packs are installed for the test only (tests/support/skill_packs.py); no model
 #   or provider is contacted (a session opener that fails is in place throughout).
 
@@ -158,3 +159,82 @@ def test_the_opening_is_kept_as_haskaps_first_message(packs, tmp_path, monkeypat
     # New workflow is something a conversation starts for.
     w = planner.create("A workflow", CLAUDE, root=tmp_path, intent="workflow")
     assert w.doc["intent"] == "workflow" and "opening" not in w.doc
+
+
+# The opening is in the person's language, still with no model call: each sentence, label and
+# example from the server catalogue of the language in force (here a temporary one, German and
+# Japanese), a sentence with no translation in English, the pack's name as it is; English is
+# unchanged with no catalogue.
+@pytest.mark.parametrize("code,said", [
+    ("de", {"I'm Haskap.": "Ich bin Haskap.",
+            "I can make an agent that uses {name}. It carries skills such as {skills}.":
+                "Ich kann einen Agenten erstellen, der {name} nutzt. Er bringt Skills wie {skills} "
+                "mit.",
+            "{names} and {last}": "{names} und {last}",
+            "**For example**": "**Zum Beispiel**",
+            "Before I share my work": "Bevor ich meine Arbeit teile",
+            "Make an agent that uses {name} on my work before I share it and lists what to fix.":
+                "Erstelle einen Agenten, der {name} auf meine Arbeit anwendet, bevor ich sie teile, "
+                "und auflistet, was zu beheben ist.",
+            "A workflow is a set of steps you can run again. Each step is a project from the "
+            "catalog, a skill pack, or one of your own agents.":
+                "Ein Workflow ist eine Folge von Schritten, die du erneut ausführen kannst. Jeder "
+                "Schritt ist ein Projekt aus dem Katalog, ein Skill-Paket oder einer deiner eigenen "
+                "Agenten.",
+            "I'll build it around {name}, to {outcome}.": "Ich baue ihn um {name} herum, für: "
+                                                          "{outcome}."}),
+    ("ja", {"I'm Haskap.": "Haskap です。",
+            "I can make an agent that uses {name}. It carries skills such as {skills}.":
+                "{name} を使うエージェントを作れます。{skills} などのスキルを備えます。",
+            "{names} and {last}": "{names} と {last}",
+            "**For example**": "**例**",
+            "Before I share my work": "作業を共有する前に",
+            "Make an agent that uses {name} on my work before I share it and lists what to fix.":
+                "共有する前に {name} を自分の作業に使い、直すべき点を一覧にするエージェントを作ってください。",
+            "A workflow is a set of steps you can run again. Each step is a project from the "
+            "catalog, a skill pack, or one of your own agents.":
+                "ワークフローは、何度でも実行できる一連のステップです。各ステップは、カタログのプロジェクト、"
+                "スキルパック、またはあなた自身のエージェントのいずれかです。",
+            "I'll build it around {name}, to {outcome}.": "{name} を中心に、「{outcome}」のための"
+                                                          "ワークフローを組み立てます。"}),
+])
+def test_the_opening_is_in_the_persons_language(packs, tmp_path, monkeypatch, code, said):
+    import json
+
+    from harness.runtime import language, private_json
+    from harness.ui import words
+
+    english = opening.assemble("agent", pack="plan-critique")
+    folder = tmp_path / "server"
+    folder.mkdir()
+    (folder / f"{code}.json").write_text(json.dumps(said, ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setattr(words, "SERVER", folder)
+    # (No catalog catalogue: the entries' outcomes stay their English, as this test expects.)
+    monkeypatch.setattr(words, "CATALOG", tmp_path / "no-catalog")
+    monkeypatch.setattr(private_json, "config_dir", lambda: tmp_path)
+    monkeypatch.setattr(language, "_browser", "")
+    words._SERVER_CACHE.clear()
+    words._CATALOG_CACHE.clear()
+    try:
+        language.save(code)
+        o = opening.assemble("agent", pack="plan-critique")
+        one = opening.assemble("agent", pack="premortem")
+        w = opening.assemble("workflow", pack="slidev")
+    finally:
+        words._SERVER_CACHE.clear()
+    skills = said["{names} and {last}"].format(names="red-team-review", last="assumption-audit")
+    assert o["text"].startswith(said["I'm Haskap."] + ("" if code == "ja" else " ")
+                                + said["I can make an agent that uses {name}. It carries skills "
+                                       "such as {skills}."].format(name="Plan Critique",
+                                                                   skills=skills))
+    assert said["**For example**"] + "\n" in o["text"]
+    assert {"label": said["Before I share my work"],
+            "request": said["Make an agent that uses {name} on my work before I share it and "
+                            "lists what to fix."].format(name="Premortem")} in one["suggestions"]
+    # (A sentence the catalogue does not translate stays English.)
+    assert "**How it goes:**" in o["text"]
+    assert w["text"].startswith(said["I'm Haskap."])
+    assert said["I'll build it around {name}, to {outcome}."].format(
+        name="Slidev", outcome="make developer slides") in w["text"]
+    # The suggestions differ only in their words: the same entries, as many.
+    assert len(o["suggestions"]) == len(english["suggestions"]) == 3

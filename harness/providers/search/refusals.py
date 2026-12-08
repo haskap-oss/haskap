@@ -1,10 +1,8 @@
 # harness/providers/search/refusals.py
 # Purpose: Keeps, between runs, a provider's refusal of search for a subscription sign-in, and Check again.
-# Used by: harness.research.routes, harness.research.helper_search, harness.research.native,
-#   harness.research.run, harness.ui.server and 3 other modules.
-#   Also harness.subscription.broker, harness.subscription.codex_runtime.
-#   Moved from harness.research.refusals, kept there as a re-export of this module for the old
-#   system until it is deleted.
+# Used by: harness.providers.search.helper_search, harness.providers.search.key_search,
+#   harness.providers.search.native, harness.providers.search.routes,
+#   harness.runtime.search_settings, harness.subscription.broker and 2 other modules.
 
 # Keeps, between runs, that a provider refused search for a subscription's sign-in (for
 # example a ChatGPT plan's search refused with HTTP 401 at the provider's OAuth
@@ -13,7 +11,7 @@
 # <state>/search-refusals.json, keyed by connection, with the runtime and its pinned
 # version, the reason, the kind, when and the source (run or check), and a digest of the
 # sign-in (signin_of).
-# harness.research.routes reports such a route as REFUSED (words) until the pinned
+# harness.providers.search.routes reports such a route as REFUSED (words) until the pinned
 # runtime version changes, the sign-in changes (another account, plan, key or a new
 # connection, as far as the local record shows), or the person chooses Check again
 # (check_again: one bounded helper search, the only probe this module sends). A search
@@ -248,11 +246,6 @@ def current(connection: str) -> dict | None:
     return None
 
 
-# Returns every refusal in force, by connection (what a supervisor passes in ENV).
-def all_current() -> dict[str, dict]:
-    return {c: e for c in _WHO if (e := current(c)) is not None}
-
-
 # Returns the refusal as the pages say it ("<who> refused search for this <sign-in> on
 # <runtime> <version>: <reason>"), or "" for no entry.
 def words(connection: str, entry: dict | None) -> str:
@@ -455,9 +448,7 @@ def _check_again(connection: str, *, session=None, timeout: float | None = None,
         return {"ok": False, "outcome": "refused", "reason": exc.reason,
                 "usage": search.last.get("usage")}
     except SearchError as exc:
-        from harness.research.tools import failure_kind
-
-        return {"ok": False, "outcome": failure_kind(exc), "reason": exc.reason,
+        return {"ok": False, "outcome": hs.failure_kind(exc), "reason": exc.reason,
                 "usage": search.last.get("usage")}
     confirm(connection)
     return {"ok": True, "outcome": "searched", "reason": "", "results": len(found.hits),

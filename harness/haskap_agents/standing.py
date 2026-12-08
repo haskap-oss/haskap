@@ -23,6 +23,12 @@
 #   4. "Forget that", "stop doing X", "don't X any more", "never mind X": ``forget_match``
 #      finds the request meant when it is plain (the latest one, or the one X matches alone)
 #      and code ends it at once; otherwise Haskap ends it with forget_request.
+# The person writes in their own language: the cue words, the exceptions and the ways of ending
+# one are read in English and in each language Haskap's page is translated into (German,
+# French, Spanish, Portuguese, Japanese, Korean, Chinese, Hindi: CUES_OTHER and the rest), each
+# a whole word or phrase (harness.runtime.text_words.phrases), and the words that tell which
+# request is meant are of any script (accents dropped; Chinese, Japanese and Korean as pairs of
+# characters).
 
 from __future__ import annotations
 
@@ -30,6 +36,8 @@ import re
 
 from harness.haskap_agents import ledger, tools
 from harness.haskap_agents.quoted import own_words
+from harness.runtime import text_words
+from harness.runtime.text_words import phrases, plain
 
 # Cue words of a standing request, each a regular expression on the lower-cased sentence.
 CUES = (r"\balways\b", r"\bfrom now on\b", r"\bnever\b", r"\bevery time\b", r"\beach time\b",
@@ -59,6 +67,68 @@ FORGETS = (
 )
 # A standing request that is itself a "don't": negating it agrees with it.
 NEGATIVE = r"\b(never|don'?t|do not|no)\b"
+# The same in the other languages of Haskap's page, each a whole word or phrase (on
+#   text_words.plain): cue words, the sentences with one that are not requests, the messages
+#   that look like ending one but are not, a plain "forget that" (the whole message, with "please"
+#   or "OK" around it), and the words of a request that is itself a "don't".
+CUES_OTHER = phrases((
+    "immer", "ab jetzt", "von nun an", "ab sofort", "jedes Mal", "standardmäßig", "künftig",
+    "in Zukunft", "nie", "niemals", "toujours", "jamais", "désormais", "dorénavant",
+    "à partir de maintenant", "à l'avenir", "chaque fois", "par défaut", "siempre", "nunca",
+    "jamás", "a partir de ahora", "de ahora en adelante", "en el futuro", "cada vez",
+    "por defecto", "sempre", "a partir de agora", "de agora em diante", "no futuro", "toda vez",
+    "por padrão", "常に", "いつも", "毎回", "今後", "これからは", "次回から", "デフォルトで", "決して",
+    "絶対に", "항상", "언제나", "앞으로", "매번", "기본적으로", "절대", "결코", "总是", "始终", "每次", "以后",
+    "今后", "从现在起", "从今以后", "默认", "永远不要", "绝不", "हमेशा", "कभी नहीं", "कभी भी", "अब से",
+    "हर बार", "आगे से", "डिफ़ॉल्ट रूप से", "भविष्य में"))
+NOT_REQUESTS_OTHER = phrases((
+    "nicht immer", "fast immer", "fast nie", "noch nie", "schon immer", "war immer", "hat immer",
+    "habe immer", "pas toujours", "presque toujours", "presque jamais", "toujours été",
+    "jamais été", "n'ai jamais", "ai toujours", "no siempre", "casi siempre", "casi nunca",
+    "siempre ha", "siempre he", "nunca he", "nunca ha", "nem sempre", "quase sempre",
+    "quase nunca", "sempre foi", "nunca foi", "nunca usei", "sempre gostei", "必ずしも",
+    "ほとんどいつも", "ことがない", "ことはない", "항상은 아니", "거의 항상", "적이 없", "不总是", "并不总是",
+    "几乎总是", "几乎从不", "从来没", "从未", "हमेशा नहीं", "लगभग हमेशा", "कभी नहीं था",
+    "कभी नहीं किया"))
+NOT_FORGETS_OTHER = phrases((
+    "vergiss nicht", "nicht vergessen", "vergessen Sie nicht", "n'oublie pas", "n'oubliez pas",
+    "no olvides", "no olvide", "não esqueça", "não se esqueça", "忘れないで", "잊지 마", "잊지마",
+    "别忘了", "不要忘记", "不要忘了", "मत भूलना", "भूलना मत"))
+_POLITE = (r"(?:bitte|ok(?:ay)?|d'accord|s'il (?:te|vous) pla[iî]t|por favor|vale|お願い(?:します)?|"
+           r"ください|주세요|请|कृपया)")
+_PLAIN_FORGET = re.compile(
+    rf"^\s*(?:{_POLITE}\s*[,，、]?\s*)*(?:vergiss (?:das|es)|vergessen Sie das|streich das|"
+    r"oublie(?:z)? (?:ça|cela)|oublie-le|laisse tomber|annule(?:z)? (?:ça|cela)|"
+    r"olvida eso|olvídalo|olvide eso|olvídelo|olvídate de eso|cancela eso|"
+    r"esquece isso|esqueça isso|esquece|esqueça|cancela isso|cancele isso|"
+    r"(?:それは|今のは)?忘れて|(?:それは)?取り消して|なかったことにして|"
+    r"(?:그거\s*)?잊어(?:버려|\s*줘|줘)?|(?:그거\s*)?취소해|"
+    r"(?:把那个)?忘了吧|忘掉吧|忘了它|忘掉它|算了|取消吧|"
+    rf"(?:इसे |वो )?भूल जाओ|भूल जाइए|रद्द करो)\s*(?:[,，、]?\s*{_POLITE})*\s*[.!。！]*\s*$",
+    re.IGNORECASE)
+# How the person ends one by naming it, in those languages: (pattern, whether it negates what
+#   it names). What it names is the rest of the message.
+FORGETS_OTHER = tuple((re.compile(p, re.IGNORECASE), neg) for p, neg in (
+    (r"\bhör(?:e|en\s+Sie)?\s+auf\b|\bnicht\s+mehr\b", True),
+    (r"\b(?:vergiss|vergessen\s+Sie|streiche?)\b", False),
+    (r"\barrête(?:z)?\s+(?:de\b|d')|\bne\s+\S+\s+plus\b|\bn'\S+\s+plus\b", True),
+    (r"\b(?:oublie(?:z)?|annule(?:z)?)\b", False),
+    (r"\b(?:deja(?:d)?|deje)\s+de\b|\bya\s+no\b", True),
+    (r"\b(?:olvida|olvide|olvídate\s+de|cancela|cancele)\b", False),
+    (r"\b(?:pare|para|deixe|deixa)\s+de\b|\bnão\s+(?:\S+\s+)?mais\b", True),
+    (r"\b(?:esquece|esqueça|cancela|cancele)\b", False),
+    (r"(?:のを)?(?:やめて|止めて|やめろ)|もう\S*?ないで", True),
+    (r"(?:は|を)忘れて(?:ください|下さい)?\s*[。！!]*\s*$", False),
+    (r"그만\s*(?:해|하세요|둬|두세요)?|더\s*이상", True),
+    (r"(?:은|는|을|를)\s*잊어(?:버려|\s*줘|주세요)?", False),
+    (r"不要再|别再|不再|停止", True),
+    (r"忘了|忘掉|取消", False),
+    (r"बंद\s+(?:करो|करें|कर\s+दो|कर\s+दें)|अब\s+और\s+नहीं|अब\s+मत", True),
+    (r"भूल\s+(?:जाओ|जाइए|जाएं)", False)))
+NEGATIVE_OTHER = phrases((
+    "nie", "niemals", "nicht", "kein", "keine", "jamais", "ne", "pas", "aucun", "aucune", "nunca",
+    "no", "jamás", "não", "しない", "ないで", "決して", "禁止", "하지 마", "않", "절대", "不要", "别", "永远不",
+    "绝不", "不得", "मत", "नहीं"))
 # Words that say little about which request is meant.
 _STOP = frozenset(("the", "a", "an", "to", "of", "on", "in", "for", "and", "or", "my", "your",
                    "that", "this", "it", "is", "be", "do", "doing", "please", "always",
@@ -66,36 +136,84 @@ _STOP = frozenset(("the", "a", "an", "to", "of", "on", "in", "for", "and", "or",
                    "anymore", "with", "at", "all", "i", "you", "we", "me", "us", "use",
                    "using", "stop", "forget", "about", "request", "rule", "no", "longer",
                    "don't", "dont", "not"))
+# The same in the other languages (accents dropped): their small words and the words of asking
+#   and ending (Chinese, Japanese and Korean as their pairs of characters). None is an English
+#   word ("die", "plus", "con" are left out), so English is read as before.
+_STOP_OTHER = frozenset((
+    "der", "das", "dem", "des", "und", "oder", "ein", "eine", "einen", "von", "auf", "bei", "ist",
+    "sind", "bitte", "immer", "nie", "niemals", "nicht", "mehr", "kein", "keine", "hor",
+    "vergiss", "les", "une", "pour", "sur", "dans", "que", "qui", "pas", "toujours", "jamais",
+    "arrete", "arretez", "oublie", "oubliez", "los", "las", "una", "por", "siempre", "nunca",
+    "dejad", "olvida", "uma", "nao", "mais", "sempre", "esquece", "esqueca",
+    "总是", "始终", "每次", "以后", "不要", "要再", "别再", "不再", "停止", "忘了", "忘掉", "取消", "常に",
+    "いつ", "つも", "毎回", "今後", "やめ", "めて", "忘れ", "れて", "항상", "앞으", "으로", "매번", "그만",
+    "만해", "잊어", "हमेशा", "कभी", "नहीं", "मत", "बंद", "करो", "कृपया", "और"))
 
 
+# Returns: The sentences of ``text``: ended by . ! ? ; (then a space), by their full-width
+#   forms or the Devanagari danda (with or without one), or by a line break.
 def _sentences(text: str) -> list[str]:
-    parts = re.split(r"(?<=[.!?;])\s+|\n+", str(text or ""))
+    parts = re.split(r"(?<=[.!?;])\s+|(?<=[。！？；।])\s*|\n+", str(text or ""))
     return [" ".join(p.split()) for p in parts if p.strip()]
 
 
 # Returns: The sentences of ``text`` (a person's message) that may be standing requests, in
-#   order, each at most 300 characters.
+#   order, each at most 300 characters: a cue word (CUES, CUES_OTHER) and no exception
+#   (NOT_REQUESTS, NOT_REQUESTS_OTHER).
 def detect(text: str) -> list[str]:
     out = []
     for s in _sentences(text):
-        low = s.lower()
-        if any(re.search(c, low) for c in CUES) and not any(re.search(n, low)
-                                                           for n in NOT_REQUESTS):
+        low, said = s.lower(), plain(s)
+        if (any(re.search(c, low) for c in CUES) or CUES_OTHER.search(said)) and not (
+                any(re.search(n, low) for n in NOT_REQUESTS) or NOT_REQUESTS_OTHER.search(said)):
             out.append(s[:300])
     return out
 
 
+# Returns: An English word without its ending (-ing, -ed, -es, -s), when three letters stay.
+def _stem(w: str) -> str:
+    for suf in ("ing", "ed", "es", "s"):
+        if w.endswith(suf) and len(w) - len(suf) >= 3:
+            return w[:-len(suf)]
+    return w
+
+
+# Returns: The words of ``text`` that may tell which request is meant: English ones as before
+#   (lower case, stemmed); a word with letters of another script as text_words gives it (accents
+#   dropped from a Latin one, then stemmed; Chinese, Japanese and Korean as pairs of characters),
+#   without the small words of any of the languages.
 def _words(text: str) -> set[str]:
     out = set()
-    for w in re.findall(r"[a-z0-9']+", str(text or "").lower()):
-        if w in _STOP or len(w) < 2:
+    for tok in plain(text).lower().split():
+        if tok.isascii():
+            for w in re.findall(r"[a-z0-9']+", tok):
+                if w not in _STOP and len(w) >= 2:
+                    out.add(_stem(w))
             continue
-        for suf in ("ing", "ed", "es", "s"):
-            if w.endswith(suf) and len(w) - len(suf) >= 3:
-                w = w[:-len(suf)]
-                break
-        out.add(w)
-    return out
+        for w in text_words.words(tok):
+            w = text_words.latin_folded(w)
+            if w in _STOP or w in _STOP_OTHER or (len(w) < 2 and not text_words.is_cjk(w)):
+                continue
+            out.add(_stem(w) if w.isascii() else w)
+    return {w for w in out if w not in _STOP_OTHER}
+
+
+# Returns: (whether it names the request, whether it negates what it names, what it names) for
+#   the way ``text`` (a person's message) asks to end a standing request; None when it does not.
+def _ending(text: str) -> tuple[bool, bool, str] | None:
+    low = " ".join(str(text or "").lower().split())
+    for pattern, names, negates in FORGETS:
+        m = re.search(pattern, low)
+        if m is not None:
+            return names, negates, (m.group("x") if names else "")
+    said = plain(text)
+    if _PLAIN_FORGET.search(said):
+        return False, False, ""
+    for pattern, negates in FORGETS_OTHER:
+        m = pattern.search(said)
+        if m is not None:
+            return True, negates, said[:m.start()] + " " + said[m.end():]
+    return None
 
 
 # Returns: The id of the standing request in force (of ``active``, oldest first) that ``text``
@@ -106,33 +224,33 @@ def _words(text: str) -> set[str]:
 #   forget_request); ``asks`` says whether it asks at all.
 def forget_match(text: str, active: list[dict], since: float = 0.0) -> tuple[str | None, bool]:
     low = " ".join(str(text or "").lower().split())
-    if any(re.search(n, low) for n in NOT_FORGETS):
+    if any(re.search(n, low) for n in NOT_FORGETS) or NOT_FORGETS_OTHER.search(plain(text)):
         return None, False
-    for pattern, names, negates in FORGETS:
-        m = re.search(pattern, low)
-        if m is None:
-            continue
-        if not active:
-            return None, True
-        if not names:
-            latest = active[-1]
-            return (latest["id"] if float(latest.get("kept") or 0) >= since else None), True
-        want = _words(m.group("x"))
-        if not want:
-            return None, True
-        scored = sorted(((len(want & _words(r["text"])), -k, r["id"])
-                         for k, r in enumerate(active)
-                         if not (negates and re.search(NEGATIVE, r["text"].lower()))),
-                        reverse=True)
-        if not scored:
-            return None, True
-        best, _k, rid = scored[0]
-        second = scored[1][0] if len(scored) > 1 else 0
-        theirs = _words(next(r["text"] for r in active if r["id"] == rid))
-        if best >= 1 and best > second and best * 2 >= len(want) and best * 2 >= len(theirs):
-            return rid, True
+    asked = _ending(text)
+    if asked is None:
+        return None, False
+    names, negates, named = asked
+    if not active:
         return None, True
-    return None, False
+    if not names:
+        latest = active[-1]
+        return (latest["id"] if float(latest.get("kept") or 0) >= since else None), True
+    want = _words(named)
+    if not want:
+        return None, True
+    scored = sorted(((len(want & _words(r["text"])), -k, r["id"])
+                     for k, r in enumerate(active)
+                     if not (negates and (re.search(NEGATIVE, r["text"].lower())
+                                          or NEGATIVE_OTHER.search(plain(r["text"]))))),
+                    reverse=True)
+    if not scored:
+        return None, True
+    best, _k, rid = scored[0]
+    second = scored[1][0] if len(scored) > 1 else 0
+    theirs = _words(next(r["text"] for r in active if r["id"] == rid))
+    if best >= 1 and best > second and best * 2 >= len(want) and best * 2 >= len(theirs):
+        return rid, True
+    return None, True
 
 
 # What the person said: called with each message they say (``text``, said at ``at``). Ends a
@@ -279,5 +397,5 @@ def on_steps(conv, raw, steps: list[dict]) -> list[str]:
     return problems
 
 
-__all__ = ("CUES", "detect", "forget_match", "note", "on_person_message", "on_steps",
+__all__ = ("CUES", "CUES_OTHER", "detect", "forget_match", "note", "on_person_message", "on_steps",
            "person_source", "specs")

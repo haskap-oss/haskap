@@ -371,7 +371,7 @@ CONNECT_FINDINGS = ("its $cloud-findings skill reads Codex Security Cloud on you
 
 
 # Returns: Its pinned Codex's launch for its cloud-findings entry point: the codex entry's own
-#   (adapters/codex_adapter.RUNNER, on its own Codex) with the bundled skill offered, its Apps
+#   (adapters/codex_adapter/runner.RUNNER, on its own Codex) with the bundled skill offered, its Apps
 #   connection at Haskap's proxy on the run's grant, its placeholder sign-in in its home, and
 #   the working copy read-only (the skill only reads).
 # Errors: ValueError when the person's ChatGPT plan is not connected, or its skill or its

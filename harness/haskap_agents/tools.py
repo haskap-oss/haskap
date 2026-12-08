@@ -323,7 +323,7 @@ RESEARCH_SCHEMA = _obj({
               "description": "quick (the default): a short cited answer; deep: a cited report "
                              "from a research run that takes minutes"}}, ["question"])
 
-# What one survey question sets of the run's setup (harness.haskap_agents.planner.SETS): its
+# What one survey question sets of the run's setup: its
 # answer's option value (or the person's own words, under Other) becomes that setting.
 # (Spreading models over families is set on Agents and workflows, not a question.)
 SETS = ("model", "second_model", "machine", "works_on", "memory", "guests",

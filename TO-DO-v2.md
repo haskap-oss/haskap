@@ -4,6 +4,7 @@ Everything still to do before every catalog entry works on Haskap exactly as it 
 on every connection and every compute. It holds every open item of the first TO-DO (removed
 2026-12-02; its record of what was done up to then is in git history) and what the 2026-12-02
 audit found. Linux first (sections 1 to 6), then macOS and Windows (sections 7 and 8).
+What it all serves, and the rules that follow from it, are in [goal.md](goal.md).
 
 Status: [ ] open, [~] in progress, [x] done. Size: (S) small, (M) medium, (L) large.
 "Needs" says what finishing an item takes when code alone cannot: hardware, an account, or the
@@ -52,10 +53,12 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
         Mermaid, the CAD viewer and the browser relay on Intel Macs. Needs: a green Intel run.
       Also not yet verified on a real Mac: the sign-in service's LOCAL_PEERPID and ancestry
       code.
-- [ ] **Run the whole suite before a merge** (S): PRs #41 to #51 were opened and merged by their
+- [~] **Run the whole suite before a merge** (S): PRs #41 to #51 were opened and merged by their
       author without review while CI was not running; seven tests broke across five commits
-      unnoticed (fixed on `fix/desktop-build-ci`). Needs: the owner's rule for merges (a
-      reviewer, or `scripts/run_tests.py` passing on a full install, before merging).
+      unnoticed (fixed on `fix/desktop-build-ci`). The owner's rule (2026-12-07, goal.md): the
+      whole suite passes before a merge. Left: make it hold on GitHub (CI running
+      `scripts/run_tests.py` on each pull request; branch protection needs GitHub Pro or a public
+      repository).
       Two more such breaks found on the full install (2026-12-02), both fixed:
       - Roo Code's `.ts` custom tools silently did not load since 03e2a4cb (the checked shell
         drops NODE_PATH, which Roo Code gives its esbuild to find a tool's imports): now named
@@ -77,14 +80,15 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       Done (2026-12-04): an aarch64 block may be a refusal alone (`unavailable` with its
       reason), as a darwin block may; kvm_vm already refuses such a pin
       (`toolchains.unavailable`).
-- [ ] **The full suite and /tmp** (S): a run's roots (`<temp>/haskap-tests-*`) go in /tmp, which
+- [x] **The full suite and /tmp** (S): a run's roots (`<temp>/haskap-tests-*`) go in /tmp, which
       is a 31 GB tmpfs here and is shared with other tools; on 2026-12-04 a run died at
       62 minutes with ENOSPC, and every worker stopped. Moving the roots elsewhere
       (`HASKAP_TEST_TMP=/var/tmp/...`) lengthens every path, so about 160 jail, way-out and
       browser tests fail with "AF_UNIX path too long". Either the runner gives sockets a short
       folder of their own, or it checks the free space again during the run (it checks only at
       start, 6 GB).
-- [ ] **Two Crews tests depend on the checkout's own Haskap data** (S):
+      Done (2026-12-05): the runner reads the free space again every 10 seconds (`testroot.space_check`): below 2 GB it says so once; below 0.5 GB it stops the workers with what to do and returns 3, instead of every worker failing with ENOSPC. The roots stay in /tmp, so socket paths stay short.
+- [x] **Two Crews tests depend on the checkout's own Haskap data** (S):
       `test_crews_routes.py::test_a_step_offered_to_this_haskap` and
       `test_crews_ui.py::test_a_member_sees_their_step_their_yes_and_their_crew_work` use the
       UI server's Node, whose capabilities are the real ones (`crews.capabilities.mine`: the
@@ -92,6 +96,7 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       in a fresh worktree the offer is "needs_install", not "asked", and both fail. Give them
       fixed capabilities.
 
+      Done (2026-12-05): both set the UI server's Node's capabilities to a fixed {"can": ["codex"]}, as the other Crews tests do.
 - [x] **rea's isomorphic-git** (S): done 2026-12-04. rea's own direct dependency
       (adapters/rea_adapter package.json and package-lock.json) had a high-severity advisory:
       arbitrary file write via a symlink when cloning a crafted repository, fixed in 1.38.8.
@@ -101,17 +106,46 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       1.38.8, its dependency list unchanged (only its version, resolved URL and integrity
       differ). Edited by hand rather than regenerated, as the pinned npm 10.9.9 would also
       have dropped the lock's `libc` fields. rea reinstalled and its tests run.
-- [ ] **Dependabot alerts in pinned lockfiles** (M), low priority: 122 open on 2026-12-02 (48
-      high), nearly all transitive npm packages in catalog entries' adapters' package-lock.json
-      files (AI-Scientist-v3's inspector 15, Scientific Skills' node packages 13, pi 10, Motion
-      Canvas 9, promptfoo, promptfoo MCP and Marp 6 each, others fewer), which run inside each
-      entry's jail without the grant. One is in the desktop app's own lockfile
-      (desktop/electron: tar, a hang on a failing extraction, in its build tooling). Vite's in
-      Motion Canvas and AI-Scientist-v3's inspector (their live previews) are mostly Windows-only
-      (launch-editor, server.fs.deny bypasses): raise them when Windows work starts (section 8).
-      Pinning keeps installs identical, not safe: move each pin deliberately, faithful to
-      upstream (where a lockfile mirrors upstream's own, upstream's bump first), reinstall and
-      test each entry it touches.
+- [ ] **Dependabot alerts in pinned lockfiles** (M): 200 open on 2026-12-07 (7 critical, 102 high,
+      70 medium, 21 low; 122 on 2026-12-02, as GitHub keeps finding more in the same pins).
+      Where they are, which decides how soon each matters (docs/reference/security.md, "Why every
+      program is pinned" and "A pinned version can have known vulnerabilities"):
+      - **Haskap's own code, first.** The desktop app's lockfile (23: tar 20, cross-spawn 2 with
+        1 critical, minimatch 1), all in its build tooling (development scope), not in the
+        installed app; config/kimi-code/package-lock.json (ws, high, runtime: the Kimi Code CLI,
+        which runs in its own sandbox with Haskap's tools only); config/tool_search/
+        requirements.txt (filelock, 3 low/medium, in the tool search model's environment). Move
+        these in the next Haskap release and rerun the tests that cover each.
+      - **Catalog entries' lockfiles, the rest (173).** Nearly all transitive npm packages:
+        cross-spawn (critical) in pi, promptfoo, promptfoo MCP, rea, Scientific Skills' node
+        packages and Strudel; pi 28, Scientific Skills 25, Lighthouse CI 25, AI-Scientist-v3 19,
+        promptfoo and promptfoo MCP 14 each, Motion Canvas 13, Slidev 9, rea 8, Marp 7, Strudel
+        and Roo 3 each, Anthropic Skills 2, Qwen Code, Mermaid CLI and markdownlint-cli2 1 each.
+        Each runs inside its entry's jail, with only its manifest's hosts and a grant rather than
+        a key, so an exploit is bounded by the jail; it still matters for what the entry itself
+        produces. Move each with a new pin of its entry, faithful to upstream (where the lockfile
+        mirrors upstream's own, upstream's bump first, else an override documented in the
+        adapter), reinstall it and rerun its tests (and a live run where its tests have one).
+      - Vite's in Motion Canvas and AI-Scientist-v3's inspector (their live previews) are mostly
+        Windows-only (launch-editor, server.fs.deny bypasses): raise them when Windows work
+        starts (section 8).
+      How each alert is handled, cheapest first (the rules; each step ends with the entry
+      reinstalled and its tests, and its live run where it has one, run again):
+      1. **Refresh the lockfile at the same version.** Most alerts are in a dependency several
+         layers down whose fixed release is inside the range the project already accepts:
+         record that release in the lockfile; the project itself stays exactly as pinned.
+      2. **Override that one package**, where the project's own range does not allow the fixed
+         release: force the patched version of it alone, recorded in the adapter with why.
+      3. **A new pin of the project** (a newer upstream release), only when neither works or
+         upstream fixed it in a newer release: re-read the adapter against it (options, hosts,
+         tools, hooks, self-update and telemetry switches), as docs/guides/entries.md "Moving
+         a pin" says.
+      4. **Dismiss with a reason** an alert that cannot affect anything as Haskap uses the
+         package (build-only tools, Windows-only code before Windows support, a feature the
+         entry never runs), written in GitHub's dismissal.
+      Haskap's own dependencies go through steps 1 and 2 directly. Never by turning on automatic
+      updates: an unchecked version breaks the adapter's controls and the entry's full feature
+      set (security.md explains why).
 - [x] **GitHub Actions pinned by tag** (S), low priority: done 2026-12-04. Every `uses:` in
       .github/workflows/*.yml is now the full commit SHA of the current release of the major the
       file used, with the tag in a trailing comment (checkout v4.4.0 and v5.1.0, setup-node
@@ -182,7 +216,7 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS=true`; launches approved by --allow-all as
       upstream's; an extension's request for the grant's variable denied by
       `--deny-tool=extension-env-access` (upstream's --allow-all otherwise grants it). Listed
-      in docs/entries.md and audit.md; tested jailed (tests/entries/test_copilot_cli_adapter.py).
+      in docs/guides/entries.md and audit.md; tested jailed (tests/entries/test_copilot_cli_adapter.py).
       Also given 2026-12-02 in an orchestrator's sessions (Bernstein, Ralph, Spec Kit) and in
       Gas City's terminal, the same way: host_agents reads the orchestrator's task for those
       lines (kept out of the orchestrator's task, as the trust lines are) and tells Copilot
@@ -211,10 +245,16 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       still holds for the session was not checked (S); the task line stands for upstream's
       `--experimental` and `/settings experimental on` alike: without it, the terminal cannot
       turn extensions on (S, by design: the settings file is read-only).
-- [ ] **pi in an orchestrator: filters still named** (S): a package entry's filters are given
+- [x] **pi in an orchestrator: filters still named** (S): a package entry's filters are given
       file by file (injail/pi_filter.py, pi's own matching rules), but a filter with brace,
       bracket or extglob patterns, a manifest glob entry, or an ignore file in a folder pi would
       read it from is still named, not given.
+      Done (2026-12-05): with the pinned pi in the session's command, pi's own code computes a
+      filtered package (`injail/pi_filter.mjs`: its `DefaultPackageManager.collectPackageResources`,
+      its own minimatch and ignore, Node's globSync), so every pattern, manifest glob and ignore
+      file is given as pi loads it. The computation in Python stays for when that cannot run
+      (and names what it cannot compute, as before). Checked against the installed pi 0.85.1
+      (`test_a_hosted_pi_is_given_by_pis_own_code_what_this_could_not_compute`).
 - [ ] **OpenCode in an orchestrator on a machine, for real** (S): a hosted session's plugins and
       plugin packages are given on a machine (what comes back leaves out the places bound
       read-only over a written one: `remote._map_mounts` "covered"), tested in pieces (the
@@ -231,7 +271,7 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       Left small: inline repository-settings hooks see Haskap's hooks folder as
       COPILOT_HOOK_DIR (upstream leaves it unset for them); a plugin's own `.mcp.json` is still
       read as strict JSON (not probed whether upstream takes JSONC there).
-- [ ] **OpenCode plugin packages** (S): packages by `http:`, or by ssh / `git://` on hosts other
+- [x] **OpenCode plugin packages** (S): packages by `http:`, or by ssh / `git://` on hosts other
       than github.com, gitlab.com and bitbucket.org, are named, not given; installed package
       folders stay the run's to write (each load checked again). Its preload still relies on
       Bun's undocumented `BUN_INSPECT_PRELOAD` (no documented preload reaches the compiled
@@ -239,6 +279,17 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       compiled executables). OpenCode's current `dev` installs plugins in-process with
       @npmcli/arborist (`ignoreScripts: true`); check which way the pinned version does before
       widening what is given.
+      Done (2026-12-05), with the owner's go-ahead for plain http: the pinned OpenCode 2.2.7 installs
+      a plugin package in-process with @npmcli/arborist, scripts off (packages/util/src/npm.ts
+      reify), as Haskap's install does. Given now (`injail/project_config.py`): a tarball by
+      `https:` (its host on 443) or plain `http:` on port 80 (its host also as
+      `LaunchPlan.http_hosts`, relayed by the way out one request per connection; npm sent
+      through it by `HTTP_PROXY`), npm aliases, `gist:` and `sourcehut:`, and a repository by
+      ssh, `git://` or `git+http://` on any host, installed from the same repository over https
+      (`https_of_git`, which pi's git packages share; npm's `git+ssh://git@host:path` read too).
+      Hosted sessions carry the http hosts (`Hosted.http_hosts`, each orchestrator's plan). Still
+      named: an explicit port, a user other than git, an odd path (and a private repository
+      reached by the person's ssh keys, which stay out of the run).
 
 ## 4. Machines
 
@@ -317,7 +368,7 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       with Incus (unprivileged containers need no nested virtualization) or without it (the
       cloud-init snippet). Never run on one yet. To do, per provider:
       - add one and run steps on it, both kinds (with Incus, and without);
-      - a short guide on docs/machines.md: which image to pick, its SSH user, where its
+      - a short guide on docs/guides/machines.md: which image to pick, its SSH user, where its
         user-data (cloud-init) field is and whether its images read it, the firewall or
         security group to open (SSH only), and what it costs while stopped;
       - say plainly which offers cannot work and why (no root or systemd, a container rather
@@ -365,7 +416,7 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       repository settings and plugins are named, not given, on a machine. Needs the session
       service to write a folder the step's container sees read-only, inside the machine.
 - [x] **A local VM on a Linux PC** (M): code done offline 2026-12-04
-      (`harness/machines/kvm_vm.py`, docs/machines.md "This PC's Linux VM"): on a Linux PC with
+      (`harness/machines/kvm_vm.py`, docs/guides/machines.md "This PC's Linux VM"): on a Linux PC with
       a /dev/kvm the user can open (refused plainly otherwise, never sudo), the distribution's
       QEMU (>= 6.2, seccomp sandbox on, no default devices) boots the pinned Debian 13 amd64
       qcow2 (`linux_vm_image:`, the real-VM tests' image, size, sha256 and sha512 checked before
@@ -437,7 +488,7 @@ Each needs the hardware; the owner chose to leave these open for now (2026-12-02
       owner (2026-12-04): whether Haskap really works on each connection it says it supports,
       and whether each workflow's steps behave as they should on it, checked live rather than
       against stand-ins.
-      - Connections (docs/providers.md): Claude plan, ChatGPT plan, Kimi Code, GLM Coding Plan,
+      - Connections (docs/models/providers.md): Claude plan, ChatGPT plan, Kimi Code, GLM Coding Plan,
         GitHub Copilot, Anthropic API, OpenAI API, Kimi Platform API, GLM API, OpenRouter, and a
         local model. For each: connect, the model list, a Haskap conversation, a plan, a run,
         usage and limits read, disconnect.
@@ -456,10 +507,55 @@ Each needs the hardware; the owner chose to leave these open for now (2026-12-02
         rules); a step that waits too long (each choice); someone taken out, leaving, the crew
         ended; and "Don't wait".
       Record each result (connection x entry x check, solo or crew) in a table in
-      docs/live-testing.md, with the date and version. Extend the live scripts to drive
+      docs/testing/live-testing.md, with the date and version. Extend the live scripts to drive
       workflows and crews, rather than running thousands of combinations by hand. Needs: the
       owner's go-ahead and accounts for each connection (plan usage and API spend: a limit per
       connection), and a second Haskap for the crew runs (a second computer, or two on one).
+- [ ] **The refusal cycle on every connection, live** (L), asked for by the owner (2026-12-07):
+      that each way a provider can refuse a request is understood and handled end to end, as
+      docs/models/providers.md ("Usage limits and Try again", "Refused API keys") and
+      docs/models/billing-and-limits.md ("Plan-limit pauses") say, checked against each
+      provider's real answers rather than stand-ins.
+      - Connections: the Claude plan, ChatGPT plan, Kimi Code, GLM Coding Plan and GitHub Copilot;
+        API keys for Anthropic, OpenAI, Gemini, Qwen, the Kimi Platform, the GLM API and
+        OpenRouter; and a local model.
+      - Refusals, each where the connection has it: a usage limit with the provider's reset time
+        and one without; a rate limit (429); a balance used up or the provider's own spend limit;
+        a wrong key or a key from the other region; a refused OpenAI organization or project, or
+        Anthropic workspace; a model the account isn't given; an ended sign-in or an expired
+        plan; a safety refusal (the step moved to another model family, harness.host.refusals);
+        a provider outage; a local model's server that is down; and Haskap's own API spending
+        limit (Haskap's, never recorded as the provider's).
+      - The cycle, for each: the real answer classified right (harness.subscription.classify;
+        a refused request never counted as usage); every card, picker, Haskap and run setup
+        saying the same sentence; Unavailable until the provider's reset time, with no polling,
+        the next real request deciding; Try again letting one request through, the limit
+        cleared everywhere when it completes, and after 3 refused tries in a row Try again only
+        15 minutes after the last; one refused model making only that model Unavailable; a run
+        at a limit pausing, then going on (Try again, or a backup model in its profile's order),
+        and in a crew its step moving to a teammate when the rule says so; the record kept
+        across a restart; replacing or removing a key starting afresh.
+      - Only one connection, refused while a catalog entry's workflow runs: there is no backup
+        model and no other model family, so check that the run pauses where it is with a plain
+        sentence (what refused, until when, what to do), keeps every finished step and output,
+        and goes on from that step when the limit ends or Try again lets a request through;
+        that a step a provider refused on its safety rules, with no other family to move to,
+        stops with that reason rather than failing silently or retrying forever; that a change
+        nobody else can review is marked not reviewed, so only the person can approve it; and
+        the same in a conversation with Haskap and in each of the host agents an entry runs on.
+      - Detection, tested for every connection: a test per connection that feeds each refusal's
+        real answer (status, headers, body, and the client's own words for the plans: Claude
+        Code's, Codex's, Kimi Code's, Copilot CLI's) through the code that reads it, and checks
+        the kind it is read as, the reset time taken (only ever the provider's) and the sentence
+        said; so a provider changing its wording or a client changing its output fails a test
+        rather than a person's run. Run from the fixtures above, offline, in the suite.
+      - How: provoke what can be provoked cheaply (a wrong key, the wrong region, a model id the
+        account lacks, Haskap's spending limit at a few cents, a stopped local server, no
+        network); capture once each provider's real answer to what can't (a reached usage limit,
+        a rate limit, a used-up balance) and keep it as a test fixture, so the stand-ins replay
+        real shapes from then on. Record each result (connection x refusal) in
+        docs/testing/live-testing.md with the date and version. Needs: the owner's go-ahead and
+        accounts for each connection (plan usage and a little API spend).
 - [ ] **Codex Security Cloud** (M): whether chatgpt.com accepts Haskap's ChatGPT sign-in token
       for its Cloud API and its findings connector, and the real connector's tool list. Needs: a
       ChatGPT sign-in, and the owner's go-ahead.
@@ -492,7 +588,7 @@ Each needs the hardware; the owner chose to leave these open for now (2026-12-02
 
 ## 9. Crews (new)
 
-Working together on one conversation across people's own Haskaps ([docs/crews.md](docs/crews.md),
+Working together on one conversation across people's own Haskaps ([docs/guides/crews.md](docs/guides/crews.md),
 `harness/crews/`). Built on branch `feature/crews` (2026-12-03).
 
 - [x] **Turning it on** (S): off by default; on with the owner's password and an emailed code.
@@ -523,6 +619,16 @@ Working together on one conversation across people's own Haskaps ([docs/crews.md
       time, an offer that reaches a Haskap without its entry goes on the same way at once. **Ask
       them to install it** keeps the behaviour above. (Branch `feature/crews-no-wait`.)
 - [x] **Teammates' agents** (S): shown as "Person's Agent", with **Save a copy**.
+- [x] **Emoji that cannot be searched for** (S), asked for by the owner (2026-12-05): the six
+      emoji (36 bits) came from both keys and the link's secret only, so someone who changed the
+      link on its way could search, within its ten minutes, for a key that made both sides'
+      emoji agree. Done: commit-then-reveal (`crews/invite.py`, `node.py` add.reveal): the
+      joiner's Haskap sends only the SHA-256 of 32 random bytes with its opening, the inviter
+      answers with 32 random bytes of its own, the joiner then reveals its bytes, which must hold
+      to the commitment (else the adding ends), and the emoji come from both keys, the secret and
+      both values: one guess in 2^36. Links are version 2; an older Haskap is refused in words
+      that say to update. The inviter's page waits for its emoji. `tests/crews/test_crews_core.py`,
+      `test_crews_node.py`; docs/reference/security.md (and its translations) and docs/guides/crews.md say so.
 - [ ] **Two computers on different networks** (S): every check so far runs Haskaps on one computer
       (and the transport tests through Iroh on loopback). Needs: a second computer, to see a
       relayed connection and a step's offer, run and result across it.
@@ -565,10 +671,10 @@ Can break a crew:
       wait rule, as do the steps of someone who leaves or is taken out (at once). A member who
       leaves, is taken out or whose crew ends stops their runs of it.
 - [x] **Removing a person doesn't cut them off** (S): `authorize` still answers "crew" for anyone
-      who shares a crew with you, contrary to docs/crews.md ("they can no longer reach your
+      who shares a crew with you, contrary to docs/guides/crews.md ("they can no longer reach your
       Haskap").
-      Done: kept as the page already said (crews you share keep going) and docs/crews.md and
-      docs/security.md corrected to match; Take out cuts someone off from a crew.
+      Done: kept as the page already said (crews you share keep going) and docs/guides/crews.md and
+      docs/reference/security.md corrected to match; Take out cuts someone off from a crew.
 - [x] **Leaving can undo itself** (S): with the host unreachable, `leave()` marks the crew left
       only here, and the host's next members event (or an invite) reopens it.
       Done: leaving is kept here at once (`leaving`), the host is told now or on later rounds
@@ -604,7 +710,7 @@ Abuse and limits:
       timeout grows with its size (`runs.send_seconds`).
 - [x] **A teammate's message answered twice** (S): the ids already said are kept in memory only
       (and unlocked), so a message retried after the host restarts gets a second turn, contrary
-      to docs/crews.md.
+      to docs/guides/crews.md.
       Done: the ids taken are kept in the crew record, under its lock (`said_mids`), so a retry
       after a restart is said once.
 - [x] **Check what a teammate's Haskap says it has** (S): the `can` and `connections` of a hello
@@ -656,11 +762,17 @@ Errors people see:
 - [x] **A cancel racing an accept** (S): a cancel arriving while the step starts is overwritten by
       "running" and the run isn't stopped.
       Done: a cancel that lands while the step starts wins: its run is stopped at once.
-- [ ] **Consent to join a crew** (S): anyone you added can put you in any number of crews without
+- [x] **Consent to join a crew** (S): anyone you added can put you in any number of crews without
       asking.
       Open: needs the owner's call between (a) an invite waits for **Join** on your Haskap,
       (b) a setting "Ask before joining a crew" (off keeps today's), or (c) as now, since you
       already trust everyone you added (you can leave, and the host can take you out).
+      Done (2026-12-05), the owner chose (b): **Ask before joining a crew** (Settings, Crews; off
+      keeps today's). The host's Haskap asks first (`crew.ask`); with it on, the invite waits
+      under **Asked to join** (and in the bell) for **Join** (`crew.accept`) or **Decline**
+      (`crew.decline`). Until then the person is not a member, so no vote or step waits for
+      them. An invite sent without asking first (an older host, or one that couldn't reach
+      them) waits the same way.
 
 ## 10. Languages (new)
 
@@ -671,74 +783,333 @@ languages to support first.
 
 Settings and the page:
 
-- [ ] **A Language setting** (S): in Settings (beside the time zone's header, a request header
+- [x] **A Language setting** (S): in Settings (beside the time zone's header, a request header
       for the language), with the list of supported languages and what each covers (the page,
       voice, the model's answers). Today the only signal is the browser's `navigator.language`,
       for voice alone.
+      Done (2026-12-05): Settings, System, Language (`runtime/language.py`, `ui/language_routes.py`, `page/language.js`): Automatic (the browser's language, sent as `X-Haskap-Language` with every request) or one of 34 languages, each shown by its own name, with a line saying what it covers (agents' answers and voice input; the page, Help and docs stay English until the translation layer). Help's Settings topic names it.
 - [ ] **A translation layer** (L): message catalogues for the page (`index.html`, `page/*.js`,
       about 2,600 phrases; `greetings.js` alone about 350) and for the Python text people see
       (word tables in `host_runs.py`, `entries_routes.py`, `model_picker.py`, notifications, fix
       hints, run help, crew chat lines, voice errors). `<html lang>` follows the setting.
-- [ ] **Dates, numbers and plurals** (M): month and day names are hand-written English
+      Done for the page (2026-12-05): `T('English {name}', {name})` (index.html) gives the
+      translation from the catalogue of the language in force, `harness/ui/words/<code>.json`
+      ({English: translation}), which the server puts into the page as it serves it, with
+      `<html lang>` and `dir="rtl"` for a right-to-left language (`harness/ui/words.py`
+      `localise`, `server.page_bytes`; Automatic follows the page request's Accept-Language).
+      Every text the page writes goes through it: 5,218 texts in index.html and page/*.js,
+      written as whole sentences with placeholders, plurals by the language's own rules
+      (`plural`), the static markup marked `data-t`/`data-t-attr`. English is the page as written.
+      Settings, Language says whether the page is translated and redraws it on a change.
+      Catalogues: Chinese, Spanish, Hindi, Portuguese, French, Japanese, Korean and German
+      (Claude's translations: worth a native speaker's read). `tests/ui/test_page_words.py`: every
+      T() is given a literal, each catalogue keeps every placeholder and tag and covers 95% of the
+      texts, and a French page in Chrome.
+      Quality pass (2026-12-05; the owner: a sensible few languages supported well, not all 34):
+      the activity lines are whole sentences with their target where each language puts it
+      (`NP_TL_WORDS`, `STEP_WORD`, `tParts`), not a verb glued to a file name; a word with two
+      meanings is two texts with a hint for translators never shown (`T('Medium{#confidence}')`:
+      Background, Type, Medium, Sound, Edited); sentences split around a bold part are one
+      sentence; in the Mac app `T` shows a text's Mac wording translated (77 texts), and the
+      desktop apps' menu phrases from the server are translated (`TS`, `words.server_keys`).
+      The Mac wording itself was fixed in English too: "a macOS sandbox sandbox", code spans cut
+      so a backtick or arguments were left behind, and commands rewritten inside code blocks
+      (`platform_text.mac_text`, tested over every page text).
+      The server's own words (2026-12-05): `tr("English {name}", name=…)` and `tr_n` (plurals by
+      each language's rule) in harness/ui/words.py give the person-facing sentences the server
+      writes in the language in force, from server catalogues read by the server only
+      (`harness/ui/words/server/<code>.json`, 1,184 texts each, the eight page languages; the
+      Mac app's wording too). 1,149 texts across harness/ui (runs, routes, catalog entries,
+      plans, agents, conversations, crews, models), notifications, needs-you cards and voice
+      errors. Never translated: text given to a model, logs, records matched later, codes, and
+      text sent to another Haskap or to GitHub. `tests/ui/test_server_words.py`.
+      Text that reaches both a model and the page (2026-12-06): run-change refusals
+      (`run_changes.ChangeRefused`), a run's note (`steering.NoteRefused`, `steer_folder`'s
+      "error_en"), a run's start errors (`host_runs._both`: the Researcher reads "error_en"),
+      the start form's blockers, the approval mode words; a model is given the English, the page
+      the person's language. Notifications keep their sayings (Stored text below), and name the
+      conversation they are about ("name"), and the server's dates say the month in the
+      language (`clock.text`, `%b`). A sweep of the person-facing sentences outside harness/ui
+      (providers, runtime, entries, agents, host, machines, records).
+      Crews in each reader's language (2026-12-05): a crew's lines (who joined, a rule that
+      changed, where a step went, a yes to a plan) are kept as sayings, their English with the
+      names and numbers in them (`words.saying`, nested and listed parts too; `N_` marks a
+      table's words, `tr_known` says them), so each member's Haskap shows them in its own
+      person's language (`translate.for_reader`); another Haskap's saying is checked before it
+      is kept (`crew.read_saying`). The crew rules, their choices and Crew work modes are shown
+      translated (they were English everywhere). Teammates' messages, and on a member's copy
+      what the host's Haskap and its agents said, are translated for each reader by their own
+      model on their own connection (`harness/crews/translate.py`: batched after a burst, kept
+      beside the conversation by the text's sha256, "" when already in the language, a small
+      request and spending limit, no tools), shown with **Translated · Show original**; plans,
+      steps and what is approved are never translated, and the original is what every Haskap
+      sends. Settings, Crews, **Translate teammates' messages** (on until turned off).
+      `tests/crews/test_crews_translate.py`, `test_crews_ui.py`.
+      The crews code's own refusals (2026-12-06): about 150, each kept as its saying
+      (`store.CrewsError`, `CrewRefused`, `CrewWrong`), shown here in this person's language
+      (`store.shown`) and sent to another Haskap beside its English (the transport's "say"), so
+      the asker's Haskap shows it in its person's; a step's reasons and an adding's too.
+- [x] **Dates, numbers and plurals** (M): month and day names are hand-written English
       (`index.html` `MONTHS`, `graph.js`, `trash.js`, `notifications.js`, `clock.py`'s `%b`);
       some numbers are forced to `en-US` or `en-GB`; about 140 plurals are `=== 1 ? '' : 's'`.
       Use `Intl` (`DateTimeFormat`, `NumberFormat`, `PluralRules`) and sort with the locale.
-- [ ] **Right-to-left languages** (M): about 389 physical CSS properties (left/right) to make
+      Done (2026-12-05): the page writes dates, numbers, money and sorting in the language in
+      force (`index.html` `viewerLocale`: Settings, Language as each answer names it,
+      `X-Haskap-Language-In-Force`, with the browser's own region when it is the same language):
+      `dayText`, `monthText`, `numText`, `money`, `compareText`, and every `toLocale*String` and
+      `localeCompare` call; English is written exactly as before ("5 Dec 2026", "$1.50"). Plurals
+      go through `Intl.PluralRules` (`plural`, `pluralS`: 74 of them; the rest choose whole
+      sentences). `tests/ui/test_locale_formatting.py` checks English, French, German and
+      Brazilian Portuguese. `clock.py`'s `%b` (2026-12-06): the month's name and the date's order
+      in the person's language.
+- [x] **Right-to-left languages** (M): about 389 physical CSS properties (left/right) to make
       logical, `dir` handling, about 45 arrows to mirror; the bundled fonts are Latin-only.
-- [ ] **Text matched by its English wording** (M): `platform_text.py` and the page's
+      Done in part (2026-12-05): text people and agents write runs its own way now: each paragraph
+      of a message (`.md`), a text box or an editable field takes the direction of its first
+      letter (`unicode-bidi: plaintext`; Arabic, Hebrew, Persian, Urdu right to left and aligned
+      right, beside English), code stays left to right (`tests/ui/test_rtl_text_ui.py`, in
+      Chrome). The page's box properties are logical (313 margins, paddings, borders, corner
+      radii, text-align and float: the same left to right). The fonts: every stack ends in
+      system-ui/sans-serif or serif, so other scripts fall back to the system's fonts.
+      Left for the translation layer, when the page's own text can be right to left: `<html
+      dir>`, the positional left/right (the graph's canvas and coordinates computed in script
+      stay physical; each menu and panel needs a look), and the arrows to mirror.
+      Not needed (2026-12-06): none of the eight languages Haskap is translated into (the owner:
+      a sensible few, supported well) is written right to left; text people and agents write
+      already runs its own way. Reopen with a right-to-left page language.
+- [x] **Text matched by its English wording** (M): `platform_text.py` and the page's
       `platformText` rewrite exact English for the Mac, and the page matches backend sentences
       (`index.html` 6237, 7140, `voice_call.js`, `ambient_background.js`). Use codes instead.
-- [ ] **Stored text** (M): transcripts and records keep finished English sentences, so earlier
+      Done (2026-12-05), the page's matches: a Task Planner harness turn keeps its kind
+      (`spec_session.turn_kind`: "validation", "change", "candidate_changes"; turns saved before
+      are read by their opening words), also for `server.saved_ticket`, `project_sources` and
+      `spec.py`; leaving an ended call says kind "no_call"; an attachment already gone is
+      `NoSuchAttachment` (kind "missing"); a connection's search card says `searches`; "Not
+      connected." is read from `state` and `disconnected`; the planner's link words come as
+      `why_link`; a crew step offer needing an install keeps no why (the page words it). Guarded
+      by `tests/ui/test_codes_not_words.py`. (`ambient_background.js` reads the browser's own
+      shader compiler messages, not Haskap's: left.)
+      Left: `platformText` (the Mac's wording is a variant of the English, so it goes with the
+      translation layer's catalogues), and Python that decides by Haskap's own words:
+      `entries_routes` need probes,
+      `server._refusal_words` (path guard reasons).
+      Done (2026-12-06): what the server decides by Haskap's own words is kept English where it
+      is decided, and shown translated where it is shown: crews refusals and reasons travel as
+      sayings (`store.CrewsError`, `CrewRefused`, `CrewWrong`), route refusals stay English for
+      `chain.with_refusals`, `needs.problem` for `entries_routes._need_blocks`, the path guard's
+      reasons for `server._refusal_words`; the page's `platformText` goes with the catalogues
+      (`T.mac`).
+- [x] **Stored text** (M): transcripts and records keep finished English sentences, so earlier
       items can't be shown in another language; keep a code and its values beside the text.
+      Done (2026-12-06): a record keeps a saying beside its English (`words.saying`,
+      `words.as_sayings`, plurals too) and each reader is shown it in the language in force then:
+      notifications (`runtime/notifications.py` `<field>_say`), a crew's lines and refusals and
+      a step's reasons (`harness/crews`), a refused run change (`run_changes.proposals_shown`),
+      an adding's reason (`invite.Adding.why`), and a voice call's lines in the chat
+      (`voice/call.py`, shown by `translate.for_reader`). Transcripts given to models stay
+      English. Records made before this keep the words of their moment.
 
 Voice:
 
-- [ ] **Speech-to-text's language** (S): from the setting, not `navigator.language`; and a bug:
+- [x] **Speech-to-text's language** (S): from the setting, not `navigator.language`; and a bug:
       `slice(0, 2)` cuts three-letter codes ("fil", Filipino, becomes "fi", Finnish) in
       `voice.js`, `voice_settings.js`, `voice_call.js`. Whisper covers about 100 languages,
       Parakeet English and 24 European ones; the Parakeet driver ignores the language.
-- [ ] **Text-to-speech in more languages** (M): Kokoro is pinned with the US English lexicon only
+      Done (2026-12-05): the page sends no language; the server uses the setting (or the browser's under Automatic) by its full primary subtag, so "fil" stays Filipino (Whisper's "tl"); unknown codes fall back to auto-detection.
+- [x] **Text-to-speech in more languages** (M): Kokoro is pinned with the US English lexicon only
       and 12 American or British voices; upstream Kokoro v1 also has Japanese, Chinese, Spanish,
       French, Hindi, Italian and Brazilian Portuguese voices. Pin their lexicons and voices.
-- [ ] **Read-aloud text preparation** (M): `voice/speakable.py` is English-only (Latin letters,
+      Done for Mandarin Chinese (2026-12-05): the pinned model is already the multi-language one
+      (kokoro-int8-multi-lang-v1_0, 54 voices); sherpa-onnx 2.0.3 reads Chinese with its own
+      lexicon and rule FSTs (now pinned), and four Mandarin voices (Mei, Jun, Lan, Kai) say each
+      Chinese sentence. Checked by a round trip on this PC: spoken by the engine, heard back by
+      Whisper tiny ("我们明天早上九点开会。" came back with one homophone).
+      Done for Spanish, French, Italian, Brazilian Portuguese and Hindi (2026-12-05, the owner's
+      go-ahead for eSpeak NG as a separate program): eSpeak NG 1.52.0 (GPL-3.0-or-later) is pinned
+      as espeakng-loader 0.2.4's wheel for each of the engine's four platforms, with its COPYING
+      (`voice.speech.phonemizer`), installed with the voices into `phonemizer/espeak/` and checked
+      (a Spanish sentence must give phonemes, else it is taken out and those languages fall back
+      to English voices). Only its own program loads it: `voice/espeak_phonemizer.py`
+      (GPL-3.0-or-later, confined, lines on stdin/stdout, run by `speech.Phonemizer`); the
+      Apache-2.0 speech driver asks the call's `Speaker` for each such sentence's phonemes, maps
+      them as misaki's EspeakG2P does (`speakable.kokoro_phonemes`) and gives them to Kokoro as
+      `GenerationConfig.tokens`, said by a voice of that language (Sofía, Mateo; Camille; Giulia,
+      Marco; Beatriz, Rafael; Rohan, Arjun). Round trip through the confined speaker, heard by
+      Whisper small: characters wrong Spanish 2.0%, French 0%, Italian 0.7%, Portuguese 2.3%
+      (numbers said in each language); Hindi 17.5% with its best voice (Whisper small's Hindi is
+      itself weak; upstream grades the Hindi voices C; hf_alpha, 79%, and hf_beta, 29%, are left
+      out). `tests/voice/test_voice_espeak.py`.
+      Done for Japanese (2026-12-05): misaki 0.9.4's Japanese reader as Kokoro calls it (`JAG2P()`,
+      whose default is cutlet: MeCab through fugashi 1.5.2 with UniDic lite 1.0.8, and jaconv
+      0.5.0), pinned for the engine's four platforms (`voice.speech.japanese`), each package
+      unpacked into a folder of its own in the speech folder and read by the speech driver (all
+      permissive); mojimoji, which has no Linux ARM wheel, is `voice/kana_width.py` (jaconv, the
+      same as mojimoji 0.0.13 for every BMP character after NFKC). The install keeps it only when
+      its check sentence is said in Japanese. Voices Aoi, Hina and Ren. Not pyopenjtalk: misaki's
+      pyopenjtalk reader writes other symbols than the Japanese voices learnt (Whisper small over
+      five voices and six sentences: 12.2% of characters wrong with pyopenjtalk-plus, 3.2% with
+      cutlet); through the confined speaker the Japanese sentences came back word for word.
+      It adds 47 MB to the voices' download and about 253 MB on disk (UniDic lite).
+      `tests/voice/test_voice_japanese.py`.
+      Done for German and Korean (2026-12-05; the owner's go-ahead for Supertonic 3 under
+      Haskap's rule for downloads under terms of their own): Supertone's Supertonic 3, as
+      sherpa-onnx exported it with int8 weights (`voice.speech.supertonic`: the archive by
+      GitHub's sha256, the OpenRAIL-M terms at the model's Hugging Face revision), run by the
+      same engine. Nothing is fetched until the person reads the licence in Settings, Voice
+      and accepts it (Read the licence, Accept and download; the record keeps who, when and the
+      text's sha256; terms that change are asked again; Turn off removes the yes and the
+      download); it installs into a folder of its own, outside the speech folder's digest,
+      after the confined driver says a German check sentence (`voice/supertonic.py`). Voices
+      Greta and Jonas (German), Soyeon and Minjun (Korean); a German or Korean sentence is said
+      by Supertonic whichever voice a member has, a Supertonic voice says its English too, and
+      without it German is said as English is. A German sentence's numbers are German words
+      first (`speakable.german_numbers`: cardinals, decimals, versions, times, money, percent,
+      years, ordinals by the word before; a date's "5." no longer ends a sentence); Korean
+      keeps its digits. Whisper small round trip over every speaker: German 3.6% to 7.5% and
+      Korean 5.6% to 7.4% of characters (mostly Whisper writing digits); every number sentence
+      heard right once said as words. Through the confined speaker on Linux x86-64: install,
+      check, samples and mixed German/English and Korean/English replies.
+      A call in German or Korean without them says where to get them (Settings, Voice and
+      look).
+      `tests/voice/test_voice_supertonic.py`, `test_voice_supertonic_ui.py`.
+- [x] **Read-aloud text preparation** (M): `voice/speakable.py` is English-only (Latin letters,
       English number words, sentence splitting after a capital), so other scripts come out
       silent.
-- [ ] **Voice commands** (S): approve, stop, yes/no and "hey <name>" are English word lists
+      Done in part (2026-12-05): a sentence in any script is kept (never dropped for having no
+      Latin letters); sentences also end at 。！？ and before any capital or Han character; a
+      Chinese sentence keeps its numbers for the engine's Chinese rule FSTs, and is never joined
+      to an English one (`speakable.language_of`).
+      Done (2026-12-05): each sentence's language (`speakable.language_of`: Han is Chinese,
+      Devanagari Hindi, Latin letters the person's language when its small words are not more
+      English, or English when the English lexicon knows every word); a sentence in Spanish,
+      French, Italian, Portuguese or Hindi keeps its numbers and words for eSpeak NG (no English
+      number words or lexicon pieces); sentences end at a danda (।) and before ¿ ¡; what a reply's
+      code, links and files are called is said in its language; a link no longer swallows the
+      full stop after it. Settings' Listen says each voice's sample in its own language.
+- [x] **Voice commands** (S): approve, stop, yes/no and "hey <name>" are English word lists
       (`call_actions.py`, `call.py`).
-- [ ] **Turn-taking** (S): Smart Turn v3 covers about 23 languages; say which on the voice card.
+      Not done in the 2026-12-05 batch: the commands are a grammar (limits in dollars, moving steps), and a
+      yes approves or merges, so each language's words need a speaker's check, not a guess; until then
+      another language's words read as unclear and nothing happens.
+      Done (2026-12-06): `call_actions.answer` reads yes and no in the eight languages from closed
+      lists of whole answers (a mixed or unknown answer is asked again; "Yes?" too), `parse` the
+      common commands (approve, go on, fix, merge, stop, pause) as whole short phrases; other
+      wordings go to Haskap's model and its ask_to_do tool, which speaks its sentences in the
+      person's language. Everything the call says or shows is in it (`tests/voice/
+      test_voice_call_words.py`). Worth a native speaker's check of the word lists.
+- [x] **Turn-taking** (S): Smart Turn v3 covers about 23 languages; say which on the voice card.
+      Done (2026-12-05): the Voice card's "Knowing when you've finished (Smart Turn)" row says what it does, that a 4-second pause always ends a turn, its 23 languages (`voice/speech.py` `TURN_LANGUAGES`, from upstream's README), and whether the person's language (Settings, System, Language) is one of them.
 
 The model:
 
-- [ ] **Answer in the person's language** (S): nothing tells the model to; add it to the prompts,
+- [x] **Answer in the person's language** (S): nothing tells the model to; add it to the prompts,
       with the setting.
-- [ ] **Decisions made by English keywords** (M): check kinds (`decide/criterion_kind.py`,
+      Done (2026-12-05): `hosting.open_session` (every agent session: Haskap, guests, Researcher, recall) adds one line naming the language unless it is English: answer in it unless the person writes in another, and keep code, commands, file names and quotes as they are.
+- [x] **Decisions made by English keywords** (M): check kinds (`decide/criterion_kind.py`,
       `ticket_gate.py`), done detection (`loop/detectors.py`), remember-this
       (`memory/__init__.py`), standing requests and stop words (`haskap_agents/standing.py`,
       `floor.py`), openings, GitHub drafts, and English stemmers in tool and project search.
-- [ ] **Search and names beyond ASCII** (S): project and tool search drop non-ASCII text
+      Done (2026-12-06): the person's words are read in the eight languages
+      (`runtime/text_words.phrases`, whole words in spaced scripts, anywhere in Chinese,
+      Japanese and Korean): check kinds (structured evidence first), the ticket gate (Chinese
+      and Japanese criteria were all "too short"), done detection (structured claims first),
+      remember-this and recall (any script), standing requests, the floor's stop words and
+      topics, GitHub drafts (the model is asked for English), and search (accents folded;
+      Chinese, Japanese, Korean and Hindi conversations are indexed now). Openings read only
+      Haskap's own English; their message is translated. Left: the ticket gate's
+      "stays unchanged" promise parser is English (another language finds no promise, never a
+      wrong refusal).
+- [x] **Search and names beyond ASCII** (S): project and tool search drop non-ASCII text
       (`[a-z0-9]+`), so Chinese, Japanese or Korean search finds nothing; project and branch
       slugs fall back to "project" or "change".
+      Done (2026-12-05): `harness/runtime/text_words.py` gives the words of any script (NFKC,
+      casefold; Chinese, Japanese and Korean as overlapping pairs of characters). Tool search,
+      the project index's fallback search and the floor's topics use it, and stem only English
+      words. A new project's folder keeps its words ("构建-数据-仪表板"). Branch names stay
+      ASCII, with accents dropped ("Café" gives "cafe"); text with no Latin letters still gives
+      "change".
 
 Typing:
 
-- [ ] **Input-method composition** (S): eight Enter handlers send without checking
+- [x] **Input-method composition** (S): eight Enter handlers send without checking
       `isComposing` (`composer.js` 347, `theme_wizard.js`, `crews.js` 261, `myagents.js`,
       `projects.js`, `new_planner.js`, `index.html` 1667 and 3101).
-- [ ] **@mentions beyond ASCII** (S): the page's `/@([\w-]*)$/` has no `u` flag, so "@José"
+      Done (2026-12-05): `page/00_ime.js` `imeBusy(e)` (isComposing, or keyCode 229), asked by
+      every Enter handler on a text field (13 of them); a test finds any new one that doesn't.
+- [x] **@mentions beyond ASCII** (S): the page's `/@([\w-]*)$/` has no `u` flag, so "@José"
       doesn't complete (the Python side is Unicode-aware); `floor.py` uses `@[A-Za-z]`.
+      Done (2026-12-05): the composer's and the run page's patterns take letters, marks and
+      digits of any script (`\p{L}\p{M}\p{N}`, `u` flag), and `floor.py`'s "@name you can go"
+      any letter.
 
 Everything else:
 
-- [ ] **The sign-in code email** (S): subject and body in the person's language, with
+- [x] **The sign-in code email** (S): subject and body in the person's language, with
       `Content-Language`.
-- [ ] **The desktop app** (M): Electron menus, dialogs, tray, notifications and window titles;
+      Done (2026-12-05): every code email (sign-in, setup, recovery, password, email, Crews) is
+      in the language in force for each of the 33 languages Settings offers besides English
+      (`access/mail_words.py`), with the English original after it, word for word, so a reader
+      who doubts a translation has it beside them; the subject in both, `Content-Language:
+      <code>, en`. Plain sentences, "{minutes} min" (the same for any number), the page's names
+      (Settings, Access) in English as the page shows them. The translations are Claude's:
+      worth a native speaker's read, like the rest of the translation layer's text.
+- [x] **The desktop app** (M): Electron menus, dialogs, tray, notifications and window titles;
       installer text (`package.json`, the Windows installer, macOS `CFBundleLocalizations`); the
       spellcheck language (`setSpellCheckerLanguages`); the startup and removal pages, including
       the typed "REMOVE HASKAP DATA".
-- [ ] **Docs, Help and the catalog** (L): 27 docs (about 91k words), the Help page, catalog and
+      Done (2026-12-05), the spellcheck language: each JSON answer names the language in force
+      (`X-Haskap-Language-In-Force`, `runtime/language.py` IN_FORCE), and the app's main process
+      sets the workspace's spellchecker from it (`policy.spellLanguages`: its own dictionary, else a
+      regional one, with American English beside it; none for a language with no dictionary). Not
+      on macOS, where Electron's `setSpellCheckerLanguages` does nothing. Menus, dialogs, installer
+      text and the startup and removal pages wait for the translation layer.
+      Done (2026-12-06): menus, tray, dialogs, the installed notification, the startup and
+      removal pages and the older app's dialog are in the language in force, from catalogues
+      bundled with the app (`desktop/electron/words.cjs`, `words/<code>.json`), so they are
+      translated before the server answers (the language saved from the server's header, else
+      the system's); the removal phrase stays REMOVE HASKAP DATA, explained in the language;
+      macOS `CFBundleLocalizations`, the Linux entry's comments and Electron's locales packed.
+      Not run for real here (no Electron binary in the checkout). Left: the Windows installer
+      (electron-builder's own languages; none for Hindi) and English logs.
+- [x] **Docs, Help and the catalog** (L): 27 docs (about 91k words), the Help page, catalog and
       model descriptions (`library.yaml`, `models.yaml`, profiles, `toolchains.yaml`). Licences
       stay in English.
-- [ ] **Crews across languages** (S): two Haskaps set to different languages each show the
+      Done for the catalog (2026-12-06): each entry's summary, outcome, ways of working, risk
+      reasons and what it doesn't support (`words.catalog_text`, `harness/ui/words/catalog/
+      <code>.json`), the shelves, groups, risk tiers, controls, connections and run steps.
+      Help is part of the page (translated). The docs stay English, the owner's decision
+      (2026-12-06), but for the README and the security model (`docs/i18n/`).
+- [x] **Crews across languages** (S): two Haskaps set to different languages each show the
       crew's chat lines in their own.
+      Done (2026-12-05/06): `harness/crews/translate.py` and the sayings above; two Haskaps in
+      different languages each show the crew's lines, refusals and reasons in their own, and
+      teammates' messages translated for each reader.
 - [ ] **Tests** (M): about 1,380 assertions check exact English text, and about 102 Playwright
       text selectors; test against message codes or the English catalogue.
+
+Can't be done on this PC (each needs a machine, an account or a person):
+
+- [ ] **A native speaker's read of each language** (M): the eight languages' catalogues (the
+      page's `harness/ui/words/<code>.json`, the server's `server/<code>.json`, the catalog's
+      `catalog/<code>.json`, the desktop app's `desktop/electron/words/<code>.json`) and the
+      voice call's yes/no and command word lists (`voice/call_actions.py`) are Claude's
+      translations, each checked once by an editor pass. Needs: a native speaker of each
+      language, German and Korean first (their call voices are new).
+- [ ] **Crew messages translated by a real model** (S): `harness/crews/translate.py` is tested
+      with a stand-in session only. Needs: a crew on two Haskaps set to different languages, a
+      connected plan or key on the reader's side, and a look at real translations (code kept,
+      "Show original", a burst as one request, the spending limit).
+- [ ] **German and Korean call voices on a Mac and on Linux ARM** (S): Supertonic 3 is installed
+      and heard only on Linux x86-64; the same pinned engine and archive should run on
+      darwin-arm64/x86_64 and linux-aarch64. Needs: those machines, accepting the licence in
+      Settings and listening to Greta and Soyeon there.
+- [ ] **The translated desktop app, launched** (S): its menus, tray, dialogs, startup and removal
+      pages are tested with stand-ins (`desktop/electron/test/words.test.cjs`); this checkout has
+      no Electron binary. Needs: a built .deb (the owner's go-ahead) or the Mac app, started with
+      the system in German or Japanese, then the language switched in Settings.
+- [ ] **The Windows installer in Hindi** (S): electron-builder's NSIS installer has no Hindi;
+      the other seven languages come with it. Needs: a Hindi NSIS language file of our own, and
+      a Windows machine to see it (native Windows is experimental).
+- [ ] **A crew across two languages, live** (S): with **Two computers on different networks**
+      above, two people each in their own language: the crew's lines, refusals and step reasons
+      in each one's language on each side.

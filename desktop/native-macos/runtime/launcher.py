@@ -39,8 +39,7 @@ def workflow_capabilities() -> dict:
 
     As on Linux, the real OS controls decide: macos_sandbox.available() runs
     the same-user Seatbelt controls (no privileged install is needed or
-    suggested) and, only if the optional worker identity helper is installed,
-    every control again as a worker UID. HASKAP_NATIVE_WORKFLOWS=0 is
+    suggested). HASKAP_NATIVE_WORKFLOWS=0 is
     only an owner off-switch; no value of it can enable execution. A missing or
     failing probe keeps chat mode. Provider-specific readiness and Start's
     capability gates still apply later.
@@ -69,33 +68,19 @@ def workflow_capabilities() -> dict:
     return result
 
 
-# Fixed, path-free explanations keyed by stable reason prefixes (macos_seatbelt
-# and the optional worker identity helper in macos_worker). Probe text itself
-# never reaches the handshake (it can name private paths). No reason suggests a
-# privileged install: the helper is optional and never required.
-WORKER_REASONS = (
+# Fixed, path-free explanations keyed by stable reason prefixes (macos_seatbelt).
+# Probe text itself never reaches the handshake (it can name private paths). No
+# reason suggests a privileged install.
+REASONS = (
     ("macOS lets any process of the same user read other processes' arguments",
      ("Native agent runs are off on this Mac: macOS lets any process of the same user "
      "read other processes' arguments and environment, and the sandbox policy did not block it. "
      "Agent commands remain blocked; chat remains available.")),
-    ("the native worker identity helper is not installed",
-     ("Native agent runs are off on this Mac: the same-user isolation checks did not "
-     "all pass. Agent commands remain blocked; chat remains available.")),
-    ("the native worker identity helper installation is not valid",
-     ("The optional native worker identity helper is installed but failed verification, "
-     "and the same-user isolation checks did not all pass. Agent commands remain blocked.")),
-    ("the native worker identity controls failed",
-     "The optional native worker identity controls failed. Agent commands remain blocked."),
-    ("the native worker slots are busy",
-     "Native worker slots were busy during validation. Agent commands remain blocked."),
-    ("the native worker identity boundary passed its controls",
-     ("The native worker identity boundary passed its controls, but workflow "
-     "workspaces are not yet staged into worker run roots. Agent commands remain blocked.")),
 )
 
 
 def refusal_reason(reason: str) -> str:
-    for marker, text in WORKER_REASONS:
+    for marker, text in REASONS:
         if marker in reason:
             return text
     return "Native isolation validation failed; agent commands remain blocked."
@@ -203,12 +188,11 @@ def serve(source: Path, data: Path, port: int, output) -> int:
     credentials.apply_saved_provider_keys()
     config_path = source / "config" / "pipeline.yaml"
     config = load_config(config_path)
-    # From credentials, not harness.agents.roles: roles loads the agent SDK (openhands,
-    # litellm, mcp; about 230 MB resident) that serving the page never needs.
-    credentials.harden_environment(credentials.credential_env_names(config))
+    # Every registered credential name moves out of the environment (harness.runtime.credentials).
+    credentials.harden_environment(credentials.credential_names())
     owner_off = os.environ.get("HASKAP_NATIVE_WORKFLOWS", "1") != "1"
     capabilities = workflow_capabilities()
-    # The provider adapters (native Claude/Codex, the plan broker) and every
+    # The provider adapters (native Claude/Codex, plan sessions) and every
     # child command read this one startup decision: "1" only after the real
     # controls passed, otherwise "0" so no continuation can treat an inherited
     # value as permission.

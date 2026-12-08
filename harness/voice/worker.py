@@ -84,9 +84,9 @@ class Worker:
         shutil.copyfile(HERE / self.driver, scratch / self.script)
         for src, dst in self.aux:
             shutil.copyfile(HERE / src, scratch / dst)
-        hidden, keep = cd.scope()
-        shown = [scratch, self.engine, *self.shown, *(Path(p) for p in keep),
-                 confine.CONFINE_PY.parent, Path(sys.prefix), Path(sys.base_prefix)]
+        hidden = cd.scope()
+        shown = [scratch, self.engine, *self.shown, confine.CONFINE_PY.parent, Path(sys.prefix),
+                 Path(sys.base_prefix)]
         argv = confine.command(
             [sys.executable, "-I", "-S", "-B", str(scratch / self.script)],
             [scratch], net=confine.NONE, hidden=hidden,

@@ -1,15 +1,16 @@
 # harness/ui/conversation_list.py
 # Purpose: Builds the sidebar's light list of conversations and Projects: titles, project membership, repository, relations, with automatic grouping on strong signals.
-# Used by: harness.ui.server, harness.ui.run_naming (run_facts, ticket_headline, session_heads).
-# Light by design: a conversation is read from its session file's header line alone (never
-# its messages), a run from the few audit records that say what it is (its start, its
-# conversation, its working copy's origin, a revision's parent), read once per run and then
-# only as the run's log grows. Titles and a run's conversation are harness.ui.run_naming's. The strong signals for automatic grouping
-# (harness.decide.conversations.group): the GitHub repository of the checkout a
+# Used by: harness.ui.server, harness.ui.run_naming (run_facts, ticket_headline),
+#   harness.ui.conversation_care.
+# Light by design: a conversation with Haskap is read from its record's project alone (never
+# its messages), a run from the few audit records that say what it is (its start, its working
+# copy's origin, a revision's parent), read once per run and then only as the run's log grows.
+# A run's title is harness.ui.run_naming's. The strong signals for automatic grouping
+# (harness.record.conversations.group): the GitHub repository of the checkout a
 # conversation or run worked in (two clones of one repository are one project), else that
-# explicitly chosen local folder; a revision, resumed run or clarification goes with the
-# conversation it came from. A path whose repository cannot be told (gone, not a Haskap
-# clone) is no signal: the conversation stays Ungrouped.
+# explicitly chosen local folder; a revision or resumed run goes with the run it came from. A
+# path whose repository cannot be told (gone, not a Haskap clone) is no signal: the
+# conversation stays Ungrouped.
 
 from __future__ import annotations
 
@@ -17,7 +18,8 @@ import json
 import threading
 from pathlib import Path
 
-from harness.decide import conversations as conv
+from harness.record import conversations as conv
+from harness.ui.words import tr
 
 # run dir -> (bytes read, facts, state): the audit log is read on from where the last read
 # ended, so a growing log costs only its new lines.
@@ -25,16 +27,16 @@ _RUN_FACTS: dict[str, tuple[int, dict, dict]] = {}
 # ticket path -> ((mtime_ns, size), headline).
 _HEADLINES: dict[str, tuple[tuple[int, int], str]] = {}
 _LOCK = threading.Lock()
-_WANTED = ('"run_start"', '"spec_start"', '"spec_session_linked"', '"working_copy"',
-           '"revision_started"', '"control_reattached"', '"run_failed"', '"role_started"')
+_WANTED = ('"run_start"', '"working_copy"', '"revision_started"', '"control_reattached"',
+           '"run_failed"', '"role_started"')
 
 
-# Returns: What a run's audit log says it is: {"start" (bool), "spec_turn_of", "session_id",
-#   "objective", "ticket_path", "resumed_from", "origin", "revision_of", "revision" (the
+# Returns: What a run's audit log says it is: {"start" (bool), "objective", "ticket_path",
+#   "resumed_from", "origin", "revision_of", "revision" (the
 #   stored revision number, 0 when it revises nothing), "started", "copied" (its working copy
 #   was recorded: the start checks before it passed), "reattached" (another
 #   window took its running process over: control_reattached), "refused" (it refused to
-#   start: harness.record.lineage.refused_to_start), "unsupported" (its run_start records another
+#   start: a run_failed with outcome "refused" before any role started), "unsupported" (its run_start records another
 #   schema_version: an unsupported development version made it)}, read once and then only as the log
 #   grows; {} when there is no log.
 def run_facts(run_dir: Path) -> dict:
@@ -46,13 +48,13 @@ def run_facts(run_dir: Path) -> dict:
     key = str(audit)
     with _LOCK:
         hit = _RUN_FACTS.get(key)
-    if hit and (hit[0] == size or hit[2].get("spec")):
+    if hit and hit[0] == size:
         return hit[1]
     if hit and hit[0] < size:
         offset, facts, seen = hit[0], dict(hit[1]), dict(hit[2])
     else:
-        offset, seen = 0, {"failed_refused": False, "worked": False, "spec": False}
-        facts = {"start": False, "spec_turn_of": "", "session_id": "", "objective": "",
+        offset, seen = 0, {"failed_refused": False, "worked": False}
+        facts = {"start": False, "objective": "",
                  "ticket_path": "", "resumed_from": "", "origin": "", "revision_of": "",
                  "revision": 0, "started": "", "copied": False, "reattached": False,
                  "refused": False, "unsupported": False}
@@ -75,10 +77,6 @@ def run_facts(run_dir: Path) -> dict:
         if not isinstance(e, dict):
             continue
         ev = e.get("event")
-        if ev == "spec_start" and not facts["start"]:
-            facts.update(start=True, spec_turn_of=str(e.get("session_id") or "-"))
-            seen["spec"] = True
-            break
         if ev == "run_start" and not facts["start"]:
             from harness.record.events import SCHEMA
 
@@ -88,8 +86,6 @@ def run_facts(run_dir: Path) -> dict:
                          ticket_path=str(e.get("ticket_path") or ""),
                          resumed_from=str(e.get("resumed_from") or ""),
                          started=str(e.get("ts") or ""))
-        elif ev == "spec_session_linked" and not facts["session_id"]:
-            facts["session_id"] = str(e.get("session_id") or "")
         elif ev == "working_copy" and not facts["copied"]:
             from harness.runtime.own_data import followed
 
@@ -108,7 +104,7 @@ def run_facts(run_dir: Path) -> dict:
             seen["worked"] = True
     facts["refused"] = seen["failed_refused"] and not seen["worked"]
     with _LOCK:
-        _RUN_FACTS[key] = (offset + end if not seen["spec"] else size, facts, seen)
+        _RUN_FACTS[key] = (offset + end, facts, seen)
     return facts
 
 
@@ -162,73 +158,29 @@ def workspace_of(path: str) -> str:
     return str(p.resolve()) if p.is_dir() else ""
 
 
-# Returns: Every session's header line (status and fields, never its messages) by id;
-#   one with the earlier Designer, and one that cannot be read, is left out here (the conversation list says it is unreadable).
-def session_heads(tickets_root: Path) -> dict[str, dict]:
-    from harness.decide import spec_session
-
-    out: dict[str, dict] = {}
-    try:
-        files = sorted(spec_session.sessions_root(tickets_root).glob("*.jsonl"))
-    except OSError:
-        return out
-    for f in files:
-        try:
-            head = spec_session.header(tickets_root, f.stem)
-        except (spec_session.SessionError, OSError):
-            continue
-        if head.get("designer"):
-            continue        # the earlier Designer's: old records get no viewer
-        out[f.stem] = head
-    return out
-
-
 # Builds the light conversation list and applies automatic grouping first.
 # Returns: {"conversations": [{"id", "kind", "title", "auto_title", "title_source",
 #   "project_id", "project_source", "pinned", "trashed_at", "last_activity", "activity",
-#   "repo", "relations": [{"kind", "of", "title", "conversation"}], "nested_in" (for a
-#   clarification, the conversation it is about; else ""), "related": [{"kind",
+#   "repo", "relations": [{"kind", "of", "title", "conversation"}], "related": [{"kind",
 #   "id", "title", "relation"}]}], "projects": [project + {"members"}], "settings",
-#   "problem", "hidden_sessions" (conversations in Trash or deleted permanently, whose runs the
-#   list does not show: harness.decide.conversation_trash.hidden_sessions), "hidden_runs" (the
-#   runs the Trash journal recorded for them: conversation_trash.hidden_runs)}.
-# The runs of a conversation deleted permanently belong to no list entry.
+#   "problem"}.
+# A run deleted permanently belongs to no list entry.
 def listing(state) -> dict:
-    from harness.record import run_dirs
+    from harness.record import conversation_trash, run_dirs
+    from harness.ui import run_naming
 
     root = state.tickets_root
-    heads = session_heads(root)
     runs: dict[str, dict] = {}
     for _source, d in run_dirs.run_dirs(state.roots):
         f = run_facts(d)
         if f.get("start"):
             runs[d.name] = f
-    # The conversation a run belongs to (harness.ui.run_naming: its session, the conversation
-    # of the run it revises or continues, or the one whose ticket a run refused at its start
-    # names) when that session exists, else itself (a spec turn's record belongs to no list).
-    from harness.decide import conversation_trash
-    from harness.ui import run_naming
-
+    # Every run is its own entry (a run started from a terminal); one deleted permanently is
+    # left out, never resurrected.
     gone = conversation_trash.deleted_ids(root)
-    names = run_naming.name_runs(runs, heads)
-    owner: dict[str, str] = {}
-    for rid, f in runs.items():
-        cid = (names.get(rid) or {}).get("conversation_id") or ""
-        if f["spec_turn_of"] or f["session_id"] in gone or (cid and cid in gone):
-            continue
-        owner[rid] = cid if cid in heads else rid
+    owner = {rid: rid for rid in runs if rid not in gone}
 
     found: list[dict] = []
-    for sid, h in heads.items():
-        path = str(h.get("repo_path") or "")
-        item = {"id": sid, "kind": "session", "repo": repo_of_path(state, path),
-                "workspace": workspace_of(path)}
-        cl = h.get("clarification") if isinstance(h.get("clarification"), dict) else {}
-        of_run = str(cl.get("run_id") or "")
-        if of_run and of_run in owner and owner[of_run] != sid:
-            item.update(origin=owner[of_run], relation="clarification",
-                        of={"kind": "run", "id": of_run})
-        found.append(item)
     for rid, f in runs.items():
         if owner.get(rid) != rid:
             continue
@@ -239,7 +191,7 @@ def listing(state) -> dict:
             item.update(origin=owner[parent], relation="revision" if f["revision_of"]
                         else "resumed", of={"kind": "run", "id": parent})
         found.append(item)
-    # A relation recorded earlier (harness.decide.conversations.relate) whose original had no
+    # A relation recorded earlier (harness.record.conversations.relate) whose original had no
     # project then: it follows the original once the original has one.
     before = conv.read_all(root)["conversations"]
     for item in found:
@@ -259,12 +211,8 @@ def listing(state) -> dict:
     store = conv.read_all(root)
     recs = store["conversations"]
 
-    autos: dict[str, str] = {sid: run_naming.session_auto(h) for sid, h in heads.items()}
-    for rid, f in runs.items():
-        if owner.get(rid) == rid:
-            autos[rid] = run_naming.task_title(f)
-    title = run_naming.make_titler(recs, lambda cid: autos.get(cid, ""),
-                                   lambda rid: owner.get(rid, ""))
+    autos = {rid: run_naming.task_title(f) for rid, f in runs.items() if owner.get(rid) == rid}
+    title = run_naming.make_titler(recs, lambda cid: autos.get(cid, ""))
 
     rows = []
     incoming: dict[str, list] = {}
@@ -278,19 +226,10 @@ def listing(state) -> dict:
             rels.append({**x, "conversation": target, "title": title(target)})
             incoming.setdefault(target, []).append({"kind": item["kind"], "id": cid,
                                                      "relation": x["kind"]})
-        if item["kind"] == "session":
-            h = heads[cid]
-            activity = str(h.get("updated") or h.get("created") or "")
-        else:
-            activity = runs[cid]["started"]
         rows.append({**{k: v for k, v in r.items() if k != "signal"}, "kind": item["kind"],
                      "title": title(cid), "auto_title": autos.get(cid) or "",
                      "repo": item["repo"], "relations": rels,
-                     # A clarification is listed under the conversation it is about.
-                     "nested_in": next((x["conversation"] for x in rels
-                                        if x["kind"] == "clarification"
-                                        and x["conversation"] != cid), ""),
-                     "activity": max(r["last_activity"], activity)})
+                     "activity": max(r["last_activity"], runs[cid]["started"])})
     # Conversations with Haskap: their place (project, pin, Trash) for the sidebar, which lists
     # and titles them itself (a title here is only the person's own rename).
     for item in planners:
@@ -298,7 +237,7 @@ def listing(state) -> dict:
         r = recs.get(cid) or conv._conversation(cid, {}, "planner")
         rows.append({**{k: v for k, v in r.items() if k != "signal"}, "kind": "planner",
                      "title": r.get("title") or "", "auto_title": "", "repo": item["repo"],
-                     "relations": [], "nested_in": "", "activity": r.get("last_activity") or ""})
+                     "relations": [], "activity": r.get("last_activity") or ""})
     for row in rows:
         row["related"] = [{**x, "title": title(x["id"])} for x in incoming.get(row["id"], [])]
     members: dict[str, int] = {}
@@ -308,11 +247,8 @@ def listing(state) -> dict:
     projects = sorted(({**p, "members": members.get(pid, 0)}
                        for pid, p in store["projects"].items()),
                       key=lambda p: p["name"].lower())
-    hidden = conversation_trash.hidden_sessions(root, recs)
     return {"conversations": rows, "projects": projects, "settings": store["settings"],
-            "problem": store["problem"],
-            "hidden_sessions": sorted(hidden),
-            "hidden_runs": sorted(conversation_trash.hidden_runs(root, hidden))}
+            "problem": store["problem"]}
 
 
 # Answers POST /api/conversation/<cid>/rename {"title", "kind"}, /api/conversation/<cid>/move
@@ -324,7 +260,7 @@ def listing(state) -> dict:
 #   None for a path that is not one of these.
 def post(state, path: str, body: dict):
     root = state.tickets_root
-    kind = body.get("kind") if body.get("kind") in conv.KINDS else "session"
+    kind = body.get("kind") if body.get("kind") in conv.KINDS else "planner"
     try:
         if path.startswith("/api/conversation/") and path.endswith("/rename"):
             cid = path[len("/api/conversation/"):-len("/rename")]
@@ -359,7 +295,8 @@ def post(state, path: str, body: dict):
     except conv.ConversationError as exc:
         return 422, {"ok": False, "error": str(exc)}
     except OSError as exc:
-        return 500, {"ok": False, "error": f"The change could not be saved: {exc.strerror or exc}"}
+        return 500, {"ok": False, "error": tr("The change could not be saved: {error}",
+                                              error=exc.strerror or exc)}
     return None
 
 

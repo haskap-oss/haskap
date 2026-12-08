@@ -58,7 +58,7 @@ def site():
 def _backend(site):
     class Site(FakeBackend):
         def search(self, query, limit=5):
-            from harness.research.search import Hit, SearchResult
+            from harness.providers.search.search import Hit, SearchResult
 
             super().search(query, limit)          # takes one of the run's searches
             return SearchResult(query=query, backend=self.name, cost_usd=0.0, hits=(
@@ -108,7 +108,7 @@ def test_a_page_is_fetched_saved_and_recorded_and_the_limit_holds(service, monke
 
 
 def test_private_loopback_and_search_pages_are_refused(service, monkeypatch):
-    from harness.research import fetch as research_fetch
+    from harness.providers.search import fetch as research_fetch
 
     p, token, site = service["p"], service["token"], service["site"]
     # As in a real run, where only public addresses are fetched.

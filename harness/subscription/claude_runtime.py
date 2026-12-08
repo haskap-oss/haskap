@@ -92,7 +92,7 @@ def credit_billed(model: str, tier: str | None = None) -> bool:
 EFFORTS = capabilities.route("claude-code").effort_levels
 
 
-# Web search, for a session granted it (harness.research.routes), and nothing
+# Web search, for a session granted it (harness.providers.search.routes), and nothing
 # else of Claude Code's own: on the Claude subscription its built-in
 # ``WebSearch`` (a server tool Anthropic runs inside a Messages request on the
 # sign-in; it lists titles and URLs and fetches no page), with ``WebFetch``
@@ -1029,7 +1029,7 @@ class ClaudeRuntime:
                 if c["tool"] and c["tool"] == self.search_tool:
                     # The search this session was granted, run by Claude Code (or,
                     # on the GLM plan, by Z.ai's server): the role's search, on
-                    # the record as one (harness.research.native).
+                    # the record as one (harness.providers.search.native).
                     item = {"type": "webSearch", "id": str(block.get("tool_use_id")),
                             "tool": c["tool"], "query": str((c["arguments"] or {}).get(
                                 "query") or (c["arguments"] or {}).get("search_query") or ""),

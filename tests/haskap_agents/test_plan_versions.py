@@ -122,31 +122,6 @@ def test_the_history_is_bounded():
     assert doc["plan_history"][-1]["plan"] == [{"n": 99}]
 
 
-# A conversation from before versions were kept: its plan is placed by what it did (the last
-# propose_task that was taken, else Haskap's last reply), and replacing it keeps it from then on.
-def test_a_conversation_from_before_they_were_kept():
-    cid = _proposed(1)
-    conv = planner._load(planner.Planner, cid)
-    del conv.doc["plan_at"]
-    conv.save()
-    conversation._LIVE.pop(cid, None)
-    v = planner.get(cid)
-    assert v["plan_versions"] == [] and "plan_at" not in v
-    assert plan_runs.plan_form(_state(), cid)[0] == 200
-    first = planner.get(cid)["messages"][-1]["at"]
-    op, _ = opener([[("call", "propose_task", _task(2)), ("text", "Plan 2.")]])
-    planner.say(cid, "change it", opener=op)
-    v = planner.get(cid)
-    assert [b["version"] for b in v["plan_versions"]] == [1]
-    assert v["plan_versions"][0]["at"] <= first < v["plan_at"]
-    doc = {"task": {"version": 1}, "plan": [], "messages": [{"who": "planner", "at": 5.0}]}
-    plan_versions.keep(doc, 9.0, list)
-    assert doc["plan_history"][0]["at"] == 5.0
-    doc = {"task": {"version": 1}, "plan": []}
-    plan_versions.keep(doc, 9.0, list)
-    assert doc["plan_history"][0]["at"] is None
-
-
 # The state a plan's form reads (no project chosen).
 def _state():
     from types import SimpleNamespace

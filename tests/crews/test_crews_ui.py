@@ -167,7 +167,8 @@ def test_settings_crews_turns_on_adds_a_person_and_keeps_your_defaults(journey, 
                            ["How much runs without asking", "Checks pass"],
                            ["When someone doesn't have the agent a step needs", "Use what's installed"],
                            ["Time to start a step", "1 hour"],
-                           ["If they don't start it in time", "Host runs it"]]
+                           ["If they don't start it in time", "Host runs it"],
+                           ["When the crew is inactive", "30 days"]]
     assert emoji["e"] == [x["emoji"] for x in joined["emoji"]] and "Sam Rivera" in emoji["text"]
     assert "Not by text message" in emoji["text"] and "[object" not in emoji["text"]
     assert "Sam Rivera is one of your people now" in added["t"] and added["people"] == ["Sam Rivera"]
@@ -285,10 +286,13 @@ def test_a_crew_conversation_for_a_member(journey, tmp_path, sam):
     assert settings["mode"] == ["Ask", "Checks pass", "Full auto (off)"]
 
 
-def test_a_member_sees_their_step_their_yes_and_their_crew_work(journey, tmp_path, sam):
+def test_a_member_sees_their_step_their_yes_and_their_crew_work(journey, tmp_path, sam,
+                                                                monkeypatch):
     from harness.crews import chat, copies
 
     node = _crews_on()
+    # What this Haskap can run is fixed, not this checkout's installed entries.
+    monkeypatch.setattr(node, "capabilities", lambda: {"can": ["codex"], "connections": ["codex"]})
     _added(node, sam)
     me = node.place.my_id()
     host_cid = sam.conversation()
@@ -564,3 +568,88 @@ def test_the_host_sees_who_needs_an_install_and_who_runs_it_instead(journey, tmp
     assert "“Write the API” on Sam Rivera’s Haskap needs its entry installed there." in seen["row"]
     assert "Then it runs on the host's Haskap instead, or a teammate's if the host can't." in seen["row"] and seen["here"] is True
     assert _conv(cid)["task"]["version"] == 2 and "owner" not in _conv(cid)["plan"][0]
+
+
+def test_ask_before_joining_a_crew_shows_the_invite_with_join_and_decline(journey, tmp_path, sam):
+    node = _crews_on()
+    _added(node, sam)
+    page = _page(journey, tmp_path)
+    try:
+        page.js("location.hash = '#settings/crews';"
+                " await until(() => document.getElementById('crews-ask-first-row'), 15000); return 1")
+        before = page.js("return document.getElementById('crews-ask-first-row').innerText")
+        page.js("document.getElementById('crews-ask-first').click();"
+                " await until(() => /waits here/.test(document.getElementById('crews-ask-first-row').innerText)); return 1")
+        assert node.place.me()["ask_first"] is True
+        # Sam brings you into two crews: each waits for you.
+        crews = [sam.node.start_crew(sam.conversation(), name)["id"]
+                 for name in ("Sam's crew", "Side project")]
+        for crew_id in crews:
+            sam.node.bring(crew_id, node.place.my_id())
+        assert len(node.place.invites()) == 2 and node.place.crew_doc(crews[0]) is None
+        page.js("location.hash = '#settings/people'; location.hash = '#settings/crews';"
+                " await until(() => document.querySelectorAll('[data-part=crews-invite]').length === 2, 15000); return 1")
+        card = page.js("return document.getElementById('crews-invites').innerText")
+        _shot(page, "crews-invites.png")
+        page.js(f"document.querySelector('[data-crew={crews[1]}] [aria-label^=Decline]').click();"
+                " await until(() => document.querySelectorAll('[data-part=crews-invite]').length === 1, 15000); return 1")
+        page.js(f"document.querySelector('[data-crew={crews[0]}] [aria-label^=Join]').click();"
+                " await until(() => !document.getElementById('crews-invites'), 15000); return 1")
+        until(lambda: (node.place.crew_doc(crews[0]) or {}).get("state") == "open")
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+    assert "you’re in at once" in before
+    assert "Sam's crew" in card and "Side project" in card and "From Sam Rivera" in card
+    assert node.place.invites() == [] and node.place.crew_doc(crews[1]) is None
+    assert [m["name"] for m in sam.crew(crews[0])["members"]] == ["Sam Rivera", "Ray Lee"]
+    assert any("Ray Lee said no to joining Side project." == m["text"]
+               for m in sam.conv(sam.crew(crews[1])["conversation"])["messages"])
+
+
+# A teammate's message is shown in your language, translated by your Haskap, with Translated ·
+# Show original under it (and back); Translate teammates' messages in Settings, Crews turns it
+# off, and the message is then shown as written.
+def test_a_teammates_message_is_shown_translated_with_the_original(journey, tmp_path, sam):
+    from harness.crews import chat, translate
+    from harness.haskap_agents import conversation
+    from harness.runtime import language
+
+    node = _crews_on()
+    _added(node, sam)
+    host_cid = sam.conversation()
+    crew_id = sam.node.start_crew(host_cid, "Sam's crew")["id"]
+    sam.node.bring(crew_id, node.place.my_id())
+    until(lambda: node.place.crew_doc(crew_id))
+    chat.edit(sam.conversations, host_cid, lambda c: c["messages"].append(
+        {"who": "person", "text": "Bienvenue, Ray.", "at": time.time()}))
+    mirror = node.place.crew_doc(crew_id)["conversation"]
+    until(lambda: any(m.get("text") == "Bienvenue, Ray." for m in _conv(mirror)["messages"]))
+    translate._keep(conversation.store(), mirror, language.current(),
+                    {translate.key("Bienvenue, Ray."): "Welcome, Ray."})
+    page = _page(journey, tmp_path)
+    try:
+        page.js(f"location.hash = '#planner/{mirror}';"
+                " await until(() => document.querySelector('[data-part=np-tr-toggle]'), 15000); return 1")
+        msg = "const t = [...document.querySelectorAll('.np-msg')].find(m => m.querySelector('[data-part=np-tr-toggle]'));"
+        first = page.js(msg + " return {text: t.innerText, toggle: t.querySelector('[data-part=np-tr-toggle]').innerText};")
+        _shot(page, "crew-translated.png")
+        page.js(msg + " t.querySelector('[data-part=np-tr-toggle]').click(); return 1")
+        second = page.js(msg + " return {text: t.innerText, original: !!t.querySelector('[data-part=np-original]')};")
+        page.js("location.hash = '#settings/crews';"
+                " await until(() => document.getElementById('crews-translate'), 15000); return 1")
+        row = page.js("return document.getElementById('crews-translate-row').innerText")
+        page.js("document.getElementById('crews-translate').click();"
+                " await until(() => /as they wrote them/.test(document.getElementById('crews-translate-row').innerText), 15000); return 1")
+        page.js(f"location.hash = '#planner/{mirror}';"
+                " await until(() => [...document.querySelectorAll('.np-msg')].some(m => /Bienvenue, Ray\\./.test(m.innerText)), 15000); return 1")
+        off = page.js("return !!document.querySelector('[data-part=np-tr-toggle]')")
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+    assert "Welcome, Ray." in first["text"] and "Bienvenue" not in first["text"]
+    assert first["toggle"] == "Translated · Show original"
+    assert "Bienvenue, Ray." in second["text"] and second["original"]
+    assert "Original · Show translation" in second["text"]
+    assert "translated by your own model" in row and "never translated" in row
+    assert node.place.me()["translate"] is False and off is False

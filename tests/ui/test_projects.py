@@ -5,13 +5,13 @@
 #   settings (a project's "Share context between conversations", a conversation's "Use project
 #   context"): defaults, persistence, refusals, inheritance and a damaged store.
 # Used by: pytest (scripts/run_tests.py collects it); tests/ui/test_projects_ui.py (_checkout,
-#   _session).
-# Every conversation and run here is a synthetic record in the test's own folders: sessions
-# saved with harness.decide.spec_session, runs as the few audit records the list reads, and
-# checkouts that are empty git folders whose origin names a GitHub repository (nothing is
+#   _planner).
+# Every conversation and run here is a synthetic record in the test's own folders: conversations
+# with Haskap saved in Haskap's conversation store, runs as the few audit records the list reads,
+# and checkouts that are empty git folders whose origin names a GitHub repository (nothing is
 # fetched). The list is built the way GET /api/conversations builds it
 # (harness.ui.conversation_list.listing on a UIState); changes go through the POST routes'
-# function (conversation_list.post) and harness.decide.conversations.
+# function (conversation_list.post) and harness.record.conversations.
 
 from __future__ import annotations
 
@@ -23,8 +23,8 @@ from pathlib import Path
 import pytest
 
 from harness.config import load_config
-from harness.decide import conversations as conv
-from harness.decide import spec_session
+from harness.haskap_agents import conversation
+from harness.record import conversations as conv
 from harness.runtime import private_json
 from harness.ui import conversation_list, server
 
@@ -49,34 +49,28 @@ def _checkout(path: Path, url: str = "") -> Path:
     return path
 
 
-# Saves a conversation with Haskap sid about objective in repo (a ready one with a ticket
-# whose headline is ticket, when given).
-# Returns: sid.
-def _session(state, sid: str, objective: str, repo: Path | str, ticket: str = "",
-             **extra) -> str:
-    s = spec_session.Session(session_id=sid, objective=objective, repo_path=str(repo), **extra)
-    spec_session.append(s, "human", objective)
-    spec_session.append(s, "spec", "Which file?")
-    if ticket:
-        t = Path(state.tickets_root) / f"{sid}-T-1.md"
-        t.parent.mkdir(parents=True, exist_ok=True)
-        t.write_text(f"# T-1: {ticket}\n\n<!-- haskap-ticket v2 -->\n")
-        s.ticket_path, s.status = str(t), "ready"
-    spec_session.save(s, state.tickets_root)
-    return sid
+# Saves a conversation with Haskap cid asking objective, started on the project at repo (none
+# when repo is "").
+# Returns: cid.
+def _planner(state, cid: str, objective: str, repo: Path | str) -> str:
+    folder = conversation.store()
+    folder.mkdir(parents=True, exist_ok=True)
+    doc = {"id": cid, "kind": "planner", "version": 1, "request": objective, "messages": [],
+           "runs": [], "created": 1.0, "updated": 1.0, "state": "open"}
+    if repo:
+        doc["project"] = {"name": Path(repo).name, "path": str(repo)}
+    (folder / f"{cid}.json").write_text(json.dumps(doc), encoding="utf-8")
+    return cid
 
 
-# Writes run run_id's audit log with the records the list reads: its start, its conversation,
-# its working copy's origin and, for a revision, the run it revises.
-def _run(state, run_id: str, objective: str = "", origin: Path | str = "", *, session: str = "",
+# Writes run run_id's audit log with the records the list reads: its start, its working copy's
+# origin and, for a revision, the run it revises.
+def _run(state, run_id: str, objective: str = "", origin: Path | str = "", *,
          resumed_from: str = "", revision_of: str = "") -> str:
     d = Path(state.runs_root) / run_id
     d.mkdir(parents=True, exist_ok=True)
     rows = [{"event": "run_start", "ts": "2026-10-19T08:00:00+00:00", "objective": objective,
              "ticket_path": "", "resumed_from": resumed_from or revision_of}]
-    if session:
-        rows.append({"event": "spec_session_linked", "session_id": session, "ticket_path": "",
-                     "file": ""})
     if revision_of:
         rows.append({"event": "revision_started", "parent_run_id": revision_of, "revision": 2})
     if origin:
@@ -94,20 +88,14 @@ def _listing(state) -> tuple[dict, dict]:
     return {c["id"]: c for c in out["conversations"]}, {p["id"]: p for p in out["projects"]}
 
 
-# Returns: Every session file's bytes, by name.
-def _session_files(state) -> dict:
-    return {p.name: p.read_bytes()
-            for p in spec_session.sessions_root(state.tickets_root).glob("*.jsonl")}
-
-
 # A project is created, renamed, given two conversations and deleted: its conversations go to
 # Ungrouped as a manual decision, nothing in their own records changes, and a name that is empty
 # or too long is refused.
 def test_a_project_is_created_renamed_and_deleted_without_deleting_its_conversations(
         state, tmp_path):
-    a = _session(state, "spec-aaaa", "Add a word counter", tmp_path / "nowhere-a")
-    b = _session(state, "spec-bbbb", "Fix the paginator", tmp_path / "nowhere-b")
-    before = _session_files(state)
+    a = _planner(state, "planner-aaaa", "Add a word counter", tmp_path / "nowhere-a")
+    b = _planner(state, "planner-bbbb", "Fix the paginator", tmp_path / "nowhere-b")
+    before = {c: (conversation.store() / f"{c}.json").read_bytes() for c in (a, b)}
     code, made = conversation_list.post(state, "/api/projects", {"name": "  Text   tools "})
     assert code == 200 and made["project"]["name"] == "Text tools"
     pid = made["project"]["id"]
@@ -127,7 +115,8 @@ def test_a_project_is_created_renamed_and_deleted_without_deleting_its_conversat
     assert projects == {}
     assert all(rows[c]["project_id"] == "" and rows[c]["project_source"] == "manual"
                for c in (a, b))
-    assert _session_files(state) == before, "a conversation's own record was changed"
+    assert {c: (conversation.store() / f"{c}.json").read_bytes() for c in (a, b)} == before, \
+        "a conversation's own record was changed"
     assert conversation_list.post(state, f"/api/project/{pid}/rename", {"name": "x"})[0] == 422
 
 
@@ -140,10 +129,10 @@ def test_two_clones_of_one_repository_are_one_project_and_ambiguity_stays_ungrou
     one = _checkout(tmp_path / "one" / "textstats", "https://github.com/Octo-Org/TextStats.git")
     two = _checkout(tmp_path / "two" / "copy", "git@github.com:octo-org/textstats.git")
     local = _checkout(tmp_path / "plain-folder")
-    a = _session(state, "spec-a1", "Count words", one)
-    b = _session(state, "spec-b2", "Count lines", two)
-    c = _session(state, "spec-c3", "Tidy the README", local)
-    d = _session(state, "spec-d4", "Something else", tmp_path / "gone")
+    a = _planner(state, "planner-a1", "Count words", one)
+    b = _planner(state, "planner-b2", "Count lines", two)
+    c = _planner(state, "planner-c3", "Tidy the README", local)
+    d = _planner(state, "planner-d4", "Something else", tmp_path / "gone")
     r = _run(state, "run-loose1", "Add a histogram", one)
     rows, projects = _listing(state)
     repo_projects = [p for p in projects.values() if p["repo"] == "octo-org/textstats"]
@@ -155,9 +144,9 @@ def test_two_clones_of_one_repository_are_one_project_and_ambiguity_stays_ungrou
     assert ws["workspace"] == str(local.resolve()) and ws["name"] == "plain-folder"
     assert rows[d]["project_id"] == "" and rows[d]["project_source"] == ""
     assert rows[a]["repo"] == "Octo-Org/TextStats"
-    _session(state, "spec-e5", "Count characters", one)
+    _planner(state, "planner-e5", "Count characters", one)
     rows, again = _listing(state)
-    assert len(again) == 2 and rows["spec-e5"]["project_id"] == p["id"]
+    assert len(again) == 2 and rows["planner-e5"]["project_id"] == p["id"]
 
 
 # A person's decision is kept through new automatic signals: a conversation taken out of its
@@ -168,11 +157,11 @@ def test_two_clones_of_one_repository_are_one_project_and_ambiguity_stays_ungrou
 # conversation is not grouped.
 def test_a_manual_choice_survives_new_automatic_signals(state, tmp_path):
     repo = _checkout(tmp_path / "repo", "https://github.com/octo/app.git")
-    a = _session(state, "spec-man-a", "Add login", repo)
-    b = _session(state, "spec-man-b", "Add logout", repo)
+    a = _planner(state, "planner-man-a", "Add login", repo)
+    b = _planner(state, "planner-man-b", "Add logout", repo)
     mine = conv.create_project(state.tickets_root, "My work")["id"]
-    early = _session(state, "spec-man-early", "Add a sign-up form", repo)
-    out = _session(state, "spec-man-out", "Add a password reset", repo)
+    early = _planner(state, "planner-man-early", "Add a sign-up form", repo)
+    out = _planner(state, "planner-man-out", "Add a password reset", repo)
     conv.set_project(state.tickets_root, early, mine)
     conv.set_project(state.tickets_root, out, "")
     rows, _ = _listing(state)
@@ -182,19 +171,19 @@ def test_a_manual_choice_survives_new_automatic_signals(state, tmp_path):
     conv.set_project(state.tickets_root, a, "")
     conv.set_project(state.tickets_root, b, mine)
     conv.set_title(state.tickets_root, b, "Logout button")
-    _session(state, "spec-man-c", "Add a profile page", repo)
+    _planner(state, "planner-man-c", "Add a profile page", repo)
     for _ in range(2):
         rows, _ = _listing(state)
     assert rows[a]["project_id"] == "" and rows[a]["project_source"] == "manual"
     assert rows[b]["project_id"] == mine and rows[b]["title"] == "Logout button"
-    assert rows["spec-man-c"]["project_id"] == mine
+    assert rows["planner-man-c"]["project_id"] == mine
     assert auto not in conv.read_all(state.tickets_root)["projects"]
     assert conversation_list.post(state, "/api/projects/settings", {"auto_group": "no"})[0] == 422
     assert conversation_list.post(state, "/api/projects/settings",
                                   {"auto_group": False})[1]["settings"]["auto_group"] is False
-    _session(state, "spec-man-d", "Add a settings page", repo)
+    _planner(state, "planner-man-d", "Add a settings page", repo)
     rows, _ = _listing(state)
-    assert rows["spec-man-d"]["project_id"] == "" and rows["spec-man-d"]["project_source"] == ""
+    assert rows["planner-man-d"]["project_id"] == "" and rows["planner-man-d"]["project_source"] == ""
 
 
 # Deleting an automatic project is the person's decision: a later conversation of that
@@ -203,19 +192,19 @@ def test_a_manual_choice_survives_new_automatic_signals(state, tmp_path):
 # next conversation of it is grouped there.
 def test_a_deleted_automatic_project_is_not_made_again(state, tmp_path):
     repo = _checkout(tmp_path / "repo", "https://github.com/octo/notes.git")
-    a = _session(state, "spec-del-a", "Add tags", repo)
+    a = _planner(state, "planner-del-a", "Add tags", repo)
     rows, projects = _listing(state)
     pid = rows[a]["project_id"]
     assert projects[pid]["repo"] == "octo/notes"
     conv.delete_project(state.tickets_root, pid)
-    b = _session(state, "spec-del-b", "Add search", repo)
+    b = _planner(state, "planner-del-b", "Add search", repo)
     for _ in range(2):
         rows, projects = _listing(state)
     assert projects == {} and rows[b]["project_id"] == "" and rows[b]["project_source"] == ""
     assert conv.read_all(state.tickets_root)["declined"] == ["repo:octo/notes"]
     mine = conv.create_project(state.tickets_root, "Notes app")["id"]
     conv.set_project(state.tickets_root, b, mine)
-    c = _session(state, "spec-del-c", "Add export", repo)
+    c = _planner(state, "planner-del-c", "Add export", repo)
     rows, projects = _listing(state)
     assert list(projects) == [mine] and projects[mine]["repo"] == "octo/notes"
     assert rows[c]["project_id"] == mine and rows[c]["project_source"] == "auto"
@@ -231,9 +220,9 @@ def test_empty_automatic_projects_go_and_a_persons_project_takes_the_repository(
     root = state.tickets_root
     repo = _checkout(tmp_path / "repo", "https://github.com/acme/widgets.git")
     other = _checkout(tmp_path / "other", "https://github.com/acme/gears.git")
-    a = _session(state, "spec-ad-a", "Add a widget", repo)
-    b = _session(state, "spec-ad-b", "Add a gadget", repo)
-    d = _session(state, "spec-ad-d", "Add a gear", other)
+    a = _planner(state, "planner-ad-a", "Add a widget", repo)
+    b = _planner(state, "planner-ad-b", "Add a gadget", repo)
+    d = _planner(state, "planner-ad-d", "Add a gear", other)
     rows, projects = _listing(state)
     auto, gears = rows[a]["project_id"], rows[d]["project_id"]
     assert projects[auto]["repo"] == "acme/widgets" and projects[auto]["source"] == "auto"
@@ -243,7 +232,7 @@ def test_empty_automatic_projects_go_and_a_persons_project_takes_the_repository(
     store = conv.read_all(root)
     assert store["projects"][mine]["repo"] == "acme/widgets"
     assert store["projects"][auto]["repo"] == "" and store["conversations"][b]["project_id"] == auto
-    c = _session(state, "spec-ad-c", "Add a sprocket", repo)
+    c = _planner(state, "planner-ad-c", "Add a sprocket", repo)
     rows, projects = _listing(state)
     assert rows[c]["project_id"] == mine and rows[c]["project_source"] == "auto"
     conv.set_project(root, b, "")
@@ -252,7 +241,7 @@ def test_empty_automatic_projects_go_and_a_persons_project_takes_the_repository(
     assert store["projects"][spare]["source"] == "manual", "an empty project of the person's stays"
     conv.set_project(root, c, spare)
     assert conv.read_all(root)["projects"][spare]["repo"] == "", "a key was taken from the person"
-    e = _session(state, "spec-ad-e", "Add a lever", repo)
+    e = _planner(state, "planner-ad-e", "Add a lever", repo)
     assert _listing(state)[0][e]["project_id"] == mine
     conv.update(root, d, trashed_at="2026-10-19T09:00:00Z")
     rows, projects = _listing(state)
@@ -263,15 +252,12 @@ def test_empty_automatic_projects_go_and_a_persons_project_takes_the_repository(
 
 
 # A revision run and a resumed run started with no conversation join the project of the run they
-# came from and record that relation, even when their own working copy names no repository; a
-# run of a conversation is listed with its conversation, not on its own.
+# came from and record that relation, even when their own working copy names no repository.
 def test_revision_and_resumed_runs_join_the_original_project(state, tmp_path):
     repo = _checkout(tmp_path / "repo", "https://github.com/octo/calc.git")
     first = _run(state, "run-orig01", "Add a total() helper", repo)
     rev = _run(state, "run-rev002", "Add a total() helper", "", revision_of=first)
     resumed = _run(state, "run-res003", "Add a total() helper", "", resumed_from=rev)
-    sid = _session(state, "spec-with-run", "Add an average() helper", tmp_path / "gone")
-    nested = _run(state, "run-nest04", "Add an average() helper", repo, session=sid)
     rows, projects = _listing(state)
     pid = rows[first]["project_id"]
     assert pid and projects[pid]["repo"] == "octo/calc"
@@ -280,40 +266,11 @@ def test_revision_and_resumed_runs_join_the_original_project(state, tmp_path):
     assert rows[rev]["relations"][0]["title"] == "Add a total() helper"
     assert [(r["kind"], r["of"]["id"]) for r in rows[resumed]["relations"]] == [("resumed", rev)]
     assert {x["id"] for x in rows[first]["related"]} == {rev}
-    assert nested not in rows and sid in rows
 
 
-# A clarification conversation (opened from feedback on a run of a project conversation)
-# inherits that project, is titled after the original conversation's title (the person's request,
-# not the ticket's headline) and is linked both ways; a title the person gave it is never
-# replaced, even when the relation is recorded again.
-def test_a_clarification_inherits_the_project_and_a_title_from_the_original(state, tmp_path):
-    repo = _checkout(tmp_path / "repo", "https://github.com/octo/textstats.git")
-    orig = _session(state, "spec-orig", "please add text stats",
-                    repo, ticket="Implement text statistics. It counts words.")
-    run = _run(state, "run-candid", "", repo, session=orig)
-    rows, _ = _listing(state)
-    pid = rows[orig]["project_id"]
-    assert pid and rows[orig]["title"] == "Add text stats"
-    clar = _session(state, "spec-clar", "I hate everything", tmp_path / "elsewhere")
-    rec = conv.relate(state.tickets_root, clar, relation="clarification", of_kind="run",
-                      of_id=run, origin=orig)
-    assert rec["project_id"] == pid and rec["project_source"] == "auto"
-    rows, _ = _listing(state)
-    assert rows[clar]["title"] == 'Changes to "Add text stats"'
-    assert rows[clar]["relations"][0]["conversation"] == orig
-    assert rows[clar]["relations"][0]["title"] == "Add text stats"
-    assert [(x["id"], x["relation"]) for x in rows[orig]["related"]] == [(clar, "clarification")]
-    conv.set_title(state.tickets_root, clar, "Spacing feedback")
-    conv.relate(state.tickets_root, clar, relation="clarification", of_kind="run", of_id=run,
-                origin=orig, title="Changes to something")
-    rows, _ = _listing(state)
-    assert rows[clar]["title"] == "Spacing feedback" and len(rows[clar]["relations"]) == 1
-
-
-# Titles are concise and from the person's request (a ticket's headline only without one): a long
-# one with no late clause end is cut at a word with an ellipsis, never a run or session id, and an
-# empty title puts the automatic one back.
+# Titles are concise and from the task's request (a ticket's headline only without one): a long
+# one with no late clause end is cut at a word with an ellipsis, never a run id, and an empty title
+# puts the automatic one back.
 def test_titles_come_from_the_task_and_are_never_ids(state, tmp_path):
     assert conv.title_of("# T-12: Implement text statistics.\n\nmore") == "Implement text statistics"
     long = ("Refactor the parser module so that every tokenizer branch reports its position "
@@ -321,46 +278,32 @@ def test_titles_come_from_the_task_and_are_never_ids(state, tmp_path):
     cut = conv.request_title(long)
     assert len(cut) <= conv.REQUEST_TITLE_MAX and cut.endswith("…") and long.startswith(cut[:-1])
     assert long[len(cut) - 1] == " "
-    sid = _session(state, "spec-t1", long, tmp_path / "x")
+    rid = _run(state, "run-long01", long, "")
     bare = _run(state, "run-noname", "", "")
     rows, _ = _listing(state)
-    assert rows[sid]["title"] == cut
+    assert rows[rid]["title"] == cut
     assert rows[bare]["title"] == "Untitled conversation"
-    conv.set_title(state.tickets_root, sid, "Parser errors")
-    assert _listing(state)[0][sid]["title"] == "Parser errors"
-    conv.set_title(state.tickets_root, sid, "")
-    assert _listing(state)[0][sid]["title"] == cut
+    conv.set_title(state.tickets_root, rid, "Parser errors", kind="run")
+    assert _listing(state)[0][rid]["title"] == "Parser errors"
+    conv.set_title(state.tickets_root, rid, "", kind="run")
+    assert _listing(state)[0][rid]["title"] == cut
 
 
-# The list reads each conversation's header line only: with whole-session reads refused, it is
-# still built with every title.
-def test_the_list_never_reads_whole_conversations(state, tmp_path, monkeypatch):
-    sid = _session(state, "spec-light", "Add a word counter", tmp_path / "x")
-
-    # Refuses a whole-session read.
-    def refused(*a, **k):
-        raise AssertionError("a whole conversation was read to list it")
-    monkeypatch.setattr(spec_session, "load", refused)
-    monkeypatch.setattr(spec_session, "parse", refused)
-    assert _listing(state)[0][sid]["title"] == "Add a word counter"
-
-
-# One record per conversation: a run of a conversation has no entry of its own in the list or the
-# store, also after its conversation is renamed, moved, pinned, moved to Trash and restored; Restore
-# puts it back in its project with its pin, and deleting the project deletes no conversation.
+# One record per conversation, also after it is renamed, moved, pinned, moved to Trash and
+# restored; Restore puts it back in its project with its pin, and deleting the project deletes no
+# conversation.
 def test_a_conversation_and_its_runs_are_one_record_through_every_change(state, tmp_path):
     from harness.ui import conversation_care
 
     root = state.tickets_root
-    sid = _session(state, "spec-one", "Speed up the date parser", tmp_path / "nowhere")
-    _run(state, "run-20261019-one1", "speed up the parser", session=sid)
+    sid = _planner(state, "planner-one", "Speed up the date parser", tmp_path / "nowhere")
     pid = conv.create_project(root, "Parsers")["id"]
     assert conversation_list.post(state, f"/api/conversation/{sid}/move", {"project_id": pid})[0] == 200
     assert conversation_list.post(state, f"/api/conversation/{sid}/rename", {"title": "Faster dates"})[0] == 200
     assert conversation_care.pin(state, sid, True)[0] == 200
     assert conversation_care.trash(state, sid)[0] == 200
     rows, _ = _listing(state)
-    assert rows[sid]["trashed_at"] and "run-20261019-one1" not in rows
+    assert rows[sid]["trashed_at"]
     assert conversation_care.restore(state, sid)[0] == 200
     rows, projects = _listing(state)
     assert set(rows) == {sid} and set(conv.read_all(root)["conversations"]) == {sid}
@@ -369,7 +312,7 @@ def test_a_conversation_and_its_runs_are_one_record_through_every_change(state, 
     assert projects[pid]["members"] == 1
     assert conversation_list.post(state, f"/api/project/{pid}/delete", {})[0] == 200
     rows, _ = _listing(state)
-    assert rows[sid]["project_id"] == "" and spec_session.path_for(root, sid).is_file()
+    assert rows[sid]["project_id"] == "" and (conversation.store() / f"{sid}.json").is_file()
 
 
 # Projects, membership, titles, the collapsed state and the settings are read back the same by a
@@ -377,7 +320,7 @@ def test_a_conversation_and_its_runs_are_one_record_through_every_change(state, 
 # update() keep the others.
 def test_projects_and_titles_survive_a_restart(state, tmp_path):
     repo = _checkout(tmp_path / "repo", "https://github.com/octo/keep.git")
-    a = _session(state, "spec-keep-a", "Add caching", repo)
+    a = _planner(state, "planner-keep-a", "Add caching", repo)
     rows, projects = _listing(state)
     pid = rows[a]["project_id"]
     conv.rename_project(state.tickets_root, pid, "Caching work")
@@ -439,7 +382,7 @@ def test_a_failed_write_changes_nothing_and_never_duplicates_membership(
 # person's knowledge overrides stay).
 def test_context_sharing_settings_default_on_persist_and_delete_nothing(state, tmp_path):
     root = state.tickets_root
-    a = _session(state, "spec-shr1", "Add a word counter", tmp_path / "nowhere-a")
+    a = _planner(state, "planner-shr1", "Add a word counter", tmp_path / "nowhere-a")
     pid = conv.create_project(root, "Text tools")["id"]
     assert conv.read_all(root)["projects"][pid]["share_context"] is True
     assert conv.get(root, a)["use_context"] is True
@@ -459,7 +402,7 @@ def test_context_sharing_settings_default_on_persist_and_delete_nothing(state, t
                                        {"share_context": False})
     assert code == 200 and out["project"]["share_context"] is False
     code, out = conversation_list.post(state, f"/api/conversation/{a}/context",
-                                       {"use_context": False, "kind": "session"})
+                                       {"use_context": False, "kind": "planner"})
     assert code == 200 and out["conversation"]["use_context"] is False
     again = conv.read_all(root)
     assert again["projects"][pid]["share_context"] is False
@@ -508,13 +451,3 @@ def test_a_related_conversation_inherits_use_context_and_a_damaged_store_is_kept
     assert conv.set_use_context(root, "spec-orig2", True)["use_context"] is True
 
 
-# A conversation with the earlier Designer (removed) is listed nowhere and has no page: old
-# records get no viewer; an ordinary conversation beside it is listed as before.
-def test_an_earlier_designer_conversation_is_listed_nowhere(state, tmp_path):
-    nest = _checkout(tmp_path / "one" / "nest1", "https://github.com/Octo-Org/NEST1.git")
-    plain = _session(state, "spec-plain", "Fix the parser", nest)
-    draft = _session(state, "spec-draft-new", "Design a test workflow", "", designer={"workflow": ""})
-    rows, projects = _listing(state)
-    assert plain in rows and draft not in rows
-    assert not [p for p in projects.values() if p["name"] == "Workflow drafts"]
-    assert draft not in {r["session_id"] for r in spec_session.listing(state.tickets_root)}

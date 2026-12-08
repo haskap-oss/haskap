@@ -2,10 +2,9 @@
 // Purpose: The sidebar conversations' ⋯ menu, deleting a conversation (its confirmation, Undo and
 //   the refusal of unfinished work), Pin, Trash (with the size of Haskap's workspace that goes with
 //   a conversation, and the agents and workflows deleted in Agents and workflows), and the
-//   conversation settings in Settings, System, Appearance.
+//   conversation settings in Settings, System, Conversations.
 // Used by: inlined into the page by harness.ui.server.page_bytes; index.html rowFor (convMenuFor),
-//   paintSidebar (paintTrashLink), drawSession (trashNote, goneConversation), runHeader (runHoldNote),
-//   conversationMenu (convMenuExtra) and drawAppearance (convSettingsCard, drawTrash); page/myagents.js
+//   paintSidebar (paintTrashLink) and drawAppearance (convSettingsRows, drawTrash); page/myagents.js
 //   (openConvMenu for an agent's or a workflow's card, loadAgentTrash after one is deleted).
 //
 // The menu opens from the row's "⋯" button (it slides in on hover or focus; always shown on touch
@@ -17,16 +16,16 @@
 const TRASH_CSS = `
 .conv{position:relative}
 .conv .conv-more{flex:none;align-self:center;display:flex;align-items:center;justify-content:center;
-  width:0;height:26px;margin:-4px 0 -4px -9px;overflow:hidden;opacity:0;border-radius:var(--r-box);color:var(--dim);
+  width:0;height:26px;margin-block:-4px;margin-inline:-9px 0;overflow:hidden;opacity:0;border-radius:var(--r-box);color:var(--dim);
   font-size:16px;line-height:1;transition:width .18s ease,margin .18s ease,opacity .14s ease}
 /* Hidden, it takes no room (its negative margin cancels the row's gap). On hover, focus or while its
    menu is open, the ⋯ slides in and the title gives way to it. */
-.conv:hover .conv-more,.conv:focus-within .conv-more,.conv.menu-open .conv-more{width:26px;margin:-4px -4px -4px 0;opacity:1}
+.conv:hover .conv-more,.conv:focus-within .conv-more,.conv.menu-open .conv-more{width:26px;margin-block:-4px;margin-inline:0 -4px;opacity:1}
 .conv .conv-more:hover{background:var(--line-soft);color:var(--ink)}
 .conv .conv-more::before{content:"\\22EF"}
-@media (hover:none),(max-width:860px){.conv .conv-more{width:26px;margin:-4px -4px -4px 0;opacity:1}}
+@media (hover:none),(max-width:860px){.conv .conv-more{width:26px;margin-block:-4px;margin-inline:0 -4px;opacity:1}}
 @media (prefers-reduced-motion:reduce){.conv .conv-more{transition:none}}
-.conv .pin-mark{color:var(--dim);margin-right:5px;display:inline-block;vertical-align:-1px}
+.conv .pin-mark{color:var(--dim);margin-inline-end:5px;display:inline-block;vertical-align:-1px}
 .convmenu{position:fixed;z-index:60;min-width:220px;max-width:calc(100vw - 16px);background:var(--raised);
   border:1px solid var(--line);border-radius:min(10px,var(--r-cap));box-shadow:var(--shadow-md);padding:6px;list-style:none;margin:0}
 .convmenu .menu-item{display:block}
@@ -38,7 +37,7 @@ button.danger{color:var(--st-failed);border-color:currentColor}
 button.primary.danger{background:var(--st-failed);border-color:var(--st-failed);color:#fff}
 .del-why{margin:0 0 8px;font-size:14px}
 .del-check{display:flex;gap:8px;align-items:baseline;font-size:14px;margin-top:10px}
-.blockers{margin:0;padding-left:18px;display:grid;gap:8px;font-size:14px}
+.blockers{margin:0;padding-inline-start:18px;display:grid;gap:8px;font-size:14px}
 .blockers .todo{color:var(--dim)}
 .trash-link{display:block;margin:4px 8px 12px;padding:6px 10px;border-radius:var(--r-box);color:var(--dim);
   text-decoration:none;font-size:13px}
@@ -56,8 +55,6 @@ button.primary.danger{background:var(--st-failed);border-color:var(--st-failed);
 .cleanup-row select,.cleanup-row input{width:auto}
 .cleanup-row input{max-width:110px}
 .cleanup-preview{font-size:14px}
-.trash-note{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-.gone-runs{list-style:none;margin:4px 0 14px;padding:0}
 `;
 (() => { const s = document.createElement('style'); s.id = 'trash-css'; s.textContent = TRASH_CSS; document.head.append(s); })();
 
@@ -78,29 +75,23 @@ const convRec = cid => projMeta.byId.get(cid) || {};
 // conversation (page/projects.js projMenuItems), and Delete conversation; a run started from a terminal (no
 // conversation: its own entry) has Delete run, by the same rules. Each {id, label, run, danger, title, aria}.
 function convMenuItems(it){
-  // A conversation with Haskap (kind 'planner') is pinned and deleted like any conversation.
-  const cid = it.cid || it.id, session = it.kind === 'session' || it.kind === 'planner', own = it.kind === 'run' && !it.parent && cid === it.id;
+  // A conversation with Haskap (kind 'planner') is pinned and deleted.
+  const cid = it.cid || it.id, conversation = it.kind === 'planner', own = it.kind === 'run' && !it.parent && cid === it.id;
   const items = [];
   for (const x of projMenuItems(cid)) items.push({...x, id: 'cm-' + x.id.replace(/^menu-/, '')});
-  if (session) {
+  if (conversation) {
     const pinned = !!convRec(cid).pinned;
-    items.splice(1, 0, {id: 'cm-pin', label: pinned ? 'Unpin' : 'Pin', run: () => pinConversation(cid, !pinned)});
-    items.push({id: 'cm-delete', label: 'Delete conversation', danger: true, run: () => deleteConversation(cid)});
-  } else if (own) items.push({id: 'cm-delete', label: 'Delete run', danger: true, run: () => deleteConversation(cid, true)});
+    items.splice(1, 0, {id: 'cm-pin', label: pinned ? T('Unpin') : T('Pin'), run: () => pinConversation(cid, !pinned)});
+    items.push({id: 'cm-delete', label: T('Delete conversation'), danger: true, run: () => deleteConversation(cid)});
+  } else if (own) items.push({id: 'cm-delete', label: T('Delete run'), danger: true, run: () => deleteConversation(cid, true)});
   return items;
-}
-// The items a conversation's own ⋯ menu (index.html conversationMenu) adds: Pin or Unpin, and Delete.
-function convMenuExtra(cid){
-  const pinned = !!convRec(cid).pinned;
-  return [{id: 'menu-pin', label: pinned ? 'Unpin' : 'Pin', run: () => pinConversation(cid, !pinned)},
-    {id: 'menu-delete', label: 'Delete conversation', run: () => deleteConversation(cid)}];
 }
 // Opens the context menu for sidebar item it from row (the targeted row), at (x, y) or under the row
 // when no point is given; it.items, when given, are its items instead (an agent's card). Focus moves into the menu and comes back to the row when it closes.
 function openConvMenu(row, it, x, y){
   closeConvMenu();
   const menu = el('ul', 'convmenu'); menu.id = 'conv-menu'; menu.setAttribute('role', 'menu');
-  menu.setAttribute('aria-label', 'Actions for ' + (it.label || 'this conversation')); menu.dataset.part = 'conv-menu';
+  menu.setAttribute('aria-label', it.label ? T('Actions for {name}', {name: it.label}) : T('Actions for this conversation')); menu.dataset.part = 'conv-menu';
   menu.dataset.target = it.cid || it.id;
   // (it.items: another list's own items, as an agent's card gives them: page/myagents.js.)
   const items = it.items || convMenuItems(it);
@@ -120,7 +111,10 @@ function openConvMenu(row, it, x, y){
   document.body.append(menu);
   row.classList.add('menu-open');
   const r = row.getBoundingClientRect(), w = menu.offsetWidth, h = menu.offsetHeight;
-  const px = x == null ? r.right - w : x, py = y == null ? r.bottom + 2 : y;
+  // Under the row, at its inline end (its right edge, its left on a right-to-left page); at a
+  // pointer, toward the inline end from it.
+  const rtl = getComputedStyle(row).direction === 'rtl';
+  const px = x == null ? (rtl ? r.left : r.right - w) : (rtl ? x - w : x), py = y == null ? r.bottom + 2 : y;
   menu.style.left = Math.max(8, Math.min(px, innerWidth - w - 8)) + 'px';
   menu.style.top = Math.max(8, py + h > innerHeight - 8 ? py - h : py) + 'px';
   uiMenuOpen(menu, row);
@@ -158,13 +152,13 @@ function convMenuFor(row, it, mark = true){
   row.setAttribute('aria-keyshortcuts', 'Shift+F10');
   // Its "⋯" is drawn by CSS, so the row's text stays its title and state.
   const more = el('span', 'conv-more'); more.dataset.part = 'conv-more'; more.setAttribute('aria-hidden', 'true');
-  more.title = 'More actions';
+  more.title = T('More actions');
   more.onclick = e => { e.preventDefault(); e.stopPropagation(); openConvMenu(row, it); };
   row.append(more);
   row.addEventListener('keydown', e => {
     if ((e.shiftKey && e.key === 'F10') || e.key === 'ContextMenu') { e.preventDefault(); e.stopPropagation(); openConvMenu(row, it); }
   });
-  if (mark && (it.kind === 'session' || it.kind === 'planner') && it.pinned) {
+  if (mark && it.kind === 'planner' && it.pinned) {
     const l = row.querySelector('.l'); if (l) l.prepend(pinMark());
   }
 }
@@ -172,8 +166,8 @@ function convMenuFor(row, it, mark = true){
 // The pin mark on a pinned conversation's row: a small pin, named for screen readers, with no text
 // of its own (the row's text stays its title).
 function pinMark(){
-  const box = el('span', 'pin-mark'); box.setAttribute('role', 'img'); box.setAttribute('aria-label', 'Pinned');
-  box.title = 'Pinned: never deleted automatically';
+  const box = el('span', 'pin-mark'); box.setAttribute('role', 'img'); box.setAttribute('aria-label', T('Pinned'));
+  box.title = T('Pinned: never deleted automatically');
   const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg');
   svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('width', '12'); svg.setAttribute('height', '12');
   svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('fill', 'none'); svg.setAttribute('stroke', 'currentColor');
@@ -184,143 +178,113 @@ function pinMark(){
 }
 
 // ------------------------------------------------------------------ pin and delete
-// Pins or unpins conversation cid (POST /api/session/<cid>/pin), then redraws the list.
+// Pins or unpins conversation cid (POST /api/conversation/<cid>/pin), then redraws the list.
 async function pinConversation(cid, pinned){
-  const r = await post('/api/session/' + cid + '/pin', {pinned}).catch(() => ({error: 'Could not reach Haskap.'}));
+  const r = await post('/api/conversation/' + cid + '/pin', {pinned}).catch(() => ({error: T('Could not reach Haskap.')}));
   await projLoad(); paintSidebar(false);
-  projToast(r.error ? r.error : pinned ? 'Pinned. It is never deleted automatically.' : 'Unpinned.');
+  projToast(r.error ? r.error : pinned ? T('Pinned. It is never deleted automatically.') : T('Unpinned.'));
 }
-// Whether a run of conversation cid (linked to it, or one of its recorded runs) has a change that
-// waits for an approval decision, as harness.decide.conversation_trash.blockers reads the run list:
-// deleting leaves it unapproved.
-function convHasUnapproved(cid){
-  const own = new Set(((sidebarData.sessions || []).find(x => x.session_id === cid) || {}).run_ids || []);
-  return (sidebarData.runs || []).some(r => (r.session_id === cid || own.has(r.run_id)) && (r.phase || {}).phase === 'awaiting'
-    && (r.phase || {}).action === 'approve' && !['published', 'pushed', 'prepared'].includes((r.publication || {}).state));
-}
-const NOT_APPROVED = 'Its change was not approved. Nothing is published.';
+// Said with Undo when the server says a run of the conversation was not approved.
+const NOT_APPROVED = T('Its change was not approved. Nothing is published.');
 // Deletes conversation cid (run: a run started from a terminal, its own entry): asks first unless
 // "Don't ask me again" was chosen.
 async function deleteConversation(cid, run){
   const conf = await loadConvSettings();
   if (conf.ask_before_delete === false) return trashConversation(cid, false);
-  const title = projTitle(cid) || (run ? 'this run' : 'this conversation');
-  const {wrap, body, foot, close} = sheet(run ? 'Delete this run?' : 'Delete this conversation?', 'delete-sheet');
+  const title = projTitle(cid) || (run ? T('this run') : T('this conversation'));
+  const {wrap, body, foot, close} = sheet(run ? T('Delete this run?') : T('Delete this conversation?'), 'delete-sheet');
   wrap.dataset.part = 'delete-dialog';
   const days = conf.retention_days || 30;
-  body.append(el('p', 'del-why', '“' + title + '” moves to Trash. You can restore it from Trash for ' + days + ' days. '
-      + (run ? 'After that, Haskap no longer lists it.' : 'After that, Haskap deletes its messages and attached files.')),
-    el('p', 'del-why dim', (run ? 'Its record, evidence and Git records are kept.' : 'Its runs, their evidence and Git records are kept.')
-      + ' Deleting approves, publishes or stops nothing, and while it is in Trash nothing of '
-      + (run ? 'it' : 'its runs') + ' can be approved, published or continued.'));
-  if (convHasUnapproved(cid)) { const n = el('p', 'del-why', NOT_APPROVED); n.dataset.part = 'delete-unapproved'; body.append(n); }
+  body.append(el('p', 'del-why', T('“{title}” moves to Trash. You can restore it from Trash for {n} days.', {title, n: days}) + ' '
+      + (run ? T('After that, Haskap no longer lists it.') : T('After that, Haskap deletes its messages and attached files.'))),
+    el('p', 'del-why dim', (run ? T('Its record, evidence and Git records are kept.') : T('Its runs, their evidence and Git records are kept.'))
+      + ' ' + (run ? T('Deleting approves, publishes or stops nothing, and while it is in Trash nothing of it can be approved, published or continued.')
+        : T('Deleting approves, publishes or stops nothing, and while it is in Trash nothing of its runs can be approved, published or continued.'))));
   const lab = el('label', 'del-check'); const cb = el('input'); cb.type = 'checkbox'; cb.id = 'delete-dont-ask';
-  lab.append(cb, ' Don’t ask me again when deleting conversations.'); body.append(lab);
-  body.append(el('p', 'dim', 'You can turn asking back on in Settings, System, Appearance.'));
-  const cancel = el('button', null, 'Cancel'); cancel.type = 'button'; cancel.id = 'delete-cancel'; cancel.onclick = close;
-  const del = el('button', 'primary danger', 'Delete'); del.type = 'button'; del.id = 'delete-confirm';
-  del.onclick = async () => { del.disabled = true; cancel.disabled = true; del.textContent = 'Deleting…';
-    const ok = await trashConversation(cid, cb.checked); if (ok !== null) close(); else { del.disabled = false; cancel.disabled = false; del.textContent = 'Delete'; } };
+  lab.append(cb, ' ' + T('Don’t ask me again when deleting conversations.')); body.append(lab);
+  body.append(el('p', 'dim', T('You can turn asking back on in Settings, System, Conversations.')));
+  const cancel = el('button', null, T('Cancel')); cancel.type = 'button'; cancel.id = 'delete-cancel'; cancel.onclick = close;
+  const del = el('button', 'primary danger', T('Delete')); del.type = 'button'; del.id = 'delete-confirm';
+  del.onclick = async () => { del.disabled = true; cancel.disabled = true; del.textContent = T('Deleting…');
+    const ok = await trashConversation(cid, cb.checked); if (ok !== null) close(); else { del.disabled = false; cancel.disabled = false; del.textContent = T('Delete'); } };
   foot.append(cancel, del);
   setTimeout(() => cancel.focus(), 0);
 }
-// Moves conversation cid to Trash (POST /api/session/<cid>/trash; dontAsk saves "Don't ask me again").
+// Moves conversation cid to Trash (POST /api/conversation/<cid>/trash; dontAsk saves "Don't ask me again").
 // Then the list is read again, the conversation is closed when open, and a Saved line offers Undo. Refused:
 // the reasons are shown (unfinished work) or a Saved line says why.
 // Returns: true when moved, false when refused, null when Haskap could not be reached.
 async function trashConversation(cid, dontAsk){
-  let r; try { r = await post('/api/session/' + cid + '/trash', {dont_ask: !!dontAsk}); }
-  catch (e) { projToast('Could not reach Haskap. Nothing was deleted.'); return null; }
+  let r; try { r = await post('/api/conversation/' + cid + '/trash', {dont_ask: !!dontAsk}); }
+  catch (e) { projToast(T('Could not reach Haskap. Nothing was deleted.')); return null; }
   if (r.kind === 'blocked') { showBlockers(r); return false; }
-  if (!r.trashed) { projToast(r.error || 'The conversation was not deleted.'); return false; }
+  if (!r.trashed) { projToast(r.error || T('The conversation was not deleted.')); return false; }
   if (dontAsk && convSettings) convSettings.ask_before_delete = false;
   await projLoad(); paintSidebar(false);
   // Its own page closes.
-  if (view.kind === 'session' && view.id === cid) open('none');
-  undoToast(cid, r.title || 'Conversation', (r.unapproved || []).length ? NOT_APPROVED : '');
+  if (view.kind === 'planner' && view.id === cid) open('none');
+  undoToast(cid, r.title || T('Conversation'), (r.unapproved || []).length ? NOT_APPROVED : '');
   return true;
 }
 // The Saved line after a deletion: what moved to Trash (and note, when given), with Undo. Gone
 //   after a few seconds unless held (page/notifications.js notifySaved).
 function undoToast(cid, title, note){
-  notifySaved('Moved to Trash: ' + title + '.' + (note ? ' ' + note : ''), {part: 'trash-toast', ms: 12000,
-    announce: 'Moved to Trash: ' + title + '. Undo is available.',
+  notifySaved(T('Moved to Trash: {title}.', {title}) + (note ? ' ' + note : ''), {part: 'trash-toast', ms: 12000,
+    announce: T('Moved to Trash: {title}. Undo is available.', {title}),
     undo: {id: 'trash-undo', onClick: async () => {
-      const r = await post('/api/session/' + cid + '/restore', {}).catch(() => ({error: 'Could not reach Haskap.'}));
-      await projLoad(); paintSidebar(false); projToast(r.restored ? 'Restored.' : (r.error || 'Not restored.')); }}});
+      const r = await post('/api/conversation/' + cid + '/restore', {}).catch(() => ({error: T('Could not reach Haskap.')}));
+      await projLoad(); paintSidebar(false); projToast(r.restored ? T('Restored.') : (r.error || T('Not restored.'))); }}});
 }
 // The refusal of a deletion while work is unfinished: each reason and what to do.
 function showBlockers(r){
-  const {wrap, body, foot, close} = sheet('This conversation cannot be deleted now', 'blocked-sheet');
+  const {wrap, body, foot, close} = sheet(T('This conversation cannot be deleted now'), 'blocked-sheet');
   wrap.dataset.part = 'delete-blocked';
-  body.append(el('p', 'del-why', 'Finish or stop this first. Deleting never approves, publishes or stops anything.'));
+  body.append(el('p', 'del-why', T('Finish or stop this first. Deleting never approves, publishes or stops anything.')));
   const ul = el('ul', 'blockers');
   for (const b of r.blockers || []) {
     const li = el('li'); li.dataset.state = b.state; li.append(el('div', null, b.words), el('div', 'todo', b.todo));
     ul.append(li);
   }
   body.append(ul);
-  const ok = el('button', 'primary', 'OK'); ok.type = 'button'; ok.onclick = close; foot.append(ok);
+  const ok = el('button', 'primary', T('OK')); ok.type = 'button'; ok.onclick = close; foot.append(ok);
 }
 
 // ------------------------------------------------------------------ Trash
 // The sidebar's link to Trash, shown only when Trash holds something, with how many.
 function paintTrashLink(){
   const a = $('#nav-trash'); if (!a) return;
-  let n = 0; for (const c of projMeta.byId.values()) if (c.trashed_at && c.kind === 'session') n++;
+  let n = 0; for (const c of projMeta.byId.values()) if (c.trashed_at && c.kind === 'planner') n++;
   // And the agents and workflows deleted in Agents and workflows (loadAgentTrash).
   const g = typeof agentTrashCount === 'number' ? agentTrashCount : 0;
   const w = typeof workflowTrashCount === 'number' ? workflowTrashCount : 0;
-  a.hidden = !(n + g + w); a.textContent = 'Trash (' + (n + g + w) + ')';
-  const said = [n || !(g + w) ? n + (n === 1 ? ' conversation' : ' conversations') : '',
-    g ? g + (g === 1 ? ' agent' : ' agents') : '', w ? w + (w === 1 ? ' workflow' : ' workflows') : ''].filter(Boolean);
-  a.setAttribute('aria-label', 'Trash: ' + (said.length > 1 ? said.slice(0, -1).join(', ') + ' and ' + said[said.length - 1] : said[0]));
+  a.hidden = !(n + g + w); a.textContent = T('Trash ({n})', {n: n + g + w});
+  const said = [n || !(g + w) ? plural(n, T('{n} conversation', {n}), T('{n} conversations', {n})) : '',
+    g ? plural(g, T('{n} agent', {n: g}), T('{n} agents', {n: g})) : '', w ? plural(w, T('{n} workflow', {n: w}), T('{n} workflows', {n: w})) : ''].filter(Boolean);
+  a.setAttribute('aria-label', T('Trash: {list}', {list: said.length > 1
+    ? T('{items} and {last}', {items: said.slice(0, -1).join(', '), last: said[said.length - 1]}) : said[0]}));
   if (view.kind === 'settings' && view.tab === 'trash') a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
 }
 // Opens Trash (Settings, System, Trash).
 function openTrash(){ open('settings', 'system', 'trash'); }
-// A note at the top of a conversation in Trash, with Restore. Returns the element, or null.
-function trashNote(cid){
-  const c = convRec(cid); if (!c.trashed_at) return null;
-  const n = el('div', 'conv-note warn trash-note'); n.dataset.part = 'trashed-note';
-  n.append(el('span', null, 'This conversation is in Trash. Restore it to continue.'));
-  const b = el('button', 'small', 'Restore'); b.type = 'button'; b.id = 'trashed-restore';
-  b.onclick = async () => { b.disabled = true; const r = await post('/api/session/' + cid + '/restore', {}).catch(() => ({}));
-    await projLoad(); paintSidebar(false); render(); projToast(r.restored ? 'Restored.' : (r.error || 'Not restored.')); };
-  n.append(b); return n;
-}
-// The page of a conversation that cannot be read (GET /api/session/<id> answered 404, s.error): deleted
-// permanently, with the runs it kept, or not found; no composer (updateComposer). Draws it into th.
-function goneConversation(th, s){
-  $('#title').textContent = s.kind === 'deleted' ? 'Conversation deleted' : 'Conversation not found';
-  const n = el('div', 'empty'); n.dataset.part = 'conversation-gone'; n.dataset.kind = s.kind || 'missing';
-  n.append(el('p', null, s.kind === 'deleted' ? s.error : 'This conversation does not exist. It may have been deleted.'));
-  const runs = s.runs || [];
-  if (runs.length) { const ul = el('ul', 'gone-runs');
-    for (const r of runs) { const li = el('li', null, r.label || 'Its run'); li.dataset.run = r.run_id; ul.append(li); }
-    n.append(el('p', 'dim', runs.length === 1 ? 'Its run is kept:' : 'Its runs are kept:'), ul); }
-  const back = el('button', null, 'New conversation'); back.type = 'button'; back.onclick = () => open('none');
-  n.append(back); th.append(n);
-}
 // When something was deleted, in words: "19 Oct 2026".
-function trashDay(ts){ const d = new Date(ts); return isNaN(d) ? '' : d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear(); }
+function trashDay(ts){ const d = new Date(ts); return isNaN(d) ? '' : dayText(d, true); }
 // Draws Trash into page (GET /api/trash): each conversation with when it was deleted, by whom, when it
 // is deleted permanently, Restore and Delete permanently; or "Trash is empty".
 async function drawTrash(page){
-  const back = el('button', 'ghost back', '← System'); back.type = 'button'; back.id = 'trash-back';
+  const back = el('button', 'ghost back', T('← System')); back.type = 'button'; back.id = 'trash-back';
   back.onclick = () => open('settings', 'system');
-  const h = el('h3', null, 'Trash'); h.id = 'trash-heading'; h.tabIndex = -1;
+  const h = el('h3', null, T('Trash')); h.id = 'trash-heading'; h.tabIndex = -1;
   const box = el('section', 'pcard'); box.setAttribute('aria-labelledby', 'trash-heading'); box.dataset.part = 'trash';
   box.append(h);
   page.append(back, box);
   let r, ag, wf; try { [r, ag, wf] = await Promise.all([api('/api/trash'), api('/api/agents/trash').catch(() => ({items: []})),
     api('/api/agents/workflows/trash').catch(() => ({items: []}))]); }
-  catch (e) { box.append(el('p', 'problem', 'Trash could not be read.')); return; }
+  catch (e) { box.append(el('p', 'problem', T('Trash could not be read.'))); return; }
   const agents = (ag && ag.items) || []; agentTrashCount = agents.length;
   const flows = (wf && wf.items) || []; workflowTrashCount = flows.length;
-  box.append(el('p', 'dim', 'Conversations stay here for ' + r.retention_days + ' days, then Haskap deletes them permanently. '
-    + 'Their runs, evidence and Git records are kept.'));
-  if (!r.items.length && !agents.length && !flows.length) { box.append(el('p', null, 'Trash is empty.')); return; }
+  box.append(el('p', 'dim', T('Conversations stay here for {n} days, then Haskap deletes them permanently.', {n: r.retention_days}) + ' '
+    + T('Their runs, evidence and Git records are kept.')));
+  if (!r.items.length && !agents.length && !flows.length) { box.append(el('p', null, T('Trash is empty.'))); return; }
   if (!r.items.length) { if (agents.length) box.append(drawAgentTrash(agents)); if (flows.length) box.append(drawWorkflowTrash(flows));
     setTimeout(() => { if (!document.querySelector('.modal')) h.focus(); }, 0); return; }
   const ul = el('ul', 'trash-list');
@@ -328,18 +292,19 @@ async function drawTrash(page){
     const li = el('li', 'trash-item'); li.dataset.part = 'trash-item'; li.dataset.id = it.id;
     const info = el('div', 'ti');
     info.append(el('div', 'tn', it.title));
-    const who = it.by === 'automatic cleanup' ? 'by automatic cleanup' : '';
-    info.append(el('div', 'tm', ['Moved to Trash ' + trashDay(it.trashed_at) + (who ? ' ' + who : ''),
-      it.project_name ? 'Project ' + it.project_name : '',
+    const auto = it.by === 'automatic cleanup', when = trashDay(it.trashed_at);
+    info.append(el('div', 'tm', [auto ? T('Moved to Trash {when} by automatic cleanup', {when}) : T('Moved to Trash {when}', {when}),
+      it.project_name ? T('Project {name}', {name: it.project_name}) : '',
       // Haskap's workspace stays with its conversation, and goes with it (harness.ui.conversation_care).
-      it.workspace_bytes ? 'Haskap’s workspace ' + (typeof libraryBytes === 'function' ? libraryBytes(it.workspace_bytes) : it.workspace_bytes + ' B') : '',
-      it.days_left <= 0 ? 'Deleted permanently soon' : 'Deleted permanently in ' + it.days_left + (it.days_left === 1 ? ' day' : ' days')]
+      it.workspace_bytes ? T('Haskap’s workspace {size}', {size: typeof libraryBytes === 'function' ? libraryBytes(it.workspace_bytes) : it.workspace_bytes + ' B'}) : '',
+      it.days_left <= 0 ? T('Deleted permanently soon')
+        : plural(it.days_left, T('Deleted permanently in {n} day', {n: it.days_left}), T('Deleted permanently in {n} days', {n: it.days_left}))]
       .filter(Boolean).join(' · ')));
     const acts = el('div', 'ta');
-    const rs = el('button', 'small', 'Restore'); rs.type = 'button'; rs.dataset.part = 'trash-restore';
-    rs.onclick = async () => { rs.disabled = true; const x = await post('/api/session/' + it.id + '/restore', {}).catch(() => ({}));
-      await projLoad(); paintSidebar(false); projToast(x.restored ? 'Restored: ' + it.title + '.' : (x.error || 'Not restored.')); render(); };
-    const del = el('button', 'small danger', 'Delete permanently'); del.type = 'button'; del.dataset.part = 'trash-purge';
+    const rs = el('button', 'small', T('Restore')); rs.type = 'button'; rs.dataset.part = 'trash-restore';
+    rs.onclick = async () => { rs.disabled = true; const x = await post('/api/conversation/' + it.id + '/restore', {}).catch(() => ({}));
+      await projLoad(); paintSidebar(false); projToast(x.restored ? T('Restored: {name}.', {name: it.title}) : (x.error || T('Not restored.'))); render(); };
+    const del = el('button', 'small danger', T('Delete permanently')); del.type = 'button'; del.dataset.part = 'trash-purge';
     del.onclick = () => purgeDialog(it);
     acts.append(rs, del); li.append(info, acts); ul.append(li);
   }
@@ -355,27 +320,27 @@ async function drawTrash(page){
 // the section.
 function drawAgentTrash(agents){
   const sec = el('section', 'trash-agents'); sec.dataset.part = 'trash-agents';
-  const h = el('h4', null, 'Agents'); h.id = 'trash-agents-heading'; sec.setAttribute('aria-labelledby', h.id);
+  const h = el('h4', null, T('Agents')); h.id = 'trash-agents-heading'; sec.setAttribute('aria-labelledby', h.id);
   const ul = el('ul', 'trash-list');
   for (const it of agents) {
     const li = el('li', 'trash-item'); li.dataset.part = 'trash-agent'; li.dataset.id = it.id;
     const info = el('div', 'ti');
-    info.append(el('div', 'tn', it.name), el('div', 'tm', ['Moved to Trash ' + trashDay((it.trashed_at || 0) * 1000),
-      it.kind === 'guest' ? 'Built-in agent: Restore lists it and lets it join again' : 'Your agent, with its saved models'].join(' · ')));
+    info.append(el('div', 'tn', it.name), el('div', 'tm', [T('Moved to Trash {when}', {when: trashDay((it.trashed_at || 0) * 1000)}),
+      it.kind === 'guest' ? T('Built-in agent: Restore lists it and lets it join again') : T('Your agent, with its saved models')].join(' · ')));
     const acts = el('div', 'ta');
-    const rs = el('button', 'small', 'Restore'); rs.type = 'button'; rs.dataset.part = 'trash-agent-restore';
+    const rs = el('button', 'small', T('Restore')); rs.type = 'button'; rs.dataset.part = 'trash-agent-restore';
     rs.onclick = async () => { rs.disabled = true;
       const x = await post('/api/agents/' + encodeURIComponent(it.id) + '/restore', {}).catch(() => ({}));
       if (typeof customAgentsData !== 'undefined') customAgentsData = null;
-      loadAgentTrash(); projToast(x.ok ? 'Restored: ' + it.name + '.' : (x.error || 'Not restored.')); render(); };
+      loadAgentTrash(); projToast(x.ok ? T('Restored: {name}.', {name: it.name}) : (x.error || T('Not restored.'))); render(); };
     acts.append(rs);
     if (it.kind === 'custom') {
-      const del = el('button', 'small danger', 'Delete permanently'); del.type = 'button'; del.dataset.part = 'trash-agent-purge';
+      const del = el('button', 'small danger', T('Delete permanently')); del.type = 'button'; del.dataset.part = 'trash-agent-purge';
       del.onclick = () => agentPurgeDialog(it); acts.append(del);
     }
     li.append(info, acts); ul.append(li);
   }
-  sec.append(h, el('p', 'dim', 'Agents stay here until you restore them or delete them permanently.'), ul);
+  sec.append(h, el('p', 'dim', T('Agents stay here until you restore them or delete them permanently.')), ul);
   return sec;
 }
 // Asks, always, before deleting agent it of the person's permanently (POST /api/agents/<id>/purge
@@ -384,25 +349,25 @@ function drawAgentTrash(agents){
 // still deleted, and they can never get it back. A workflow of the earlier Designer's that uses
 // it keeps it in Trash, said by the server.
 function agentPurgeDialog(it){
-  const {wrap, body, foot, close} = sheet('Delete permanently?', 'purge-sheet'); wrap.dataset.part = 'agent-purge-dialog';
-  body.append(el('p', 'del-why', '“' + it.name + '” and its saved models are deleted. You cannot undo this.'),
-    el('p', 'del-why dim', 'Runs that used it keep their own copy.'));
+  const {wrap, body, foot, close} = sheet(T('Delete permanently?'), 'purge-sheet'); wrap.dataset.part = 'agent-purge-dialog';
+  body.append(el('p', 'del-why', T('“{name}” and its saved models are deleted. You cannot undo this.', {name: it.name})),
+    el('p', 'del-why dim', T('Runs that used it keep their own copy.')));
   const used = it.used_in || [];
   if (used.length) {
     const one = used.length === 1;
-    const u = el('p', 'del-why warn-note', (one ? 'The workflow ' : 'These workflows use it: ')
-      + used.map(n => '“' + n + '”').join(', ') + (one ? ' uses it.' : '.')
-      + ' Once it is deleted permanently, ' + (one ? 'that workflow cannot get it back: its step stays' : 'they cannot get it back: their steps stay')
-      + ' missing until you make the agent again and ask Haskap to use it, or change the workflow.');
+    const names = used.map(n => '“' + n + '”').join(', ');
+    const u = el('p', 'del-why warn-note', one
+      ? T('The workflow {name} uses it. Once it is deleted permanently, that workflow cannot get it back: its step stays missing until you make the agent again and ask Haskap to use it, or change the workflow.', {name: names})
+      : T('These workflows use it: {names}. Once it is deleted permanently, they cannot get it back: their steps stay missing until you make the agent again and ask Haskap to use it, or change the workflow.', {names}));
     u.dataset.part = 'agent-purge-used-in'; body.append(u);
   }
   const why = el('p', 'problem'); why.setAttribute('role', 'alert'); body.append(why);
-  const cancel = el('button', null, 'Cancel'); cancel.type = 'button'; cancel.id = 'agent-purge-cancel'; cancel.onclick = close;
-  const del = el('button', 'primary danger', 'Delete permanently'); del.type = 'button'; del.id = 'agent-purge-confirm';
+  const cancel = el('button', null, T('Cancel')); cancel.type = 'button'; cancel.id = 'agent-purge-cancel'; cancel.onclick = close;
+  const del = el('button', 'primary danger', T('Delete permanently')); del.type = 'button'; del.id = 'agent-purge-confirm';
   del.onclick = async () => { del.disabled = true; cancel.disabled = true;
-    const r = await post('/api/agents/' + encodeURIComponent(it.id) + '/purge', {confirm: true}).catch(() => ({error: 'Could not reach Haskap.'}));
-    if (!r.ok) { del.disabled = false; cancel.disabled = false; why.textContent = r.error || 'Not deleted.'; return; }
-    close(); loadAgentTrash(); projToast('Deleted permanently.'); render(); };
+    const r = await post('/api/agents/' + encodeURIComponent(it.id) + '/purge', {confirm: true}).catch(() => ({error: T('Could not reach Haskap.')}));
+    if (!r.ok) { del.disabled = false; cancel.disabled = false; why.textContent = r.error || T('Not deleted.'); return; }
+    close(); loadAgentTrash(); projToast(T('Deleted permanently.')); render(); };
   foot.append(cancel, del);
   setTimeout(() => cancel.focus(), 0);
 }
@@ -412,38 +377,38 @@ function agentPurgeDialog(it){
 // section.
 function drawWorkflowTrash(flows){
   const sec = el('section', 'trash-agents trash-workflows'); sec.dataset.part = 'trash-workflows';
-  const h = el('h4', null, 'Workflows'); h.id = 'trash-workflows-heading'; sec.setAttribute('aria-labelledby', h.id);
+  const h = el('h4', null, T('Workflows')); h.id = 'trash-workflows-heading'; sec.setAttribute('aria-labelledby', h.id);
   const ul = el('ul', 'trash-list');
   for (const it of flows) {
     const li = el('li', 'trash-item'); li.dataset.part = 'trash-workflow'; li.dataset.id = it.id;
     const info = el('div', 'ti');
-    info.append(el('div', 'tn', it.name), el('div', 'tm', ['Moved to Trash ' + trashDay((it.trashed_at || 0) * 1000),
-      it.kind === 'imported' ? 'Imported workflow' : 'Your workflow'].join(' · ')));
+    info.append(el('div', 'tn', it.name), el('div', 'tm', [T('Moved to Trash {when}', {when: trashDay((it.trashed_at || 0) * 1000)}),
+      it.kind === 'imported' ? T('Imported workflow') : T('Your workflow')].join(' · ')));
     const acts = el('div', 'ta');
-    const rs = el('button', 'small', 'Restore'); rs.type = 'button'; rs.dataset.part = 'trash-workflow-restore';
+    const rs = el('button', 'small', T('Restore')); rs.type = 'button'; rs.dataset.part = 'trash-workflow-restore';
     rs.onclick = async () => { rs.disabled = true;
       const x = await post('/api/agents/workflows/' + encodeURIComponent(it.id) + '/restore', {}).catch(() => ({}));
-      rs.disabled = false; loadAgentTrash(); projToast(x.ok ? 'Restored: ' + it.name + '.' : (x.error || 'Not restored.')); if (x.ok) render(); };
-    const del = el('button', 'small danger', 'Delete permanently'); del.type = 'button'; del.dataset.part = 'trash-workflow-purge';
+      rs.disabled = false; loadAgentTrash(); projToast(x.ok ? T('Restored: {name}.', {name: it.name}) : (x.error || T('Not restored.'))); if (x.ok) render(); };
+    const del = el('button', 'small danger', T('Delete permanently')); del.type = 'button'; del.dataset.part = 'trash-workflow-purge';
     del.onclick = () => workflowPurgeDialog(it);
     acts.append(rs, del); li.append(info, acts); ul.append(li);
   }
-  sec.append(h, el('p', 'dim', 'Workflows stay here until you restore them or delete them permanently.'), ul);
+  sec.append(h, el('p', 'dim', T('Workflows stay here until you restore them or delete them permanently.')), ul);
   return sec;
 }
 // Asks, always, before deleting workflow it permanently (POST /api/agents/workflows/<id>/purge
 // {confirm}). Plans already made from it keep their own copy.
 function workflowPurgeDialog(it){
-  const {wrap, body, foot, close} = sheet('Delete permanently?', 'purge-sheet'); wrap.dataset.part = 'workflow-purge-dialog';
-  body.append(el('p', 'del-why', '“' + it.name + '” is deleted. You cannot undo this.'),
-    el('p', 'del-why dim', 'Plans already made from it keep their own copy.'));
+  const {wrap, body, foot, close} = sheet(T('Delete permanently?'), 'purge-sheet'); wrap.dataset.part = 'workflow-purge-dialog';
+  body.append(el('p', 'del-why', T('“{name}” is deleted. You cannot undo this.', {name: it.name})),
+    el('p', 'del-why dim', T('Plans already made from it keep their own copy.')));
   const why = el('p', 'problem'); why.setAttribute('role', 'alert'); body.append(why);
-  const cancel = el('button', null, 'Cancel'); cancel.type = 'button'; cancel.id = 'workflow-purge-cancel'; cancel.onclick = close;
-  const del = el('button', 'primary danger', 'Delete permanently'); del.type = 'button'; del.id = 'workflow-purge-confirm';
+  const cancel = el('button', null, T('Cancel')); cancel.type = 'button'; cancel.id = 'workflow-purge-cancel'; cancel.onclick = close;
+  const del = el('button', 'primary danger', T('Delete permanently')); del.type = 'button'; del.id = 'workflow-purge-confirm';
   del.onclick = async () => { del.disabled = true; cancel.disabled = true;
-    const r = await post('/api/agents/workflows/' + encodeURIComponent(it.id) + '/purge', {confirm: true}).catch(() => ({error: 'Could not reach Haskap.'}));
-    if (!r.ok) { del.disabled = false; cancel.disabled = false; why.textContent = r.error || 'Not deleted.'; return; }
-    close(); loadAgentTrash(); projToast('Deleted permanently.'); render(); };
+    const r = await post('/api/agents/workflows/' + encodeURIComponent(it.id) + '/purge', {confirm: true}).catch(() => ({error: T('Could not reach Haskap.')}));
+    if (!r.ok) { del.disabled = false; cancel.disabled = false; why.textContent = r.error || T('Not deleted.'); return; }
+    close(); loadAgentTrash(); projToast(T('Deleted permanently.')); render(); };
   foot.append(cancel, del);
   setTimeout(() => cancel.focus(), 0);
 }
@@ -462,20 +427,19 @@ async function loadAgentTrash(){
 }
 if (document.readyState === 'loading') addEventListener('DOMContentLoaded', () => setTimeout(loadAgentTrash, 0));
 else setTimeout(loadAgentTrash, 0);
-// Asks, always, before deleting conversation it permanently (POST /api/session/<id>/purge {confirm}).
+// Asks, always, before deleting conversation it permanently (POST /api/conversation/<id>/purge {confirm}).
 function purgeDialog(it){
-  const {wrap, body, foot, close} = sheet('Delete permanently?', 'purge-sheet'); wrap.dataset.part = 'purge-dialog';
+  const {wrap, body, foot, close} = sheet(T('Delete permanently?'), 'purge-sheet'); wrap.dataset.part = 'purge-dialog';
   const run = it.kind === 'run';
-  body.append(el('p', 'del-why', '“' + it.title + '”' + (run ? ' is no longer listed, and it can no longer be approved, published or continued.'
-      : ' and its messages and attached files are deleted, and its runs can no longer be approved, published or continued.') + ' You cannot undo this.'),
-    el('p', 'del-why dim', run ? 'Its record, evidence and Git records are kept.' : 'Its runs, their evidence and Git records are kept.'));
-  if (convHasUnapproved(it.id)) { const n = el('p', 'del-why', NOT_APPROVED); n.dataset.part = 'delete-unapproved'; body.append(n); }
-  const cancel = el('button', null, 'Cancel'); cancel.type = 'button'; cancel.id = 'purge-cancel'; cancel.onclick = close;
-  const del = el('button', 'primary danger', 'Delete permanently'); del.type = 'button'; del.id = 'purge-confirm';
+  body.append(el('p', 'del-why', run ? T('“{title}” is no longer listed, and it can no longer be approved, published or continued. You cannot undo this.', {title: it.title})
+      : T('“{title}” and its messages and attached files are deleted, and its runs can no longer be approved, published or continued. You cannot undo this.', {title: it.title})),
+    el('p', 'del-why dim', run ? T('Its record, evidence and Git records are kept.') : T('Its runs, their evidence and Git records are kept.')));
+  const cancel = el('button', null, T('Cancel')); cancel.type = 'button'; cancel.id = 'purge-cancel'; cancel.onclick = close;
+  const del = el('button', 'primary danger', T('Delete permanently')); del.type = 'button'; del.id = 'purge-confirm';
   del.onclick = async () => { del.disabled = true; cancel.disabled = true;
-    const r = await post('/api/session/' + it.id + '/purge', {confirm: true}).catch(() => ({error: 'Could not reach Haskap.'}));
+    const r = await post('/api/conversation/' + it.id + '/purge', {confirm: true}).catch(() => ({error: T('Could not reach Haskap.')}));
     close(); if (r.kind === 'blocked') { showBlockers(r); return; }
-    await projLoad(); paintSidebar(false); projToast(r.deleted ? 'Deleted permanently.' : (r.error || 'Not deleted.')); render(); };
+    await projLoad(); paintSidebar(false); projToast(r.deleted ? T('Deleted permanently.') : (r.error || T('Not deleted.'))); render(); };
   foot.append(cancel, del);
   setTimeout(() => cancel.focus(), 0);
 }
@@ -490,26 +454,26 @@ function convSettingsRows(){
   const err = el('p', 'problem'); err.id = 'cleanup-error'; err.setAttribute('role', 'alert'); err.hidden = true;
   // Saves changes (POST /api/conversation-settings); a refusal is shown and nothing changes.
   const save = async changes => {
-    const r = await post('/api/conversation-settings', changes).catch(() => ({error: 'Could not reach Haskap.'}));
+    const r = await post('/api/conversation-settings', changes).catch(() => ({error: T('Could not reach Haskap.')}));
     if (r.error) { err.textContent = r.error; err.hidden = false; return null; }
     err.hidden = true; conf = convSettings = r; paint(); return r;
   };
-  const askSays = setSays({true: 'Haskap asks before moving a conversation to Trash.',
-    false: 'Deleting moves a conversation to Trash without asking. Undo stays available.'}, true);
-  const ask = setSwitch(true, 'Ask before deleting', async on => {
+  const askSays = setSays({true: T('Haskap asks before moving a conversation to Trash.'),
+    false: T('Deleting moves a conversation to Trash without asking. Undo stays available.')}, true);
+  const ask = setSwitch(true, T('Ask before deleting'), async on => {
     const r = await save({ask_before_delete: on});
-    if (r) announce(on ? 'Haskap asks before deleting a conversation.' : 'Haskap deletes without asking. Undo stays available.');
+    if (r) announce(on ? T('Haskap asks before deleting a conversation.') : T('Haskap deletes without asking. Undo stays available.'));
     return !!r; }, 'ask-before-delete');
-  const askRow = setRow('Ask before deleting', askSays, ask); askRow.dataset.part = 'conversation-settings';
-  const sel = el('select'); sel.id = 'cleanup-days'; sel.setAttribute('aria-label', 'Move inactive conversations to Trash');
+  const askRow = setRow(T('Ask before deleting'), askSays, ask); askRow.dataset.part = 'conversation-settings';
+  const sel = el('select'); sel.id = 'cleanup-days'; sel.setAttribute('aria-label', T('Move inactive conversations to Trash'));
   const custom = el('input'); custom.type = 'number'; custom.id = 'cleanup-custom'; custom.min = '1'; custom.max = '3650'; custom.step = '1';
-  custom.setAttribute('aria-label', 'Days without activity'); custom.hidden = true; custom.inputMode = 'numeric';
+  custom.setAttribute('aria-label', T('Days without activity')); custom.hidden = true; custom.inputMode = 'numeric';
   const field = el('div', 'set-field'); field.dataset.part = 'cleanup-days'; field.append(sel, custom);
-  const unit = el('span', 'set-unit', 'days'); unit.hidden = true; field.append(unit);
+  const unit = el('span', 'set-unit', T('days')); unit.hidden = true; field.append(unit);
   const prev = el('span'); prev.id = 'cleanup-preview'; prev.setAttribute('role', 'status');
-  const desc = el('span'); desc.append('Pinned ones and those waiting on you are kept. ', prev);
-  const autoRow = setRow('Move inactive ones to Trash', desc, field, err);
-  autoRow.title = 'Activity is a message, a task, a run, a decision or another action of yours. Deleted conversations stay in Trash for 30 days.';
+  const desc = el('span'); desc.append(T('Pinned ones and those waiting on you are kept.') + ' ', prev);
+  const autoRow = setRow(T('Move inactive ones to Trash'), desc, field, err);
+  autoRow.title = T('Activity is a message, a task, a run, a decision or another action of yours. Deleted conversations stay in Trash for 30 days.');
   // The days chosen now: a choice, or the custom number as typed ('' for Never).
   const days = () => sel.value === 'never' ? '' : sel.value === 'custom' ? custom.value.trim() : sel.value;
   // Asks the server what a cleanup of the chosen days would move now, and says it.
@@ -519,7 +483,7 @@ function convSettingsRows(){
     let r; try { r = await api('/api/conversation-settings/preview?days=' + encodeURIComponent(d)); } catch (e) { return null; }
     if (mine !== seq) return null;
     if (r.error) { err.textContent = r.error; err.hidden = false; prev.textContent = ''; return null; }
-    err.hidden = true; prev.textContent = (conf && conf.auto_cleanup ? '' : 'If chosen: ') + r.words; return r;
+    err.hidden = true; prev.textContent = conf && conf.auto_cleanup ? r.words : T('If chosen: {words}', {words: r.words}); return r;
   };
   // Draws the controls from conf.
   const paint = () => {
@@ -527,9 +491,9 @@ function convSettingsRows(){
     askSays.say(conf.ask_before_delete !== false);
     const choices = conf.choices || [7, 30, 60, 90, 180];
     if (!sel.options.length) {
-      const never = el('option', null, 'Never'); never.value = 'never'; sel.append(never);
-      for (const c of choices) { const o = el('option', null, 'After ' + c + ' days'); o.value = String(c); sel.append(o); }
-      const o = el('option', null, 'Custom…'); o.value = 'custom'; sel.append(o);
+      const never = el('option', null, T('Never')); never.value = 'never'; sel.append(never);
+      for (const c of choices) { const o = el('option', null, T('After {n} days', {n: c})); o.value = String(c); sel.append(o); }
+      const o = el('option', null, T('Custom…')); o.value = 'custom'; sel.append(o);
     }
     const d = conf.auto_cleanup_days || 30;
     if (!conf.auto_cleanup) { if (sel.value !== 'custom') sel.value = 'never'; }
@@ -537,14 +501,14 @@ function convSettingsRows(){
     else { sel.value = 'custom'; if (document.activeElement !== custom) custom.value = String(d); }
     custom.hidden = unit.hidden = sel.value !== 'custom';
     const link = document.getElementById('open-trash');
-    if (link) link.textContent = 'Open Trash' + (conf.trash_count ? ' (' + conf.trash_count + ')' : '');
+    if (link) link.textContent = conf.trash_count ? T('Open Trash ({n})', {n: conf.trash_count}) : T('Open Trash');
   };
   const choose = async () => {
     const d = days();
-    if (!d) { const r = await save({auto_cleanup: false}); if (r) announce('Inactive conversations stay where they are.'); await preview(); return; }
+    if (!d) { const r = await save({auto_cleanup: false}); if (r) announce(T('Inactive conversations stay where they are.')); await preview(); return; }
     const p = await preview(); if (!p) return;
     const r = await save({auto_cleanup: true, auto_cleanup_days: d});
-    if (r) { await preview(); announce('Automatic deletion on. ' + prev.textContent); }
+    if (r) { await preview(); announce(T('Automatic deletion on. {preview}', {preview: prev.textContent})); }
   };
   sel.onchange = async () => { custom.hidden = unit.hidden = sel.value !== 'custom'; if (sel.value === 'custom') { custom.focus(); return; } await choose(); };
   custom.onchange = choose;
@@ -553,10 +517,10 @@ function convSettingsRows(){
 }
 // Settings, System, Conversations: Open Trash (with how many it holds). Returns the row.
 function openTrashRow(){
-  const link = el('a', 'set-link', 'Open Trash'); link.href = '#settings/system/trash'; link.id = 'open-trash';
+  const link = el('a', 'set-link', T('Open Trash')); link.href = '#settings/system/trash'; link.id = 'open-trash';
   link.onclick = e => { e.preventDefault(); openTrash(); };
   const row = setRow(null, null, link); row.style.justifyContent = 'flex-end';
-  if (convSettings && convSettings.trash_count) link.textContent = 'Open Trash (' + convSettings.trash_count + ')';
+  if (convSettings && convSettings.trash_count) link.textContent = T('Open Trash ({n})', {n: convSettings.trash_count});
   return row;
 }
 

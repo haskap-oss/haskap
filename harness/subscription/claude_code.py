@@ -1,12 +1,13 @@
 # harness/subscription/claude_code.py
 # Purpose: Runs the pinned, unmodified Claude Code in a bubblewrap sandbox of its own, for the Claude subscription and the GLM Coding Plan.
-# Used by: harness.subscription (claude_runtime, claude_signin, broker, glm_coding, runtime_records),
-#   harness.providers (accounts, connections, quota_claude), harness.install, harness.ui.server.
+# Used by: adapters.claude_code_adapter.runner, harness.entries.broker,
+#   harness.entries.signin_hold, harness.haskap_agents.gateway, harness.install,
+#   harness.providers.accounts and 11 other modules.
 # Anthropic permits running Claude Code in another product on conditions
 # (code.claude.com/docs/en/legal-and-compliance): the binary installed and run as
 # published, no built-in authentication method removed or restricted, each person
 # signing in with their own subscription or key, and sign-in completing through
-# Anthropic's own flow; docs/providers-policy.md maps each condition to what Haskap
+# Anthropic's own flow; docs/models/providers-policy.md maps each condition to what Haskap
 # does. Here: the pinned npm build (``config/toolchains.yaml``) is run as it is, its
 # binary's sha256 checked before each start (``binary_refusal``), with only flags and
 # environment variables Claude Code documents. Claude Code signs in, renews and signs
@@ -67,7 +68,7 @@ QUIET = {
     "ENABLE_CLAUDEAI_MCP_SERVERS": "false",
     # Memory carried between sessions would be context Haskap did not give.
     "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
-    # Sub-agents are Haskap's (harness.delegation); none of Claude Code's own.
+    # None of Claude Code's own sub-agents.
     "CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS": "1",
 }
 

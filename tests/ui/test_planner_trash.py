@@ -14,8 +14,8 @@ import json
 
 import pytest
 
-from harness.decide import conversations as conv
 from harness.haskap_agents import conversation
+from harness.record import conversations as conv
 from tests.support import signin
 from tests.support.browser import CHROME
 from tests.support.github_world import get, post
@@ -36,22 +36,22 @@ def _planner(cid: str, path: str = "", request: str = "Make a word counter") -> 
 def test_a_conversation_with_haskap_goes_to_trash_and_back_and_is_deleted(ui):
     cid = _planner("planner-0123456789abcdef")
     root = ui["state"].tickets_root
-    status, r = post(ui, f"/api/session/{cid}/trash", {})
+    status, r = post(ui, f"/api/conversation/{cid}/trash", {})
     assert status == 200 and r["trashed"] and r["kind"] == "planner", r
     assert r["title"] == "Make a word counter"
     t = get(ui, "/api/trash")
     item = next(x for x in t["items"] if x["id"] == cid)
     assert item["title"] == "Make a word counter" and item["kind"] == "planner"
     # Restore brings it back; Pin keeps it.
-    status, r = post(ui, f"/api/session/{cid}/restore", {})
+    status, r = post(ui, f"/api/conversation/{cid}/restore", {})
     assert status == 200 and r["restored"] and not conv.get(root, cid).get("trashed_at")
-    status, r = post(ui, f"/api/session/{cid}/pin", {"pinned": True})
+    status, r = post(ui, f"/api/conversation/{cid}/pin", {"pinned": True})
     assert status == 200 and r["pinned"] and conv.get(root, cid)["pinned"]
     # Permanent deletion: refused outside Trash, then removes its record from Trash.
-    status, r = post(ui, f"/api/session/{cid}/purge", {"confirm": True})
+    status, r = post(ui, f"/api/conversation/{cid}/purge", {"confirm": True})
     assert status == 409, r
-    post(ui, f"/api/session/{cid}/trash", {})
-    status, r = post(ui, f"/api/session/{cid}/purge", {"confirm": True})
+    post(ui, f"/api/conversation/{cid}/trash", {})
+    status, r = post(ui, f"/api/conversation/{cid}/purge", {"confirm": True})
     # (It had no workspace of Haskap's: harness.haskap_agents.workspace.)
     assert status == 200 and r["deleted"] and r["removed"] == {"conversation": True,
                                                                "workspace": False}, r
@@ -61,10 +61,10 @@ def test_a_conversation_with_haskap_goes_to_trash_and_back_and_is_deleted(ui):
 def test_haskap_answering_blocks_deleting_its_conversation(ui):
     cid = _planner("planner-fedcba9876543210")
     with conversation._lock(cid):
-        status, r = post(ui, f"/api/session/{cid}/trash", {})
+        status, r = post(ui, f"/api/conversation/{cid}/trash", {})
     assert status == 409 and r["kind"] == "blocked", r
     assert "Haskap is answering" in r["error"]
-    status, r = post(ui, f"/api/session/{cid}/trash", {})
+    status, r = post(ui, f"/api/conversation/{cid}/trash", {})
     assert status == 200 and r["trashed"], r
 
 

@@ -60,6 +60,35 @@ def test_a_link_opened_twice_takes_only_the_first(haskaps):
         sam.node.open_link(link)
 
 
+# The joiner's Haskap sends a commitment to its nonce first and reveals the nonce only after the
+# inviter's: both then show the same emoji. An older Haskap, which sends no commitment, is
+# refused in words that say why; a nonce that is not the committed one ends the adding.
+def test_the_emoji_come_from_a_commitment_kept(haskaps):
+    from harness.crews import invite
+
+    ray, sam = haskaps("Ray"), haskaps("Sam")
+    made = ray.node.make_link()
+    joined = sam.node.open_link(made["link"])
+    inviter = ray.node.addings.views()[0]
+    assert inviter["emoji"] == joined["emoji"] and len(joined["emoji"]) == 6
+    # An older Haskap's opening (no commitment).
+    eve = haskaps("Eve")
+    secret = invite.read_link(ray.node.make_link()["link"]).secret
+    out = eve.node.send(ray.id, {"t": "add.open", "secret": invite._b64(secret), "name": "Eve"})
+    assert out["ok"] is False and "latest Haskap" in out["error"]
+    # A reveal that does not hold to the commitment sent.
+    commit = invite.commitment(b"a" * invite.NONCE_BYTES)
+    out = eve.node.send(ray.id, {"t": "add.open", "secret": invite._b64(secret), "name": "Eve",
+                                 "commit": commit})
+    assert out["ok"] is True and len(invite._unb64(out["nonce"])) == invite.NONCE_BYTES
+    wrong = invite._b64(b"b" * invite.NONCE_BYTES)
+    out = eve.node.send(ray.id, {"t": "add.reveal", "nonce": wrong})
+    assert out["ok"] is False and "did not hold" in out["error"]
+    assert not any(v["other"] and v["other"]["id"] == eve.id and v["emoji"]
+                   for v in ray.node.addings.views())
+    assert ray.place.person(eve.id) is None
+
+
 def test_someone_not_added_cannot_reach_you(haskaps):
     ray, eve = haskaps("Ray"), haskaps("Eve")
     from harness.crews import transport
@@ -297,3 +326,80 @@ def test_unknown_requests_are_refused_in_words(haskaps):
     assert out["ok"] is False and "not something this Haskap does" in out["error"]
     with pytest.raises(wire.BadMessage):
         wire.parse(b'{"t": "../etc"}')
+
+
+# ------------------------------------------------------------------ asking before joining
+
+def _texts(h, cid) -> list[str]:
+    return [m["text"] for m in h.conv(cid)["messages"]]
+
+
+def test_with_ask_first_on_an_invite_waits_for_join_and_nothing_waits_for_you(haskaps):
+    ray, sam, alex = haskaps("Ray"), haskaps("Sam"), haskaps("Alex")
+    befriend(ray, sam)
+    befriend(ray, alex)
+    sam.place.set_ask_first(True)
+    cid = ray.conversation()
+    crew_id = ray.node.start_crew(cid, "Hack-26")["id"]
+    ray.node.bring(crew_id, sam.id)
+    # Sam is asked, not in: no crew on Sam's Haskap, not a member on Ray's (no vote waits).
+    assert sam.crew(crew_id) is None
+    assert [m["name"] for m in ray.crew(crew_id)["members"]] == ["Ray"]
+    assert [a["name"] for a in ray.node.crew_view(crew_id)["asked"]] == ["Sam"]
+    assert "Sam was asked to join Hack-26: they're in once they say yes." in _texts(ray, cid)
+    [invite] = sam.place.invites()
+    assert (invite["crew"], invite["name"], invite["host_name"]) == (crew_id, "Hack-26", "Ray")
+    # Join: the host adds Sam, and the crew reaches Sam's Haskap.
+    sam.node.join_invite(crew_id)
+    until(lambda: sam.crew(crew_id) and sam.crew(crew_id).get("state") == "open")
+    assert [m["name"] for m in ray.crew(crew_id)["members"]] == ["Ray", "Sam"]
+    assert ray.node.crew_view(crew_id)["asked"] == [] and sam.place.invites() == []
+    assert "Sam joined Hack-26." in _texts(ray, cid)
+    # Alex has it off (as before): in at once.
+    ray.node.bring(crew_id, alex.id)
+    until(lambda: alex.crew(crew_id))
+    assert alex.place.invites() == []
+
+
+def test_decline_tells_the_host_and_a_late_invite_still_waits(haskaps):
+    ray, sam = haskaps("Ray"), haskaps("Sam")
+    befriend(ray, sam)
+    sam.place.set_ask_first(True)
+    cid = ray.conversation()
+    crew_id = ray.node.start_crew(cid, "Hack-26")["id"]
+    ray.node.bring(crew_id, sam.id)
+    assert sam.node.decline_invite(crew_id) == []
+    assert ray.node.crew_view(crew_id)["asked"] == []
+    assert "Sam said no to joining Hack-26." in _texts(ray, cid)
+    assert sam.crew(crew_id) is None
+    # A host that sends the invite without asking first: it waits for Join all the same.
+    from harness.crews import crew as crew_mod
+
+    pub = crew_mod.public(ray.crew(crew_id))
+    pub["members"] = [*pub["members"], {"id": sam.id, "name": "Sam"}]
+    out = ray.node.send(sam.id, {"t": "crew.invite", "crew": pub, "via": ""})
+    assert out["ok"] is False and sam.crew(crew_id) is None
+    assert [i["crew"] for i in sam.place.invites()] == [crew_id]
+    # Added already (the host could not ask first), then Decline: taken out again.
+    ray.node._host_add(crew_id, {"id": sam.id, "name": "Sam"}, "")
+    sam.node.decline_invite(crew_id)
+    assert [m["name"] for m in ray.crew(crew_id)["members"]] == ["Ray"]
+    assert sum(t == "Sam said no to joining Hack-26." for t in _texts(ray, cid)) == 2
+    # Someone never asked can't say yes to a crew.
+    with pytest.raises(store.CrewsError):
+        haskaps("Eve").node.join_invite(crew_id)
+
+
+def test_someone_a_member_brings_in_can_still_join_after_the_introduction_ran_out(haskaps):
+    ray, sam, _alex, _cid, crew_id = _crew_of_three(haskaps)
+    priya = haskaps("Priya")
+    befriend(sam, priya)                          # Sam's friend; Ray has never added Priya
+    priya.place.set_ask_first(True)
+    sam.node.bring(crew_id, priya.id)
+    until(lambda: priya.place.invites())
+    assert priya.place.invites()[0]["via"] == sam.id
+    priya.node.intros.clear()                     # (the hour's introduction is over)
+    priya.node.join_invite(crew_id)
+    until(lambda: priya.crew(crew_id) and priya.crew(crew_id).get("state") == "open")
+    doc = priya.crew(crew_id)
+    assert doc["host"] == ray.id and doc["via"] == sam.id and priya.place.invites() == []

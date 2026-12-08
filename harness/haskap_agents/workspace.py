@@ -734,7 +734,7 @@ class Workspace:
         if not command:
             raise WorkspaceError("Give the command to run.")
         seconds = min(max(float(seconds or COMMAND_SECONDS), 1.0), float(COMMAND_MAX))
-        decision = download_scope.check_command(command, None, "haskap", None)
+        decision = download_scope.check_command(command, "haskap")
         if not decision.allowed:
             raise WorkspaceRefused(f"The command was not run: {decision.reason}")
         with _lock(self.cid):

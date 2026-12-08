@@ -266,6 +266,18 @@ def test_the_preflight_refuses_below_the_threshold_and_names_what_could_be_prune
     assert testroot.preflight(base) is None, "and an environment setting"
 
 
+# Checks the free space read during a run: plenty says nothing; under LOW_FREE_GB it is said
+#   once; under STOP_FREE_GB the run stops, with how to free space.
+def test_a_run_says_once_when_space_runs_low_and_stops_before_the_disk_fills(base):
+    gb, said = 1 << 30, set()
+    assert testroot.space_check(base, said, free=10 * gb) == ("", False)
+    note, stop = testroot.space_check(base, said, free=int(1.5 * gb))
+    assert "1.5 GB free" in note and "stops below 0.5 GB" in note and not stop
+    assert testroot.space_check(base, said, free=int(1.4 * gb)) == ("", False), "said once"
+    note, stop = testroot.space_check(base, said, free=200 << 20)
+    assert stop and note.startswith("stopping: only 0.20 GB free") and testroot.ENV_BASE in note
+
+
 # Returns: the current environment without the run's root, queue, worker and browser
 #   variables, pointed at a base and cache in tmp_path, with extra added.
 def _env(tmp_path: Path, **extra) -> dict:

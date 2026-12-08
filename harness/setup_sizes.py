@@ -8,15 +8,14 @@
 #   Haskap's Python exists), tests/installation/test_setup_sizes.py.
 #
 #   light   Haskap and its sandbox, the model clients (Codex, Claude Code, the Kimi Code CLI, the
-#           GitHub Copilot CLI and what they run on: Node, pnpm), the catalog entries hand-picked
+#           GitHub Copilot CLI and what they run on: Node), the catalog entries hand-picked
 #           for Light in config/install-tiers.yaml (a first taste across the catalog's shelves,
 #           each running on a model connection alone), and voice input: the speech engine with
-#           the lightest pinned model. The document readers, CAD, the writing tools and tool
-#           search are installed the first time a task needs them.
+#           the lightest pinned model. The document readers and tool search are installed
+#           the first time a task needs them.
 #   medium  Light, the entries hand-picked for Medium (the everyday workhorses across every
 #           shelf), the document readers and tool search's model. The default.
-#   full    Medium, every catalog entry, the CAD tools and the writing tools (offline LaTeX,
-#           Graphviz, Mermaid).
+#   full    Medium and every catalog entry.
 #
 # The tiers are curated, not ranked by stars: a new catalog entry ships in Full only until it is
 # added to config/install-tiers.yaml by hand (stars now only order a shelf for display). Every
@@ -47,19 +46,18 @@ DATA = harness_root() / "config" / "install_sizes.json"
 PARTS = (
     ("haskap", "Haskap and its Python environment", ()),
     ("clients", "Model clients (Codex, Claude Code, Kimi Code CLI, Copilot CLI)",
-     ("node", "codex", "kimi-code", "claude-code", "pnpm", "copilot")),
+     ("node", "codex", "kimi-code", "claude-code", "copilot")),
     ("documents", "Document readers", ("documents",)),
     ("tool-search", "Tool search model", ("tool-search",)),
-    ("cad", "CAD tools", ("cad",)),
-    ("writing", "Offline LaTeX, Graphviz and Mermaid", ("writing",)),
     ("voice", "Voice input", ("voice",)),
     ("entries", "Catalog entries", ()),
 )
+# (Light installs the tool search model too: its GPT Researcher makes embeddings with it, so it
+# is installed, counted and shown as a part of its own rather than in the middle of an entry.)
 SIZE_PARTS = {
-    "light": ("haskap", "clients", "voice", "entries"),
+    "light": ("haskap", "clients", "tool-search", "voice", "entries"),
     "medium": ("haskap", "clients", "documents", "tool-search", "voice", "entries"),
-    "full": ("haskap", "clients", "documents", "tool-search", "cad", "writing", "voice",
-             "entries"),
+    "full": ("haskap", "clients", "documents", "tool-search", "voice", "entries"),
 }
 # Google Chrome is a system package (apt, with sudo): installed with the model clients from a
 # terminal (./setup.sh --size), never by the desktop app, which has no sudo; outside the data
@@ -70,15 +68,13 @@ SUDO_COMPONENTS = ("chrome",)
 # ./setup.sh (du of each folder in the toolchains root; harness.entries.sizes measures only the
 # catalog's entries): haskap: the pinned uv, uv's Python and .venv with the OpenHands SDK;
 # clients: Node, Codex, Claude Code (its pin 2.1.332, measured 2026-12-02), the GitHub Copilot
-# CLI (its pin 1.0.119, measured 2026-12-02), the Kimi Code CLI and pnpm.
+# CLI (its pin 1.0.119, measured 2026-12-02) and the Kimi Code CLI.
 COMPONENTS_MEASURED = "2026-11-22"
 PART_BYTES = {
     "haskap": 48_340_992 + 113_602_560 + 761_339_904 + 6_062_080,
-    "clients": 240_373_760 + 444_108_800 + 402_358_272 + 236_023_808 + 57_745_408 + 23_879_680,
+    "clients": 240_373_760 + 444_108_800 + 402_358_272 + 236_023_808 + 57_745_408,
     "documents": 3_428_352,
     "tool-search": 2_048_188_416,
-    "cad": 930_971_648,
-    "writing": 580_374_528,
 }
 
 # Returns: The disk space part ``pid`` takes: PART_BYTES, and for voice input its engine and check
@@ -215,7 +211,8 @@ def parts(size: str, listed: dict | None = None) -> list[dict]:
             continue
         if pid == "entries":
             out.append({"id": pid, "name": f"{name} ({len(ids)})",
-                        "bytes": sum(sizes.estimate(i)["bytes"] or 0 for i in ids)
+                        # (The embedding model is its own part here: not counted again.)
+                        "bytes": sum(sizes.estimate(i, model=False)["bytes"] or 0 for i in ids)
                         + sum(source_bytes(i) or 0 for i in sources(ids, listed))})
         else:
             out.append({"id": pid, "name": name, "bytes": part_bytes(pid)})
@@ -232,7 +229,7 @@ def totals(size: str, listed: dict | None = None) -> dict:
 
     listed = registry.entries() if listed is None else listed
     ids = entry_ids(size, listed)
-    entry_bytes = [sizes.estimate(i)["bytes"] for i in ids] + [
+    entry_bytes = [sizes.estimate(i, model=False)["bytes"] for i in ids] + [
         source_bytes(i) for i in sources(ids, listed)]
     known = [n for n in entry_bytes if n is not None]
     rest = [part_bytes(p) for p in SIZE_PARTS[size] if p != "entries"]

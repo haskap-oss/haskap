@@ -29,7 +29,7 @@ const WS_CSS = `
 /* The bar is a row of its own above the conversation there (title_gutter.js lets a page without it
    run to the top), so the button covers nothing of what scrolls; beside an open panel, not under it. */
 @media (min-width:861px){.main.gutter-title:has(> .hdr .ws-open) > .hdr{position:relative}}
-.ws-note{margin:0 0 0 40px;color:var(--dim);font-size:13px;line-height:1.45;overflow-wrap:anywhere}
+.ws-note{margin-block:0;margin-inline:40px 0;color:var(--dim);font-size:13px;line-height:1.45;overflow-wrap:anywhere}
 .ws-note[data-ok=false]{color:var(--st-failed)}
 .ws-head{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px var(--cr-pad,14px);border-bottom:1px solid var(--line-soft)}
 .ws-head h2{margin:0;font-size:15px;flex:1;min-width:0}
@@ -41,7 +41,7 @@ const WS_CSS = `
 .ws-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:center;padding:8px 10px;border:1px solid var(--line-soft);border-radius:min(10px,var(--r-cap));background:var(--raised)}
 .ws-row[data-open=true]{border-color:var(--accent-ring)}
 .ws-name{font-size:14px;overflow-wrap:anywhere;min-width:0}
-.ws-mark{display:inline-flex;align-items:center;margin-left:6px;padding:0 7px;border-radius:min(999px,var(--r-cap));border:1px solid var(--line);font-size:11.5px;line-height:18px;background:var(--panel);color:var(--dim);vertical-align:1px}
+.ws-mark{display:inline-flex;align-items:center;margin-inline-start:6px;padding:0 7px;border-radius:min(999px,var(--r-cap));border:1px solid var(--line);font-size:11.5px;line-height:18px;background:var(--panel);color:var(--dim);vertical-align:1px}
 .ws-mark[data-tone=new]{color:var(--st-completed);border-color:color-mix(in srgb,var(--st-completed) 45%,var(--line))}
 .ws-mark[data-tone=changed]{color:var(--link);border-color:var(--accent-ring)}
 .ws-mark[data-tone=deleted]{color:var(--st-failed)}
@@ -54,7 +54,7 @@ const WS_CSS = `
 .ws-gone{font-size:12.5px;color:var(--dim);overflow-wrap:anywhere;margin:0}
 .ws-turn{font-size:12px;color:var(--faint);margin:6px 0 0;text-transform:uppercase;letter-spacing:.04em}
 .ws-sec{display:grid;gap:8px;min-width:0}
-.ws-sec .np-rail{margin-left:8px}
+.ws-sec .np-rail{margin-inline-start:8px}
 .ws-change{display:grid;gap:4px;min-width:0}
 .ws-change[data-picked=true] .er-diff-file{border-color:var(--accent-ring);box-shadow:0 0 0 3px var(--accent-soft)}
 .ws-change-when{font-size:12px;color:var(--dim)}
@@ -62,7 +62,7 @@ const WS_CSS = `
 .ws-sec .np-tl-refused code{font-family:var(--mono);font-size:12.5px;overflow-wrap:anywhere}
 @media (max-width:620px){.hdr .ws-open{min-width:44px;min-height:44px;padding:0 10px;justify-content:center;gap:6px}.ws-open .ws-icon{width:17px;height:17px}
   .ws-open .ws-word,.ws-open .ws-count-word,.ws-open .ws-live-word{display:none}.ws-open .ws-count{padding:0 6px}}
-@media (max-width:560px){.ws-note{margin-left:0}.ws-row{grid-template-columns:minmax(0,1fr)}.ws-acts{grid-column:1;grid-row:auto;justify-content:flex-start}}
+@media (max-width:560px){.ws-note{margin-inline-start:0}.ws-row{grid-template-columns:minmax(0,1fr)}.ws-acts{grid-column:1;grid-row:auto;justify-content:flex-start}}
 `;
 (() => { const s = document.createElement('style'); s.id = 'workspace-panel-css'; s.textContent = WS_CSS; document.head.append(s); })();
 
@@ -71,19 +71,19 @@ const WS_CSS = `
 let wsOpenPanel = null;
 // The tab the panel opens on, as the person left it.
 let wsTab = 'activity';
-const WS_TABS = [['activity', 'Activity'], ['files', 'Files'], ['changes', 'Changes'], ['terminal', 'Terminal']];
+const WS_TABS = [['activity', T('Activity')], ['files', T('Files')], ['changes', T('Changes')], ['terminal', T('Terminal')]];
 
 const wsBytes = n => (typeof libraryBytes === 'function' ? libraryBytes(n) : (n || 0) + ' B');
 // How long ago epoch seconds s was, in words.
 function wsAge(s){
   const d = Math.max(0, Date.now() / 1000 - Number(s || 0));
-  if (d < 60) return 'just now';
-  if (d < 3600) { const m = Math.floor(d / 60); return m + (m === 1 ? ' minute ago' : ' minutes ago'); }
-  if (d < 86400) { const h = Math.floor(d / 3600); return h + (h === 1 ? ' hour ago' : ' hours ago'); }
-  const n = Math.floor(d / 86400); return n + (n === 1 ? ' day ago' : ' days ago');
+  if (d < 60) return T('just now');
+  if (d < 3600) { const m = Math.floor(d / 60); return plural(m, T('{n} minute ago', {n: m}), T('{n} minutes ago', {n: m})); }
+  if (d < 86400) { const h = Math.floor(d / 3600); return plural(h, T('{n} hour ago', {n: h}), T('{n} hours ago', {n: h})); }
+  const n = Math.floor(d / 86400); return plural(n, T('{n} day ago', {n}), T('{n} days ago', {n}));
 }
 // The time of day of epoch seconds s ("2:14 PM").
-const wsClock = s => new Date(Number(s || 0) * 1000).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
+const wsClock = s => new Date(Number(s || 0) * 1000).toLocaleTimeString(viewerLocale(), {hour: 'numeric', minute: '2-digit'});
 
 // One of Haskap's notes about its workspace, as a quiet line among the messages (m: the system
 // message with m.workspace).
@@ -110,11 +110,11 @@ function wsHeader(cid){
   const bar = document.getElementById('hdrright');
   if (!cid || !bar) { if (wsButton) { wsButton.b.remove(); wsButton.cid = ''; } return; }
   if (!wsButton) {
-    const b = el('button', 'ghost small ws-open'); b.type = 'button'; b.dataset.part = 'ws-open'; b.title = 'Haskap’s own files for this conversation, and what it did';
+    const b = el('button', 'ghost small ws-open'); b.type = 'button'; b.dataset.part = 'ws-open'; b.title = T('Haskap’s own files for this conversation, and what it did');
     b.innerHTML = WS_ICON;
-    const live = el('span', 'ws-live'); live.dataset.part = 'ws-working'; live.append(uiWorkingArcs(), el('span', 'ws-live-word', 'working'));
+    const live = el('span', 'ws-live'); live.dataset.part = 'ws-working'; live.append(uiWorkingArcs(), el('span', 'ws-live-word', T('working')));
     const count = el('span', 'ws-count'), n = el('span'), word = el('span', 'ws-count-word'); count.dataset.part = 'ws-count'; count.hidden = true; count.append(n, word);
-    b.append(el('span', 'ws-word', 'Workspace'), count);
+    b.append(el('span', 'ws-word', T('Workspace')), count);
     b.onclick = () => { const c = wsButton.cid; return (wsOpenPanel && wsOpenPanel.cid === c) ? wsClose() : wsOpen(c); };
     wsButton = {b, live, count, n, word, cid: '', files: null, tint: 0};
   }
@@ -136,7 +136,7 @@ function wsSay(v){
   if (w.files !== files) {
     const up = w.files != null && files > w.files;
     if (v.workspace || w.files == null) {
-      w.n.textContent = String(files); w.word.textContent = files === 1 ? ' file' : ' files'; w.count.hidden = !files;
+      w.n.textContent = String(files); w.word.textContent = ' ' + plural(files, T('file'), T('files')); w.count.hidden = !files;
       w.files = v.workspace ? files : null;
       if (up) { clearTimeout(w.tint); w.count.dataset.up = 'true'; w.tint = setTimeout(() => { delete w.count.dataset.up; }, WS_TINT_MS); }
     }
@@ -144,7 +144,7 @@ function wsSay(v){
   if (working !== !!w.live.parentNode) {
     if (working) w.b.insertBefore(w.live, w.count); else w.live.remove();
   }
-  const name = ['Workspace', working ? 'working' : '', w.files ? w.files + (w.files === 1 ? ' file' : ' files') : ''].filter(Boolean).join(', ');
+  const name = [T('Workspace'), working ? T('working') : '', w.files ? plural(w.files, T('{n} file', {n: w.files}), T('{n} files', {n: w.files})) : ''].filter(Boolean).join(', ');
   if (w.b.getAttribute('aria-label') !== name) w.b.setAttribute('aria-label', name);
 }
 
@@ -165,10 +165,10 @@ function wsOpen(cid, tab, pick){
   }
   wsClose(true);
   if (tab) wsTab = tab;
-  const side = el('aside', 'cr-side'); side.dataset.part = 'ws-side'; side.setAttribute('aria-label', 'Haskap’s workspace');
-  const head = el('div', 'ws-head'), h = el('h2', null, 'Haskap’s workspace'); h.id = 'ws-title';
-  const x = el('button', 'ghost small', 'Close'); x.type = 'button'; x.dataset.part = 'ws-close'; x.onclick = () => wsClose();
-  const tabs = el('div', 'er-tabs'); tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'Workspace'); tabs.dataset.part = 'ws-tabs';
+  const side = el('aside', 'cr-side'); side.dataset.part = 'ws-side'; side.setAttribute('aria-label', T('Haskap’s workspace'));
+  const head = el('div', 'ws-head'), h = el('h2', null, T('Haskap’s workspace')); h.id = 'ws-title';
+  const x = el('button', 'ghost small', T('Close')); x.type = 'button'; x.dataset.part = 'ws-close'; x.onclick = () => wsClose();
+  const tabs = el('div', 'er-tabs'); tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', T('Workspace')); tabs.dataset.part = 'ws-tabs';
   head.append(h, x, tabs);
   const body = el('div', 'cr-side-body'); body.setAttribute('aria-labelledby', 'ws-title'); body.setAttribute('role', 'tabpanel');
   side.append(head, body);
@@ -212,7 +212,7 @@ function wsShow(){
   wsTabs();
   if (p.tab === 'files') { if (p.drawn !== 'files') { p.sig = ''; p.drawn = 'files'; p.body.textContent = '';
       p.facts = el('p', 'ws-facts'); p.facts.dataset.part = 'ws-facts'; p.facts.setAttribute('role', 'status');
-      p.list = el('ul', 'ws-list'); p.list.dataset.part = 'ws-files'; p.list.setAttribute('aria-label', 'Files');
+      p.list = el('ul', 'ws-list'); p.list.dataset.part = 'ws-files'; p.list.setAttribute('aria-label', T('Files'));
       p.body.append(p.facts, p.list); }
     wsList(); return; }
   const acts = wsActions(p.v || {});
@@ -222,34 +222,35 @@ function wsShow(){
   p.sig = sig; p.drawn = p.tab; p.body.textContent = '';
   const sec = el('section', 'ws-sec'); sec.dataset.part = 'ws-' + p.tab;
   if (p.tab === 'activity') {
-    sec.append(el('p', 'ws-facts', acts.length ? 'Everything Haskap and its guests did in this conversation, in order, reads and lookups included.'
-      : 'Nothing yet. Each call Haskap or a guest makes is listed here as it runs.'));
+    sec.append(el('p', 'ws-facts', acts.length ? T('Everything Haskap and its guests did in this conversation, in order, reads and lookups included.')
+      : T('Nothing yet. Each call Haskap or a guest makes is listed here as it runs.')));
     for (const t of (p.v.activity || {}).turns || []) {
       if (!(t.actions || []).length) continue;
-      const h = el('p', 'ws-turn', (t.name || 'Haskap') + ' · ' + wsClock(t.t0) + (t.state === 'working' ? ' · working now' : '')); h.dataset.part = 'ws-turn';
-      const ol = el('ol', 'np-rail'); ol.setAttribute('aria-label', (t.name || 'Haskap') + ' at ' + wsClock(t.t0));
+      const h = el('p', 'ws-turn', (t.name || 'Haskap') + ' · ' + wsClock(t.t0) + (t.state === 'working' ? ' · ' + T('working now') : '')); h.dataset.part = 'ws-turn';
+      const ol = el('ol', 'np-rail'); ol.setAttribute('aria-label', T('{name} at {time}', {name: t.name || 'Haskap', time: wsClock(t.t0)}));
       for (const a of t.actions) ol.append(npTlStep(a, {cid: p.cid, key: p.cid + ':ws:'}));
       sec.append(h, ol);
     }
   } else if (p.tab === 'changes') {
     const ch = acts.filter(a => a.diff && a.state === 'done').reverse();
-    sec.append(el('p', 'ws-facts', ch.length ? 'What Haskap wrote, changed and deleted in its workspace, newest first. Your own files and repository are changed only by a run, after you approve.'
-      : 'Nothing changed yet.'));
+    sec.append(el('p', 'ws-facts', ch.length ? T('What Haskap wrote, changed and deleted in its workspace, newest first. Your own files and repository are changed only by a run, after you approve.')
+      : T('Nothing changed yet.')));
     for (const a of ch) {
       const box = el('div', 'ws-change'); box.dataset.part = 'ws-change'; box.dataset.action = a.id;
       if (p.pick === a.id) box.dataset.picked = 'true';
-      const w = (NP_TL_WORDS[a.kind] || [])[1] || 'Changed';
-      box.append(el('span', 'ws-change-when', w + ' by ' + (a.name || 'Haskap') + ' at ' + wsClock(a.t1 || a.t0)));
+      // (Its kind's words once done, with no target: page/new_planner.js NP_TL_WORDS.)
+      const w = (NP_TL_WORDS[a.kind] || [])[4] || T('Changed');
+      box.append(el('span', 'ws-change-when', T('{action} by {name} at {time}', {action: w, name: a.name || 'Haskap', time: wsClock(a.t1 || a.t0)})));
       const d = npTlDiff(p.cid, a); if (d) box.append(d);
       sec.append(box);
     }
   } else {
     const cmds = acts.filter(a => a.kind === 'run').reverse();
-    sec.append(el('p', 'ws-facts', cmds.length ? 'Every command Haskap ran here, newest first: confined, no network, writing only the workspace, after the safety check.'
-      : 'No command yet.'));
+    sec.append(el('p', 'ws-facts', cmds.length ? T('Every command Haskap ran here, newest first: confined, no network, writing only the workspace, after the safety check.')
+      : T('No command yet.')));
     for (const a of cmds) {
       if (a.state === 'refused') { const r = el('div', 'np-tl-refused'); r.dataset.part = 'ws-refused';
-        const w = el('p', null, 'Refused: '); w.append(el('code', null, a.target || ''));
+        const w = el('p', null, T('Refused:') + ' '); w.append(el('code', null, a.target || ''));
         r.append(w, el('p', 'dim', a.why || '')); sec.append(r); }
       else { const t = npTerm(p.cid, a); const b = t.querySelector('[data-part=np-term-open]'); if (b) b.remove(); sec.append(t); }
     }
@@ -285,15 +286,15 @@ async function wsList(){
   const p = wsOpenPanel; if (!p || p.tab !== 'files') return;
   let v;
   try { v = await api('/api/agents/c/' + encodeURIComponent(p.cid) + '/workspace'); }
-  catch (e) { if (e.message !== 'locked') p.facts.textContent = 'Could not read the workspace: ' + e.message; return; }
+  catch (e) { if (e.message !== 'locked') p.facts.textContent = T('Could not read the workspace: {error}', {error: e.message}); return; }
   if (p !== wsOpenPanel || p.tab !== 'files') return;
   if (v.error) { p.facts.textContent = v.error; return; }
   const m = wsMarks(p.v || {});
   const sig = JSON.stringify([v.files.map(f => [f.path, f.size, f.modified]), v.in_trash, [...m.marks], m.folders]);
   if (p.sig === sig) return;
   p.sig = sig; p.count = v.count; wsTabs();
-  p.facts.textContent = v.count ? v.count + (v.count === 1 ? ' file' : ' files') + ' · ' + wsBytes(v.bytes)
-    + (v.in_trash ? ' · in Trash with this conversation' : '') : 'Nothing here yet. Haskap keeps its own files here: what it extracts, notes and results.';
+  p.facts.textContent = v.count ? plural(v.count, T('{n} file', {n: v.count}), T('{n} files', {n: v.count})) + ' · ' + wsBytes(v.bytes)
+    + (v.in_trash ? ' · ' + T('in Trash with this conversation') : '') : T('Nothing here yet. Haskap keeps its own files here: what it extracts, notes and results.');
   p.list.textContent = '';
   // Folders together, the folder with the newest file first; files newest first in each.
   const byDir = new Map();
@@ -306,57 +307,57 @@ async function wsList(){
       p.list.append(wsRow(p, f, v.in_trash, m.marks.get(f.path) || (folder && folder[1] !== 'deleted' ? folder[1] : '')));
     }
   }
-  if (v.more) p.list.append(el('li', 'ws-empty', v.more + ' more not listed.'));
+  if (v.more) p.list.append(el('li', 'ws-empty', T('{n} more not listed.', {n: v.more})));
   const shown = new Set(v.files.map(f => f.path));
   const gone = [...new Set(m.gone)].filter(x => !shown.has(x));
-  if (gone.length) { const g = el('p', 'ws-gone'); g.dataset.part = 'ws-gone'; const k = el('span', 'ws-mark', 'Deleted'); k.dataset.tone = 'deleted'; g.append(k, ' ' + gone.join(', ')); p.list.append(g); }
+  if (gone.length) { const g = el('p', 'ws-gone'); g.dataset.part = 'ws-gone'; const k = el('span', 'ws-mark', T('Deleted')); k.dataset.tone = 'deleted'; g.append(k, ' ' + gone.join(', ')); p.list.append(g); }
 }
 
 // One file's row: its name with its mark, kind, size and age, with Open, Download and Delete.
 function wsRow(p, f, inTrash, mark){
   const li = el('li', 'ws-row'); li.dataset.part = 'ws-file'; li.dataset.path = f.path;
   const name = el('span', 'ws-name', f.path.split('/').pop());
-  if (mark) { const k = el('span', 'ws-mark', {new: 'New', changed: 'Changed', deleted: 'Deleted'}[mark]); k.dataset.tone = mark; k.dataset.part = 'ws-mark'; name.append(k); }
+  if (mark) { const k = el('span', 'ws-mark', {new: T('New'), changed: T('Changed'), deleted: T('Deleted')}[mark]); k.dataset.tone = mark; k.dataset.part = 'ws-mark'; name.append(k); }
   li.append(name);
-  const meta = el('span', 'ws-meta', [f.kind ? f.kind[0].toUpperCase() + f.kind.slice(1) : (f.type || 'File'), wsBytes(f.size), wsAge(f.modified)].join(' · ')
+  const meta = el('span', 'ws-meta', [f.kind ? f.kind[0].toUpperCase() + f.kind.slice(1) : (f.type || T('File')), wsBytes(f.size), wsAge(f.modified)].join(' · ')
     + (f.about ? ' · ' + f.about : f.origin ? ' · ' + f.origin : ''));
-  meta.title = new Date(Number(f.modified || 0) * 1000).toLocaleString();
+  meta.title = new Date(Number(f.modified || 0) * 1000).toLocaleString(viewerLocale());
   const acts = el('span', 'ws-acts');
-  const open = el('button', 'ghost small', 'Open'); open.type = 'button'; open.dataset.part = 'ws-file-open';
+  const open = el('button', 'ghost small', T('Open')); open.type = 'button'; open.dataset.part = 'ws-file-open';
   open.setAttribute('aria-expanded', 'false');
-  const dl = el('button', 'ghost small', 'Download'); dl.type = 'button'; dl.dataset.part = 'ws-file-download';
-  const del = el('button', 'ghost small danger', 'Delete'); del.type = 'button'; del.dataset.part = 'ws-file-delete';
-  del.disabled = !!inTrash; if (inTrash) del.title = 'Restore the conversation from Trash to change its workspace.';
+  const dl = el('button', 'ghost small', T('Download')); dl.type = 'button'; dl.dataset.part = 'ws-file-download';
+  const del = el('button', 'ghost small danger', T('Delete')); del.type = 'button'; del.dataset.part = 'ws-file-delete';
+  del.disabled = !!inTrash; if (inTrash) del.title = T('Restore the conversation from Trash to change its workspace.');
   acts.append(open, dl, del);
   li.append(acts, meta);
   const x = {name: f.path, file: f.name, viewer: f.viewer, src: wsSrc(p.cid, f.path), present: true, inside: true, intact: true};
   const show = () => {
     const box = el('div', 'ws-view'); box.dataset.part = 'ws-viewer';
-    const body = el('div', 'res-body'); box.append(body); li.append(box); li.dataset.open = 'true'; open.textContent = 'Close';
+    const body = el('div', 'res-body'); box.append(body); li.append(box); li.dataset.open = 'true'; open.textContent = T('Close');
     open.setAttribute('aria-expanded', 'true');
     resultViewer(null, x, body).catch(e => { if (e.message !== 'locked') body.append(el('p', 'res-problem', String(e.message || e))); });
   };
   open.onclick = () => {
     const was = li.querySelector('.ws-view');
-    if (was) { was.remove(); li.dataset.open = 'false'; open.textContent = 'Open'; open.setAttribute('aria-expanded', 'false'); p.opened = ''; return; }
+    if (was) { was.remove(); li.dataset.open = 'false'; open.textContent = T('Open'); open.setAttribute('aria-expanded', 'false'); p.opened = ''; return; }
     p.opened = f.path; show();
   };
   if (p.opened === f.path) show();
   dl.onclick = async () => {
     try {
       const r = await apiRaw(wsSrc(p.cid, f.path, true));
-      if (!r.ok) { let why = 'It could not be downloaded.'; try { why = (await r.json()).error || why; } catch (e) { /* not JSON */ } throw new Error(why); }
+      if (!r.ok) { let why = T('It could not be downloaded.'); try { why = (await r.json()).error || why; } catch (e) { /* not JSON */ } throw new Error(why); }
       const url = URL.createObjectURL(await r.blob());
       const a = el('a'); a.href = url; a.download = f.name || 'file'; document.body.append(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 30000);
     } catch (e) { if (e.message !== 'locked') p.facts.textContent = e.message; }
   };
   del.onclick = async () => {
-    if (!confirm('Delete ' + f.path + ' from Haskap’s workspace? This cannot be undone.')) return;
+    if (!confirm(T('Delete {path} from Haskap’s workspace? This cannot be undone.', {path: f.path}))) return;
     del.disabled = true;
     const r = await post('/api/agents/c/' + encodeURIComponent(p.cid) + '/workspace/delete', {path: f.path}).catch(e => reachError(e));
-    if (!r || r.error) { del.disabled = false; p.facts.textContent = 'Not deleted: ' + ((r && r.error) || 'try again.'); return; }
-    if (typeof announce === 'function') announce('Deleted ' + f.path + '.');
+    if (!r || r.error) { del.disabled = false; p.facts.textContent = (r && r.error) ? T('Not deleted: {error}', {error: r.error}) : T('Not deleted: try again.'); return; }
+    if (typeof announce === 'function') announce(T('Deleted {path}.', {path: f.path}));
     p.sig = ''; if (p.opened === f.path) p.opened = '';
     wsList();
     if (typeof npRefresh === 'function' && npRefresh) npRefresh();

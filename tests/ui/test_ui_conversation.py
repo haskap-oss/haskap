@@ -8,20 +8,14 @@
 #   tests/ui/test_usability_pass.py (_signed_in), tests/ui/test_workflow_pages.py
 #   (_signed_in).
 #
-# What a person does: send a message, wait while the agent works, reload, go elsewhere
-# and come back, open it in another client, lose the connection, retry a failed turn,
-# type while the agent is still answering.
+# What a person does: send a message, lose the connection, type while the agent is still
+# answering; and the dialogs and the drawer by keyboard and on a phone.
 # Each is checked against what the server recorded, not only against what the page drew.
 # The conversation box sends to Haskap (harness.haskap_agents; its client is the
 # stand-in of tests/support/planner_standin.py): a lost first answer resent is one
-# conversation, and text typed while it answers is kept. The earlier planner's
-# conversation page (its working turn, its answer, a failed turn and a rejected key said as
-# before, with no retry of its own now) is reached on purpose through its own routes
-# (tests/support/earlier_planner.py).
+# conversation, and text typed while it answers is kept.
 
 from __future__ import annotations
-
-from pathlib import Path
 
 import pytest
 
@@ -117,39 +111,6 @@ def test_a_lost_response_resent_is_one_conversation_and_finished_keeps_your_text
     assert [m["text"] for m in v["messages"] if m["who"] == "person"] == [
         "Pagination drops the last partial page.", "No pages; raise ValueError."]
     assert finished == {"box": "Also check an empty list.", "composer": False, "send": False}, finished
-
-
-# Opened again while the server (or the gateway in front of it) answers only with an error page
-# for a moment, a finished conversation is drawn again by the page's own poll once the server
-# answers, with no reload and nothing sent again: never a blank page.
-def test_a_conversation_drawn_while_the_server_did_not_answer_comes_back_by_itself(journey, tmp_path):
-    from harness.decide import spec_session
-    from tests.support.browser import Page
-
-    root = Path(journey["state"].tickets_root)
-    s = spec_session.Session(session_id="spec-back-by-itself", objective="Pagination drops the last page.")
-    spec_session.append(s, "human", s.objective)
-    spec_session.append(s, "spec", "Which page size do you use?")
-    spec_session.save(s, root)
-    page = Page(tmp_path / "chrome")
-    try:
-        signin.open_signed_in(page, journey, f"/#session/{s.session_id}")
-        A = "[data-part=message][data-who=agent]:not([data-state=working]) .txt"
-        page.js(f"await until(() => document.querySelector('{A}'), 30000); return 1")
-        # For 1.5 s every request is answered as a gateway answers for a server that does not.
-        page.js("""const real = window.fetch, until_ = Date.now() + 1500;
-            window.fetch = async (u, o) => Date.now() < until_ ? new Response('Haskap is not responding.', {status: 503})
-              : real(u, o); return 1""")
-        page.goto(f"{journey['base']}/#session/{s.session_id}")
-        got = page.js(f"""const blank = await until(() => !document.querySelector('{A}'), 3000).then(() => true, () => false);
-            const back = await until(() => document.querySelector('{A}'), 10000).then(e => e.innerText, () => '');
-            return {{blank, back, thread: document.getElementById('thread').innerText.slice(0, 300)}}""")
-    finally:
-        page.close()
-    assert got["blank"], "the page's read did not fail: nothing was checked"
-    assert got["back"] == "Which page size do you use?", got
-    again = spec_session.load(root, s.session_id)
-    assert [t.who for t in again.turns] == ["human", "spec"] and not again.run_ids
 
 
 # The Connect GitHub dialog takes focus, is named, wraps Tab and closes on Escape back

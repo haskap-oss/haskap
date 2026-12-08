@@ -6,7 +6,7 @@
 #   environment. Also reads an Incus trust token (what it names: the server's certificate
 #   fingerprint, its addresses, when it expires) so the server a tunnel reaches is checked
 #   against the token before Haskap's certificate is sent its secret.
-# Used by: harness.machines.{join,placement,registry}, harness.compute.remote, tests/machines.
+# Used by: harness.machines.{join,placement,registry}, tests/machines.
 
 from __future__ import annotations
 

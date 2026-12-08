@@ -22,6 +22,8 @@ import time
 
 from harness.machines import incus, inventory, registry, setup, tunnel
 from harness.machines.registry import MachineError
+from harness.runtime.language import kept
+from harness.ui.words import saying
 
 
 # Returns: The join file's path on the machine for join ``jid``.
@@ -117,7 +119,7 @@ def finish(jid: str, *, label: str = "", user: str, host: str, port: int = 22,
     record = {**draft, "remote": "m-" + os.urandom(5).hex(), "project": incus.PROJECT,
               "port": registry.free_port(), "tunnels": str(data.get("tunnels") or ""),
               "facts": _facts(data), "state": "ready", "checked": time.time(),
-              "detail": "Ready."}
+              **registry.detail(kept(saying("Ready.")))}
     record["id"] = record["remote"]
     run = call or (lambda args, input=None: incus.run(*args, input=input))
     opened = (opener or _open)(record)
@@ -129,7 +131,8 @@ def finish(jid: str, *, label: str = "", user: str, host: str, port: int = 22,
         # architecture, CPUs, memory, GPUs and disk, and the project's limits.
         record["facts"] = inventory.merge(record["facts"], inventory.read(record, call=run))
     except incus.IncusError as exc:
-        raise MachineError(f"The machine's Incus did not accept Haskap: {exc}") from None
+        raise MachineError("The machine's Incus did not accept Haskap: {why}",
+                           why=str(exc)) from None
     finally:
         opened.close()
     ssh_run(draft, f"rm -f -- {shlex.quote(join_file(jid))}")
@@ -195,7 +198,8 @@ FACTS = ("nr=false; command -v nvidia-ctk >/dev/null 2>&1 && nr=true; "
 
 
 # Checks machine ``mid`` now: its facts over SSH, then its Incus through the tunnel.
-# Returns: Its record as saved after the check (state "ready" or "unreachable", with why).
+# Returns: Its record as saved after the check (state "ready" or "unreachable", with why: its
+#   English, and its saying for the page, registry.detail).
 def check(mid: str, *, call=None, ssh_run=tunnel.run, opener=None) -> dict:
     m = registry.get(mid)
     if m.get("vm") == "kvm":
@@ -209,7 +213,7 @@ def check(mid: str, *, call=None, ssh_run=tunnel.run, opener=None) -> dict:
 
         return ssh_machine.check(m, ssh_run=ssh_run)
     run = call or (lambda args, input=None: incus.run(*args, input=input))
-    state, detail, facts = "ready", "Ready.", m.get("facts") or {}
+    state, detail, facts = "ready", kept(saying("Ready.")), m.get("facts") or {}
     try:
         told = None
         p = ssh_run(m, FACTS)
@@ -224,17 +228,18 @@ def check(mid: str, *, call=None, ssh_run=tunnel.run, opener=None) -> dict:
         finally:
             opened.close()
     except (MachineError, incus.IncusError, ValueError, IndexError) as exc:
-        state, detail = "unreachable", str(exc)
+        state, detail = "unreachable", exc
 
     def change(r: dict) -> None:
-        r.update(state=state, detail=detail, facts=facts, checked=time.time())
+        r.update(state=state, **registry.detail(detail), facts=facts, checked=time.time())
 
     return registry.update(m["id"], change)
 
 
 # Removes machine ``mid``: its Incus remote from Haskap's client, its pinned host keys and its
 # record. Haskap's certificate stays trusted there until the owner removes it on the machine.
-# Returns: A line for the person.
+# Returns: A line for the person: its English, keeping its saying (language.kept) for the
+#   Machines page, which says it in the person's language.
 def remove(mid: str, *, call=None) -> str:
     m = registry.get(mid)
     if m.get("vm") == "kvm":
@@ -254,16 +259,17 @@ def remove(mid: str, *, call=None) -> str:
     ssh = m.get("ssh") or {}
     if ssh and not any(o.get("ssh") == ssh for o in registry.load()):
         tunnel.unpin(ssh["host"], int(ssh["port"]))
-    return (f"{m.get('label') or m['id']} was removed. Its Incus still trusts Haskap's "
-            "certificate until you remove it there: incus config trust list, then incus config "
-            "trust remove with its fingerprint.")
+    return kept(saying("{name} was removed. Its Incus still trusts Haskap's certificate until "
+                       "you remove it there: incus config trust list, then incus config trust "
+                       "remove with its fingerprint.", name=m.get("label") or m["id"]))
 
 
 # ---------------------------------------------------------------- this PC
 
 
 # Returns: This PC as the Machines page shows it: ready when it has an Incus this user can
-#   reach (added to Haskap's client as "this-pc" the first time), else why not and what to do.
+#   reach (added to Haskap's client as "this-pc" the first time), else why not and what to do
+#   (its "detail": its English, keeping its saying for the Machines page: language.kept).
 def this_pc(*, call=None) -> dict:
     from harness.compute import resources
 
@@ -272,9 +278,10 @@ def this_pc(*, call=None) -> dict:
     out = {**base, "id": registry.LOCAL_ID, "label": "This PC", "kind": "local",
            "incus": bool(sock)}
     if sock is None:
-        out["detail"] = ("Steps run here in Haskap's own sandbox. To run them in Incus "
-                         "instances here too, run ./setup.sh again: it installs Incus and sets it "
-                         "up for you, asking for your password once.")
+        out["detail"] = kept(saying("Steps run here in Haskap's own sandbox. To run them in "
+                                    "Incus instances here too, run ./setup.sh again: it installs "
+                                    "Incus and sets it up for you, asking for your password "
+                                    "once."))
         return out
     run = call or (lambda args, input=None: incus.run(*args, input=input))
     try:
@@ -282,7 +289,8 @@ def this_pc(*, call=None) -> dict:
         if not any(ln.split(",")[0].split(" ")[0] == incus.LOCAL_REMOTE
                    for ln in names.splitlines()):
             run(["remote", "add", incus.LOCAL_REMOTE, f"unix://{sock}"])
-        out["detail"] = "Ready. Steps can run here in Incus instances too."
+        out["detail"] = kept(saying("Ready. Steps can run here in Incus instances too."))
     except incus.IncusError as exc:
-        out["detail"] = f"Incus is installed here, and Haskap could not use it: {exc}"
+        out["detail"] = kept(saying("Incus is installed here, and Haskap could not use it: {why}",
+                                    why=str(exc)))
     return out

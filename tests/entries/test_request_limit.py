@@ -2,7 +2,7 @@
 # Purpose: How many model requests one run of an entry may make (harness.runtime.request_limit),
 #   as the person chose it: kept and read back, with the precedence step, then entry, then every
 #   entry, then the manifest's recommended number; a damaged value never reads as no limit; No
-#   limit is saved only when confirmed; handed to a sandboxed command. Held: through a real
+#   limit is saved only when confirmed. Held: through a real
 #   Proxy in a real jail (a number stops the entry and says where to raise it; a step's number
 #   raises as well as lowers; No limit and Recommended do not cap), and by Haskap's meter, which
 #   goes on counting with no limit. Each adapter gives its client the number the person chose.
@@ -91,21 +91,6 @@ def test_a_damaged_value_reads_as_recommended_never_as_no_limit(_config, saved):
         {"request_limit": {"all": 50, "entries": {"goose": "unlimited", "codex": 9}}}))
     s = request_limit.current()
     assert s.all == 50 and s.entries == {"goose": "recommended", "codex": 9} and s.problems
-
-
-def test_the_choices_are_handed_to_a_sandboxed_command(_config, monkeypatch):
-    request_limit.save(80)
-    request_limit.save("none", entry="goose", confirmed=True)
-    handed = request_limit.handoff()
-    (_config / "run-requests.json").unlink()
-    assert request_limit.resolve(("goose",)).value == "recommended"
-    monkeypatch.setenv(request_limit.ENV, handed)
-    assert request_limit.resolve(("goose",)).value == "none"
-    assert request_limit.resolve(("codex",)).value == 80
-    monkeypatch.setenv(request_limit.ENV, "{not json")
-    assert request_limit.resolve(("goose",)).value == "recommended"
-    source = Path(entry_run.__file__).parents[1].joinpath("cli.py").read_text(encoding="utf-8")
-    assert "_req_limit.ENV: _req_limit.handoff()" in source
 
 
 # A saved agent's own limit only ever lowers: below the recommended number, a person's number

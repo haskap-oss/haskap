@@ -23,8 +23,18 @@ import pytest
 
 from harness.haskap_agents import ledger, planner
 from harness.host import workflow as hw
-from harness.record import artifacts, library_inputs
+from harness.record import library_inputs
 from tests.haskap_agents.test_haskap_agents import CLAUDE, opener
+
+
+# Records the run output at run_dir/store (named name, of kind) the way a host run's audit log
+# holds a step's output (adapter_finished), as the Library reads it
+# (harness.record.library.run_outputs).
+def _recorded(run_dir: Path, *, name: str, kind: str, store: str) -> None:
+    from tests.support import host_records
+
+    host_records.output(run_dir, name=name, kind=kind, path=store)
+
 
 PDF = b"%PDF-1.4\n% a report\n%%EOF\n"
 
@@ -41,7 +51,7 @@ def lib(tmp_path, monkeypatch):
              "chart.png": (b"\x89PNG\r\n\x1a\n" + b"0" * 32, "image")}
     for name, (data, kind) in files.items():
         (run_dir / "rec" / name).write_bytes(data)
-        artifacts.record(run_dir, name=name, kind=kind, step="build", store=f"rec/{name}")
+        _recorded(run_dir, name=name, kind=kind, store=f"rec/{name}")
     library_inputs.register([tmp_path / "runs"], tmp_path / "tickets")
     return {r["name"]: r for r in library_inputs.index()}
 
@@ -263,7 +273,7 @@ COSTS = b"item,usd\nrent,1200\nfood,450\n"
 def _costs(tmp_path) -> dict:
     run_dir = tmp_path / "runs" / "run-lib"
     (run_dir / "rec" / "costs.csv").write_bytes(COSTS)
-    artifacts.record(run_dir, name="costs.csv", kind="files", step="build", store="rec/costs.csv")
+    _recorded(run_dir, name="costs.csv", kind="files", store="rec/costs.csv")
     return next(library_inputs.brief(r) for r in library_inputs.index() if r["name"] == "costs.csv")
 
 

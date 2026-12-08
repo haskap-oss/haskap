@@ -1,31 +1,6 @@
 id: reviewer-security
-version: 1
 name: Security reviewer
-class: Inspect
 group: Review
-executor: pipeline.review.security
-web_search: "off"
-communication: blind
-interrupts: silent
+executor: review_security
 purpose: Examines the candidate for security problems and reports findings with supporting evidence.
-useful_when: Every candidate, in every build workflow.
-runs: Every candidate, every round.
-reads: [the task, the candidate's change, check results]
-changes: Its own snapshot of the candidate only.
-outputs:
-  schema: VerdictOut
-  produces: Pass or block, with reasons, and evidence for a block.
 tools: [terminal, file_editor, task_list, code_search, git_history, finish]
-model:
-  routed: true
-  needs: [tool_calls]
-permissions: [read_task, read_candidates, run_commands]
-limits:
-  stage: review
-  shared: All reviews in a round share the review threshold.
-retry: A failed review is recorded as missing; a candidate without both verdicts is not eligible.
-stops: [review threshold, run threshold, run deadline, iteration limit]
-authority:
-  kind: blocking
-  detail: Can block a candidate for the round.
-accepts: [BrowserAcceptanceOut, VisualInspectionOut]

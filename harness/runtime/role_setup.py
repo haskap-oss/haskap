@@ -1,8 +1,8 @@
 # harness/runtime/role_setup.py
 # Purpose: Each agent profile's model demand (light, standard, deep) and the reasoning setting sent for its role, with sources.
-# Used by: harness.runtime.profile_defaults, harness.subscription.plan_role, harness.agents.roles.
+# Used by: harness.providers.model_evidence, harness.runtime.profile_defaults.
 # The recommended setup (harness.runtime.profile_defaults) gives each agent profile a model by
-# its demand: light (scoped work: a helper's one assignment, a dependency check, a summary;
+# its demand: light (scoped work: a summary, a safety check;
 # the most quota-efficient eligible model), standard (ordinary
 # implementation, tests, substantial documentation, browser checks; a capable balanced
 # model) or deep (difficult planning, architecture, diagnosis and demanding evaluation; the
@@ -87,7 +87,7 @@ SOURCES: dict[str, str] = {
 @dataclass(frozen=True)
 class Tier:
     demand: str          # light | standard | deep
-    level: str           # "deep" | "standard" | "light" | "helper": the row of REASONING
+    level: str           # "deep" | "standard" | "light": the row of REASONING
     why: str             # one line: why this demand and setting
     sources: tuple[str, ...]
 
@@ -98,16 +98,10 @@ TIERS: dict[str, Tier] = {
                  ("claude-usage", "chatgpt-selection")),
     "research": Tier("deep", "deep", "Compares approaches before anything is built: planning and "
                      "diagnosis.", ("claude-usage", "chatgpt-selection")),
-    "lead-researcher": Tier("deep", "deep", "Splits a research question and combines the answers.",
-                            ("claude-usage", "chatgpt-selection")),
-    "lead-builder": Tier("deep", "deep", "Architecture and integration of several helpers' work.",
-                         ("claude-usage",)),
     "reviewer-security": Tier("deep", "deep", "Demanding evaluation: its findings can block a "
                               "candidate.", ("claude-usage", "chatgpt-selection")),
     "reviewer-architecture": Tier("deep", "deep", "Demanding evaluation of design decisions.",
                                   ("claude-usage", "chatgpt-selection")),
-    "lead-reviewer": Tier("deep", "deep", "Its verdict is the only one its helpers' findings reach.",
-                          ("claude-usage", "chatgpt-selection")),
     "evaluator": Tier("deep", "deep", "Scores the work against protected criteria: demanding "
                       "evaluation.", ("claude-usage", "chatgpt-selection")),
     "builder": Tier("standard", "standard", "Ordinary implementation with its tests.",
@@ -119,36 +113,14 @@ TIERS: dict[str, Tier] = {
                           "every statement from the code and checks commands and links.",
                           ("documentation-rule", "live-quota-readings", "claude-usage",
                            "claude-effort-api", "chatgpt-selection")),
-    "author": Tier("standard", "standard", "Standalone writing from recorded results and figures.",
-                   ("claude-usage", "chatgpt-selection")),
-    "illustrator": Tier("standard", "standard", "Diagram and figure construction from recorded data.",
-                        ("claude-usage", "chatgpt-selection")),
-    "planner": Tier("standard", "standard", "Splits an objective into tasks.",
-                    ("chatgpt-selection",)),
     "browser-acceptance": Tier("standard", "standard", "Tries the application against the "
                                "definition of done; needs image input.", ("chatgpt-selection",)),
     "visual-inspector": Tier("standard", "standard", "Inspects screenshots; needs image input.",
                              ("chatgpt-selection",)),
-    "builder-helper": Tier("light", "helper", "One scoped part for a lead, who integrates and "
-                           "tests it: a well-scoped change.", ("claude-usage", "chatgpt-selection")),
-    "research-helper": Tier("light", "light", "Answers one assigned question by reading: a quick "
-                            "lookup.", ("claude-usage", "chatgpt-selection")),
-    "reviewer-helper": Tier("light", "light", "Inspects one part for a lead reviewer; its findings "
-                            "carry no veto.", ("chatgpt-selection",)),
     "coordinator": Tier("light", "light", "Combines reviews and research into a summary.",
                         ("chatgpt-selection",)),
-    "dependency-check": Tier("light", "light", "Checks changed dependencies: mechanical work.",
-                             ("claude-usage", "chatgpt-selection")),
     "risk-checker": Tier("light", "light", "Classifies one bounded action-metadata packet: a quick "
                          "structured check.", ("claude-usage", "chatgpt-selection")),
-    "escalation": Tier("light", "light", "Explains in a few lines why a run needs a decision.",
-                       ("claude-usage", "chatgpt-selection")),
-    "cad-builder": Tier("standard", "standard", "Builds a CAD model as parametric source and tests "
-                        "it with the CAD tools: ordinary implementation.",
-                        ("claude-usage", "chatgpt-selection")),
-    "cad-reviewer": Tier("deep", "deep", "Reviews a CAD model in 3D against every requirement; "
-                         "its findings can send the work back; needs image input.",
-                         ("claude-usage", "chatgpt-selection")),
     "attacker": Tier("deep", "deep", "Finds and proves one class of weakness in the started "
                      "application: careful reasoning over the code and the running copy.",
                      ("claude-usage", "chatgpt-selection")),
@@ -171,13 +143,10 @@ DEFAULT = Tier("standard", "standard", "A role with no entry: ordinary work.", (
 #   simple data extraction"); Claude ``medium``, Haiku 5.5's own default:
 #   Haskap's prompts are long agent prompts, where Haiku at ``low`` "is more
 #   likely to skip a search, stop early, or skip a check".
-# * helper (a builder's helper writes code): ``medium`` on both ("Fix a
-#   well-scoped bug" Luna medium).
 REASONING: dict[str, dict[str, str]] = {
     "deep": {"claude-code": "high", "chatgpt": "medium"},
     "standard": {"claude-code": "medium", "chatgpt": "medium"},
     "light": {"claude-code": "medium", "chatgpt": "low"},
-    "helper": {"claude-code": "medium", "chatgpt": "medium"},
 }
 # The levels Haskap sends, where the route's pinned runtime takes them.
 SENT_EFFORTS = frozenset({"low", "medium", "high"})
@@ -227,31 +196,17 @@ def effort_words(profile: str, route: str, model: str = "") -> str:
     return "runtime default (" + NO_EFFORT.get(route, "this route takes no reasoning setting") + ")"
 
 
-# The engine role of a call (harness.models.Role value) to its agent profile:
-# a lead is the call with a place in the delegation tree; a helper's profile
-# follows its permissions (harness.delegation.PERMISSIONS).
-_ROLE_PROFILE = {"spec": "spec", "planner": "planner", "rnd_compare": "research",
+# The engine role of a call (harness.models.Role value) to its agent profile.
+_ROLE_PROFILE = {"spec": "spec", "rnd_compare": "research",
                  "builder": "builder", "documentation": "documentation",
                  "security_reviewer": "reviewer-security",
                  "architecture_reviewer": "reviewer-architecture", "evaluator": "evaluator",
-                 "synthesizer": "coordinator", "dependency_check": "dependency-check",
-                 "escalation": "escalation", "test_engineer": "test-engineer",
+                 "synthesizer": "coordinator", "test_engineer": "test-engineer",
                  "browser_acceptance": "browser-acceptance", "visual_inspector": "visual-inspector"}
-_LEAD = {"builder": "lead-builder", "rnd_compare": "lead-researcher",
-         "security_reviewer": "lead-reviewer"}
-_HELPER = {"builder": "builder-helper", "reader": "research-helper", "reviewer": "reviewer-helper"}
 
 
-# Returns the agent profile id one model call speaks for.
-# Inputs: role is a harness.models.Role or its string value; delegation is set for a lead
-#   (a call with a place in the delegation tree); permissions is a helper's permission set.
-# Returns: For "helper", the profile of its permissions (builder-helper when unknown); for a
-#   delegating builder, rnd_compare or security_reviewer, its lead profile; else the mapped
-#   profile, or the role value itself when it has no mapping.
-def profile_for_call(role, *, delegation: str | None = None, permissions: str | None = None) -> str:
+# Returns the agent profile id one model call speaks for: the mapped profile of role (a
+#   harness.models.Role or its string value), or the role value itself when it has no mapping.
+def profile_for_call(role) -> str:
     r = str(getattr(role, "value", role) or "")
-    if r == "helper":
-        return _HELPER.get(str(permissions or ""), "builder-helper")
-    if delegation and r in _LEAD:
-        return _LEAD[r]
     return _ROLE_PROFILE.get(r, r)

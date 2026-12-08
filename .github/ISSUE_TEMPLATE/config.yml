@@ -1,5 +1,5 @@
 blank_issues_enabled: true
 contact_links:
   - name: Beta testing guide
-    url: https://github.com/haskap-oss/haskap/blob/main/docs/beta-testing.md
+    url: https://github.com/haskap-oss/haskap/blob/main/docs/testing/beta-testing.md
     about: What to install, what to try, and what to report.

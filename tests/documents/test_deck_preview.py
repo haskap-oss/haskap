@@ -239,7 +239,7 @@ def test_the_reviewer_is_shown_each_slide_and_its_words(tmp_path):
 
 
 def test_a_deck_result_is_checked_to_be_a_powerpoint_deck(tmp_path):
-    from harness.workflow import artifacts
+    from harness.entries import kinds as artifacts
 
     good = tmp_path / "a.pptx"
     good.write_bytes(make_deck())
@@ -254,4 +254,3 @@ def test_a_deck_result_is_checked_to_be_a_powerpoint_deck(tmp_path):
     assert "no ppt/presentation.xml" in artifacts.check_file("deck", tmp_path / "c.pptx")
     good.rename(tmp_path / "a.key")
     assert "expected .pptx" in artifacts.check_file("deck", tmp_path / "a.key")
-    assert artifacts.step_output_problem("deck") == ""

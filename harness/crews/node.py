@@ -44,6 +44,7 @@ from pathlib import Path
 from harness.crews import chat, invite, store, transport, wire
 from harness.crews import crew as crew_mod
 from harness.crews import rules as crew_rules
+from harness.ui.words import saying, saying_text, tr, tr_known
 
 _log = logging.getLogger(__name__)
 # Events the host keeps in memory per crew, for members who missed some.
@@ -67,17 +68,84 @@ SEEN_MIDS = 500
 # again when they could not be reached.
 HELLO_EVERY = 600.0
 HELLO_RETRY = 120.0
+# How long before a crew ends for inactivity (its "When the crew is inactive" rule) everyone is
+# told, in seconds.
+IDLE_WARN = 86400.0
+# How long a crew can sit with no activity before your Crew work in it goes back to Ask (your
+# own safeguard, on your Haskap, whatever the crew allows), in seconds.
+IDLE_ASK = 7 * 86400.0
 
 _CURRENT: Node | None = None
 _CURRENT_MU = threading.Lock()
 
 
+# Returns: Whether crew event ``ev`` is activity: everything but a quiet crew line (who joined,
+#   that the crew ends tomorrow), a notice, and the crew's end; a message, a plan change, a step,
+#   the rules or the members are.
+def counts(ev: dict) -> bool:
+    k = ev.get("k")
+    if k in ("notice", "ended"):
+        return False
+    if k == "msg":
+        return not (ev.get("msg") or {}).get("crew_notice")
+    return True
+
+
 # Returns: Another Haskap's refusal ``error`` as this page shows it: "Their Haskap refused it:
 #   <their words>." (their words cut, with no control or direction characters).
-def refused(error) -> str:
-    words = store.plain_text(error)[:300].rstrip(". ").strip()
-    return f"Their Haskap refused it: {words}." if words else "Their Haskap refused it."
+# Returns: What appends ``line`` (a saying, or plain text) to a conversation's messages as a
+#   quiet crew line said at ``at``: its English, and the saying for each reader's language.
+def _line_adder(line, at: float):
+    text = saying_text(line, english=True)
+    say = line if isinstance(line, dict) else None
 
+    def fn(c):
+        c.setdefault("messages", []).append({"who": "system", "text": text, "at": at,
+                                             "crew_notice": True,
+                                             **({"say": say} if say else {})})
+    return fn
+
+
+def refused(error, say=None) -> dict:
+    inner = _their_saying(say)
+    if inner is not None:
+        return saying("Their Haskap refused it: {words}", words=inner)
+    words = store.plain_text(error)[:300].rstrip(". ").strip()
+    return saying("Their Haskap refused it: {words}.", words=words) if words else \
+        saying("Their Haskap refused it.")
+
+
+# Returns: A saying another Haskap sent with its refusal, checked (crew.read_saying), or None
+#   when there is none or it is not well formed.
+def _their_saying(say):
+    if not isinstance(say, dict):
+        return None
+    try:
+        return crew_mod.read_saying(say)
+    except wire.BadMessage:
+        return None
+
+
+# Returns: The error of another Haskap's answer ``out`` as a refusal of its own words (its
+#   saying when it sent one), or ``fallback`` (a saying) when it gave none.
+def _their_error(out: dict, fallback: dict) -> store.CrewsError:
+    inner = _their_saying(out.get("say"))
+    if inner is not None:
+        return store.CrewsError(inner)
+    text = str(out.get("error") or "")
+    return store.CrewsError(text) if text else store.CrewsError(fallback)
+
+
+
+# Returns: An adding's nonce sent as ``text`` (base64url of invite.NONCE_BYTES bytes), or None.
+def _nonce(text):
+    if not isinstance(text, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", text):
+        return None
+    try:
+        raw = invite._unb64(text)
+    except ValueError:
+        return None
+    return raw if len(raw) == invite.NONCE_BYTES else None
 
 class Node:
     # The most Haskap turns a teammate's messages start in TURN_WINDOW seconds, on the host.
@@ -116,14 +184,16 @@ class Node:
         self._stop = threading.Event()
         self._worker: threading.Thread | None = None
         self.handlers: dict[str, Callable] = {
-            "add.open": self._h_add_open, "add.match": self._h_add_match,
+            "add.open": self._h_add_open, "add.reveal": self._h_add_reveal,
+            "add.match": self._h_add_match,
             "add.different": self._h_add_different, "hello": self._h_hello,
             "crew.introduce": self._h_introduce, "crew.invite": self._h_invite,
             "crew.bring": self._h_bring, "crew.events": self._h_events,
             "crew.sync": self._h_sync, "crew.say": self._h_say, "crew.leave": self._h_leave,
             "crew.removed": self._h_removed, "crew.rules": self._h_rules,
             "crew.lead": self._h_lead, "crew.pause": self._h_pause,
-            "crew.remove": self._h_remove}
+            "crew.remove": self._h_remove, "crew.ask": self._h_ask,
+            "crew.accept": self._h_accept, "crew.decline": self._h_decline}
         # Further handlers (steps: harness.crews.runs) are added by their modules.
         self.extensions: list = []
         # The UI server's state (its runs: harness.ui.host_runs), for the steps this Haskap
@@ -228,7 +298,7 @@ class Node:
         except transport.Unreachable as exc:
             raise store.CrewsError(str(exc)) from None
         if out.get("ok") is False:
-            raise store.CrewsError(refused(out.get("error")))
+            raise store.CrewsError(refused(out.get("error"), out.get("say")))
         return out
 
     # ------------------------------------------------------------------ who may ask
@@ -243,6 +313,9 @@ class Node:
             return "crew"
         if any(i["lead"] == peer and self.clock() < i["until"] for i in self.intros.values()):
             return "crew"
+        # (The host of a crew you said Join to, with its invite.)
+        if any(r["joining"] and r["host"] == peer for r in self.place.invites()):
+            return "crew"
         with self.addings.mu:
             open_ = any((a.side == "inviter" and a.state == "waiting")
                         or (a.other_id == peer and a.state == "opened")
@@ -250,14 +323,14 @@ class Node:
         return "adding" if open_ else ""
 
     # Returns: Whether ``peer`` and you are both in crew ``cid`` as this Haskap knows it, and
-    #   this Haskap should hear from them in it (the host hears every member; a member hears
-    #   the host).
+    #   this Haskap should hear from them in it (the host hears every member, and those asked
+    #   to join, with their yes or no; a member hears the host).
     def _shares_crew(self, peer: str, cid: str) -> bool:
         doc = self.place.crew_doc(cid)
         if not doc or doc.get("state") != "open":
             return False
         if doc.get("role") == "host":
-            return crew_mod.member(doc, peer) is not None
+            return crew_mod.member(doc, peer) is not None or peer in (doc.get("asked") or {})
         return doc.get("host") == peer
 
     # Returns: (whether teammate ``peer``'s message in crew ``cid`` may start a Haskap turn now,
@@ -312,37 +385,58 @@ class Node:
         a = self.addings.joining(link)
         self.transport.hint(link.id, link.relay, link.addrs)
         try:
+            # (Its commitment to its nonce, not the nonce: revealed once theirs is here.)
             out = self.send(link.id, {"t": "add.open", "secret": invite._b64(link.secret),
-                                      "name": self.me["name"]})
+                                      "name": self.me["name"],
+                                      "commit": invite.commitment(a.nonce)})
         except transport.Unreachable as exc:
             self.addings.fail(a.id, str(exc))
-            raise store.CrewsError(f"{link.name}'s Haskap could not be reached, or no longer "
-                                   "takes this link (a link works once). Check Crews is on "
-                                   "there, or ask for a new link.") from None
+            raise store.CrewsError("{name}'s Haskap could not be reached, or no longer takes this "
+                                   "link (a link works once). Check Crews is on there, or ask "
+                                   "for a new link.", name=link.name) from None
         if out.get("ok") is False:
-            self.addings.fail(a.id, str(out.get("error") or ""))
-            raise store.CrewsError(str(out.get("error") or "Their Haskap refused the link."))
+            err = _their_error(out, saying("Their Haskap refused the link."))
+            self.addings.fail(a.id, err.say)
+            raise err
         try:
             a.other_name = store.clean_name(out.get("name"))
         except store.CrewsError:
             pass
-        return self.addings.joined(a.id, self.place.my_id()).view(self.clock())
+        theirs = _nonce(out.get("nonce"))
+        if theirs is None:
+            older = saying("Their Haskap is another version. Both of you need the latest Haskap "
+                           "to add each other: update, then make a new link.")
+            self.addings.fail(a.id, older)
+            raise store.CrewsError(older)
+        try:
+            back = self.send(link.id, {"t": "add.reveal", "nonce": invite._b64(a.nonce)})
+        except transport.Unreachable:
+            self.addings.fail(a.id, saying("Their Haskap could not be reached."))
+            raise store.CrewsError("{name}'s Haskap could not be reached. Start again with a new "
+                                   "link.", name=a.other_name) from None
+        if back.get("ok") is False:
+            err = _their_error(back, saying("Their Haskap ended the adding."))
+            self.addings.fail(a.id, err.say)
+            raise err
+        return self.addings.joined(a.id, self.place.my_id(), theirs).view(self.clock())
 
     # "They match" on your side of adding ``aid``.
     # Returns: The adding's view (done once both pressed it: the person is added).
     def match(self, aid: str) -> dict:
         a = self.addings.get(aid)
         if a.state != "opened":
-            raise store.CrewsError("Wait for the link to be opened first."
-                                   if a.state == "waiting" else "That adding has ended.")
+            if a.state == "waiting":
+                raise store.CrewsError("Wait for the link to be opened first.")
+            raise store.CrewsError("That adding has ended.")
         try:
             out = self.send(a.other_id, {"t": "add.match"})
         except transport.Unreachable:
-            raise store.CrewsError(f"{a.other_name}'s Haskap could not be reached. Try again."
-                                   ) from None
+            raise store.CrewsError("{name}'s Haskap could not be reached. Try again.",
+                                   name=a.other_name) from None
         if out.get("ok") is False:
-            self.addings.fail(aid, str(out.get("error") or "They ended it."))
-            raise store.CrewsError(str(out.get("error") or "They ended it."))
+            err = _their_error(out, saying("They ended it."))
+            self.addings.fail(aid, err.say)
+            raise err
         completed = False
         if out.get("done") is True:
             completed = self.addings.confirm(aid, here=False)
@@ -361,8 +455,8 @@ class Node:
     # "They're different" (or Cancel) on your side of adding ``aid``: it ends on both sides.
     def different(self, aid: str, why: str = "") -> dict:
         a = self.addings.get(aid)
-        self.addings.fail(aid, why or "You said the emoji were different, so no one was "
-                                      "added. Start again with a new link.")
+        self.addings.fail(aid, why or saying("You said the emoji were different, so no one was "
+                                             "added. Start again with a new link."))
         if a.other_id and a.state != "done":
             with contextlib.suppress(Exception):
                 self.send(a.other_id, {"t": "add.different"}, seconds=5)
@@ -376,11 +470,30 @@ class Node:
     def _h_add_open(self, peer, how, msg, body):
         secret_text = wire.token(msg, "secret", r"[A-Za-z0-9_-]{20,24}")
         name = wire.text(msg, "name", 200, "")
+        # (A Haskap that sends no commitment is an older one: its emoji could be searched for.)
+        if not isinstance(msg.get("commit"), str) \
+                or not re.fullmatch(r"[0-9a-f]{64}", msg["commit"]):
+            return {"t": "add.refused", "ok": False,
+                    "error": "Your Haskap is another version. Both of you need the latest "
+                             "Haskap to add each other: update, then ask for a new link."}
         try:
-            self.addings.opened(peer, invite._unb64(secret_text), name, self.place.my_id())
+            a = self.addings.opened(peer, invite._unb64(secret_text), name, self.place.my_id(),
+                                    msg["commit"])
         except store.CrewsError as exc:
             return {"t": "add.refused", "ok": False, "error": str(exc)}
-        return {"t": "add.opened", "ok": True, "name": self.me["name"]}
+        return {"t": "add.opened", "ok": True, "name": self.me["name"],
+                "nonce": invite._b64(a.nonce)}
+
+    def _h_add_reveal(self, peer, how, msg, body):
+        nonce = _nonce(msg.get("nonce"))
+        if nonce is None:
+            return {"t": "add.refused", "ok": False, "error": "That check is not one Haskap "
+                                                                "accepts."}
+        try:
+            self.addings.revealed(peer, nonce, self.place.my_id())
+        except store.CrewsError as exc:
+            return {"t": "add.refused", "ok": False, "error": str(exc)}
+        return {"t": "add.revealed", "ok": True}
 
     def _h_add_match(self, peer, how, msg, body):
         a = self._adding_with(peer)
@@ -476,8 +589,12 @@ class Node:
                    # Your Crew work mode here (held to the crew's most automatic), the steps
                    # offered to you, and the yes the plan's version waits for.
                    work_mode=self.runs.mode_of(doc),
-                   work_modes=[{"key": k, "words": crew_rules.words("max_auto", k),
-                                "says": crew_rules.MODE_SAYS[k],
+                   # Why it is Ask now, when it went back to Ask for inactivity (_ask_if_idle).
+                   mode_lowered=tr("Your Crew work went back to Ask after {n} days with no "
+                                   "activity.", n=round(IDLE_ASK / 86400))
+                   if doc.get("mode_lowered_at") else "",
+                   work_modes=[{"key": k, "words": crew_rules.words_shown("max_auto", k),
+                                "says": tr_known(crew_rules.MODE_SAYS[k]),
                                 "allowed": crew_rules.capped(k, doc.get("rules") or {}) == k}
                                for k in crew_rules.MODES],
                    offers=self.runs.offers_view(doc["id"]) if doc.get("role") == "member"
@@ -487,7 +604,11 @@ class Node:
                    # them (to install, sign in or accept), with Run it here and Give it to.
                    auto_install=bool(doc.get("auto_install")),
                    waiting=self.runs.waiting_view(doc) if doc.get("role") == "host" else [],
-                   to_install=self._to_install(doc) if doc.get("role") == "member" else [])
+                   to_install=self._to_install(doc) if doc.get("role") == "member" else [],
+                   # The host's: the people asked to join, waiting for their yes.
+                   asked=[{"id": pid, "name": a.get("name") or pid[:8], "at": a.get("at")}
+                          for pid, a in (doc.get("asked") or {}).items()]
+                   if doc.get("role") == "host" else [])
         votes = doc.get("votes") or crew_mod.NO_VOTES
         names = {m["id"]: m["name"] for m in doc.get("members") or []}
         out["vote"] = {"version": votes.get("version") or 0,
@@ -584,6 +705,8 @@ class Node:
         if not events:
             return
         q = self.recent.setdefault(doc["id"], collections.deque(maxlen=RECENT))
+        if any(counts(ev) for ev in events):
+            doc["active_at"] = self.clock()
         for ev in events:
             doc["seq"] = int(doc.get("seq") or 0) + 1
             ev["seq"] = doc["seq"]
@@ -606,12 +729,12 @@ class Node:
             self._emit(doc, events)
             self.place.write_crew(doc)
 
-    # Says ``text`` in the host's conversation as a quiet crew line (who joined, a rule that
-    #   changed), which reaches every member with the conversation.
-    def _crew_line(self, doc: dict, text: str) -> None:
-        def fn(c):
-            c.setdefault("messages", []).append({"who": "system", "text": text,
-                                                 "at": self.clock(), "crew_notice": True})
+    # Says ``line`` in the host's conversation as a quiet crew line (who joined, a rule that
+    #   changed), which reaches every member with the conversation: a saying (harness.ui.words
+    #   .saying), kept as its English and as the saying, so each member's Haskap shows it in its
+    #   person's language (harness.haskap_agents.conversation's view).
+    def _crew_line(self, doc: dict, line) -> None:
+        fn = _line_adder(line, self.clock())
         with contextlib.suppress(Exception):
             chat.edit(self.conversations, doc["conversation"], fn)
 
@@ -646,16 +769,34 @@ class Node:
         m = crew_mod.member(doc, pid)
         return m["name"] if m else pid[:8]
 
-    # On the host: adds ``person`` to crew ``cid`` and sends them its invite.
-    def _host_bring(self, cid: str, person: dict, via: str) -> None:
-        with self.mu:
+    # On the host: asks ``person``'s Haskap first (its person may say yes before joining a
+    #   crew: Settings, Crews, "Ask before joining a crew"), then adds them to crew ``cid`` and
+    #   sends them its invite; or, when they are to say yes first, keeps them as asked (not a
+    #   member, so nothing waits for them) until crew.accept. ``asked``: they said yes already.
+    def _host_bring(self, cid: str, person: dict, via: str, asked: bool = False) -> None:
+        if not asked:
             doc = self._crew(cid)
-            crew_mod.add_member(doc, person)
-            doc.setdefault("sent", {})[person["id"]] = 0
-            self._emit(doc, [{"k": "members", "crew": crew_mod.public(doc)}])
-            self.place.write_crew(doc)
-        by = f" (brought in by {self._name_in(doc, via)})" if via else ""
-        self._crew_line(doc, f"{person['name']} joined {doc['name']}{by}.")
+            try:
+                out = self.send(person["id"], {
+                    "t": "crew.ask", "crew": {"id": cid, "name": doc["name"]},
+                    "host": {"id": self.place.my_id(), "name": self.me["name"]}, "via": via},
+                    seconds=10)
+            except transport.Unreachable:
+                # (Added as before; their Haskap asks its person when the invite arrives.)
+                self._host_add(cid, person, via)
+                self._unreached(person["id"])
+                return
+            if out.get("waiting") is True:
+                with self.mu:
+                    doc = self._crew(cid)
+                    doc.setdefault("asked", {})[person["id"]] = {
+                        "name": person["name"], "via": via, "at": self.clock()}
+                    self.place.write_crew(doc)
+                self._crew_line(doc, saying("{name} was asked to join {crew}: they're in once "
+                                            "they say yes.", name=person["name"],
+                                            crew=doc["name"]))
+                return
+        doc = self._host_add(cid, person, via)
         try:
             self.send(person["id"], {"t": "crew.invite", "crew": crew_mod.public(doc),
                                      "via": via})
@@ -663,13 +804,127 @@ class Node:
             # They get it with the crew's next delivery (the worker sends a snapshot).
             self._unreached(person["id"])
 
+    # On the host: adds ``person`` to crew ``cid`` and says so in its conversation.
+    # Returns: The crew's record.
+    def _host_add(self, cid: str, person: dict, via: str) -> dict:
+        with self.mu:
+            doc = self._crew(cid)
+            (doc.get("asked") or {}).pop(person["id"], None)
+            crew_mod.add_member(doc, person)
+            doc.setdefault("sent", {})[person["id"]] = 0
+            self._emit(doc, [{"k": "members", "crew": crew_mod.public(doc)}])
+            self.place.write_crew(doc)
+        self._crew_line(doc, saying("{name} joined {crew} (brought in by {by}).",
+                                    name=person["name"], crew=doc["name"],
+                                    by=self._name_in(doc, via)) if via else
+                        saying("{name} joined {crew}.", name=person["name"], crew=doc["name"]))
+        return doc
+
+    # On the host: someone asked to join said yes (Join on their Haskap).
+    def _h_accept(self, peer, how, msg, body):
+        cid = wire.token(msg, "crew", r"crew-[0-9a-f]{16}")
+        with self.mu:
+            doc = self._crew(cid)
+            if doc.get("role") != "host":
+                raise store.CrewRefused("this Haskap does not host that crew")
+            if doc.get("state") != "open":
+                raise store.CrewRefused("that crew has ended")
+            if crew_mod.member(doc, peer) is not None:
+                # (Already in: the crew is sent to them again.)
+                doc.setdefault("sent", {})[peer] = 0
+                self.place.write_crew(doc)
+                self.kick()
+                return {"t": "ok", "ok": True}
+            asked = (doc.get("asked") or {}).get(peer)
+            if asked is None:
+                raise store.CrewRefused("you were not asked to join that crew")
+        person = {"id": peer, "name": asked.get("name") or peer[:8]}
+        self._host_add(cid, person, asked.get("via") or "")
+        self.kick()
+        return {"t": "ok", "ok": True}
+
+    # On the host: someone asked to join said no (Decline on their Haskap).
+    def _h_decline(self, peer, how, msg, body):
+        cid = wire.token(msg, "crew", r"crew-[0-9a-f]{16}")
+        with self.mu:
+            doc = self._crew(cid)
+            if doc.get("role") != "host":
+                raise store.CrewRefused("this Haskap does not host that crew")
+            asked = (doc.get("asked") or {}).pop(peer, None)
+            name = (asked or {}).get("name") or self._name_in(doc, peer)
+            # (Added already, when their Haskap could not be asked first: taken out again.)
+            out = self._take_out(doc, peer)
+            if asked is None and not out:
+                return {"t": "ok", "ok": True}
+            self.place.write_crew(doc)
+        self._crew_line(doc, saying("{name} said no to joining {crew}.", name=name,
+                                    crew=doc["name"]))
+        if out:
+            self._gone(cid, peer, name)
+        return {"t": "ok", "ok": True}
+
+    # On a person's Haskap: a crew's host asks whether they join now. With "Ask before joining
+    #   a crew" on, the invite waits for their Join or Decline (the host is told "waiting").
+    def _h_ask(self, peer, how, msg, body):
+        raw = msg.get("crew") if isinstance(msg.get("crew"), dict) else {}
+        cid = wire.token(raw, "id", r"crew-[0-9a-f]{16}")
+        intro = self.intros.get(cid)
+        if how != "trusted" and not (intro and intro["lead"] == peer
+                                     and self.clock() < intro["until"]):
+            raise store.CrewRefused("only a person you added, or a crew a person you added "
+                                  "introduced you to, can bring you into a crew")
+        doc = self.place.crew_doc(cid)
+        if (doc and doc.get("state") == "open") or not self.place.me()["ask_first"]:
+            return {"t": "ok", "ok": True, "join": True}
+        host = msg.get("host") if isinstance(msg.get("host"), dict) else {}
+        try:
+            host_name = store.clean_name(wire.text(host, "name", 200, ""))
+        except store.CrewsError:
+            host_name = peer[:8]
+        self.place.keep_invite({"crew": cid, "name": crew_mod.clean_name(wire.text(raw, "name", 200)),
+                                "host": peer, "host_name": host_name,
+                                "via": intro["via"] if intro else "", "at": self.clock()})
+        return {"t": "ok", "ok": True, "waiting": True}
+
+    # Join on an invite waiting here: tells the crew's host yes; its invite follows.
+    # Returns: The invites still waiting.
+    # Errors: store.CrewsError in the person's words.
+    def join_invite(self, cid: str) -> list[dict]:
+        row = next((r for r in self.place.invites() if r["crew"] == cid), None)
+        if row is None:
+            raise store.CrewsError("That invite isn't here any more.")
+        self.place.keep_invite({**row, "joining": True})
+        try:
+            out = self.send(row["host"], {"t": "crew.accept", "crew": cid}, seconds=10)
+        except transport.Unreachable:
+            if row["host_name"]:
+                raise store.CrewsError("{name}'s Haskap can't be reached now. Try Join again "
+                                       "later.", name=row["host_name"]) from None
+            raise store.CrewsError("The host's Haskap can't be reached now. Try Join again "
+                                   "later.") from None
+        if out.get("ok") is False:
+            self.place.drop_invite(cid)
+            raise store.CrewsError("{crew} can't take you now: {why}", crew=row["name"],
+                                   why=refused(out.get("error"), out.get("say")))
+        return self.place.invites()
+
+    # Decline on an invite waiting here: forgets it and tells the crew's host no (when it can
+    #   be reached now; otherwise the host keeps you as asked, which waits for nothing).
+    # Returns: The invites still waiting.
+    def decline_invite(self, cid: str) -> list[dict]:
+        row = self.place.drop_invite(cid)
+        if row is not None:
+            with contextlib.suppress(transport.Unreachable, store.CrewsError):
+                self.send(row["host"], {"t": "crew.decline", "crew": cid}, seconds=10)
+        return self.place.invites()
+
     def _h_bring(self, peer, how, msg, body):
         cid = wire.token(msg, "crew", r"crew-[0-9a-f]{16}")
         doc = self._crew(cid)
         if doc.get("role") != "host":
-            raise PermissionError("this Haskap does not host that crew")
+            raise store.CrewRefused("this Haskap does not host that crew")
         if not crew_mod.may(doc, peer, "add_people"):
-            raise PermissionError("in this crew only the lead brings people in")
+            raise store.CrewRefused("in this crew only the lead brings people in")
         raw = msg.get("person") if isinstance(msg.get("person"), dict) else {}
         pid = wire.token(raw, "id", store.ID.pattern)
         try:
@@ -677,13 +932,13 @@ class Node:
         except store.CrewsError:
             name = pid[:8]
         if pid == self.place.my_id():
-            raise ValueError("that is this crew's host")
+            raise store.CrewWrong("that is this crew's host")
         self._host_bring(cid, {"id": pid, "name": name}, via=peer)
         return {"t": "ok", "ok": True}
 
     def _h_introduce(self, peer, how, msg, body):
         if how != "trusted":
-            raise PermissionError("only a person you added can introduce you to a crew")
+            raise store.CrewRefused("only a person you added can introduce you to a crew")
         raw = msg.get("crew") if isinstance(msg.get("crew"), dict) else {}
         cid = wire.token(raw, "id", r"crew-[0-9a-f]{16}")
         host = msg.get("host") if isinstance(msg.get("host"), dict) else {}
@@ -692,7 +947,7 @@ class Node:
         for k in [k for k, i in self.intros.items() if now >= i["until"]]:
             del self.intros[k]
         if cid not in self.intros and len(self.intros) >= MAX_INTROS:
-            raise ValueError("too many introductions are waiting on this Haskap")
+            raise store.CrewWrong("too many introductions are waiting on this Haskap")
         self.intros[cid] = {"crew": cid, "name": crew_mod.clean_name(wire.text(raw, "name", 200)),
                             "lead": hid, "via": peer, "until": self.clock() + INTRO_SECONDS}
         return {"t": "ok", "ok": True}
@@ -700,34 +955,49 @@ class Node:
     def _h_invite(self, peer, how, msg, body):
         pub = crew_mod.read_public(msg.get("crew"))
         intro = self.intros.get(pub["id"])
-        if how != "trusted" and not (intro and intro["lead"] == peer
-                                     and self.clock() < intro["until"]):
-            raise PermissionError("only a person you added, or a crew a person you added "
+        # (Join said yes to this crew's host: its invite is taken however long that took.)
+        pending = next((r for r in self.place.invites() if r["crew"] == pub["id"]), None)
+        joining = bool(pending and pending.get("joining") and pending["host"] == peer)
+        if how != "trusted" and not joining and not (intro and intro["lead"] == peer
+                                                     and self.clock() < intro["until"]):
+            raise store.CrewRefused("only a person you added, or a crew a person you added "
                                   "introduced you to, can bring you into a crew")
         if pub["host"] != peer:
-            raise PermissionError("a crew's invite comes from its host")
+            raise store.CrewRefused("a crew's invite comes from its host")
         me = self.place.my_id()
         if me not in {m["id"] for m in pub["members"]}:
-            raise ValueError("you are not one of that crew's members")
+            raise store.CrewWrong("you are not one of that crew's members")
         with self.mu:
             doc = self.place.crew_doc(pub["id"])
+            if not joining and self.place.me()["ask_first"] and (
+                    doc is None or (doc.get("state") != "open" and not doc.get("leaving"))):
+                # (A host that did not ask first: the invite waits for Join here too.)
+                host = next((m for m in pub["members"] if m["id"] == peer), {})
+                self.place.keep_invite({"crew": pub["id"], "name": pub["name"], "host": peer,
+                                        "host_name": host.get("name") or peer[:8],
+                                        "via": intro["via"] if intro else "",
+                                        "at": self.clock()})
+                raise store.CrewRefused("this Haskap's person says yes before joining a crew")
             if doc is None:
                 conv_id = chat.make_mirror(self.conversations, pub)
                 doc = {"version": 1, "id": pub["id"], "created": self.clock(),
                        "role": "member", "conversation": conv_id, "seq": 0, "state": "open",
-                       "outbox": [], "via": intro["via"] if intro else ""}
+                       "outbox": [], "via": intro["via"] if intro
+                       else pending["via"] if pending else ""}
             elif doc.get("host") != peer:
-                raise PermissionError("that crew has another host")
+                raise store.CrewRefused("that crew has another host")
             elif doc.get("leaving"):
                 # (You left it, and the host has not heard yet: it is told again now.)
                 self.kick()
-                raise PermissionError("this Haskap left that crew")
+                raise store.CrewRefused("this Haskap left that crew")
             doc.update({k: pub[k] for k in ("name", "host", "lead", "members", "rules",
                                              "pause", "votes")})
             doc["state"] = "open"
             doc.pop("removed", None)
             self.place.write_crew(doc)
         self.intros.pop(pub["id"], None)
+        if pending is not None:
+            self.place.drop_invite(pub["id"])
         threading.Thread(target=self._sync_from_host, args=(pub["id"],), daemon=True,
                          name="crews-sync").start()
         return {"t": "ok", "ok": True}
@@ -737,7 +1007,7 @@ class Node:
         with self.mu:
             doc = self._crew(cid)
             if doc.get("role") != "host" or crew_mod.member(doc, peer) is None:
-                raise PermissionError("you are not in that crew")
+                raise store.CrewRefused("you are not in that crew")
             conv = chat._read(self.conversations, doc["conversation"])
             ev = crew_mod.snapshot(doc, conv, self.me)
             ev["seq"] = int(doc.get("seq") or 0)
@@ -755,14 +1025,14 @@ class Node:
         mid = wire.token(msg, "mid", r"[0-9a-f]{16}")
         text = wire.text(msg, "text", 20_000).strip()
         if not text:
-            raise ValueError("say something")
+            raise store.CrewWrong("say something")
         # (The ids taken are kept with the crew, under its lock: a message sent again, even
         # after this Haskap restarted, is said once.)
         with self.mu:
             doc = self._crew(cid)
             if doc.get("role") != "host" or crew_mod.member(doc, peer) is None \
                     or doc.get("state") != "open":
-                raise PermissionError("you are not in that crew")
+                raise store.CrewRefused("you are not in that crew")
             seen = list(doc.get("said_mids") or [])
             if mid in seen or mid in self.seen_mids.get(cid, ()):
                 return {"t": "ok", "ok": True, "repeated": True}
@@ -778,22 +1048,31 @@ class Node:
     def _teammate_says(self, doc: dict, peer: str, name: str, text: str, mid: str) -> None:
         from harness.crews import hooks
 
+        self._translate_soon(doc["conversation"])
         try:
             hooks.teammate_says(self, doc, peer, name, text, mid)
         except Exception:  # noqa: BLE001 - a turn that failed is said in the conversation
             _log.exception("crews: a teammate's message could not be taken")
+
+    # Has crew conversation ``conv``'s new messages translated for this person in the background
+    #   (harness.crews.translate; nothing when they keep it off).
+    def _translate_soon(self, conv: str) -> None:
+        from harness.crews import translate
+
+        with contextlib.suppress(Exception):
+            translate.soon(self.conversations, conv, self.place.my_id)
 
     def _h_leave(self, peer, how, msg, body):
         cid = wire.token(msg, "crew", r"crew-[0-9a-f]{16}")
         with self.mu:
             doc = self._crew(cid)
             if doc.get("role") != "host":
-                raise PermissionError("this Haskap does not host that crew")
+                raise store.CrewRefused("this Haskap does not host that crew")
             name = self._name_in(doc, peer)
             if not self._take_out(doc, peer):
                 return {"t": "ok", "ok": True}
             self.place.write_crew(doc)
-        self._crew_line(doc, f"{name} left {doc['name']}.")
+        self._crew_line(doc, saying("{name} left {crew}.", name=name, crew=doc["name"]))
         self._gone(cid, peer, name)
         return {"t": "ok", "ok": True}
 
@@ -852,19 +1131,20 @@ class Node:
         with self.mu:
             doc = self._crew(cid)
             if doc.get("role") != "host" or doc.get("state") != "open":
-                raise PermissionError("this Haskap does not host that crew")
+                raise store.CrewRefused("this Haskap does not host that crew")
             if by != doc["host"] and doc.get("lead") != by:
-                raise PermissionError("only the crew's lead takes someone out of it")
+                raise store.CrewRefused("only the crew's lead takes someone out of it")
             if pid == doc["host"]:
-                raise ValueError("the host cannot be taken out of their own crew")
+                raise store.CrewWrong("the host cannot be taken out of their own crew")
             name = self._name_in(doc, pid)
             if not self._take_out(doc, pid):
                 return
             tell = [x for x in doc.get("tell_removed") or [] if x != pid]
             doc["tell_removed"] = [*tell, pid][-50:]
             self.place.write_crew(doc)
-        self._crew_line(doc, why or f"{self._name_in(doc, by)} took {name} out of "
-                                     f"{doc['name']}.")
+        self._crew_line(doc, why or saying("{by} took {name} out of {crew}.",
+                                           by=self._name_in(doc, by), name=name,
+                                           crew=doc["name"]))
         self._gone(cid, pid, name)
 
     def _h_remove(self, peer, how, msg, body):
@@ -872,7 +1152,7 @@ class Node:
         who = wire.token(msg, "who", store.ID.pattern)
         doc = self._crew(cid)
         if crew_mod.member(doc, peer) is None:
-            raise PermissionError("you are not in that crew")
+            raise store.CrewRefused("you are not in that crew")
         self._host_remove(cid, who, peer)
         return {"t": "ok", "ok": True}
 
@@ -901,7 +1181,7 @@ class Node:
         with self.mu:
             doc = self._crew(cid)
             if doc.get("host") != peer or doc.get("role") != "member":
-                raise PermissionError("only the crew's host says that")
+                raise store.CrewRefused("only the crew's host says that")
             # (Out already, by the members event that left them out: still said, once. One
             # that left on its own, or ended, stays as it is.)
             if doc.get("removed") or doc.get("leaving") or doc.get("left_at") \
@@ -910,15 +1190,15 @@ class Node:
             doc["state"] = "left"
             doc["removed"] = True
             self.place.write_crew(doc)
-        self._mirror_line(doc, f"You were taken out of {doc.get('name') or 'this crew'}.")
+        self._mirror_line(doc, saying("You were taken out of {crew}.", crew=doc["name"])
+                          if doc.get("name") else saying("You were taken out of this crew."))
         self._stop_mine(cid, "you were taken out of the crew")
         return {"t": "ok", "ok": True}
 
-    # On a member's Haskap: says ``text`` in crew ``doc``'s mirror as a crew line (never sent).
-    def _mirror_line(self, doc: dict, text: str) -> None:
-        def fn(c):
-            c.setdefault("messages", []).append({"who": "system", "text": text,
-                                                 "at": self.clock(), "crew_notice": True})
+    # On a member's Haskap: says ``line`` (a saying) in crew ``doc``'s mirror as a crew line
+    #   (never sent).
+    def _mirror_line(self, doc: dict, line) -> None:
+        fn = _line_adder(line, self.clock())
         with contextlib.suppress(Exception):
             chat.edit(self.conversations, doc["conversation"], fn)
 
@@ -936,13 +1216,15 @@ class Node:
     #   teammates are taken back, and nothing more is sent but that. The conversation stays,
     #   yours alone again.
     # Returns: The crew's view.
-    def end_crew(self, cid: str) -> dict:
+    # line: what the conversation says (a saying); who ended it when not given.
+    def end_crew(self, cid: str, line=None) -> dict:
         doc = self._crew(cid)
         if doc.get("role") != "host":
             raise store.CrewsError("Only its host's Haskap ends a crew: leave it instead.")
         if doc.get("state") == "ended":
             return self.crew_view(cid)
-        self._crew_line(doc, f"{self.me['name']} ended {doc['name']}.")
+        self._crew_line(doc, line or saying("{name} ended {crew}.", name=self.me["name"],
+                                            crew=doc["name"]))
         with self.mu:
             doc = self._crew(cid)
             doc["state"] = "ended"
@@ -973,7 +1255,7 @@ class Node:
             try:
                 crew_rules.changed(doc.get("rules") or {}, changes)    # checked here first
             except ValueError as exc:
-                raise store.CrewsError(str(exc)) from None
+                raise store.CrewsError(store.saying_of(exc)) from None
             self.ask(doc["host"], {"t": "crew.rules", "crew": cid, "changes": changes})
         return self.crew_view(cid)
 
@@ -981,19 +1263,19 @@ class Node:
         with self.mu:
             doc = self._crew(cid)
             if doc.get("lead") != by:
-                raise PermissionError("only the crew's lead changes its rules")
+                raise store.CrewRefused("only the crew's lead changes its rules")
             old = dict(doc.get("rules") or {})
             try:
                 doc["rules"] = crew_rules.changed(old, changes)
             except ValueError as exc:
-                raise store.CrewsError(str(exc)) from None
+                raise store.CrewsError(store.saying_of(exc)) from None
             lines = crew_rules.change_lines(old, doc["rules"])
             if not lines:
                 return
             self._emit(doc, [{"k": "rules", "crew": crew_mod.public(doc)}])
             self.place.write_crew(doc)
-        self._crew_line(doc, f"{self._name_in(doc, by)} changed the crew's rules: "
-                        + " ".join(lines))
+        self._crew_line(doc, saying("{name} changed the crew's rules: {changes}",
+                                    name=self._name_in(doc, by), changes=lines))
 
     def _h_rules(self, peer, how, msg, body):
         cid = wire.token(msg, "crew", r"crew-[0-9a-f]{16}")
@@ -1003,7 +1285,7 @@ class Node:
         try:
             self._host_rules(cid, changes, peer)
         except store.CrewsError as exc:
-            raise ValueError(str(exc)) from None
+            raise store.CrewWrong(str(exc)) from None
         return {"t": "ok", "ok": True}
 
     # Hands crew ``cid``'s lead to member ``pid`` (only its lead may).
@@ -1024,16 +1306,16 @@ class Node:
         with self.mu:
             doc = self._crew(cid)
             if doc.get("lead") != by:
-                raise PermissionError("only the lead hands over the lead")
+                raise store.CrewRefused("only the lead hands over the lead")
             if crew_mod.member(doc, pid) is None:
-                raise ValueError("that person is not in the crew")
+                raise store.CrewWrong("that person is not in the crew")
             if pid == by:
                 return
             doc["lead"] = pid
             self._emit(doc, [{"k": "members", "crew": crew_mod.public(doc)}])
             self.place.write_crew(doc)
-        self._crew_line(doc, f"{self._name_in(doc, by)} handed the lead to "
-                             f"{self._name_in(doc, pid)}.")
+        self._crew_line(doc, saying("{name} handed the lead to {to}.",
+                                    name=self._name_in(doc, by), to=self._name_in(doc, pid)))
 
     def _h_lead(self, peer, how, msg, body):
         cid = wire.token(msg, "crew", r"crew-[0-9a-f]{16}")
@@ -1060,9 +1342,9 @@ class Node:
         with self.mu:
             doc = self._crew(cid)
             if crew_mod.member(doc, by) is None:
-                raise PermissionError("you are not in that crew")
+                raise store.CrewRefused("you are not in that crew")
             if scope == "all" and not crew_mod.may(doc, by, "pause_all"):
-                raise PermissionError("in this crew only the lead pauses everything")
+                raise store.CrewRefused("in this crew only the lead pauses everything")
             pause = doc.setdefault("pause", {"all": False, "people": []})
             if scope == "all":
                 if pause.get("all") == on:
@@ -1077,9 +1359,13 @@ class Node:
             self._emit(doc, [{"k": "members", "crew": crew_mod.public(doc)}])
             self.place.write_crew(doc)
         who = self._name_in(doc, by)
-        what = ("paused everything" if scope == "all" else "paused their steps") if on else (
-            "let everything go on" if scope == "all" else "let their steps go on")
-        self._crew_line(doc, f"{who} {what}.")
+        if scope == "all":
+            line = saying("{name} paused everything.", name=who) if on else \
+                saying("{name} let everything go on.", name=who)
+        else:
+            line = saying("{name} paused their steps.", name=who) if on else \
+                saying("{name} let their steps go on.", name=who)
+        self._crew_line(doc, line)
         for ext in self.extensions:
             with contextlib.suppress(Exception):
                 ext.paused(cid)
@@ -1165,14 +1451,22 @@ class Node:
     # Applies ``events`` from ``peer`` to crew ``cid``'s record and mirror.
     # Returns: The last seq this Haskap has of it (unchanged and a sync started, on a gap).
     def _apply_events(self, cid: str, peer: str, events: list) -> int:
+        seen: dict = {}
+        got = self._apply_events_held(cid, peer, events, seen)
+        # What was said, in this person's language (harness.crews.translate), outside the lock.
+        if seen.get("conversation"):
+            self._translate_soon(seen["conversation"])
+        return got
+
+    def _apply_events_held(self, cid: str, peer: str, events: list, seen: dict) -> int:
         with self.mu:
             doc = self._crew(cid)
             if doc.get("role") != "member" or doc.get("host") != peer:
-                raise PermissionError("only the crew's host sends its events")
+                raise store.CrewRefused("only the crew's host sends its events")
             if doc.get("state") == "left":
                 if doc.get("leaving"):
                     self.kick()                 # (the host is up: it hears now)
-                raise PermissionError("this Haskap left that crew")
+                raise store.CrewRefused("this Haskap left that crew")
             have = int(doc.get("seq") or 0)
             # The mirror was deleted for good (Trash emptied): a new one, filled by a snapshot.
             if not chat._path(self.conversations, doc["conversation"]).exists():
@@ -1182,10 +1476,15 @@ class Node:
             try:
                 new_seq = chat.apply(self.conversations, doc["conversation"], have, events,
                                      doc.get("outbox") or [])
+                seen["conversation"] = doc["conversation"]
             except chat.Gap:
                 threading.Thread(target=self._sync_from_host, args=(cid,), daemon=True,
                                  name="crews-sync").start()
                 return have
+            if any(isinstance(ev, dict) and int(ev.get("seq") or 0) > have and counts(ev)
+                   for ev in events):
+                doc["active_at"] = self.clock()
+                self.place.write_crew(doc)
             for ev in events:
                 if not isinstance(ev, dict):
                     continue
@@ -1259,6 +1558,15 @@ class Node:
                 continue
             if doc.get("role") == "host" and doc.get("tell_removed"):
                 self._tell_removed(doc)
+            if doc.get("state") == "open":
+                try:
+                    if doc.get("role") == "host":
+                        self._end_if_idle(cid)
+                    else:
+                        self._ask_if_idle(cid)
+                except Exception:  # noqa: BLE001 - one crew's trouble never stops the rest
+                    _log.exception("crews: the inactivity check of %s", cid)
+                doc = self.place.crew_doc(cid) or doc
             if doc.get("role") == "member" and doc.get("leaving") and self._due(doc["host"]):
                 if self.clock() - float(doc.get("left_at") or self.clock()) > LEAVING_SECONDS:
                     # (A host gone for good: it is not told, and nothing of it is taken.)
@@ -1285,6 +1593,65 @@ class Node:
         for ext in self.extensions:
             with contextlib.suppress(Exception):
                 ext.deliver()
+
+    # Ends crew ``cid`` (hosted here) once it has had no activity for as long as its "When the
+    #   crew is inactive" rule allows, after telling everyone a day before (a quiet line in its
+    #   conversation, which is not activity itself), and no sooner than a day after that (a
+    #   computer that was off tells first); anything that is activity after the warning keeps it
+    #   open, and a later warning is given again. A crew with no activity recorded yet starts
+    #   counting now.
+    def _end_if_idle(self, cid: str) -> None:
+        now = self.clock()
+        with self.mu:
+            doc = self._crew(cid)
+            limit = crew_rules.IDLE_SECONDS.get(str((doc.get("rules") or {}).get("end_idle")))
+            if doc.get("state") != "open" or not limit:
+                return
+            if not doc.get("active_at"):
+                doc["active_at"] = now
+                self.place.write_crew(doc)
+                return
+            since = float(doc["active_at"])
+            if now - since < limit - IDLE_WARN:
+                return
+            days = round(limit / 86400)
+            warned_at = float(doc.get("idle_warned_at") or 0)
+            # (Told after the last activity, and a full day ago: it ends. Else it is told now,
+            # and ends no sooner than a day later, even after a computer that was off.)
+            ending = warned_at >= since and now - since >= limit and now - warned_at >= IDLE_WARN
+            if not ending and warned_at >= since:
+                return
+            if not ending:
+                doc["idle_warned_at"] = now
+                self.place.write_crew(doc)
+        if ending:
+            self.end_crew(cid, saying("{crew} ended after {n} days with no activity.",
+                                      crew=doc["name"], n=days))
+        else:
+            self._crew_line(doc, saying("{crew} ends tomorrow, after {n} days with no activity. "
+                                        "Send a message to keep it open.", crew=doc["name"],
+                                        n=days))
+
+    # Puts your Crew work in crew ``cid`` (a member's copy) back to Ask once the crew has had no
+    #   activity for IDLE_ASK (and you have not chosen your Crew work since): steps offered after
+    #   a long quiet wait for your yes again. Said on
+    #   the crew's page (crew_view "mode_lowered") until you choose your Crew work again.
+    def _ask_if_idle(self, cid: str) -> None:
+        now = self.clock()
+        with self.mu:
+            doc = self._crew(cid)
+            if doc.get("state") != "open":
+                return
+            if not doc.get("active_at"):
+                doc["active_at"] = now
+                self.place.write_crew(doc)
+                return
+            quiet_since = max(float(doc["active_at"]), float(doc.get("mode_set_at") or 0))
+            if str(doc.get("work_mode") or "ask") == "ask" or now - quiet_since < IDLE_ASK:
+                return
+            doc["work_mode"] = "ask"
+            doc["mode_lowered_at"] = now
+            self.place.write_crew(doc)
 
     # Says hello (in the background) to each of your people not heard from in HELLO_EVERY,
     #   at most once per HELLO_RETRY each: what their Haskap can run stays known.

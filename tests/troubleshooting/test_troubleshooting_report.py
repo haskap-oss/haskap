@@ -1,53 +1,23 @@
 # tests/troubleshooting/test_troubleshooting_report.py
-# Purpose: Checks the troubleshooting summary and report read from what runs recorded
-#   (harness.ui.troubleshooting): what failed, where and on what; binding to the run or
-#   conversation asked for; recorded history only; tolerant reading of damaged or older
-#   records; and redaction of every secret shape.
-# Used by: pytest (scripts/run_tests.py collects it);
-#   tests/troubleshooting/test_report_keeps_evidence.py imports _raw and _runs.
-# The summary names the agent, model and connection of each failure from the run's own
-#   records and is the same thing the downloaded report carries. Another run's records never
-#   appear in a report; a restarted run names the one it continues; a directory holding
-#   another run's records says so. Settings changed or unavailable afterwards cannot change
-#   it. An older schema, an unfinished last line, a damaged line, or a missing or unreadable
-#   file each render what exists, say what is missing and never invent or rewrite anything.
-#   Planted keys, tokens, links, codes, headers and sessions, in nested records and free
-#   text, never reach the page or the file. No provider is contacted: every run directory is
-#   written by the harness's own writers from stand-in names (tests.support.trouble_world).
+# Purpose: Checks the redaction a troubleshooting report and a run page's text go through
+#   (harness.record.redaction): every secret shape is removed, in nested records and free text,
+#   ordinary text is kept, and the counts say what was removed and never the values.
+# Used by: pytest (scripts/run_tests.py collects it).
+# Planted keys, tokens, links, codes, headers and sessions never survive. No provider is
+#   contacted: the planted values are stand-ins (tests.support.trouble_world).
 
 from __future__ import annotations
 
 import json
 import random
 import re
-import urllib.error
-import urllib.request
-from pathlib import Path
 
 import pytest
 
 from harness.record import redaction
-from tests.support import signin
 from tests.support import trouble_world as tw
 
 # --------------------------------------------------------------------- helpers
-
-
-# Returns: the UI's runs root.
-def _runs(ui) -> Path:
-    return Path(ui["state"].runs_root)
-
-
-# Returns: (status, headers, body) of a GET of path, whatever the status. session None uses
-#   the signed-in session; "" sends no session header.
-def _raw(ui, path: str, *, session: str | None = None):
-    headers = signin.headers(ui["session"]) if session is None else ({"X-Haskap-Session": session} if session else {})
-    req = urllib.request.Request(ui["base"] + path, headers=headers)
-    try:
-        with urllib.request.urlopen(req, timeout=30) as r:
-            return r.status, dict(r.headers), r.read()
-    except urllib.error.HTTPError as exc:
-        return exc.code, dict(exc.headers), exc.read()
 
 
 # Yields every string in obj, dict keys included.
@@ -62,9 +32,6 @@ def _every_string(obj):
         for v in obj:
             yield from _every_string(v)
 
-
-PLANTED = [tw.ZAI_KEY, tw.OPENAI_KEY, tw.ANTHROPIC_KEY, tw.SESSION_ID, "PlantedSetupTokenAbCdEfGhIjKlMnOpQrStUvWxYz",
-           "482913"]
 
 # ------------------------------------------------------------------ redaction
 
@@ -324,98 +291,3 @@ def test_the_counts_say_what_was_removed_and_never_the_values():
     s = cleaner.summary()
     assert s["values_removed"] == 3 and set(s["by_rule"]) >= {"zai_key", "setup_link", "verification_code"}
     assert tw.ZAI_KEY not in json.dumps(s)
-
-
-# ------------------------------------------------------------------- binding
-
-
-# Saves a conversation with Haskap with a recorded planner on the OpenAI API and spend,
-#   with kw overriding fields.
-# Returns: the saved session.
-def _session(ui, sid="spec-aaaaaaaaaaaa", **kw):
-    from harness.decide import spec_session
-
-    tickets = Path(ui["state"].tickets_root)
-    tickets.mkdir(parents=True, exist_ok=True)
-    s = spec_session.Session(session_id=sid, objective="fix totals", status="open",
-                             turns=[spec_session.Turn("human", "fix the totals bug", "2026-10-08T12:00:00Z", "t1")],
-                             repo_path="/home/owner/widgets", run_ids=kw.pop("run_ids", []),
-                             planner={"model": "openai/gpt-5.6-terra", "route": "openai", "route_name": "OpenAI API",
-                                      "route_kind": "api", "allowance_usd": 3.0, "authorized_at": "2026-10-08T11:59:00Z"},
-                             spend_usd=0.42, **kw)
-    spec_session.save(s, tickets)
-    return s
-
-
-# Checks that a conversation report is bound to the conversation, shows its recorded Task
-#   Planner and spend and the state of each run it led to, and that unknown or path-like ids
-#   answer 404.
-def test_a_conversation_report_is_its_own_and_reads_its_own_record(ui):
-    tw.mixed_team_completed(_runs(ui))
-    s = _session(ui, run_ids=["run-mixed", "run-gone"])
-    rep = json.loads(_raw(ui, f"/api/session/{s.session_id}/report")[2])
-    assert rep["conversation_id"] == s.session_id and rep["binding"] == {
-        "requested": s.session_id, "record": s.session_id, "ok": True}
-    tp = rep["summary"]["task_planner"]
-    assert tp["model"] == "openai/gpt-5.6-terra" and tp["connection"] == "OpenAI API" and tp["allowance_usd"] == 3.0
-    assert rep["summary"]["spending"]["spent_usd"] == 0.42
-    runs = {r["run_id"]: r for r in rep["summary"]["runs"]}
-    assert runs["run-mixed"]["state"] == "ended" and runs["run-gone"]["state"] == "no record here"
-    assert _raw(ui, "/api/session/spec-bbbbbbbbbbbb/report")[0] == 404
-    assert _raw(ui, "/api/session/..%2Fx/report")[0] == 404
-
-
-# Checks that a conversation file copied under another name reports the conversation its
-#   record names, with the binding not ok.
-def test_a_conversation_file_copied_under_another_name_says_whose_it_is(ui):
-    s = _session(ui)
-    root = Path(ui["state"].tickets_root) / "sessions"
-    (root / "spec-cccccccccccc.jsonl").write_bytes((root / f"{s.session_id}.jsonl").read_bytes())
-    rep = json.loads(_raw(ui, "/api/session/spec-cccccccccccc/report")[2])
-    assert rep["conversation_id"] == s.session_id, "the record decides"
-    assert rep["binding"] == {"requested": "spec-cccccccccccc", "record": s.session_id, "ok": False}
-
-
-# Checks that a turn of Haskap's failure detail is classified and cleaned by the same
-#   redaction (a Z.ai key and an authorization header removed).
-def test_a_turns_error_detail_is_cleaned_of_the_shapes_the_report_cleans():
-    from harness.ui import server
-
-    # Minimal conversation stand-in with no saved model and the balanced mode.
-    class Session:
-        spec_model = None
-        mode = "balanced"
-
-    out = server.classify_turn_failure(
-        1, f"litellm.AuthenticationError: GLMException 401 bad key {tw.ZAI_KEY}; Authorization: Bearer "
-           "PlantedBearerValue0123456789abcdef", Session(), 3.0)
-    assert out["failure"] == "auth" and out["provider"] == "glm" and out["error"].startswith("Z.ai (GLM)")
-    assert tw.ZAI_KEY not in out["detail"] and "PlantedBearerValue" not in out["detail"]
-
-
-# Checks that an unreadable conversation file still gets a report marked unreadable, with
-#   its header, evidence digest and gaps.
-def test_a_conversation_file_this_version_cannot_open_still_gets_a_report(ui):
-    root = Path(ui["state"].tickets_root) / "sessions"
-    root.mkdir(parents=True, exist_ok=True)
-    (root / "spec-dddddddddddd.jsonl").write_text(
-        json.dumps({"v": 4, "session_id": "spec-dddddddddddd", "status": "closed", "spend_usd": 1.5}) + "\nnot json\n")
-    status, _h, body = _raw(ui, "/api/session/spec-dddddddddddd/report")
-    rep = json.loads(body)
-    assert status == 200 and rep["unreadable"] and rep["header"]["status"] == "closed"
-    # The gap is said, not inferred: the file is marked unreadable and its evidence still listed.
-    assert rep["evidence"][0]["sha256"] and rep["summary"]["gaps"], rep["summary"]
-
-
-# -------------------------------------------------------- tolerant readers
-
-
-# ------------------------------------------------------ the summary's content
-
-
-# Checks that the report, summary and raw records answer 401 without a session or with an
-#   invalid one.
-def test_the_report_needs_the_owner_session(ui):
-    for path in ("/api/session/spec-x/report", "/api/session/spec-x/troubleshooting"):
-        assert _raw(ui, path, session="")[0] == 401, path
-        assert _raw(ui, path, session="not-a-session")[0] == 401, path

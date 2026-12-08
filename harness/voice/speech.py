@@ -29,12 +29,15 @@ import contextlib
 import hashlib
 import io
 import json
+import platform
 import shutil
 import sys
+import tarfile
 import tempfile
 import threading
 import time
 import wave
+import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -48,12 +51,51 @@ MODEL = "model"
 VAD = "vad"
 SMART_TURN = "smart_turn"
 PARTS = ("model", "voices", "tokens", "lexicon")
+# The model's parts for another language read by the engine itself, each fetched when pinned:
+# Chinese's lexicon (beside the English one) and its rule FSTs (phone numbers, dates, numbers
+# said as Chinese words).
+LEXICONS = ("lexicon_zh",)
+RULES = ("rules_phone_zh", "rules_date_zh", "rules_number_zh")
+# eSpeak NG, for the languages Kokoro reads from its phonemes (voice.speech.phonemizer): its
+# folder in the speech folder, and the wheel's file and the GPL text fetched into it.
+PHONEMIZER = "phonemizer"
+COPYING = "COPYING"
+# Japanese's reader (voice.speech.japanese): its folder in the speech folder, one folder per
+# package beside it, and the sentence the installed reader must say.
+JAPANESE = "japanese"
+JAPANESE_CHECK = "こんにちは、これは通話のテストです。"
+# The sentence the installed eSpeak NG must give phonemes for.
+PHONEMIZER_CHECK = ("es", "Hola, esto es Haskap en una llamada.")
+# What Settings' Listen says in each language a voice speaks ({name}: the voice's name).
+SAMPLES = {
+    "en": "Hello, I'm {name}. This is how I sound on a call.",
+    "zh": "你好，我是{name}。这是我在通话中的声音。",
+    "es": "Hola, soy {name}. Así sueno en una llamada.",
+    "fr": "Bonjour, je suis {name}. Voici ma voix pendant un appel.",
+    "hi": "नमस्ते, मैं {name} हूँ। कॉल पर मेरी आवाज़ ऐसी लगती है।",
+    "it": "Ciao, sono {name}. Questa è la mia voce durante una chiamata.",
+    "pt": "Olá, eu sou {name}. É assim que eu soo numa chamada.",
+    "ja": "こんにちは、{name}です。通話ではこんな声で話します。",
+    "de": "Hallo, ich bin {name}. So klinge ich in einem Anruf.",
+    "ko": "안녕하세요, 저는 {name}입니다. 통화에서는 이런 목소리로 말해요.",
+}
 CHECK_SENTENCE = "Hello, this is Haskap on a call."
 # The sample rate the listener reads and voice input transcribes.
 RATE = 16000
 # The default end-of-turn threshold when the Smart Turn pin names none: a pause counts as the
 # end of the turn when the model's P(complete) is at least this.
 SMART_TURN_THRESHOLD = 0.5
+# The languages Smart Turn v3 was trained on (upstream's README, pipecat-ai/smart-turn: "Support
+#   for 23 languages"), by their codes as harness.runtime.language names them. In another
+#   language it still scores each pause, less surely.
+TURN_LANGUAGES: tuple[tuple[str, str], ...] = (
+    ("ar", "Arabic"), ("bn", "Bengali"), ("zh", "Chinese"), ("da", "Danish"), ("nl", "Dutch"),
+    ("en", "English"), ("fi", "Finnish"), ("fr", "French"), ("de", "German"), ("hi", "Hindi"),
+    ("id", "Indonesian"), ("it", "Italian"), ("ja", "Japanese"), ("ko", "Korean"),
+    ("mr", "Marathi"), ("no", "Norwegian"), ("pl", "Polish"), ("pt", "Portuguese"),
+    ("ru", "Russian"), ("es", "Spanish"), ("tr", "Turkish"), ("uk", "Ukrainian"),
+    ("vi", "Vietnamese"),
+)
 
 
 # A voice a call can give a member: its id, short name, Kokoro speaker number and how it sounds.
@@ -66,6 +108,15 @@ class Voice:
     sounds: str = ""
     # Which voice source says it (VoiceSource.id): "local", the Kokoro voices on this computer.
     source: str = LOCAL
+    # The language it speaks ("en", "zh"): a sentence in another language is said by a voice
+    # of that language (speech_driver), when there is one.
+    lang: str = "en"
+    # Which model says it: "kokoro", "supertonic" (German, Korean, Arabic and Indonesian,
+    # harness.voice.supertonic; speaker is then its number in Supertonic's voice.bin) or
+    # "hebrew" (harness.voice.hebrew: kokoro-hebrew-nc's one voice).
+    engine: str = "kokoro"
+    # Its name as its sample says it, when not as written (a Korean voice's in Hangul).
+    said: str = ""
 
     def row(self) -> dict:
         return {"id": self.id, "name": self.name, "sounds": self.sounds, "source": self.source}
@@ -85,7 +136,10 @@ class VoiceSource:
     def voices(self) -> list[Voice]:
         return []
 
-    # Returns: Why it cannot be used now ("" when it can): not signed in, not installed, ...
+    # Returns: Why it cannot be used now ("" when it can): not signed in, not installed, ...;
+    #   its English, kept with its saying (harness.runtime.language.kept) when it is to be said
+    #   in the person's language: the call's notice and the voices route show it with
+    #   language.shown, and code that tests it reads the English.
     def refusal(self) -> str:
         return ""
 
@@ -109,15 +163,29 @@ def declared() -> dict:
     return runtime.declared().get("speech") or {}
 
 
-# Returns: The pinned voices, in their order (a voice whose pin is incomplete is left out).
-def voices(decl: dict | None = None) -> list[Voice]:
+# Returns: The pinned voices, in their order (a voice whose pin is incomplete is left out):
+#   Kokoro's, then Supertonic's German, Korean, Arabic and Indonesian ones (voice.speech.supertonic) when they can
+#   be used now (accepted and installed, harness.voice.supertonic), then the Hebrew one
+#   (voice.speech.hebrew) when the person said their use is non-commercial and it is installed
+#   (harness.voice.hebrew); or always with usable=False.
+def voices(decl: dict | None = None, usable: bool = True) -> list[Voice]:
+    from harness.voice import hebrew, supertonic
+
     decl = declared() if decl is None else decl
     out = []
-    for v in decl.get("voices") or []:
+    st = supertonic.pin(decl)
+    more = [(v, "supertonic") for v in (st.get("voices") or [])] \
+        if st and (not usable or supertonic.find() is not None) else []
+    he = hebrew.pin(decl)
+    more += [(v, "hebrew") for v in (he.get("voices") or [])] \
+        if he and (not usable or hebrew.find() is not None) else []
+    for v, engine in [(v, "kokoro") for v in decl.get("voices") or []] + more:
         if isinstance(v, dict) and v.get("id") and v.get("name") and isinstance(
                 v.get("speaker"), int) and all(o.id != v["id"] for o in out):
             out.append(Voice(id=str(v["id"]), name=str(v["name"]), speaker=int(v["speaker"]),
-                             kokoro=str(v.get("kokoro") or ""), sounds=str(v.get("sounds") or "")))
+                             kokoro=str(v.get("kokoro") or ""), sounds=str(v.get("sounds") or ""),
+                             lang=str(v.get("lang") or "en"), engine=engine,
+                             said=str(v.get("said") or "")))
     return out
 
 
@@ -146,7 +214,8 @@ def smart_turn(decl: dict | None = None) -> dict:
 def wanted(decl: dict | None = None) -> list[tuple[str, str, str, int, str]]:
     decl = declared() if decl is None else decl
     out = []
-    for folder, pin, parts in ((MODEL, decl, (*PARTS, "licence")),
+    extra = tuple(p for p in (*LEXICONS, *RULES) if _complete(decl, p))
+    for folder, pin, parts in ((MODEL, decl, (*PARTS, "licence", *extra)),
                                (VAD, decl.get("vad") or {}, ("model",))):
         files = pin.get("files") or {}
         for part in parts:
@@ -164,12 +233,65 @@ def wanted(decl: dict | None = None) -> list[tuple[str, str, str, int, str]]:
         out.append((SMART_TURN, Path(str(f["path"])).name,
                     runtime.file_url(st, str(f["path"])), int(f["size"]),
                     str(f["sha256"]).lower()))
+    wheel, copying = phonemizer_files(decl)
+    if wheel:
+        for f in (wheel, copying):
+            out.append((PHONEMIZER, _url_name(f["url"]), str(f["url"]), int(f["size"]),
+                        str(f["sha256"]).lower()))
+    for f in japanese_files(decl):
+        out.append((JAPANESE, _url_name(f["url"]), str(f["url"]), int(f["size"]),
+                    str(f["sha256"]).lower()))
     return out
 
 
-# Returns: The sha256 of the pins (voice.speech and LAYOUT).
+# Returns: The packages of Japanese's reader for this computer, each {name, url, size, sha256,
+#   keep: [paths or folders/ kept], strip: the archive's leading folder}, when voice.speech
+#   .japanese pins every one of them completely for this computer; else [] (Japanese is then
+#   said as before: its kanji with the Mandarin voices).
+def japanese_files(decl: dict | None = None) -> list[dict]:
+    pin = (declared() if decl is None else decl).get(JAPANESE) or {}
+    here = f"{sys.platform}-{platform.machine().lower()}"
+    out = []
+    for pkg in pin.get("packages") or []:
+        if not isinstance(pkg, dict):
+            return []
+        f = (pkg.get("wheels") or {}).get(here) if pkg.get("wheels") else pkg
+        if not (isinstance(f, dict) and f.get("url") and f.get("size") and f.get("sha256")
+                and pkg.get("name") and pkg.get("keep")):
+            return []
+        out.append({"name": str(pkg["name"]), "url": str(f["url"]), "size": int(f["size"]),
+                    "sha256": str(f["sha256"]), "keep": [str(k) for k in pkg["keep"]],
+                    "strip": str(pkg.get("strip") or "")})
+    return out
+
+
+# Returns: The last part of a URL's path (a wheel's file name).
+def _url_name(url) -> str:
+    return str(url).rstrip("/").rsplit("/", 1)[-1] or "file"
+
+
+# Returns: (wheel, copying): the pins of eSpeak NG's wheel for this computer and of its GPL text,
+#   when voice.speech.phonemizer pins both completely and a wheel is built for this computer;
+#   else ({}, {}) (its languages are then said with the English voices).
+def phonemizer_files(decl: dict | None = None) -> tuple[dict, dict]:
+    pin = (declared() if decl is None else decl).get(PHONEMIZER) or {}
+    here = f"{sys.platform}-{platform.machine().lower()}"
+    wheel = (pin.get("wheels") or {}).get(here) or {}
+    copying = pin.get("copying") or {}
+
+    def whole(f):
+        return isinstance(f, dict) and f.get("url") and f.get("size") and f.get("sha256")
+    if not (whole(wheel) and whole(copying) and pin.get("keep")):
+        return {}, {}
+    return wheel, copying
+
+
+# Returns: The sha256 of the pins (voice.speech and LAYOUT; not voice.speech.supertonic or
+#   voice.speech.hebrew, each installed into a folder of its own once the person said yes,
+#   harness.voice.supertonic and harness.voice.hebrew).
 def digest(decl: dict | None = None) -> str:
     decl = declared() if decl is None else decl
+    decl = {k: v for k, v in decl.items() if k not in ("supertonic", "hebrew")}
     return hashlib.sha256(json.dumps({"layout": LAYOUT, "speech": decl},
                                      sort_keys=True).encode()).hexdigest()
 
@@ -191,10 +313,20 @@ class Installed:
     lexicon: Path
     vad: Path
     smart_turn: Path | None = None
+    # The other languages' lexicons and rule FSTs that are pinned (LEXICONS, RULES).
+    lexicons: tuple[Path, ...] = ()
+    rule_fsts: tuple[Path, ...] = ()
+    # eSpeak NG's folder (libespeak-ng and espeak-ng-data) when it is installed and passed its
+    # check, else None: read only by its own program (harness.voice.espeak_phonemizer).
+    phonemizer: Path | None = None
+    # Japanese's reader: the folder of each of its packages, put on the speech driver's path
+    #   (() when it is not installed or did not pass its check).
+    japanese: tuple[Path, ...] = ()
 
     def files(self) -> list[Path]:
         return [self.model, self.voices, self.tokens, self.lexicon, self.vad,
-                *([self.smart_turn] if self.smart_turn is not None else [])]
+                *([self.smart_turn] if self.smart_turn is not None else []),
+                *self.lexicons, *self.rule_fsts, *self.japanese]
 
 
 # Returns: Where the Smart Turn model is in a speech folder when one is pinned and the file is
@@ -205,6 +337,72 @@ def _smart_turn_path(home: Path, decl: dict) -> Path | None:
         return None
     path = home / SMART_TURN / Path(str(st["files"]["model"]["path"])).name
     return path if path.is_file() else None
+
+
+# Returns: {"lexicons", "rule_fsts"}: where the pinned other languages' parts are in a speech
+#   folder.
+def _more_parts(home: Path, decl: dict) -> dict:
+    files = decl.get("files") or {}
+
+    def where(parts):
+        return tuple(home / MODEL / Path(str(files[p]["path"])).name for p in parts
+                     if _complete(decl, p))
+    lib = home / PHONEMIZER / "espeak"
+    ja = tuple(home / JAPANESE / f["name"] for f in japanese_files(decl))
+    return {"lexicons": where(LEXICONS), "rule_fsts": where(RULES),
+            "phonemizer": lib if phonemizer_files(decl)[0] and (lib / "espeak-ng-data").is_dir()
+            else None,
+            "japanese": ja if ja and (home / JAPANESE / "misaki" / "misaki" / "cutlet.py").is_file()
+            and all(p.is_dir() for p in ja) else ()}
+
+
+# Returns: {language: Kokoro speaker number} of the first pinned Kokoro voice of each language
+#   but English: who says a sentence in that language (speech_driver).
+def _voices_by_lang() -> dict:
+    out: dict[str, int] = {}
+    for v in voices():
+        if v.lang != "en" and v.engine == "kokoro":
+            out.setdefault(v.lang, v.speaker)
+    return out
+
+
+# Returns: What the speech driver loads of Supertonic (its files, {language: speaker number}
+#   of the first voice of each of its languages, and those languages), or None when it is not
+#   given (st None).
+def _supertonic_cfg(st) -> dict | None:
+    from harness.voice import supertonic
+
+    if st is None:
+        return None
+    by_lang: dict[str, int] = {}
+    for v in voices(usable=False):
+        if v.engine == "supertonic":
+            by_lang.setdefault(v.lang, v.speaker)
+    langs = [str(x) for x in supertonic.pin().get("languages") or [] if x in by_lang]
+    return {**{k: str(f) for k, f in st.files.items()}, "by_lang": by_lang, "langs": langs,
+            "threads": 2}
+
+
+# Returns: What the speech driver loads of the Hebrew voice (its files, renikud's code folder and
+#   its voice's style), or None when it is not given (he None).
+def _hebrew_cfg(he) -> dict | None:
+    if he is None:
+        return None
+    v = next((x for x in (declared().get("hebrew") or {}).get("voices") or []
+              if isinstance(x, dict)), {})
+    return {**{k: str(f) for k, f in he.files.items()}, "code": str(he.code),
+            "style": str(v.get("style") or "he_shaul"), "threads": 2}
+
+
+# Returns: {language: eSpeak NG voice} for each language read through eSpeak NG that a pinned
+#   voice speaks, when eSpeak NG is installed (inst.phonemizer); {} otherwise.
+def _espeak_languages(inst: Installed) -> dict:
+    from harness.voice import speakable
+
+    if inst.phonemizer is None:
+        return {}
+    have = {v.lang for v in voices()}
+    return {lang: ev for lang, ev in speakable.ESPEAK.items() if lang in have}
 
 
 # Returns: The installed speech of the pins, or None (files only; nothing runs).
@@ -221,7 +419,7 @@ def find() -> Installed | None:
     files = decl.get("files") or {}
     vad = ((decl.get("vad") or {}).get("files") or {}).get("model") or {}
     return Installed(home=home, vad=home / VAD / Path(str(vad.get("path"))).name,
-                     smart_turn=_smart_turn_path(home, decl),
+                     smart_turn=_smart_turn_path(home, decl), **_more_parts(home, decl),
                      **{p: home / MODEL / Path(str(files[p]["path"])).name for p in PARTS})
 
 
@@ -315,6 +513,13 @@ def install(progress=None) -> str:
         st = smart_turn(decl)
         if st:
             info["smart_turn"] = {k: st.get(k) for k in ("name", "licence", "source", "revision")}
+        if phonemizer_files(decl)[0]:
+            info["phonemizer"] = {k: (decl.get(PHONEMIZER) or {}).get(k)
+                                  for k in ("name", "licence", "source")}
+            info["phonemizer"].update(_unpack_phonemizer(home, decl))
+        if japanese_files(decl):
+            info["japanese"] = {k: (decl.get(JAPANESE) or {}).get(k) for k in ("name", "licence")}
+            info["japanese"].update(_unpack_japanese(home, decl))
         (home / runtime.INFO).write_text(json.dumps(info, indent=1) + "\n")
         inst = _installed_at(home, decl)
         heard = self_check(rt, inst)
@@ -323,6 +528,19 @@ def install(progress=None) -> str:
         # failure never blocks the install: the call falls back to pure-VAD end-of-turn.
         if st:
             info["smart_turn"] = {**info["smart_turn"], **smart_turn_check(rt, inst)}
+        # eSpeak NG is checked too; when it gives no phonemes it is taken out (its languages
+        # are then said with the English voices), never failing the install.
+        if inst.phonemizer is not None:
+            got = phonemizer_check(rt, inst)
+            info["phonemizer"] = {**info.get("phonemizer", {}), **got}
+            if not got.get("available"):
+                shutil.rmtree(home / PHONEMIZER / "espeak", ignore_errors=True)
+        # Japanese's reader too: when the check sentence is not said it is taken out.
+        if inst.japanese:
+            got = japanese_check(rt, inst)
+            info["japanese"] = {**info.get("japanese", {}), **got}
+            if not got.get("available"):
+                shutil.rmtree(home / JAPANESE, ignore_errors=True)
         (home / runtime.INFO).write_text(json.dumps(info, indent=1) + "\n")
         (home / toolchains.MARKER).write_text(digest(decl) + "\n")
         shutil.rmtree(dest, ignore_errors=True)
@@ -330,11 +548,107 @@ def install(progress=None) -> str:
     return f"The voices are installed at {dest}"
 
 
+# Unpacks an archive (a wheel or a .tar.gz) into dest: only its regular files whose path, after
+#   strip, is one of keep or under one of keep's folders (ending "/"), and none that skip refuses.
+# Returns: How many files were unpacked.
+# Errors: InstallError when a member's path leaves dest.
+def _unpack(src: Path, dest: Path, keep: list[str], strip: str = "", skip=None) -> int:
+    from harness.runtime.toolchain_install import InstallError
+
+    def wanted(name: str):
+        if strip:
+            if not name.startswith(strip):
+                return None
+            name = name[len(strip):]
+        if not any(name == k or (k.endswith("/") and name.startswith(k)) for k in keep):
+            return None
+        rel = Path(name)
+        if rel.is_absolute() or ".." in rel.parts or not rel.parts:
+            raise InstallError(f"refused: {src.name} holds {name!r}")
+        return None if skip is not None and skip(rel) else rel
+
+    def write(rel: Path, fh) -> None:
+        out = dest / rel
+        out.parent.mkdir(parents=True, exist_ok=True)
+        with open(out, "wb") as to:
+            shutil.copyfileobj(fh, to)
+
+    n = 0
+    if src.name.endswith(".whl") or zipfile.is_zipfile(src):
+        with zipfile.ZipFile(src) as z:
+            for m in z.infolist():
+                # (A symbolic link stored in the archive is never kept.)
+                if m.is_dir() or (m.external_attr >> 16) & 0o170000 == 0o120000:
+                    continue
+                rel = wanted(m.filename)
+                if rel is not None:
+                    with z.open(m) as fh:
+                        write(rel, fh)
+                    n += 1
+    else:
+        with tarfile.open(src, "r:*") as tf:
+            for m in tf:
+                if not m.isreg():
+                    continue
+                rel = wanted(m.name)
+                if rel is not None:
+                    fh = tf.extractfile(m)
+                    if fh is not None:
+                        write(rel, fh)
+                        n += 1
+    return n
+
+
+# Unpacks eSpeak NG's wheel (fetched into home/phonemizer/) into home/phonemizer/espeak/: only
+#   its regular files under the pinned folder (keep: libespeak-ng and espeak-ng-data; no Python),
+#   then removes the wheel; the GPL text stays beside it (home/phonemizer/COPYING).
+# Returns: {"files": how many were unpacked}.
+# Errors: InstallError when the wheel holds no libespeak-ng and espeak-ng-data, or a member's
+#   path leaves the folder.
+def _unpack_phonemizer(home: Path, decl: dict) -> dict:
+    from harness.runtime.toolchain_install import InstallError
+
+    wheel, _copying = phonemizer_files(decl)
+    keep = str((decl.get(PHONEMIZER) or {}).get("keep") or "").strip("/") + "/"
+    src = home / PHONEMIZER / _url_name(wheel["url"])
+    dest = home / PHONEMIZER / "espeak"
+    n = _unpack(src, dest / ".unpacked", [keep], skip=lambda rel: rel.suffix == ".py")
+    # (The kept folder's own contents, without the folder itself.)
+    inner = dest / ".unpacked" / keep.strip("/")
+    if inner.is_dir():
+        for child in inner.iterdir():
+            shutil.move(str(child), str(dest / child.name))
+    shutil.rmtree(dest / ".unpacked", ignore_errors=True)
+    src.unlink()
+    if not any(p.name.startswith("libespeak-ng") for p in dest.glob("*")) \
+            or not (dest / "espeak-ng-data").is_dir():
+        raise InstallError("refused: eSpeak NG's wheel holds no libespeak-ng and espeak-ng-data")
+    return {"files": n}
+
+
+# Unpacks each package of Japanese's reader (fetched into home/japanese/) into a folder of its
+#   own, home/japanese/<name>/, keeping only its pinned paths, then removes the archives.
+# Returns: {"files": how many were unpacked}.
+# Errors: InstallError when a package keeps nothing or a member's path leaves its folder.
+def _unpack_japanese(home: Path, decl: dict) -> dict:
+    from harness.runtime.toolchain_install import InstallError
+
+    n = 0
+    for f in japanese_files(decl):
+        src = home / JAPANESE / _url_name(f["url"])
+        got = _unpack(src, home / JAPANESE / f["name"], f["keep"], f["strip"])
+        src.unlink()
+        if not got:
+            raise InstallError(f"refused: {src.name} holds none of the files pinned")
+        n += got
+    return {"files": n}
+
+
 def _installed_at(home: Path, decl: dict) -> Installed:
     files = decl.get("files") or {}
     vad = ((decl.get("vad") or {}).get("files") or {}).get("model") or {}
     return Installed(home=home, vad=home / VAD / Path(str(vad.get("path"))).name,
-                     smart_turn=_smart_turn_path(home, decl),
+                     smart_turn=_smart_turn_path(home, decl), **_more_parts(home, decl),
                      **{p: home / MODEL / Path(str(files[p]["path"])).name for p in PARTS})
 
 
@@ -387,6 +701,50 @@ def smart_turn_check(rt: runtime.Runtime, inst: Installed) -> dict:
     return {"available": True, "heard": round(prob, 3)}
 
 
+# Asks the installed eSpeak NG, in its own confined program, for PHONEMIZER_CHECK's phonemes.
+#   Returns {"available": True, "heard": phonemes} when it gave some, {"available": False,
+#   "why"} otherwise. It never raises.
+def phonemizer_check(rt: runtime.Runtime, inst: Installed) -> dict:
+    from harness.voice import speakable
+
+    try:
+        ph = Phonemizer(inst)
+        try:
+            ps = ph.phonemes(speakable.ESPEAK[PHONEMIZER_CHECK[0]], PHONEMIZER_CHECK[1])
+        finally:
+            ph.close()
+    except Exception as exc:  # noqa: BLE001 - eSpeak NG is optional; its failure never blocks
+        return {"available": False, "why": str(exc)[:200]}
+    if not ps.strip():
+        return {"available": False, "why": "it gave no phonemes"}
+    return {"available": True, "heard": ps[:200]}
+
+
+# Says JAPANESE_CHECK with the first Japanese voice, through the installed reader, in the confined
+#   driver. Returns {"available": True, "seconds"} when every sentence was said in Japanese (read
+#   by the reader, as the driver answers), {"available": False, "why"} otherwise. It never raises.
+def japanese_check(rt: runtime.Runtime, inst: Installed) -> dict:
+    v = next((x for x in voices() if x.lang == "ja"), None)
+    if v is None:
+        return {"available": False, "why": "no Japanese voice is pinned"}
+    try:
+        speaker = Speaker(rt, inst)
+        try:
+            clips = list(speaker.say(JAPANESE_CHECK, v, threading.Event(), lang="ja"))
+            langs = list(speaker.said_langs)
+            why = speaker.worker.said()[-300:]
+        finally:
+            speaker.close()
+    except Exception as exc:  # noqa: BLE001 - Japanese is optional; its failure never blocks
+        return {"available": False, "why": str(exc)[:200]}
+    seconds = sum(len(c[2]) / 2 / max(1, c[1]) for c in clips)
+    # (Said by the reader, not as before: every sentence in Japanese.)
+    if seconds < 1.0 or not langs or any(x != "ja" for x in langs):
+        return {"available": False, "why": why.strip() or "the check sentence was not read as "
+                "Japanese"}
+    return {"available": True, "seconds": round(seconds, 2)}
+
+
 # Starts installing the speech in the background. Returns: its state.
 def start_install() -> dict:
     total = 0
@@ -430,10 +788,8 @@ def start_install() -> dict:
 # voice no other member has. No two members of a call share a voice, whatever its source: every
 # voice of every source has its own id and name (OTHER_NAMES).
 
-# Returns: {"source", "voice"} from a raw setting (an older plain voice id is a local voice).
+# Returns: {"source", "voice"} from a raw setting ("voice" "" when it is not one).
 def _choice_of(raw) -> dict:
-    if isinstance(raw, str):
-        return {"source": LOCAL, "voice": raw}
     if isinstance(raw, dict):
         return {"source": str(raw.get("source") or LOCAL), "voice": str(raw.get("voice") or "")}
     return {"source": LOCAL, "voice": ""}
@@ -577,26 +933,85 @@ def wav(pcm: bytes, rate: int) -> bytes:
 
 # Kokoro in its own confined driver: says a text sentence by sentence.
 class Speaker:
-    def __init__(self, rt: runtime.Runtime, inst: Installed):
+    # supertonic: German, Korean, Arabic and Indonesian's installed model
+    #   (harness.voice.supertonic.Installed); the one installed and accepted when not given
+    #   (False: none). hebrew: the Hebrew voice's (harness.voice.hebrew.Installed), the same way.
+    def __init__(self, rt: runtime.Runtime, inst: Installed, supertonic=None, hebrew=None):
+        from harness.voice import hebrew as he_mod
+        from harness.voice import supertonic as st_mod
         from harness.voice.worker import Worker
 
+        st = st_mod.find() if supertonic is None else (supertonic or None)
+        he = he_mod.find() if hebrew is None else (hebrew or None)
+        more = int(st_mod.pin().get("memory_mb") or 0) if st is not None else 0
+        more += int(he_mod.pin().get("memory_mb") or 0) if he is not None else 0
         self.mu = threading.Lock()
-        self.worker = Worker("speech", engine=rt.engine, shown=[inst.home, *inst.files()],
+        self.worker = Worker("speech", engine=rt.engine,
+                             shown=[inst.home, *inst.files(),
+                                    *([st.home, *st.paths()] if st is not None else []),
+                                    *([he.home, *he.paths()] if he is not None else [])],
                              tts={"model": str(inst.model), "voices": str(inst.voices),
-                                  "tokens": str(inst.tokens), "lexicon": str(inst.lexicon),
+                                  "tokens": str(inst.tokens),
+                                  # (English's lexicon, then each other language's: the engine
+                                  # takes them as one list, separated by commas.)
+                                  "lexicon": ",".join(str(x) for x in (inst.lexicon,
+                                                                       *inst.lexicons)),
+                                  "rule_fsts": ",".join(str(x) for x in inst.rule_fsts),
+                                  # A sentence in another language: said by a voice of it.
+                                  "voices_by_lang": _voices_by_lang(),
+                                  # The languages said from eSpeak NG's phonemes, which this
+                                  # Speaker asks eSpeak NG's own program for (Phonemizer).
+                                  "espeak": _espeak_languages(inst),
+                                  # Japanese's reader: its packages' folders, read in the driver.
+                                  "japanese": [str(p) for p in inst.japanese],
+                                  # German, Korean, Arabic and Indonesian (Supertonic), loaded at the first
+                                  # sentence that needs it; None when not installed.
+                                  "supertonic": _supertonic_cfg(st),
+                                  # Hebrew (kokoro-hebrew-nc), loaded the same way.
+                                  "hebrew": _hebrew_cfg(he),
                                   "threads": 2},
-                             memory_mb=int(declared().get("memory_mb") or 3072))
+                             memory_mb=int(declared().get("memory_mb") or 3072) + more,
+                             # (mojimoji's two conversions, as Japanese's reader imports them.)
+                             aux=(("speakable.py", "speakable.py"),
+                                  ("kana_width.py", "mojimoji.py")))
         self.worker.start()
+        self.inst = inst
+        # The language each sentence of the last say was said in, as the driver answers.
+        self.said_langs: list[str] = []
+        # eSpeak NG's program, started at the first sentence that needs it.
+        self.phonemizer: Phonemizer | None = None
+        self.phonemizer_failed = False
+
+    # Returns: eSpeak NG's phonemes for text in its voice lang, "" when it cannot give them.
+    def _phonemes(self, lang: str, text: str) -> str:
+        if self.phonemizer is None and not self.phonemizer_failed:
+            try:
+                self.phonemizer = Phonemizer(self.inst)
+            except Exception:  # noqa: BLE001 - the sentence is then left out
+                self.phonemizer_failed = True
+        if self.phonemizer is None:
+            return ""
+        try:
+            return self.phonemizer.phonemes(lang, text)
+        except Exception:  # noqa: BLE001 - this sentence is then left out
+            return ""
 
     # Yields: (shown sentence, rate, 16-bit PCM) for each sentence of text, as each is made;
     #   stops (and tells the driver) once cancel is set.
-    def say(self, text: str, v: Voice, cancel: threading.Event, speed: float = 1.0):
+    #   lang is the language its sentences in Latin letters may be in (speakable.language_of):
+    #   the person's (Settings, Language) when None.
+    def say(self, text: str, v: Voice, cancel: threading.Event, speed: float = 1.0,
+            lang: str | None = None):
         from harness.voice.worker import WorkerError
 
+        if lang is None:
+            lang = _person_language()
         rid = f"s{time.monotonic_ns()}"
         with self.mu:
+            self.said_langs = []
             self.worker.send({"op": "say", "id": rid, "text": text, "sid": v.speaker,
-                              "speed": speed})
+                              "engine": v.engine, "voice_lang": v.lang, "speed": speed,
+                              "lang": lang})
             told = False
             while True:
                 if cancel.is_set() and not told:
@@ -611,11 +1026,68 @@ class Speaker:
                     continue
                 if got.get("op") == "said":
                     return
+                if got.get("op") == "phonemize":
+                    self.worker.send({"op": "phonemes", "id": rid, "n": got.get("n"),
+                                      "ps": "" if cancel.is_set() else self._phonemes(
+                                          str(got.get("lang") or ""),
+                                          str(got.get("text") or ""))})
+                    continue
                 if got.get("op") == "error":
                     raise WorkerError(f"the voice could not speak: {got.get('error')}")
                 if got.get("op") == "audio" and not cancel.is_set():
+                    self.said_langs.append(str(got.get("lang") or ""))
                     yield (str(got.get("shown") or ""), int(got.get("rate") or 24000),
                            base64.b64decode(str(got.get("pcm") or "")))
+
+    def close(self) -> None:
+        self.worker.close()
+        if self.phonemizer is not None:
+            with contextlib.suppress(Exception):
+                self.phonemizer.close()
+
+
+# Returns: The person's language (harness.runtime.language.current), "" when it cannot be read.
+def _person_language() -> str:
+    try:
+        from harness.runtime import language
+
+        return language.current()
+    except Exception:  # noqa: BLE001 - English is said as before
+        return ""
+
+
+# eSpeak NG (GPL-3.0-or-later) in its own confined program, harness.voice.espeak_phonemizer:
+#   the phonemes of a sentence in a language Kokoro reads through eSpeak NG. Nothing of Haskap's
+#   loads libespeak-ng; this only sends it lines and reads its answers.
+class Phonemizer:
+    def __init__(self, inst: Installed):
+        from harness.voice.worker import Worker, WorkerError
+
+        if inst.phonemizer is None:
+            raise WorkerError("eSpeak NG is not installed")
+        self.mu = threading.Lock()
+        self.worker = Worker("espeak", engine=inst.phonemizer, shown=[inst.phonemizer],
+                             memory_mb=512, driver="espeak_phonemizer.py", aux=(),
+                             mark="HASKAP_ESPEAK ")
+        self.worker.start()
+
+    # Returns: eSpeak NG's phonemes (IPA, tied with "^", punctuation kept) for text in its voice
+    #   lang ("es", "fr-fr", ...). Errors: WorkerError when it stopped, did not answer or failed.
+    def phonemes(self, lang: str, text: str) -> str:
+        from harness.voice.worker import WorkerError
+
+        rid = f"p{time.monotonic_ns()}"
+        with self.mu:
+            self.worker.send({"op": "phonemes", "id": rid, "lang": lang, "text": text})
+            while True:
+                got = self.worker.get(10.0)
+                if got is None:
+                    raise WorkerError("eSpeak NG did not answer: " + self.worker.said())
+                if got.get("id") != rid:
+                    continue
+                if got.get("op") == "phonemes":
+                    return str(got.get("ps") or "")
+                raise WorkerError(str(got.get("error") or "no answer"))
 
     def close(self) -> None:
         self.worker.close()
@@ -715,7 +1187,12 @@ class LocalEngine:
         rt, inst = runtime.find(), find()
         if rt is None or inst is None:
             raise WorkerError(state()["detail"])
+        self.rt, self.inst = rt, inst
         self.speaker = Speaker(rt, inst)
+        # Whether German, Korean, Arabic and Indonesian (Supertonic) and Hebrew were installed
+        # when the speaker started: once one is installed during the call, the next reply starts
+        # a speaker with it.
+        self.with_extra = self._extra_ready()
         # The person's language (a Whisper code from their browser, "" lets the model tell):
         # short or noisy clips are otherwise often heard as another language.
         self.language = ""
@@ -736,7 +1213,26 @@ class LocalEngine:
             except Exception:  # noqa: BLE001 - Smart Turn is optional; fall back to pure VAD
                 self.smart_turn = None
 
+    # Returns: (whether Supertonic is installed, whether the Hebrew voice is).
+    @staticmethod
+    def _extra_ready() -> tuple[bool, bool]:
+        from harness.voice import hebrew, supertonic
+
+        out = []
+        for mod in (supertonic, hebrew):
+            try:
+                out.append(mod.find() is not None)
+            except Exception:  # noqa: BLE001 - said without it, as before
+                out.append(False)
+        return out[0], out[1]
+
     def say(self, text: str, v: Voice, cancel: threading.Event):
+        now = self._extra_ready()
+        if any(b and not a for a, b in zip(self.with_extra, now, strict=True)):
+            old, self.speaker = self.speaker, Speaker(self.rt, self.inst)
+            self.with_extra = now
+            with contextlib.suppress(Exception):
+                old.close()
         return self.speaker.say(text, v, cancel)
 
     def hear(self, pcm: bytes) -> dict:
@@ -790,8 +1286,10 @@ def sample(v: Voice, text: str = "") -> tuple[int, bytes]:
         raise WorkerError(state()["detail"])
     speaker = Speaker(rt, inst)
     try:
-        clips = list(speaker.say(text or f"Hello, I'm {v.name}. This is how I sound on a call.",
-                                 v, threading.Event()))
+        # (In the voice's own language, which it is said in.)
+        words = SAMPLES.get(v.lang, SAMPLES["en"]).format(name=v.said or v.name)
+        clips = list(speaker.say(text or words, v, threading.Event(),
+                                 lang=v.lang if not text else None))
     finally:
         speaker.close()
     rate = clips[0][1] if clips else 24000

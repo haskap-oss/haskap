@@ -1,42 +1,30 @@
 # harness/checks/environment.py
-# Purpose: Finds the repository's shape, the machine's runtimes and the likely test command for the spec agent's input.
-# Used by: harness.host.checks, harness.ui.host_runs, harness.ui.server, harness.agents.spec and
-#   harness.agents.dev_tools (the last two by its earlier name, harness.decide.environment).
-# What the spec agent is told about the repository and the builders' tools, found by the
-# harness rather than asked of the person. Bounded: a file walk capped by count, a few
-# shutil.which lookups, a check for Haskap's uv and one git query (through
-# harness.runtime.host_git). No model calls, nothing written, nothing run from the repository.
+# Purpose: Finds the likely test command of a repository from what is in it.
+# Used by: harness.host.checks, harness.ui.host_runs.
+# Found by the harness rather than asked of the person. Bounded: a file walk capped by
+# count and a few small files read. No model calls, nothing written, nothing run from the
+# repository.
 
 from __future__ import annotations
 
 import os
-import shutil
 from collections import Counter
 from pathlib import Path
-
-from harness.runtime import host_git
 
 # Never the repository's own: version control, environments, dependencies,
 # build output, and Haskap's data folder in its own checkout.
 _SKIP = {".git", ".venv", "venv", "node_modules", "vendor", "__pycache__", "build", "dist",
          "haskap-data"}
-_MANIFESTS = ("pyproject.toml", "setup.py", "setup.cfg", "requirements.txt", "package.json",
-              "go.mod", "Cargo.toml", "Gemfile", "pom.xml", "build.gradle")
-_RUNTIMES = ("python3", "node", "npm", "npx", "go", "cargo", "java", "ruby")
 _LANG = {".py": "Python", ".js": "JavaScript", ".mjs": "JavaScript", ".ts": "TypeScript",
          ".tsx": "TypeScript", ".go": "Go", ".rs": "Rust", ".java": "Java", ".rb": "Ruby",
          ".html": "HTML", ".css": "CSS"}
 _MAX_FILES = 3000
 
 
-# Returns: The repository's shape and this machine's runtimes: root, whether HEAD exists,
-#   file and test-file counts (at most _MAX_FILES files walked, skipped folders never
-#   entered, symlinks not followed, a stable order), up to four main languages, manifests,
-#   test_command as given, which runtimes are on PATH, and whether a per-run Python
-#   environment can be made (uv is available).
-def facts(repo: Path, test_command: str) -> dict:
-    repo = Path(repo)
-    committed = host_git.run(repo, "rev-parse", "--verify", "HEAD").returncode == 0
+# Returns: (the number of test files, up to four main languages, most files first) of the
+#   repository: at most _MAX_FILES files walked, skipped folders never entered, symlinks not
+#   followed, a stable order.
+def _shape(repo: Path) -> tuple[int, list[str]]:
     langs: Counter[str] = Counter()
     files = tests = 0
     # Skipped folders are never entered (a virtualenv or node_modules can hold
@@ -60,51 +48,7 @@ def facts(repo: Path, test_command: str) -> dict:
         if files >= _MAX_FILES:
             break
     langs.pop("", None)
-    return {
-        "root": str(repo.resolve()),
-        "committed": committed,
-        "files": files,
-        "languages": [name for name, _ in langs.most_common(4)],
-        "manifests": [m for m in _MANIFESTS if (repo / m).exists()],
-        "test_files": tests,
-        "test_command": test_command,
-        "runtimes": {r: bool(shutil.which(r)) for r in _RUNTIMES},
-        # Whether a run here gets its own Python environment
-        # (harness.runtime.run_python): uv is what makes it.
-        "run_python": _has_uv(),
-    }
-
-
-# Returns: True when Haskap's uv is available (harness.runtime.toolchains.uv).
-def _has_uv() -> bool:
-    from harness.runtime import toolchains
-
-    return toolchains.uv() is not None
-
-
-# Returns: The facts as the ENVIRONMENT section of the spec agent's input.
-def describe(f: dict) -> str:
-    have = [r for r, ok in f["runtimes"].items() if ok]
-    lacking = [r for r, ok in f["runtimes"].items() if not ok]
-    lines = [
-        "ENVIRONMENT (found by the harness, not said by the person):",
-        *([(f"- REPOSITORY: {f['root']} -- the root your file tools read, read only. Give "
-            "them paths relative to it ('.' is the root); any other working directory your "
-            "environment names is not the repository.")] if f.get("root") else []),
-        (f"- Repository: {f['files']} file(s)" if f["committed"] else
-         "- Repository: no commits yet (an empty repository; the harness makes an "
-         "empty base commit before building)")
-        + (f", mainly {', '.join(f['languages'])}" if f["languages"] else "") + ".",
-        f"- Dependency manifests: {', '.join(f['manifests']) or 'none'}.",
-        f"- Test files: {f['test_files']}. Configured test command: {f['test_command']}.",
-        f"- On this machine: {', '.join(have) or 'none of the usual runtimes'}"
-        + (f"; not found: {', '.join(lacking)}" if lacking else "") + ".",
-    ]
-    if f.get("run_python"):
-        lines.append("- Python packages: each run has its own Python environment; its agents "
-                     "install what the work needs (`uv pip install`), Haskap installs what the "
-                     "repository declares, and the final checks run in it.")
-    return "\n".join(lines)
+    return tests, [name for name, _ in langs.most_common(4)]
 
 
 # ---------------------------------------------------------------------------
@@ -135,7 +79,7 @@ def detect_test_command(repo: Path, default: str) -> dict:
     import json
 
     repo = Path(repo)
-    f = facts(repo, default)
+    test_files, languages = _shape(repo)
     evidence: list[str] = []
     for name in _PYTEST_FILES:
         if (repo / name).exists():
@@ -151,8 +95,8 @@ def detect_test_command(repo: Path, default: str) -> dict:
     for req in sorted(repo.glob("requirements*.txt"))[:5]:
         if "pytest" in _read(req).lower():
             evidence.append(f"pytest in {req.name}")
-    if f["test_files"] and "Python" in f["languages"]:
-        n = f["test_files"]
+    if test_files and "Python" in languages:
+        n = test_files
         evidence.append(f"{n} test file{'' if n == 1 else 's'} named test_*.py or *_test.py")
     js = None
     pkg = _read(repo / "package.json")
@@ -180,13 +124,9 @@ def detect_test_command(repo: Path, default: str) -> dict:
     if (repo / "Cargo.toml").exists():
         return {"command": "cargo test", "runner": "cargo", "source": "detected",
                 "evidence": ["Cargo.toml"], "runtime": "cargo"}
-    if not f["languages"] or f["languages"] == ["Python"] or "Python" in f["languages"][:1]:
+    if not languages or languages == ["Python"] or "Python" in languages[:1]:
         # Nothing to detect, in a Python or empty repository: the default runs
         # the tests the task will create. Said as a default.
         return {"command": default, "runner": "pytest", "source": "default",
                 "evidence": [], "runtime": "python3"}
     return {"command": "", "runner": "", "source": "none", "evidence": [], "runtime": ""}
-
-
-# How the application under test starts is not found here: it is resolved
-# from each candidate when it is checked (harness.specialists.launch).

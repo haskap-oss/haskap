@@ -300,7 +300,7 @@ def test_opencode_named_a_folder_is_given_that_folders_configuration(tmp_path):
     told = json.loads(SEEN["HASKAP_OC_PLUGINS"])
     assert told["recheck"] and {e["rel"] for e in told["entries"]} == {
         ".opencode/plugins/bad.ts", ".opencode/plugins/good.ts", str(folder / "named-plugin")}
-    assert ".opencode/plugins/good.ts" not in said and "git+ssh://" in said
+    assert ".opencode/plugins/good.ts" not in said and "ssh://git@example.com:2222" in said
 
 
 # A session whose folder's settings would turn Haskap's check off is refused, as the agent's own

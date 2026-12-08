@@ -380,10 +380,12 @@ class _Runner:
         # A shell started as `exec`, the arguments passed as arguments: its events kept whole.
         argv = ["/bin/sh", "-c", 'exec "$@" > "$HASKAP_STREAM"', "sh", *inner]
         hosts: tuple[str, ...] = ()
+        http_hosts: tuple[str, ...] = ()
         if self._install is not None:
             # The project's plugin packages installed first (Haskap's install, in this jail,
-            # through its way out), then given: injail/package_install.py.
-            install, hosts = self._install
+            # through its way out), then given: injail/package_install.py. (Of their hosts,
+            # those of a tarball by plain http: port 80 too.)
+            install, hosts, http_hosts = self._install
             helper = HERE.parent / "_shared" / "injail" / "package_install.py"
             argv[2] = (f"given=$(/usr/bin/python3 -I {shlex.quote(str(helper))} \"$HASKAP_OC_INSTALL\" "
                        "--opencode-sh) || exit 65; eval \"$given\"; unset HASKAP_OC_INSTALL; "
@@ -432,7 +434,7 @@ class _Runner:
                           # program they start checked at exec.
                           # npm's registry and its git packages' hosts, on port 443, for
                           # Haskap's install of its plugin packages (network.input_hosts).
-                          hosts=hosts,
+                          hosts=hosts, http_hosts=http_hosts,
                           exec_check_marked=any(p.name == "opencode-project-server"
                                                 for p in project_ro))
 
@@ -525,7 +527,7 @@ class _Runner:
                                      "check": str(shared / "code_check.py"),
                                      "trusted": [str(ctx.install_dir), str(PLUGIN),
                                                  str(PRELOAD.parent), str(shared)]}},
-                    tuple(parts["package_hosts"]))
+                    tuple(parts["package_hosts"]), tuple(parts.get("package_http_hosts") or ()))
                 sealed += (node.parent.parent,)
         (ctx.scratch / WITHHELD).write_text(json.dumps(said) + "\n", encoding="utf-8")
         return doc, sealed, env

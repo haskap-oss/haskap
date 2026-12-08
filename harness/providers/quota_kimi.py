@@ -13,6 +13,8 @@ from __future__ import annotations
 from pathlib import Path
 
 from harness.providers.quota import QuotaError
+from harness.runtime.language import kept
+from harness.ui.words import saying
 
 ENDPOINTS = (
     ("GET /api/v1/oauth/usage?provider=managed:kimi-code on Haskap's own Kimi Code CLI server "
@@ -20,9 +22,11 @@ ENDPOINTS = (
     ("GET /api/v1/oauth/userinfo?provider=managed:kimi-code on the same server (membership "
      "tier, userLevelName)"),
 )
+# (Its text kept as its English with its saying, language.kept: the card says it in the
+# person's language, quota.page_view.)
 LIMITATION = {
-    "text": ("Kimi reports usage only for its own sign-in (Continue with Kimi); a membership key "
-             "has no documented usage reading."),
+    "text": kept(saying("Kimi reports usage only for its own sign-in (Continue with Kimi); a "
+                        "membership key has no documented usage reading.")),
     "url": "https://www.kimi.ai/membership/subscription?tab=quota",
 }
 
@@ -47,7 +51,7 @@ def read(*, cwd: Path | None = None, timeout: float = 45.0) -> dict:
     try:
         ku.refresh()
     except ku.UsageError as exc:
-        raise QuotaError(exc.code, str(exc)) from None
+        raise QuotaError(exc.code, getattr(exc, "say", None) or str(exc)) from None
     level = ""
     try:
         level = kimi_signin.refresh_level()

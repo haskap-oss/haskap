@@ -144,7 +144,7 @@ class AcpRuntime:
 
         self.allowance = _cap.Allowance(search_cap if search else None,
                                         search_budget if search else None)
-        # Strict search limits (``harness.research.routes.strict_of``):
+        # Strict search limits (the grant's ``search_strict``):
         # search only once the hook answered a check
         # (``search_gate_check``), and turned off for the rest of the session
         # once a search runs without asking the hook, or no search is left

@@ -63,8 +63,8 @@ def test_missing_backend_files_are_refused(tmp_path):
 
 
 @pytest.mark.parametrize("name", [
-    "setup.sh", "harness/runtime/confined_shell", "config/writing/template.tex",
-    "config/writing/compatibility.patch", "tests/fixtures/change.diff",
+    "setup.sh", "config/templates/template.tex",
+    "config/compatibility.patch", "tests/fixtures/change.diff",
     "harness/ui/assets/site.webmanifest", "Makefile", ".gitignore", ".upstream-sha",
     "vendor/build.spec", "vendor/prompt.j2", "desktop/Dockerfile",
 ])
@@ -86,8 +86,7 @@ def test_staging_does_not_normalize_binary_bytes(tmp_path, name):
 
 def test_lf_and_legacy_windows_checkouts_have_the_same_package_revision(tmp_path):
     names = [source for source, _ in stage_runtime.BACKEND_STAGING]
-    names += ["harness/runtime/confined_shell", "config/writing/template.tex",
-              "config/writing/compatibility.patch", "Makefile"]
+    names += ["config/templates/template.tex", "config/compatibility.patch", "Makefile"]
     revisions = []
     for label, newline in [("linux", b"\n"), ("windows", b"\r\n")]:
         root = tmp_path / label
@@ -97,7 +96,7 @@ def test_lf_and_legacy_windows_checkouts_have_the_same_package_revision(tmp_path
         (root / "image.png").write_bytes(b"\x89PNG\x00\r\n")
         destination = tmp_path / (label + "-staged")
         stage_runtime.stage_source(destination, root=root)
-        assert (destination / "harness/runtime/confined_shell").read_bytes() == b"first\nsecond\n"
+        assert (destination / "config/templates/template.tex").read_bytes() == b"first\nsecond\n"
         assert (destination / "image.png").read_bytes() == b"\x89PNG\x00\r\n"
         revisions.append((destination / "desktop/package-revision.txt").read_bytes())
     assert revisions[0] == revisions[1]

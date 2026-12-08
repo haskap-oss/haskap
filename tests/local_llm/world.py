@@ -113,7 +113,7 @@ def make_pins(root: Path) -> dict:
     model_words = {"summary": "A stand-in.", "good_at": "Tests", "licence": "Apache-2.0",
                    "context": 4096, "native_context": 32768}
     return {
-        "licence_policy": "config/cad/licences.yaml", "idle_minutes": 15,
+        "licence_policy": "config/licences.yaml", "idle_minutes": 15,
         "runtimes": {
             "llama_cpp": {
                 "label": "llama.cpp", "summary": "Light.", "best_at": "Small", "version": "1.0.0 (b12359)",

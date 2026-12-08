@@ -116,7 +116,7 @@ def test_routine_successes_never_promote_a_model_for_hard_work(tmp_path):
 
 
 # The proposal on the Agent profiles page uses the evidence within the tier only: the builder's
-# routine work moves GLM-5.3 one place ahead of Sonnet; the result says how much evidence there is.
+# routine work moves GLM-5.3 ahead of Sonnet; the result says how much evidence there is.
 def test_the_profile_proposal_moves_one_place_with_enough_evidence(tmp_path, monkeypatch):
     runs(tmp_path, "glm-ok", GLM, 30)
     runs(tmp_path, "son-bad", SONNET, 30, outcome="error", failure="role_failed")
@@ -125,7 +125,9 @@ def test_the_profile_proposal_moves_one_place_with_enough_evidence(tmp_path, mon
     assert row(before, "builder")["proposed"][0]["model"] == SONNET
     out = pd.summary(rts, runs_roots=[tmp_path])
     b = row(out["proposal"], "builder")
-    assert [e["model"] for e in b["proposed"][:2]] == [GLM, SONNET]
+    # GLM-5.3 moves ahead; the reviewers then begin on Claude, so no writer's position holds it.
+    assert b["proposed"][0]["model"] == GLM
+    assert all(not e["model"].startswith("anthropic/") for e in b["proposed"])
     assert b["positions"][0]["confidence"]["line"] == (
         "Haskap runs: 30 of 30 succeeded (medium confidence).")
     assert b["positions"][0]["confidence"]["label"] == "medium"

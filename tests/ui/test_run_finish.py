@@ -58,6 +58,15 @@ class _Proc:
         return 0
 
 
+# The fix-greet workflow with its decision's way back, as Haskap's own workflows have it: Ask
+# for changes takes it back to its step, twice at most.
+def _wf_revisable() -> dict:
+    wf = _wf()
+    at = next(k for k, e in enumerate(wf["edges"]) if e == {"from": "approve", "to": "no"})
+    wf["edges"].insert(at, {"from": "approve", "to": "code", "when": ["revise"], "max": 2})
+    return wf
+
+
 # A host run of the fix-greet workflow waiting for the person's decision, on a repository
 # cloned from the stand-in GitHub; a UI state over its runs folder whose `harness host` is the
 # world's own host (a resume with a decision drives the same run in this process). With
@@ -79,7 +88,7 @@ def _waiting(tmp_path, monkeypatch, *, conversation: str = "", state=None):
     _git(w.repo, "push", "-q", "origin", "main")
     _with_credit(monkeypatch)
     w.script = {"claude-code": _fix}
-    status = w.host(_wf(), **SETTINGS).start()
+    status = w.host(_wf_revisable(), **SETTINGS).start()
     assert status["status"] == "waiting", status
     graph.write_json(w.run_dir / "host" / "run.json", {"repo": str(w.repo), "max_usd": 5,
                                                       "goal": "Fix greet", "model": "a/b"})
@@ -94,11 +103,13 @@ def _waiting(tmp_path, monkeypatch, *, conversation: str = "", state=None):
         if what == "resume":
             rid = argv[argv.index("resume") + 1]
             dec = argv[argv.index("--decision") + 1] if "--decision" in argv else None
+            note = argv[argv.index("--note") + 1] if "--note" in argv else ""
             got = worlds[rid]
-            got.host(got.wf, **got.settings).resume({"decision": dec} if dec else None)
+            got.host(got.wf, **got.settings).resume({"decision": dec, "note": note} if dec
+                                                    else None)
         return _Proc(argv)
 
-    w.wf, w.settings = _wf(), SETTINGS
+    w.wf, w.settings = _wf_revisable(), SETTINGS
     if state is None:
         state = SimpleNamespace(popen=None)
     for k, x in (("host_runs_root", w.root), ("github_git", git_base), ("host_spawn", spawn),
@@ -166,15 +177,35 @@ def test_the_finish_card_changes_in_place_from_done_to_merged(tmp_path, monkeypa
     g["fake"].check_runs[final][0].update(status="completed", conclusion="success")
     watch = run_finish.poll(g["state"], w.run_id, now=time.time())
     assert watch["phase"] == "ready" and watch["all_ok"], watch
-    assert _view(g, w.run_id)["finish"]["stage"] == "ready"
+    f = _view(g, w.run_id)["finish"]
+    assert f["stage"] == "ready"
+    # The Ready card offers the methods the repository allows (the first one first, none used
+    # there yet) and the message a merge carries: with no model connected, the plain one (what
+    # was asked, the file changed), with the pull request's number; the branch's commit has it.
+    assert f["pr"]["methods"] == ["merge", "squash", "rebase"] and f["pr"]["method"] == "merge"
+    title = f["pr"]["message"]["title"]
+    assert title.endswith(" (#1)") and "Haskap" not in title, f["pr"]["message"]
+    assert "app.py" in f["pr"]["message"]["body"]
+    said = subprocess.run(["git", "-C", str(g["bare"]), "log", "-1", "--format=%s", final],
+                          check=True, capture_output=True, text=True).stdout.strip()
+    assert f"{said} (#1)" == title
     # Ready, nothing asked: the watch never merges by itself.
     assert not g["fake"].merges
-    code, out = run_finish.merge(g["state"], w.run_id)
+    assert run_finish.merge(g["state"], w.run_id, {"method": "octopus"})[0] == 400
+    assert run_finish.merge(g["state"], w.run_id, {"method": "squash", "title": " "})[0] == 400
+    code, out = run_finish.merge(g["state"], w.run_id, {"method": "squash",
+                                                        "title": "Greet properly",
+                                                        "message": "Callers get text."})
     assert code == 200, out
     (m,) = g["fake"].merges
-    assert m["head"] == final and m["method"] == "merge"
+    assert m["head"] == final and m["method"] == "squash"
+    assert (m["title"], m["message"]) == ("Greet properly", "Callers get text.")
     f = _view(g, w.run_id)["finish"]
     assert f["stage"] == "merged" and f["pr"]["merged_by"] == "you", f
+    # The method chosen is offered first next time on this repository; the settings keep it.
+    assert run_finish.remembered_method(FULL) == "squash"
+    assert run_finish.save_settings({"open_pr": True})[0] == 200
+    assert run_finish.remembered_method(FULL) == "squash"
     # Nothing is read once it is merged.
     assert run_finish.advance(g["state"], w.run_id, now=time.time() + 10_000) is False
 
@@ -242,7 +273,7 @@ def _second_round(w, g, argv, tmp_path):
         assert host_cli._merge_base_in(r.workspace, w.root, follow)
         assert "<<<<<<<" in (r.workspace / "app.py").read_text()
     task = json.loads((host_runs._ui_dir(g["state"], rid) / "workflow.json").read_text())
-    r.wf = _wf()
+    r.wf = _wf_revisable()
     r.wf["nodes"][0]["task"] = next(n["task"] for n in task["nodes"] if n["id"] == "code")
     r.settings = {k: v for k, v in SETTINGS.items() if k not in ("fail_to_pass", "protected")}
     # (The stand-in entry run is the first world's: it follows its script.) The fix and a test
@@ -289,9 +320,13 @@ def test_a_failing_check_and_fix_it_push_to_the_same_pull_request(tmp_path, monk
     assert _view(g, w.run_id)["finish"]["stage"] == "fixing"
     # The second round, approved: its fix goes to the same branch, the same pull request.
     r, _follow = _second_round(w, g, argv, tmp_path)
-    host_runs._write(host_runs._ui_dir(g["state"], r.run_id) / "started.json",
-                     {"run_id": r.run_id, "works_on": "project", "follow_up": follow})
-    assert _view(g, r.run_id)["finish"]["stage"] == "done"
+    started = host_runs._ui_dir(g["state"], r.run_id) / "started.json"
+    host_runs._write(started, {**json.loads(started.read_text()), "run_id": r.run_id,
+                               "works_on": "project", "follow_up": follow})
+    f = _view(g, r.run_id)["finish"]
+    # Its Done card says it is the fix for #1, and what it fixes there.
+    assert f["stage"] == "done" and f["fixes"] == {"number": 1, "kind": "check",
+                                                    "name": "ci / lint", "who": "", "n": 0}, f
     assert run_finish.approve(g["state"], r.run_id)[0] == 202
     run_finish.advance(g["state"], r.run_id)
     assert len(g["fake"].pulls) == 1, g["fake"].pulls
@@ -388,6 +423,93 @@ def test_a_review_asking_for_changes_and_a_merge_conflict(tmp_path, monkeypatch)
     assert len(g2["fake"].pulls) == 1
     watch = run_finish.poll(g2["state"], r.run_id, now=time.time())
     assert watch["phase"] != "conflict" and watch["mergeable"] is True, watch
+
+
+# Ask for changes is offered, and taken, only where the workflow goes back to its steps with
+# rounds left; a workflow without that way back (imported, or edited without it) would end the
+# run, so the decision is refused and the card leaves the button out.
+def test_ask_for_changes_only_where_the_workflow_takes_it(tmp_path, monkeypatch):
+    wf = _wf_revisable()
+    assert host_runs.revisable(wf, tmp_path, "approve")
+    assert not host_runs.revisable(_wf(), tmp_path, "approve")
+    assert not host_runs.revisable(wf, tmp_path, "check") and not host_runs.revisable(wf, tmp_path, "")
+    (tmp_path / "audit.jsonl").write_text("".join(
+        json.dumps({"event": "host_step", "node": "approve", "node_type": "person",
+                    "outcome": "revise"}) + "\n" for _ in range(2)))
+    assert not host_runs.revisable(wf, tmp_path, "approve")      # its two rounds used
+
+
+@needs_sandbox
+def test_a_run_without_a_way_back_refuses_ask_for_changes(tmp_path, monkeypatch):
+    w, g = _waiting(tmp_path, monkeypatch)
+    assert _view(g, w.run_id)["can"]["revise"] is True
+    graph.write_json(w.run_dir / "host" / "workflow.json", _wf())
+    v = _view(g, w.run_id)
+    assert v["can"]["decide"] and v["can"]["revise"] is False
+    code, out = host_runs.decide(g["state"], w.run_id, {"decision": "revise", "note": "shorter"})
+    assert code == 409 and "can’t take changes" in out["error"], out
+    assert _view(g, w.run_id)["state"] == "waiting"
+
+
+# A comment thread on a line, as GitHub's GraphQL lists it.
+def _thread(tid, body, line=2, resolved=False):
+    url = f"https://github.test/acme/widgets/pull/1#discussion_{tid}"
+    return {"id": tid, "isResolved": resolved, "isOutdated": False, "path": "app.py", "line": line,
+            "originalLine": line, "comments": {"nodes": [{"databaseId": 1, "url": url, "body": body,
+                                                          "createdAt": "2026-12-07T10:00:00Z",
+                                                          "author": {"login": "maria"}}]}}
+
+
+# What GitHub says reaches the card whole: every failed check (the first three named, all
+# counted); a review asking for changes with no words of its own, by its first comment on a line;
+# open comments on a pull request that can be merged (it stays Ready, and Fix it takes them).
+@needs_sandbox
+def test_every_failed_check_and_the_comments_on_lines_reach_the_card(tmp_path, monkeypatch):
+    w, g = _waiting(tmp_path, monkeypatch)
+    _open(w, g)
+    final = publish.journal(w.run_dir)[-1]["head_sha"]
+    ok = {"status": "completed", "conclusion": "success"}
+    g["fake"].check_runs[final] = [{"name": "ci / test", **ok}, {"name": "ci / lint", **ok}]
+    # Ready, a comment on a line and one resolved: said, and it stays Ready.
+    g["fake"].review_threads[1] = [_thread("T1", "Should this read config.toml?"),
+                                   _thread("T2", "Done.", resolved=True)]
+    watch = run_finish.poll(g["state"], w.run_id, now=time.time())
+    assert watch["phase"] == "ready", watch
+    p = _view(g, w.run_id)["finish"]["pr"]
+    assert p["comments_count"] == 1 and p["comments"] == [
+        {"who": "maria", "path": "app.py", "line": 2, "body": "Should this read config.toml?",
+         "url": "https://github.test/acme/widgets/pull/1#discussion_T1"}], p
+    # Changes asked for with no words: the card has the comment to quote.
+    g["fake"].reviews[1] = [{"user": {"login": "maria"}, "state": "CHANGES_REQUESTED", "body": "",
+                             "html_url": "https://github.test/acme/widgets/pull/1#review-3"}]
+    g["fake"].review_threads[1].append(_thread("T3", "And a docstring, please.", line=1))
+    watch = run_finish.poll(g["state"], w.run_id, now=time.time())
+    f = _view(g, w.run_id)["finish"]
+    assert f["stage"] == "changes" and f["pr"]["changes"]["body"] == "", f
+    assert f["pr"]["comments_count"] == 2 and f["pr"]["comments"][0]["body"].startswith("Should")
+    # Two checks fail: both named, both counted.
+    g["fake"].reviews[1], g["fake"].review_threads[1] = [], []
+    g["fake"].check_runs[final] = [
+        {"name": "ci / test", "status": "completed", "conclusion": "failure",
+         "output": {"title": "2 tests failed"}},
+        {"name": "ci / lint", "status": "completed", "conclusion": "failure",
+         "output": {"title": "a line is too long in app.py"}}]
+    run_finish.poll(g["state"], w.run_id, now=time.time())
+    f = _view(g, w.run_id)["finish"]
+    assert f["stage"] == "failed" and f["pr"]["failed_count"] == 2, f
+    assert [(c["name"], c["summary"]) for c in f["pr"]["failed_list"]] == [
+        ("ci / test", "2 tests failed"), ("ci / lint", "a line is too long in app.py")]
+    # Fix it from Ready with only a comment on a line: a round with that comment quoted.
+    g["fake"].check_runs[final] = [{"name": "ci", **ok}]
+    g["fake"].review_threads[1] = [_thread("T4", "Rename greet to hello?")]
+    run_finish.poll(g["state"], w.run_id, now=time.time())
+    assert _view(g, w.run_id)["finish"]["stage"] == "ready"
+    code, out = run_finish.fix(g["state"], w.run_id)
+    assert code == 202, out
+    task = (host_runs._ui_dir(g["state"], out["run_id"]) / "workflow.json").read_text()
+    assert "Rename greet to hello?" in task
+    started = json.loads((host_runs._ui_dir(g["state"], out["run_id"]) / "started.json").read_text())
+    assert started["fixes"] == {"number": 1, "kind": "comments", "who": "maria", "n": 1}, started
 
 
 @needs_sandbox

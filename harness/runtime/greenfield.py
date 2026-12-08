@@ -1,23 +1,22 @@
 # harness/runtime/greenfield.py
 # Purpose: Creates a new git repository with an initial commit so a run can start a project.
-# Used by: harness.cli, harness.agents.sdk_stages.
+# Used by: harness.cli, harness.ui.plan_runs.
 # Creates a base for a new project. The efficacy check reverts a candidate's source and
 # tests to a base commit and reruns the suite, so a run needs a base: this creates a real
 # repository with a real initial commit, and the run that follows is an ordinary run.
 # The first commit holds no behaviour, so a first round has nothing for revert-and-rerun to
-# measure. A root base is not an exemption from the efficacy check: exemptions are decided
-# in harness.pipeline.exemption_reason and efficacy_check_result; whether the base is the
-# root commit is only recorded (base_is_root).
+# measure. Whether the base is the root commit is only recorded (base_is_root).
 
 from __future__ import annotations
 
 import re
 import subprocess
+import unicodedata
 from pathlib import Path
 
 from harness.runtime import host_git
 
-_SLUG = re.compile(r"[^a-z0-9]+")
+_SLUG = re.compile(r"[\W_]+")
 _STOP = {"a", "an", "the", "to", "for", "of", "and", "in", "on", "with",
          "that", "this", "build", "create", "make", "write", "add"}
 
@@ -34,12 +33,14 @@ _SEED = {
 
 
 # Makes a short, readable directory name from the objective text.
-# Returns: Up to four lowercase words joined by "-", with non-alphanumerics removed and
+# Returns: Up to four lowercase words (letters and digits of any language) joined by "-", the rest
+# removed and
 # common filler words and verbs (_STOP) dropped; fallback when nothing is left.
 # Not unique on purpose: the same objective maps to the same directory, so spec and run
 # against one objective reuse it.
 def slug_for(objective: str, *, fallback: str = "project") -> str:
-    words = [w for w in _SLUG.sub(" ", objective.lower()).split()
+    # (Letters of every language stay: a folder may be named "数据-分析"; accents stay too.)
+    words = [w for w in _SLUG.sub(" ", unicodedata.normalize("NFKC", objective).casefold()).split()
              if w and w not in _STOP]
     slug = "-".join(words[:4])
     return slug or fallback
@@ -54,14 +55,6 @@ def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess:
 def has_commits(repo: Path) -> bool:
     out = _git(Path(repo), "rev-parse", "--verify", "HEAD")
     return out.returncode == 0
-
-
-# Returns whether ref has no parent commit (rev-parse ref^ fails).
-# Also True when ref does not resolve or git fails. Used by harness.agents.sdk_stages to
-# record base_is_root. Asked of the repository, not of the diff: a candidate controls its
-# diff but not whether the commit it was cut from has a parent.
-def is_root_commit(repo: Path, ref: str = "HEAD") -> bool:
-    return _git(Path(repo), "rev-parse", f"{ref}^").returncode != 0
 
 
 # Returns a new, git-initialised project in root named from objective: slug_for(objective), or

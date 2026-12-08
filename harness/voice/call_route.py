@@ -42,6 +42,9 @@ import binascii
 import json
 import re
 
+from harness.runtime.language import shown
+from harness.ui.words import tr
+
 # The largest request: a few seconds of microphone, base64-encoded, and the JSON around it.
 MAX_BODY = 512 * 1024
 
@@ -59,7 +62,7 @@ def ready() -> tuple[int, dict] | None:
         st = speech.state()
     if st["state"] == "installing":
         return 202, {"speech": st}
-    return 409, {"error": st.get("detail") or "Voice calls cannot start here.", "speech": st}
+    return 409, {"error": st.get("detail") or tr("Voice calls cannot start here."), "speech": st}
 
 
 def _guests():
@@ -90,16 +93,22 @@ def get(path: str, query: dict, state=None):
                      # Each guest's own voice setting, when one is saved ({member, source, voice}).
                      "members": [speech.member_choice(g.id) for g in _guests()
                                  if speech.member_choice(g.id)["voice"]],
-                     "sources": [{"id": src.id, "name": src.name, "why": src.refusal(),
+                     "sources": [{"id": src.id, "name": src.name, "why": shown(src.refusal()),
                                   "voices": [v.row() for v in src.voices()]}
                                  for src in speech.SOURCES.values()],
-                     "speech": speech.state()}
+                     "speech": speech.state(),
+                     # German, Korean, Arabic and Indonesian voices (Supertonic), which wait for the person's yes
+                     # to their licence (harness.voice.supertonic).
+                     "supertonic": supertonic_state(),
+                     # The Hebrew voice, which waits for the person's word that their use is
+                     # non-commercial (harness.voice.hebrew).
+                     "hebrew": hebrew_state()}
     if path not in ("/api/voice/call", "/api/voice/call/clip", "/api/voice/call/file"):
         return None
     c = call.get(_cid(one("c")))
     if c is None:
-        return 404, {"call": None, "speech": speech.state(),
-                     "error": "There is no call in this conversation now."}
+        return 404, {"call": None, "speech": speech.state(), "kind": "no_call",
+                     "error": tr("There is no call in this conversation now.")}
     if path == "/api/voice/call":
         from harness.voice import stage
 
@@ -114,24 +123,105 @@ def get(path: str, query: dict, state=None):
         except ValueError:
             got = None
         if got is None:
-            return 404, {"error": "That clip is gone."}
+            return 404, {"error": tr("That clip is gone.")}
         return 200, speech.wav(got[1], got[0]), "audio/wav"
     from harness.voice import call_tools
 
     st = c.stage or {}
     if st.get("kind") != "file" or not st.get("image"):
-        return 404, {"error": "No picture is on the stage."}
+        return 404, {"error": tr("No picture is on the stage.")}
     f = call_tools.library_file(state or c.state, str(st.get("file") or ""))
     ctype = call_tools.IMAGES.get(str((f or {}).get("label") or ""))
     if f is None or ctype is None:
-        return 404, {"error": "That picture is not in the Library any more."}
+        return 404, {"error": tr("That picture is not in the Library any more.")}
     try:
         from pathlib import Path
 
         data = Path(f["path"]).read_bytes()
     except OSError:
-        return 404, {"error": "That picture cannot be read."}
+        return 404, {"error": tr("That picture cannot be read.")}
     return 200, data, ctype
+
+
+# Returns: What a call in German, Korean, Arabic, Indonesian or Hebrew (lang) says when there are
+#   no voices of that language here yet (Supertonic, whose licence is accepted in Settings,
+#   Voice; the Hebrew voice, turned on there with the person's word that their use is
+#   non-commercial); "" otherwise.
+def voices_hint(lang: str) -> str:
+    from harness.voice import hebrew, speakable, supertonic
+
+    code = str(lang or "")[:2]
+    if code == "he":
+        if not hebrew.pin() or hebrew.find() is not None:
+            return ""
+        return tr("Hebrew replies are not said aloud yet. Its voice is for non-commercial use "
+                  "only: to turn it on, confirm that in Settings, Voice and look.")
+    if code not in speakable.SUPERTONIC or not supertonic.pin() or supertonic.find() is not None:
+        return ""
+    if code == "de":
+        return tr("German replies are said with the English voices. For German voices, read and "
+                  "accept Supertonic 3’s licence in Settings, Voice and look.")
+    if code == "id":
+        return tr("Indonesian replies are said with the English voices. For Indonesian voices, "
+                  "read and accept Supertonic 3’s licence in Settings, Voice and look.")
+    if code == "ar":
+        return tr("Arabic replies are not said aloud yet. For Arabic voices, read and accept "
+                  "Supertonic 3’s licence in Settings, Voice and look.")
+    return tr("Korean replies are not said aloud yet. For Korean voices, read and accept "
+              "Supertonic 3’s licence in Settings, Voice and look.")
+
+
+# Returns: Where the Hebrew voice stands (harness.voice.hebrew.state).
+def hebrew_state() -> dict:
+    from harness.voice import hebrew
+
+    return hebrew.state()
+
+
+# Answers Settings' Hebrew voice: "hebrew_accept" ({"sha256": of the statement shown}: recorded,
+#   then the voice is downloaded in the background) and "hebrew_off" (the record and the
+#   download removed). Returns: (status, body).
+def _hebrew(op: str, body: dict) -> tuple[int, dict]:
+    from harness.voice import hebrew
+
+    if op == "hebrew_off":
+        hebrew.turn_off()
+        return 200, {"hebrew": hebrew.state()}
+    try:
+        hebrew.accept(str(body.get("sha256") or ""))
+    except hebrew.NotAccepted as exc:
+        return 409 if hebrew.pin() else 404, {"error": str(exc)}
+    return 202, {"hebrew": hebrew.start_install()}
+
+
+# Returns: Where German, Korean, Arabic and Indonesian voices stand (harness.voice.supertonic.state).
+def supertonic_state() -> dict:
+    from harness.voice import supertonic
+
+    return supertonic.state()
+
+
+# Answers Settings' German, Korean, Arabic and Indonesian voices: "supertonic_terms" (the licence's text, read from
+#   its pinned address: {"name", "sha256", "text"}), "supertonic_accept" ({"sha256": of the text
+#   shown}: recorded, then the voices are downloaded in the background) and "supertonic_off"
+#   (the record and the download removed). Returns: (status, body).
+def _supertonic(op: str, body: dict) -> tuple[int, dict]:
+    from harness.voice import supertonic
+
+    if op == "supertonic_off":
+        supertonic.turn_off()
+        return 200, {"supertonic": supertonic.state()}
+    p = supertonic.pin()
+    if not p:
+        return 404, {"error": tr("This Haskap pins no German, Korean, Arabic or Indonesian voices.")}
+    try:
+        if op == "supertonic_terms":
+            return 200, {"name": str(p["terms"].get("name") or ""),
+                         "sha256": p["terms"]["sha256"], "text": supertonic.terms_text(p)}
+        supertonic.accept(str(body.get("sha256") or ""))
+    except supertonic.NotAccepted as exc:
+        return 409, {"error": str(exc)}
+    return 202, {"supertonic": supertonic.start_install()}
 
 
 # Answers POST /api/voice/call and /api/voice/voices: length bytes of JSON read from stream.
@@ -142,19 +232,20 @@ def post(path: str, length: int, stream, state=None) -> tuple[int, dict]:
     from harness.voice.worker import WorkerError
 
     if length <= 0 or length > MAX_BODY:
-        return 413 if length > 0 else 400, {"error": "The request could not be read."}
+        return 413 if length > 0 else 400, {"error": tr("The request could not be read.")}
     try:
         body = json.loads(stream.read(length))
         if not isinstance(body, dict):
             raise TypeError("not an object")
     except (ValueError, TypeError):
-        return 400, {"error": "The request could not be read."}
+        return 400, {"error": tr("The request could not be read.")}
     op = str(body.get("op") or "")
     if path == "/api/voice/voices":
         if op in ("haskap_voice", "member_voice"):
             mid = "haskap" if op == "haskap_voice" else str(body.get("member") or "")
             if mid != "haskap" and mid not in {g.id for g in _guests()}:
-                return 400, {"error": "Choose Haskap or one of the agents that join conversations."}
+                return 400, {"error": tr("Choose Haskap or one of the agents that join "
+                                         "conversations.")}
             try:
                 v = speech.set_member_voice(mid, str(body.get("voice") or ""),
                                             str(body.get("source") or speech.LOCAL))
@@ -163,39 +254,48 @@ def post(path: str, length: int, stream, state=None) -> tuple[int, dict]:
             pick = {"source": v.source, "voice": v.id}
             return 200, ({"haskap_voice": pick, "name": v.name} if mid == "haskap" else
                          {"member": mid, **pick, "name": v.name})
+        if op in ("supertonic_terms", "supertonic_accept", "supertonic_off"):
+            return _supertonic(op, body)
+        if op in ("hebrew_accept", "hebrew_off"):
+            return _hebrew(op, body)
         if op == "listen":
             v = speech.voice(str(body.get("voice") or ""))
             if v is None:
-                return 400, {"error": "Choose one of the voices."}
+                return 400, {"error": tr("Choose one of the voices.")}
             wait = ready()
             if wait is not None:
                 return wait
             try:
                 rate, pcm = speech.sample(v)
             except WorkerError as exc:
-                return 500, {"error": f"It could not be said: {exc}"}
+                return 500, {"error": tr("It could not be said: {error}", error=exc)}
             return 200, {"audio": base64.b64encode(speech.wav(pcm, rate)).decode(),
                          "voice": v.id}
-        return 400, {"error": "Unknown request."}
+        return 400, {"error": tr("Unknown request.")}
     cid = _cid(body.get("c"))
     if not cid:
-        return 404, {"error": "No such conversation."}
+        return 404, {"error": tr("No such conversation.")}
     if op == "start":
         if call.get(cid) is None:
             wait = ready()
             if wait is not None:
                 return wait
         try:
-            lang = str(body.get("language") or "").strip().lower()
+            from harness.runtime import language
+
+            lang = str(body.get("language") or "").strip().lower() or language.speech_code()
             c = call.start(cid, state=state, language=lang if re.fullmatch(r"[a-z]{2,3}", lang) else "")
         except AgentError as exc:
             return 404, {"error": str(exc)}
         except WorkerError as exc:
-            return 500, {"error": f"The call could not start: {exc}"}
-        return 200, c.view(0)
+            return 500, {"error": tr("The call could not start: {error}", error=exc)}
+        hint = voices_hint(lang)
+        return 200, {**c.view(0), **({"voices_hint": hint, "voices_lang": lang[:2]}
+                                     if hint else {})}
     c = call.get(cid)
     if c is None:
-        return 404, {"call": None, "error": "There is no call in this conversation now."}
+        return 404, {"call": None, "kind": "no_call",
+                     "error": tr("There is no call in this conversation now.")}
     if op == "leave":
         c.leave()
         return 200, {"ended": True}
@@ -203,18 +303,18 @@ def post(path: str, length: int, stream, state=None) -> tuple[int, dict]:
         try:
             pcm = base64.b64decode(str(body.get("pcm") or ""), validate=True)
         except (ValueError, binascii.Error):
-            return 400, {"error": "The microphone's sound could not be read."}
+            return 400, {"error": tr("The microphone's sound could not be read.")}
         try:
             return 200, c.hear(pcm, int(body.get("playing") or 0), int(body.get("played") or 0))
         except (WorkerError, ValueError, TypeError) as exc:
-            return 500, {"error": f"The call could not hear you: {exc}"}
+            return 500, {"error": tr("The call could not hear you: {error}", error=exc)}
     if op == "played":
         c.hear(b"", 0, int(body.get("played") or 0))
         return 200, {"ok": True}
     if op == "typed":
         text = str(body.get("text") or "").strip()
         if not text:
-            return 400, {"error": "Type something."}
+            return 400, {"error": tr("Type something.")}
         c.typed(text[:8000])
         return 202, {"accepted": True}
     if op == "mute":
@@ -226,16 +326,16 @@ def post(path: str, length: int, stream, state=None) -> tuple[int, dict]:
 
         g = groupchat.find(str(body.get("guest") or ""))
         if g is None or agent_trash.guest_removed(g.id):
-            return 400, {"error": "Choose one of the agents that join conversations."}
+            return 400, {"error": tr("Choose one of the agents that join conversations.")}
         if not c.invite(g.id):
-            return 409, {"error": f"{g.name} could not join."}
+            return 409, {"error": tr("{name} could not join.", name=g.name)}
         return 200, c.view(10 ** 9)
     if op == "remove":
         from harness.haskap_agents import groupchat
 
         g = groupchat.find(str(body.get("guest") or ""))
         if g is None or not c.remove(g.id):
-            return 409, {"error": "That member is not on the call."}
+            return 409, {"error": tr("That member is not on the call.")}
         return 200, c.view(10 ** 9)
     if op == "stage_tools":
         # The stage was shown for the first time: its tools install (in the background).
@@ -251,7 +351,7 @@ def post(path: str, length: int, stream, state=None) -> tuple[int, dict]:
         except (TypeError, ValueError):
             n = 0
         if not c.page(n, "You"):
-            return 409, {"error": "No deck is shown."}
+            return 409, {"error": tr("No deck is shown.")}
         return 200, {"slide": c.slide}
     if op == "ink":
         try:
@@ -263,6 +363,6 @@ def post(path: str, length: int, stream, state=None) -> tuple[int, dict]:
         return c.decide(str(body.get("request") or ""), body.get("approve") is True, state)
     if op == "confirm":
         if not c.confirm(str(body.get("id") or ""), body.get("yes") is True):
-            return 409, {"error": "That was answered already."}
+            return 409, {"error": tr("That was answered already.")}
         return 202, {"accepted": True}
-    return 400, {"error": "Unknown request."}
+    return 400, {"error": tr("Unknown request.")}

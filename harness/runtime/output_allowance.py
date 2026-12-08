@@ -1,9 +1,7 @@
 # harness/runtime/output_allowance.py
 # Purpose: A call's output allowance on an API route: per-answer and per-call limits, and what
 #   happens at a cut-off.
-# Used by: harness.runtime.proxy, harness.agents.roles.
-#   Moved from harness.agents.output_allowance, kept there as a re-export of this module for the old
-#   system until it is deleted.
+# Used by: harness.runtime.proxy.
 #
 # Every API request carries the provider's own output limit (the model's
 # max_output_tokens, usually its documented ceiling), so one Documentation call
@@ -23,7 +21,8 @@
 #   documentation_output_continuations times (default CONTINUATIONS) and within
 #   the call's steps left; then it fails with what to change.
 # Each continuation is an ordinary model request: it goes through the egress
-# proxy and counts against the run's request limit (request_limit.take_one).
+# proxy and counts against the run's request limit
+# (harness.subscription.request_limit.take_one).
 
 from __future__ import annotations
 
@@ -46,7 +45,6 @@ CUT_NOTE = ("Your last reply was cut off at the output limit of {limit} tokens f
             "nothing in it was done: a tool call that was cut off was not run. Go on from where "
             "you were, in smaller steps: change a long document one section at a time (a "
             "str_replace or an insert for each), and keep each reply well under that limit.")
-
 
 
 # Raised when a call stops at its output allowance, or after an answer was cut off once too
@@ -84,11 +82,6 @@ class Allowance:
     # Tells whether less than one answer's room (FLOOR, or per_request when smaller) is left.
     def spent(self) -> bool:
         return self.left() < min(FLOOR, self.per_request)
-
-    # Returns the limit each answer is built with: the model's limit, capped at per_request,
-    # at least 1.
-    def for_request(self, model_limit: int) -> int:
-        return max(1, min(int(model_limit), self.per_request))
 
     # Returns the limit a request is forwarded with: at most the requested limit, per_request
     # and what is left of the call's allowance, at least 1.
@@ -128,39 +121,10 @@ _LOCK = threading.Lock()
 _BY_GRANT: dict[str, Allowance] = {}
 
 
-# Returns a new allowance from the configuration when role is in ROLES, else None.
-def for_role(role: Role, config) -> Allowance | None:
-    if role not in ROLES:
-        return None
-    return Allowance(
-        role=role.value,
-        per_request=int(getattr(config, "documentation_output_per_request", PER_REQUEST)),
-        per_call=int(getattr(config, "documentation_output_per_call", PER_CALL)),
-        continuations=int(getattr(config, "documentation_output_continuations", CONTINUATIONS)))
-
-
-# Binds the proxy's requests on grant_id to this allowance and marks it as counted by the
-# proxy.
-# Side effects: updates the module-level grant map.
-def bind(grant_id: str, allowance: Allowance) -> None:
-    with _LOCK:
-        _BY_GRANT[grant_id] = allowance
-    allowance.proxied = True
-
-
 # Returns the allowance bound to grant_id, or None.
 def of_grant(grant_id: str) -> Allowance | None:
     with _LOCK:
         return _BY_GRANT.get(grant_id)
-
-
-# Forgets every grant bound to allowance; None is ignored.
-def release(allowance: Allowance | None) -> None:
-    if allowance is None:
-        return
-    with _LOCK:
-        for k in [k for k, v in _BY_GRANT.items() if v is allowance]:
-            del _BY_GRANT[k]
 
 
 # Records one proxied answer on grant_id: its reported output tokens, or for a 2xx answer
@@ -178,65 +142,3 @@ def answered(grant_id: str, call) -> None:
                        and 200 <= status < 300)
 
 
-# Builds a conversation callback that pauses the loop (holder[0].pause()) after an agent
-# event when the last answer was cut off or the allowance is spent. Without the proxy it
-# reads new answers from the SDK's token usage metrics, counting an answer that reached
-# max_output_tokens as cut off.
-# Returns: the callback.
-def watcher(allowance: Allowance, holder: list, llm):
-    # Checks the allowance after each agent event and pauses the conversation when needed.
-    def on_event(event) -> None:
-        if getattr(event, "source", "") != "agent" or not holder:
-            return
-        if not allowance.proxied:
-            usages = list(getattr(getattr(llm, "metrics", None), "token_usages", []) or [])
-            for u in usages[allowance.seen_usages:]:
-                out = int(getattr(u, "completion_tokens", 0) or 0)
-                allowance.answered(out, out >= int(llm.max_output_tokens or 0) > 0)
-            allowance.seen_usages = len(usages)
-        if allowance.pending():
-            holder[0].pause()
-
-    return on_event
-
-
-# Returns the OutputLimitReached message: why is "spent" or "cut".
-def _words(allowance: Allowance, why: str) -> str:
-    if why == "spent":
-        return (f"the {allowance.role} call stopped at its output allowance: its answers wrote "
-                f"{allowance.used} of {allowance.per_call} tokens. Raise "
-                f"documentation_output_per_call in config/pipeline.yaml, or ask for a smaller "
-                "change")
-    return (f"the {allowance.role} call's reply was cut off at its output limit of "
-            f"{allowance.last_limit or allowance.per_request} tokens "
-            f"{allowance.cut} times (it was asked {allowance.asked} times to go on in smaller "
-            "steps); nothing from a cut-off reply was written. Raise "
-            "documentation_output_per_request in config/pipeline.yaml, or ask for a smaller "
-            "change")
-
-
-# After a run of the call's loop: while its last answer was cut off and the call has no
-# answer yet (finished()), sends CUT_NOTE and runs the loop again, with the steps left
-# (steps minus answers so far) as its iteration bound.
-# Returns: None when nothing is pending or the call has finished; does nothing when
-#   allowance is None.
-# Errors: OutputLimitReached when the allowance is spent, the continuations are used up, or
-#   no steps are left. cancelled() is called after each run and may raise.
-# Side effects: sends a message to the conversation and runs it.
-async def go_on(conversation, allowance: Allowance | None, *, finished, steps: int,
-                cancelled) -> None:
-    while allowance is not None:
-        why = allowance.pending()
-        if not why or finished():
-            return
-        left = int(steps) - allowance.answers
-        if why == "spent" or allowance.asked >= allowance.continuations or left <= 0:
-            raise OutputLimitReached(_words(allowance, why), conversation)
-        with allowance._lock:
-            allowance.asked += 1
-            allowance.handled = allowance.cut
-        conversation.max_iteration_per_run = left
-        conversation.send_message(CUT_NOTE.format(limit=allowance.last_limit
-                                                  or allowance.per_request))
-        await conversation.arun()
-        cancelled()

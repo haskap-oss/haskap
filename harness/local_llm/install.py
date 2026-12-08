@@ -98,11 +98,11 @@ def run_confined(argv: list[str], readable: list[Path], timeout: float = CHECK_S
         confine_check.require_confined("check")
     except confine_check.ConfinementRefused as exc:
         raise InstallError(f"refused: the self-check cannot be confined here: {exc}") from None
-    hidden, keep = confined_driver.scope()
+    hidden = confined_driver.scope()
     with tempfile.TemporaryDirectory(prefix="haskap-local-llm-check-") as tmp:
         scratch = Path(tmp)
-        shown = [*readable, scratch, *(Path(p) for p in keep), confine.CONFINE_PY.parent,
-                 Path(sys.prefix), Path(sys.base_prefix)]
+        shown = [*readable, scratch, confine.CONFINE_PY.parent, Path(sys.prefix),
+                 Path(sys.base_prefix)]
         full = confine.command(argv, [scratch], net=confine.NONE, hidden=hidden,
                                readable=[str(p) for p in dict.fromkeys(shown) if Path(p).exists()],
                                parent=os.getpid())

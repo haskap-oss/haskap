@@ -41,6 +41,8 @@ import threading
 from datetime import UTC, datetime
 from pathlib import Path
 
+from harness.ui.words import Said
+
 FOLDER = "steering"
 PENDING, TAKEN, DELIVERED = "pending", "taken", "delivered"
 HOLDS = Path("host") / "hold"
@@ -76,21 +78,27 @@ def _read(path: Path) -> dict | None:
     return doc if isinstance(doc, dict) else None
 
 
+# A note that cannot be posted: str() its English (what Haskap's model is told), and in the
+#   person's language on the page (harness.ui.words.said_error_text).
+class NoteRefused(Said, ValueError):
+    pass
+
+
 # Writes a note for run folder ``run_dir``: ``text`` from ``by`` (BY), for host step ``step``
 # ("" for whichever step runs next).
 # Returns: The note ({"id", "text", "by", "step", "posted"}).
-# Errors: ValueError for an empty or too long text, an unknown writer or a step that is not a
+# Errors: NoteRefused (a ValueError: its English, and in the person's language on the page) for an empty or too long text, an unknown writer or a step that is not a
 #   step id.
 def post(run_dir: Path, text: str, *, by: str = "person", step: str = "") -> dict:
     text = str(text or "").strip()
     if not text:
-        raise ValueError("a note needs some words")
+        raise NoteRefused("a note needs some words")
     if len(text) > MAX_TEXT:
-        raise ValueError(f"a note is at most {MAX_TEXT} characters")
+        raise NoteRefused("a note is at most {n} characters", n=MAX_TEXT)
     if by not in BY:
-        raise ValueError(f"a note is written by {' or '.join(BY)}")
+        raise NoteRefused("a note is written by {who}", who=" or ".join(BY))
     if step and not _STEP.match(step):
-        raise ValueError(f"{step!r} is not a step of a workflow")
+        raise NoteRefused("“{step}” is not a step of a workflow", step=step)
     note = {"id": _NOTE_ID + secrets.token_hex(6), "text": text, "by": by, "step": step,
             "posted": _now()}
     _write(Path(run_dir) / FOLDER / PENDING / f"{note['id']}.json", note)

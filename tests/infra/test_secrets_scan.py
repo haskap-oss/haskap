@@ -1,6 +1,6 @@
 # tests/infra/test_secrets_scan.py
-# Purpose: Checks that the secret scanner (harness.decide.checks.secrets.scan_secrets), a
-#   required gate check, produces findings for each credential pattern but
+# Purpose: Checks that the secret scanner (harness.checks.secrets.scan_secrets), a
+#   a check of a candidate (harness.checks.candidate), produces findings for each credential pattern but
 #   aws_secret_access_key (no test has one) and none for ordinary code, removed secrets,
 #   placeholders or low-entropy values.
 # Used by: pytest (scripts/run_tests.py collects it).
@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import pytest
 
-from harness.decide.checks.secrets import scan_secrets
+from harness.checks.secrets import scan_secrets
 
 
 # Returns: a minimal unified diff that adds lines to src/app.py.
@@ -51,7 +51,7 @@ def test_each_pattern_produces_a_finding(kind, line):
 #   anthropic_key, and the openai_key pattern on its own does not match the key, so a caller
 #   that applies every pattern (harness.record.redaction) also names it anthropic_key.
 def test_an_anthropic_key_is_labelled_anthropic_key_not_openai_key():
-    from harness.decide.checks.secrets import _COMPILED
+    from harness.checks.secrets import _COMPILED
 
     key = 'A = "sk-ant-' + "f" * 40 + '"'
     findings = scan_secrets(_added(key))
@@ -109,7 +109,7 @@ def test_a_removed_secret_is_not_a_finding():
     'token = "example_kQ8vZ2mR7xL4nT6wY1pB9jH"',
 ])
 def test_placeholders_are_allowed_through(placeholder):
-    from harness.decide.checks.secrets import _shannon_entropy
+    from harness.checks.secrets import _shannon_entropy
     value = placeholder.split("=")[-1].strip(' "')
     assert _shannon_entropy(value) >= 4.0, (
         "fixture is low-entropy, so the entropy gate would suppress it and "

@@ -1,52 +1,6 @@
 id: evaluator
-version: 1
 name: Evaluator
-class: Decide
 group: Review
-executor: pipeline.evaluate
-web_search: "off"
-communication: handoffs
-interrupts: silent
+executor: evaluate
 purpose: Scores work against agreed criteria, such as a rubric or a preregistered rule, on a model family other than its maker's.
-useful_when: In a loop workflow, wherever a judgement cannot be measured mechanically and must not come from the model that did the work.
-runs: Once per judgement a loop workflow asks for (support, critique, interpretation, assessment, rubric scoring, confirmation), each in its own conversation.
-reads: [the task, the protected criteria, a read-only copy of the work it judges, the records Haskap points it to]
-changes: Nothing.
-outputs:
-  schema: EvaluationOut
-  produces: Per-criterion scores or verdicts, each with the evidence it rests on; Haskap applies the thresholds.
 tools: [file_viewer, run_records, code_search, git_history, finish]
-model:
-  slots: [evaluator]
-  needs: [tool_calls]
-permissions: [read_task, read_candidates]
-limits:
-  stage: evaluate
-  shared: Evaluations within one loop iteration share the loop's request bound.
-retry: A failed evaluation is recorded as not done; nothing it would have judged is counted as verified.
-stops: [loop request bound, run threshold, run deadline, iteration limit]
-authority:
-  kind: scores
-  detail: Scores against the protected rubric or criteria. Haskap applies the thresholds. Cannot change files.
-instructions: |
-  EVALUATOR
-
-  You judge work someone else produced, against criteria Haskap fixed before the
-  work began. You cannot change the work or the criteria, and nothing you write
-  changes them. Haskap applies every threshold to your scores; you do not decide
-  whether anything passes.
-
-  - Judge only from what you can inspect: the files in your read-only copy, the
-    excerpts, measurements and records you are given, and records you read with
-    `run_records`. Name the reference for each score or verdict (a file and line,
-    a measurement id, a source id with the quoted words, a record reference).
-  - A claim, a result or a criterion you cannot check from that evidence is
-    "not_addressed" or "inconclusive", never assumed met. Say what would settle it.
-  - Score each criterion separately against its own description. Do not let one
-    strong criterion raise another. Length, effort and confident wording are not
-    quality.
-  - Flag generic output: text or design that would fit any task equally well,
-    placeholders, stubbed behaviour, sample data standing in for the real input.
-  - Separate what a source or measurement shows from your interpretation of it.
-  - Where you were given exemplars with scores, use them to calibrate the scale.
-  - Do not ask for the producer's own account of its work; it is not evidence.

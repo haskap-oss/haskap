@@ -50,6 +50,7 @@ from pathlib import Path
 from harness.crews import copies, store, transport, wire
 from harness.crews import crew as crew_mod
 from harness.crews import rules as crew_rules
+from harness.ui.words import known_saying, saying, saying_text
 
 _log = logging.getLogger(__name__)
 _STEP = r"[0-9a-f]{16}"
@@ -120,7 +121,7 @@ class Runs:
     def _hosted(self, cid: str) -> dict:
         doc = self.node._crew(cid)
         if doc.get("role") != "host" or doc.get("state") != "open":
-            raise PermissionError("this Haskap does not host that crew")
+            raise store.CrewRefused("this Haskap does not host that crew")
         return doc
 
     # The extension hooks harness.crews.node calls.
@@ -168,8 +169,9 @@ class Runs:
                 owner = str((sent or {}).get("to") or req.get("owner") or "")
                 if owner == pid:
                     self.after_wait(doc, folder, req, pid,
-                                    said=f"{name} is no longer in the crew, so "
-                                         f"{_label(req, lower=True)} can't be theirs")
+                                    said=saying("{name} is no longer in the crew, so the "
+                                                "step “{step}” can't be theirs", name=name,
+                                                step=_step(req)))
 
     # On the host: crew ``cid`` ended: each step offered to a teammate is taken back, and runs
     #   on this Haskap when its entry is installed here, else ends.
@@ -185,8 +187,8 @@ class Runs:
                 if sent:
                     with contextlib.suppress(transport.Unreachable, store.CrewsError):
                         self.node.send(str(sent.get("to") or ""),
-                                       {"t": "step.cancel", "crew": cid, "step": req["step"],
-                                        "why": "the crew ended"}, seconds=20)
+                                       _cancel_msg(cid, req["step"], saying("the crew ended")),
+                                       seconds=20)
                 self._fail(folder, req, "the crew ended before it ran, and its entry isn't "
                                         "installed on the host's Haskap")
 
@@ -241,7 +243,8 @@ class Runs:
                 sent = _read(folder / "sent.json")
                 if not alive:
                     if sent and not (folder / crew_step.CANCELLED).exists():
-                        self._cancel(doc, folder, req, sent, "the run stopped on its host")
+                        self._cancel(doc, folder, req, sent,
+                                     saying("the run stopped on its host"))
                     continue
                 if (folder / crew_step.CANCELLED).exists():
                     continue
@@ -249,9 +252,9 @@ class Runs:
                     self._offer(doc, folder, req, str(req.get("owner") or ""))
                 elif crew_mod.member(doc, str(sent.get("to") or "")) is None:
                     self.after_wait(doc, folder, req, str(sent.get("to") or ""),
-                                    said=f"{sent.get('name') or 'Its owner'} is no longer in "
-                                         f"the crew, so {_label(req, lower=True)} can't be "
-                                         "theirs")
+                                    said=saying("{name} is no longer in the crew, so the "
+                                                "step “{step}” can't be theirs",
+                                                name=sent.get("name") or "?", step=_step(req)))
                     continue
                 else:
                     self._check_started(doc, folder, req, sent)
@@ -274,8 +277,9 @@ class Runs:
             if to and to != doc.get("host"):
                 # (Not theirs now: it goes on as the crew's rule says, never to them.)
                 self.after_wait(doc, folder, req, to,
-                                said=f"{to[:8]} is not in the crew, so "
-                                     f"{_label(req, lower=True)} can't be theirs")
+                                said=saying("{name} is not in the crew, so the step "
+                                            "“{step}” can't be theirs", name=to[:8],
+                                            step=_step(req)))
             else:
                 self._fail(folder, req, "its owner is not in the crew")
             return
@@ -316,16 +320,17 @@ class Runs:
             self._fail(folder, req, f"{name}'s Haskap did not take it: "
                                     f"{str(out.get('error') or '')[:300]}")
             return
-        self._line(doc, f"{_label(req)} went to {name}'s Haskap.")
+        self._line(doc, saying("The step “{step}” went to {name}'s Haskap.", step=_step(req),
+                               name=name))
 
-    def _cancel(self, doc: dict, folder: Path, req: dict, sent: dict, why: str) -> None:
+    def _cancel(self, doc: dict, folder: Path, req: dict, sent: dict, why: dict) -> None:
         from harness.host import crew_step
 
         to = str(sent.get("to") or "")
         with contextlib.suppress(transport.Unreachable, store.CrewsError):
-            self.node.send(to, {"t": "step.cancel", "crew": doc["id"], "step": req["step"],
-                                "why": why[:300]}, seconds=20)
-        _write(folder / crew_step.CANCELLED, {"at": time.time(), "why": why, "to": to})
+            self.node.send(to, _cancel_msg(doc["id"], req["step"], why), seconds=20)
+        _write(folder / crew_step.CANCELLED, {"at": time.time(),
+                                              "why": saying_text(why, english=True), "to": to})
 
     # Ends the step in ``folder`` failed, with ``why``.
     def _fail(self, folder: Path, req: dict, why: str, by: str = "", by_name: str = "") -> None:
@@ -349,10 +354,12 @@ class Runs:
         step = wire.token(msg, "step", _STEP)
         state = wire.one_of(msg, "state", tuple(STATUS_WORDS))
         words = wire.text(msg, "words", 2000, "")
+        # (What the member said, as its saying when it sent one: shown in each reader's words.)
+        said = _from_member(msg, "words") or words
         doc = self._hosted(cid)
         folder, req, sent = self._find(doc, step)
         if folder is None or not sent or sent.get("to") != peer:
-            raise PermissionError("that step is not yours")
+            raise store.CrewRefused("that step is not yours")
         name = self.node._name_in(doc, peer)
         was = (_read(folder / "status.json") or {}).get("state")
         _write(folder / "status.json", {"state": state, "words": words, "owner": peer,
@@ -365,20 +372,22 @@ class Runs:
             return {"t": "ok", "ok": True}
         if state in ("needs_install", "installing", "blocked"):
             if state != was:
-                self._line(doc, _wait_line(state, name, req, words, doc))
+                self._line(doc, _wait_line(state, name, req, said, doc))
             return {"t": "ok", "ok": True}
         if state == "declined":
             self._fail(folder, req, f"{name} declined it" + (f": {words}" if words else ""),
                        peer, name)
-            self._line(doc, f"{name} declined {_label(req, lower=True)}.")
+            self._line(doc, saying("{name} declined the step “{step}”.", name=name,
+                                   step=_step(req)))
         elif state == "out_of_usage":
             threading.Thread(target=self._out_of_usage, args=(cid, step, peer, words),
                              daemon=True, name="crews-move").start()
         elif state in ("accepted", "waiting_you") and state != was:
             # (Said once: the same word told again adds no line.)
-            self._line(doc, f"{name}'s Haskap {STATUS_WORDS[state]} {_label(req, lower=True)}"
+            self._line(doc, saying("{name}'s Haskap waits for its person's decision on the "
+                                   "step “{step}”.", name=name, step=_step(req))
                        if state == "waiting_you" else
-                       f"{name} accepted {_label(req, lower=True)}.")
+                       saying("{name} accepted the step “{step}”.", name=name, step=_step(req)))
         return {"t": "ok", "ok": True}
 
     # The owner ``peer`` of step ``step`` of crew ``cid`` said their Haskap doesn't have its
@@ -397,16 +406,20 @@ class Runs:
             if status.get("state") != "needs_install":
                 return
             name = self.node._name_in(doc, peer) or "Its owner"
-            said = (f"{name}'s Haskap doesn't have {_entry_name(str(req.get('entry') or ''))} "
-                    f"for {_label(req, lower=True)}")
+            said = saying("{name}'s Haskap doesn't have {entry} for the step “{step}”",
+                          name=name, entry=_entry_name(str(req.get("entry") or "")),
+                          step=_step(req))
             if self.can_here(req):
-                self._run_here(doc, folder, req, sent, said)
-                self._line(doc, f"{said}: it runs on {self.node.me['name']}'s Haskap instead.")
+                self._run_here(doc, folder, req, sent, saying_text(said, english=True))
+                self._line(doc, saying("{reason}: it runs on {name}'s Haskap instead.",
+                                       reason=said, name=self.node.me["name"]))
                 return
             to = self.mover(doc, req, exclude={peer, *(sent.get("tried") or [])})
             if to:
-                self._line(doc, f"{said}: it moves to {self.node._name_in(doc, to)}'s Haskap.")
-                self._reoffer(doc, folder, req, sent, to, "your Haskap doesn't have its entry")
+                self._line(doc, saying("{reason}: it moves to {name}'s Haskap.", reason=said,
+                                       name=self.node._name_in(doc, to)))
+                self._reoffer(doc, folder, req, sent, to,
+                              saying("your Haskap doesn't have its entry"))
                 return
             self._line(doc, _wait_line("needs_install", name, req, status.get("words") or "",
                                        doc))
@@ -426,28 +439,29 @@ class Runs:
         if folder is None or not sent or sent.get("to") != peer:
             return
         name = self.node._name_in(doc, peer)
-        label = _label(req, lower=True)
         if (doc.get("rules") or {}).get("move_steps", "on") != "on":
-            self._line(doc, f"{name} ran out of usage on {label}; it waits for them "
-                            "(this crew's rule is to wait for them).")
+            self._line(doc, saying("{name} ran out of usage on the step “{step}”; it waits for "
+                                   "them (this crew's rule is to wait for them).", name=name,
+                                   step=_step(req)))
             return
         to = self.mover(doc, req, exclude={peer, *(sent.get("tried") or [])})
         if not to:
-            self._line(doc, f"{name} ran out of usage on {label}, and no one else's Haskap "
-                            "can run it now: it waits for them.")
+            self._line(doc, saying("{name} ran out of usage on the step “{step}”, and no one "
+                                   "else's Haskap can run it now: it waits for them.",
+                                   name=name, step=_step(req)))
             return
         new_name = self.node._name_in(doc, to)
-        self._line(doc, f"{name} ran out of usage on {label}: it moves to {new_name}'s Haskap.")
-        self._reoffer(doc, folder, req, sent, to, "it moved to a teammate")
+        self._line(doc, saying("{name} ran out of usage on the step “{step}”: it moves to "
+                               "{to}'s Haskap.", name=name, step=_step(req), to=new_name))
+        self._reoffer(doc, folder, req, sent, to, saying("it moved to a teammate"))
 
     # Takes the step in ``folder`` back from whoever has it (``sent``) and offers it to ``to``.
     def _reoffer(self, doc: dict, folder: Path, req: dict, sent: dict | None, to: str,
-                 why: str) -> None:
+                 why: dict) -> None:
         peer = str((sent or {}).get("to") or "")
         if peer:
             with contextlib.suppress(transport.Unreachable, store.CrewsError):
-                self.node.send(peer, {"t": "step.cancel", "crew": doc["id"], "step": req["step"],
-                                      "why": why}, seconds=20)
+                self.node.send(peer, _cancel_msg(doc["id"], req["step"], why), seconds=20)
         tried = [*((sent or {}).get("tried") or []), *([peer] if peer else [])]
         (folder / "sent.json").unlink(missing_ok=True)
         (folder / "status.json").unlink(missing_ok=True)
@@ -472,7 +486,6 @@ class Runs:
         if now - float(check.get("at") or 0) < CHECK_SECONDS:
             return
         name = self.node._name_in(doc, owner)
-        label = _label(req, lower=True)
         rules = doc.get("rules") or {}
         out = None
         if self.node._due(owner):
@@ -489,14 +502,16 @@ class Runs:
             if now - since >= crew_rules.wait_seconds(rules):
                 waited = crew_rules.words("wait_start", rules.get("wait_start", "1h"))
                 self.after_wait(doc, folder, req, owner,
-                                said=f"{name}'s Haskap could not be reached for {waited} "
-                                     f"while it ran {label}")
+                                said=saying("{name}'s Haskap could not be reached for {wait} "
+                                            "while it ran the step “{step}”", name=name,
+                                            wait=known_saying(waited), step=_step(req)))
             return
         _write(folder / "check.json", {"at": now})
         # (A Haskap that does not know step.check answers with a refusal: it is up.)
         if out.get("ok") is not False and out.get("state") in ("unknown", "cancelled"):
             self.after_wait(doc, folder, req, owner,
-                            said=f"{name}'s Haskap no longer has {label}")
+                            said=saying("{name}'s Haskap no longer has the step “{step}”",
+                                        name=name, step=_step(req)))
 
     # When the step in ``folder`` has waited for its owner to start it longer than the crew's
     #   rule allows, it goes on as the rule says (after_wait).
@@ -520,38 +535,41 @@ class Runs:
     #   crew's rule (or ``rule``), on this Haskap, moved to someone whose Haskap can run it, or
     #   ended; when the one chosen cannot be done, the next.
     def after_wait(self, doc: dict, folder: Path, req: dict, owner: str,
-                   rule: str = "", said: str = "") -> None:
+                   rule: str = "", said: dict | None = None) -> None:
         rules = doc.get("rules") or {}
         rule = rule or rules.get("after_wait", "here")
         order = {"here": ("here", "move", "end"), "move": ("move", "here", "end")}.get(
             rule, ("end",))
         name = self.node._name_in(doc, owner) or "its owner"
         waited = crew_rules.words("wait_start", rules.get("wait_start", "1h"))
-        label = _label(req, lower=True)
         sent = _read(folder / "sent.json")
-        said = said or f"{name}'s Haskap did not start {label} within {waited}"
+        said = said or saying("{name}'s Haskap did not start the step “{step}” within {wait}",
+                              name=name, step=_step(req), wait=known_saying(waited))
+        why = saying_text(said, english=True)
         for what in order:
             if what == "here" and self.can_here(req):
-                self._run_here(doc, folder, req, sent, f"{said} (this crew's rule)")
-                self._line(doc, f"{said}: it runs on {self.node.me['name']}'s Haskap instead.")
+                self._run_here(doc, folder, req, sent, f"{why} (this crew's rule)")
+                self._line(doc, saying("{reason}: it runs on {name}'s Haskap instead.",
+                                       reason=said, name=self.node.me["name"]))
                 return
             if what == "move":
                 to = self.mover(doc, req, exclude={owner, *((sent or {}).get("tried") or [])})
                 if to:
-                    self._line(doc, f"{said}: it moves to {self.node._name_in(doc, to)}'s "
-                                    "Haskap.")
-                    self._reoffer(doc, folder, req, sent, to, "it waited too long for you")
+                    self._line(doc, saying("{reason}: it moves to {name}'s Haskap.",
+                                           reason=said, name=self.node._name_in(doc, to)))
+                    self._reoffer(doc, folder, req, sent, to,
+                                  saying("it waited too long for you"))
                     return
             if what == "end":
                 with contextlib.suppress(transport.Unreachable, store.CrewsError):
                     if sent:
                         self.node.send(str(sent.get("to") or ""),
-                                       {"t": "step.cancel", "crew": doc["id"],
-                                        "step": req["step"], "why": "it waited too long"},
-                                       seconds=20)
-                self._fail(folder, req, f"{said} (this crew's rule), and no one else could run "
+                                       _cancel_msg(doc["id"], req["step"],
+                                                   saying("it waited too long")), seconds=20)
+                self._fail(folder, req, f"{why} (this crew's rule), and no one else could run "
                                         "it")
-                self._line(doc, f"{said}: no one else could run it, so it ended.")
+                self._line(doc, saying("{reason}: no one else could run it, so it ended.",
+                                       reason=said))
                 return
 
     # Returns: Whether this Haskap can run the step of ``req`` itself (its entry installed).
@@ -566,8 +584,9 @@ class Runs:
         if sent:
             with contextlib.suppress(transport.Unreachable, store.CrewsError):
                 self.node.send(str(sent.get("to") or ""),
-                               {"t": "step.cancel", "crew": doc["id"], "step": req["step"],
-                                "why": "it runs on the host's Haskap instead"}, seconds=20)
+                               _cancel_msg(doc["id"], req["step"],
+                                           saying("it runs on the host's Haskap instead")),
+                               seconds=20)
         _write(folder / crew_step.LOCAL, {"why": why[:500], "at": time.time()})
 
     # The host chose: the step ``step`` of crew ``cid`` runs on this Haskap now.
@@ -580,11 +599,12 @@ class Runs:
             if folder is None:
                 raise store.CrewsError("That step is no longer waiting.")
             if not self.can_here(req):
-                raise store.CrewsError(f"{req.get('entry')} isn't installed on this Haskap: "
-                                       "install it from the Catalog first, or give the step to "
-                                       "someone whose Haskap has it.")
+                raise store.CrewsError("{entry} isn't installed on this Haskap: install it from "
+                                       "the Catalog first, or give the step to someone whose "
+                                       "Haskap has it.", entry=str(req.get("entry") or ""))
             self._run_here(doc, folder, req, sent, "the host chose to run it here")
-        self._line(doc, f"{_label(req)} runs on {self.node.me['name']}'s Haskap instead.")
+        self._line(doc, saying("The step “{step}” runs on {name}'s Haskap instead.",
+                               step=_step(req), name=self.node.me["name"]))
         return self.node.crew_view(cid)
 
     # The host chose: the step ``step`` of crew ``cid`` goes to ``to`` (a member) now.
@@ -598,9 +618,10 @@ class Runs:
                 raise store.CrewsError("Choose someone in the crew (Run it here runs it on yours).")
             if sent and sent.get("to") == to:
                 raise store.CrewsError("It is theirs already.")
-            self._line(doc, f"{self.node.me['name']} gave {_label(req, lower=True)} to "
-                            f"{self.node._name_in(doc, to)}'s Haskap.")
-            self._reoffer(doc, folder, req, sent, to, "the host gave it to someone else")
+            self._line(doc, saying("{name} gave the step “{step}” to {to}'s Haskap.",
+                                   name=self.node.me["name"], step=_step(req),
+                                   to=self.node._name_in(doc, to)))
+            self._reoffer(doc, folder, req, sent, to, saying("the host gave it to someone else"))
         return self.node.crew_view(cid)
 
     # Returns: The steps of crew ``doc`` (this Haskap hosts it) waiting for their owner to
@@ -657,6 +678,7 @@ class Runs:
         step = wire.token(msg, "step", _STEP)
         status = wire.one_of(msg, "status", ("completed", "failed"))
         detail = wire.text(msg, "detail", 4000, "")
+        detail_said = _from_member(msg, "detail")
         model = wire.text(msg, "model", 200, "")
         if model and not re.fullmatch(r"[\w.-]{1,60}/[\w.:/@-]{1,120}", model):
             model = ""
@@ -665,7 +687,7 @@ class Runs:
         if folder is None:
             return {"t": "ok", "ok": True, "repeated": True}
         if not sent or sent.get("to") != peer:
-            raise PermissionError("that step is not yours")
+            raise store.CrewRefused("that step is not yours")
         if status == "completed" and body is None:
             raise wire.BadMessage("a finished step comes with what it made")
         name = self.node._name_in(doc, peer)
@@ -687,9 +709,10 @@ class Runs:
                 _log.exception("crews: keeping the result of step %s", step)
                 return {"t": "ok", "ok": False, "retry": True,
                         "error": "the host's Haskap could not keep it just now"}
-        self._line(doc, f"{name}'s Haskap finished {_label(req, lower=True)}." if
-                   status == "completed" else
-                   f"{_label(req)} did not finish on {name}'s Haskap: {detail[:300]}")
+        self._line(doc, saying("{name}'s Haskap finished the step “{step}”.", name=name,
+                               step=_step(req)) if status == "completed" else
+                   saying("The step “{step}” did not finish on {name}'s Haskap: {detail}",
+                          step=_step(req), name=name, detail=detail_said or detail[:300]))
         return {"t": "ok", "ok": True}
 
     # ---- votes
@@ -726,7 +749,7 @@ class Runs:
         with self.node.mu:
             doc = self._hosted(cid)
             if crew_mod.member(doc, pid) is None:
-                raise PermissionError("you are not in that crew")
+                raise store.CrewRefused("you are not in that crew")
             votes = doc.get("votes") or dict(crew_mod.NO_VOTES)
             if votes.get("version") != version or not version:
                 raise store.CrewsError("That version of the plan is no longer the one waiting.")
@@ -739,8 +762,10 @@ class Runs:
             self.node._emit(doc, [{"k": "members", "crew": crew_mod.public(doc)}])
             self.place.write_crew(doc)
         name = self.node._name_in(doc, pid)
-        self._line(doc, f"{name} said yes to plan version {version}." if yes else
-                   f"{name} took back their yes to plan version {version}.")
+        self._line(doc, saying("{name} said yes to plan version {version}.", name=name,
+                               version=version) if yes else
+                   saying("{name} took back their yes to plan version {version}.", name=name,
+                          version=version))
 
     def _h_vote(self, peer, how, msg, body):
         cid = wire.token(msg, "crew", _CREW)
@@ -765,7 +790,7 @@ class Runs:
         with self.node.mu:
             doc = self._hosted(cid)
             if by not in (doc.get("host"), doc.get("lead")):
-                raise PermissionError("only the crew's host or lead chooses not to wait")
+                raise store.CrewRefused("only the crew's host or lead chooses not to wait")
             votes = doc.get("votes") or dict(crew_mod.NO_VOTES)
             if votes.get("version") != version or not version:
                 raise store.CrewsError("That version of the plan is no longer the one waiting.")
@@ -778,9 +803,12 @@ class Runs:
             self.node._emit(doc, [{"k": "members", "crew": crew_mod.public(doc)}])
             self.place.write_crew(doc)
         names = [self.node._name_in(doc, p) for p in missing]
-        who = ", ".join(names[:-1]) + (" and " if len(names) > 1 else "") + names[-1]
-        self._line(doc, f"{self.node._name_in(doc, by)} chose not to wait for {who}'s yes to "
-                        f"plan version {version}.")
+        who = names[0] if len(names) == 1 else saying("{names} and {last}",
+                                                      names=", ".join(names[:-1]),
+                                                      last=names[-1])
+        self._line(doc, saying("{name} chose not to wait for {who}'s yes to plan version "
+                               "{version}.", name=self.node._name_in(doc, by), who=who,
+                               version=version))
 
     def _h_go_ahead(self, peer, how, msg, body):
         cid = wire.token(msg, "crew", _CREW)
@@ -876,9 +904,12 @@ class Runs:
             top = (doc.get("rules") or {}).get("max_auto", "ask")
             if crew_rules.MODES.index(mode) > crew_rules.MODES.index(
                     top if top in crew_rules.MODES else "ask"):
-                raise store.CrewsError(f"In this crew Crew work goes at most to "
-                                       f"{crew_rules.words('max_auto', top)}.")
+                raise store.CrewsError("In this crew Crew work goes at most to {mode}.",
+                                       mode=known_saying(crew_rules.words("max_auto", top)))
             doc["work_mode"] = mode
+            # (Chosen now: the quiet a safeguard counts starts again, node._ask_if_idle.)
+            doc["mode_set_at"] = self.node.clock()
+            doc.pop("mode_lowered_at", None)
             self.place.write_crew(doc)
         self.node.kick()
         return self.node.crew_view(cid)
@@ -888,7 +919,7 @@ class Runs:
         step = wire.token(msg, "step", _STEP)
         doc = self.node._crew(cid)
         if doc.get("role") != "member" or doc.get("host") != peer or doc.get("state") != "open":
-            raise PermissionError("only the crew's host offers its steps")
+            raise store.CrewRefused("only the crew's host offers its steps")
         if body is None:
             raise wire.BadMessage("an offer comes with the work it starts from")
         off = {"crew": cid, "step": step, "from": peer,
@@ -907,8 +938,8 @@ class Runs:
             if have is not None and have.get("state") not in ("cancelled",):
                 return {"t": "ok", "ok": True, "repeated": True}
             if sum(o.get("state") in UNDECIDED for o in self.offers(cid)) >= WAITING_MOST:
-                raise ValueError(f"{WAITING_MOST} of this crew's steps already wait for a "
-                                 "decision on this Haskap")
+                raise store.CrewWrong("{n} of this crew's steps already wait for a decision on this "
+                                  "Haskap", n=WAITING_MOST)
             d = self._offer_dir(step)
             shutil.rmtree(d, ignore_errors=True)
             d.mkdir(parents=True, exist_ok=True)
@@ -949,17 +980,18 @@ class Runs:
         return can is None or eid in set(can)
 
     # Offer ``off``'s entry is not installed here: asked for, or installed at once when this
-    #   crew's plans may install what they need (crew ``doc``'s auto_install, yours).
-    def _needs_install(self, off: dict, doc: dict, why: str = "") -> None:
+    #   crew's plans may install what they need (crew ``doc``'s auto_install, yours). The
+    #   state says it (the page words it), so the offer keeps no why.
+    def _needs_install(self, off: dict, doc: dict) -> None:
         with self.mu:
             off = self._read_offer(off["step"]) or off
             if off.get("state") not in UNDECIDED and off.get("state") != "starting":
                 return
-            off.update(state="needs_install", why=why)
+            off.update(state="needs_install", why="")
             self._save_offer(off)
         name = _entry_name(off["entry"])
         self._tell(off, "status", state="needs_install",
-                   words=why or f"{name} isn't installed on their Haskap yet")
+                   words=saying("{entry} isn't installed on their Haskap yet", entry=name))
         if doc.get("auto_install"):
             with contextlib.suppress(store.CrewsError):
                 self.install(off["step"], start=False)
@@ -985,7 +1017,7 @@ class Runs:
             off.update(state="installing", why="", accept_after=bool(start))
             self._save_offer(off)
         self._tell(off, "status", state="installing",
-                   words=f"installing {_entry_name(off['entry'])}")
+                   words=saying("installing {entry}", entry=_entry_name(off["entry"])))
         self.node.kick()
         return off
 
@@ -994,6 +1026,7 @@ class Runs:
     def _install_request(self, eid: str) -> tuple[int, dict]:
         from harness.entries import install_queue, registry
         from harness.ui.entries_routes import install_block
+        from harness.ui.words import in_english
 
         try:
             e = registry.get(eid)
@@ -1001,10 +1034,12 @@ class Runs:
             e = None
         if e is None:
             return 404, {"error": f"{eid} is not in this Haskap's catalog."}
-        blocked = install_block(e.manifest)
-        if blocked.get("install_block"):
-            return 409, {"error": blocked["install_block_why"]}
-        return install_queue.request(eid)
+        # The asker is another Haskap: its words stay English, whatever language this one shows.
+        with in_english():
+            blocked = install_block(e.manifest)
+            if blocked.get("install_block"):
+                return 409, {"error": blocked["install_block_why"]}
+            return install_queue.request(eid)
 
     # Returns: The state of catalog entry ``eid``'s install here: installing, installed or
     #   failed (with its error).
@@ -1015,7 +1050,9 @@ class Runs:
             return "installed", ""
         job = install_queue.view(eid) or {}
         if job.get("state") == "failed":
-            return "failed", str(job.get("error") or "It could not be installed.")
+            # (Its English: the host's Haskap reads it, and a crew line says it.)
+            return "failed", str(job.get("error_en") or job.get("error")
+                                 or "It could not be installed.")
         if job.get("state") == "installed":
             return "installed", ""
         return "installing", ""
@@ -1035,9 +1072,9 @@ class Runs:
             if off is None:
                 raise store.CrewsError("There is no such step offered to you.")
             if off.get("state") not in ("asked", "held", "blocked"):
-                raise store.CrewsError("That step is already decided." if off.get("state")
-                                       not in UNDECIDED else
-                                       "Install what it needs first.")
+                if off.get("state") not in UNDECIDED:
+                    raise store.CrewsError("That step is already decided.")
+                raise store.CrewsError("Install what it needs first.")
             off["state"] = "starting"
             self._save_offer(off)
             self._starting.add(step)
@@ -1052,25 +1089,25 @@ class Runs:
         doc = self.place.crew_doc(off["crew"]) or {}
         try:
             run_id = self._start(off, doc)
-        except NeedsInstall as exc:
-            self._needs_install(off, doc, str(exc))
+        except NeedsInstall:
+            self._needs_install(off, doc)
             raise
         except Blocked as exc:
             # Something to do on this Haskap first (a sign-in, a connection): the step waits
             # for it, as the crew's rule says, and Try again starts it.
-            off.update(state="blocked", why=str(exc))
+            off.update(state="blocked", **_why(exc))
             self._save_offer(off)
-            self._tell(off, "status", state="blocked", words=str(exc)[:500])
+            self._tell(off, "status", state="blocked", words=store.saying_of(exc))
             raise
         except store.CrewsError as exc:
-            off.update(state="failed", why=str(exc))
+            off.update(state="failed", **_why(exc))
             self._save_offer(off)
-            self._tell(off, "result", status="failed", detail=str(exc))
+            self._tell(off, "result", status="failed", detail=store.saying_of(exc))
             raise
         except Exception as exc:  # noqa: BLE001 - a disk error, say: never stuck "starting"
             _log.exception("crews: starting step %s", step)
-            why = f"It could not start on this Haskap: {exc}"[:500]
-            off.update(state="failed", why=why)
+            why = saying("It could not start on this Haskap: {error}", error=str(exc)[:400])
+            off.update(state="failed", **_why(why))
             self._save_offer(off)
             self._tell(off, "result", status="failed", detail=why)
             raise store.CrewsError(why) from None
@@ -1089,7 +1126,7 @@ class Runs:
             self._stop_run(run_id)
             return fresh
         self._tell(off, "status", state="accepted",
-                   words="started by their Crew work mode" if auto else "")
+                   words=saying("started by their Crew work mode") if auto else "")
         return off
 
     # Declines step ``step``. Returns: the offer.
@@ -1111,7 +1148,14 @@ class Runs:
     # Tells the crew's host about offer ``off`` (a step.status or a step.result without a
     #   body); kept to be told again when the host cannot be reached.
     def _tell(self, off: dict, what: str, **fields) -> bool:
-        msg = {"t": f"step.{what}", "crew": off["crew"], "step": off["step"], **fields}
+        msg = {"t": f"step.{what}", "crew": off["crew"], "step": off["step"]}
+        for k, v in fields.items():
+            # (A reason that is a saying goes as its English and the saying, so the host's
+            # crew line shows it in each member's language.)
+            if isinstance(v, dict):
+                msg[k], msg[f"{k}_say"] = saying_text(v, english=True)[:3000], v
+            else:
+                msg[k] = v
         try:
             out = self.node.send(off["from"], msg, seconds=30)
         except (transport.Unreachable, store.CrewsError):
@@ -1129,12 +1173,13 @@ class Runs:
             raise store.CrewsError("Haskap's runs are not ready on this computer.")
         status, form = host_runs.start_form(state, off["entry"])
         if status != 200:
-            raise store.CrewsError(str(form.get("error") or "Its entry cannot run here."))
+            raise store.CrewsError(form.get("error") or saying("Its entry cannot run here."))
         if not form.get("installed", True):
-            raise NeedsInstall(f"{form.get('name') or off['entry']} isn't installed on this "
-                               "Haskap yet")
+            raise NeedsInstall("{entry} isn't installed on this Haskap yet",
+                               entry=form.get("name") or off["entry"])
         if form["blockers"]:
-            raise Blocked(form["blockers"][0])
+            # (Its saying: shown in this person's words here, in the host's words there.)
+            raise Blocked((form.get("blocker_sayings") or form["blockers"])[0])
         e, _err = host_runs._entry(off["entry"])
         m = e.manifest
         p = next((x for x in m.entry_points if x.id == (off["entry_point"] or (
@@ -1146,9 +1191,9 @@ class Runs:
                 p = next((x for x in m.entry_points
                           if x.id == hx.find(off["entry"], off["agent"]).entry_point), None)
             except ValueError as exc:
-                raise store.CrewsError(str(exc)) from None
+                raise store.CrewsError(store.saying_of(exc)) from None
         if p is None:
-            raise store.CrewsError(f"{m.name} has no such way of working here.")
+            raise store.CrewsError("{name} has no such way of working here.", name=m.name)
         model = ""
         if form["needs_model"]:
             pick = next((c for c in form["connections"] if c["works"]), None)
@@ -1162,7 +1207,8 @@ class Runs:
             try:
                 copies.unpack(self._offer_dir(off["step"]) / "base.tar", work)
             except copies.CopyError as exc:
-                raise store.CrewsError(f"The work could not be unpacked: {exc}") from None
+                raise store.CrewsError("The work could not be unpacked: {error}",
+                                       error=str(exc)) from None
             _git_base(work)
             repo = str(work)
         run_id = host_runs.new_run_id()
@@ -1191,14 +1237,15 @@ class Runs:
             hw.parse(wf)
             host_runs._write(ui / "workflow.json", wf)
         except (ValueError, OSError) as exc:
-            raise store.CrewsError(f"The step could not be prepared: {exc}") from None
+            raise store.CrewsError("The step could not be prepared: {error}",
+                                   error=str(exc)) from None
         modifiers = [{"kind": "approval_mode", "step": "", "settings": {"mode": mode}}]
         code, out = host_runs.launch(state, run_id, record, model=model or host_runs.NO_MODEL,
                                      usd=host_runs.DEFAULT_USD,
                                      goal=(off["label"] or off["goal"] or m.name)[:200],
                                      repo=repo, modifiers=modifiers)
         if code != 202:
-            raise store.CrewsError(str(out.get("error") or "The step could not start."))
+            raise store.CrewsError(out.get("error") or saying("The step could not start."))
         return str(out.get("run_id") or run_id)
 
     # Stops this Haskap's run ``run_id`` (a step's), when it runs.
@@ -1231,7 +1278,7 @@ class Runs:
         step = wire.token(msg, "step", _STEP)
         doc = self.node._crew(cid)
         if doc.get("role") != "member" or doc.get("host") != peer:
-            raise PermissionError("only the crew's host asks about its steps")
+            raise store.CrewRefused("only the crew's host asks about its steps")
         off = self._read_offer(step)
         state = off.get("state") if off and off.get("crew") == cid else "unknown"
         return {"t": "ok", "ok": True, "state": str(state or "unknown")}
@@ -1240,15 +1287,20 @@ class Runs:
         cid = wire.token(msg, "crew", _CREW)
         step = wire.token(msg, "step", _STEP)
         why = wire.text(msg, "why", 300, "")
+        # (The host's reason as its saying too, so it is shown in this person's words.)
+        why_say = None
+        if isinstance(msg.get("why_say"), dict):
+            with contextlib.suppress(wire.BadMessage):
+                why_say = crew_mod.read_saying(msg["why_say"])
         doc = self.node._crew(cid)
         if doc.get("role") != "member" or doc.get("host") != peer:
-            raise PermissionError("only the crew's host takes back its steps")
+            raise store.CrewRefused("only the crew's host takes back its steps")
         with self.mu:
             off = self._read_offer(step)
             if off is None or off.get("crew") != cid:
                 return {"t": "ok", "ok": True}
             was = off.get("state")
-            off.update(state="cancelled", why=why)
+            off.update(state="cancelled", why=why, why_say=why_say)
             self._save_offer(off)
         if was in ("running", "sending") and off.get("run_id"):
             self._stop_run(off["run_id"])
@@ -1323,7 +1375,8 @@ class Runs:
                                  name="crews-offer").start()
                 continue
             if st == "failed" and "failed" not in off.get("said", []):
-                if self._tell(off, "result", status="failed", detail=off.get("why") or ""):
+                if self._tell(off, "result", status="failed",
+                              detail=off.get("why_say") or off.get("why") or ""):
                     off["said"] = [*off.get("said", []), "failed"]
                     self._save_offer(off)
                 continue
@@ -1373,8 +1426,8 @@ class Runs:
         else:
             # (Confirm first: Accept asks for it.)
             self._tell(fresh, "status", state="blocked",
-                       words=f"{_entry_name(fresh['entry'])} is installed; it starts once "
-                             "they confirm it")
+                       words=saying("{entry} is installed; it starts once they confirm it",
+                                    entry=_entry_name(fresh["entry"])))
 
     # Lets crew ``cid``'s plans install the catalog entries their steps need on this Haskap
     #   without asking (``on``), or not. Returns: the crew's view.
@@ -1429,11 +1482,12 @@ class Runs:
         outcome = status.get("outcome") if d.get("state") == "ended" else "stopped"
         applied = d.get("applied")
         if outcome != "completed":
-            detail = {"stopped": "it was stopped before it finished",
-                      "target_unmet": "its person did not keep what it made"}.get(
-                str(outcome), str(status.get("detail") or "it could not finish"))
-            if self._tell(off, "result", status="failed", detail=detail[:3000]):
-                off.update(state="failed", why=detail)
+            detail = {"stopped": saying("it was stopped before it finished"),
+                      "target_unmet": saying("its person did not keep what it made")}.get(
+                str(outcome)) or (str(status.get("detail") or "")[:3000]
+                                  or saying("it could not finish"))
+            if self._tell(off, "result", status="failed", detail=detail):
+                off.update(state="failed", **_why(detail))
                 off["said"] = [*off.get("said", []), "failed"]
                 self._save_offer(off)
             return
@@ -1444,9 +1498,10 @@ class Runs:
                 patch = _diff(work, str(applied["commit"]))
             except (DiffError, OSError) as exc:
                 # (Never sent as "completed, no change": it says it could not be read.)
-                detail = f"it finished, but its change could not be read here: {exc}"[:3000]
+                detail = saying("it finished, but its change could not be read here: {error}",
+                                error=str(exc)[:2000])
                 if self._tell(off, "result", status="failed", detail=detail):
-                    off.update(state="failed", why=detail)
+                    off.update(state="failed", **_why(detail))
                     off["said"] = [*off.get("said", []), "failed"]
                     self._save_offer(off)
                 return
@@ -1491,6 +1546,9 @@ class Runs:
         for o in shown:
             out.append({k: o.get(k) for k in ("step", "label", "entry", "state", "run_id",
                                               "why", "at")} | {
+                # (A reason kept as its saying is shown in this person's language.)
+                "why": saying_text(o["why_say"]) if isinstance(o.get("why_say"), dict)
+                else o.get("why"),
                 "entry_name": _entry_name(str(o.get("entry") or "")),
                 "open": o.get("state") in OPEN,
                 "confirm": _confirm_of(str(o.get("entry") or ""))})
@@ -1498,6 +1556,36 @@ class Runs:
 
 
 # ------------------------------------------------------------------ helpers
+
+# Returns: The saying a member sent beside field ``key`` of ``msg`` (step.status words, a
+#   step.result detail), checked; None when it sent none or it is not well formed.
+def _from_member(msg: dict, key: str):
+    raw = msg.get(f"{key}_say")
+    if not isinstance(raw, dict):
+        return None
+    try:
+        return crew_mod.read_saying(raw)
+    except wire.BadMessage:
+        return None
+
+
+# Returns: An offer's reason fields for ``why`` (an error, a saying or text): "why" its
+#   English (what is kept and sent), "why_say" its saying (None for plain text), which the
+#   offer's view shows in this person's language.
+def _why(why) -> dict:
+    say = store.saying_of(why) if isinstance(why, BaseException) else why
+    if isinstance(say, dict):
+        return {"why": saying_text(say, english=True)[:500], "why_say": say}
+    return {"why": str(say or "")[:500], "why_say": None}
+
+
+# Returns: A step.cancel message for step ``step`` of crew ``cid`` with reason ``why`` (a
+#   saying): its English, and the saying so the member's Haskap shows it in its person's words.
+def _cancel_msg(cid: str, step: str, why) -> dict:
+    return {"t": "step.cancel", "crew": cid, "step": step,
+            "why": saying_text(why, english=True)[:300],
+            **({"why_say": why} if isinstance(why, dict) else {})}
+
 
 # The step cannot start on this Haskap until its entry is installed here.
 class NeedsInstall(store.CrewsError):
@@ -1523,17 +1611,25 @@ def _entry_name(eid: str) -> str:
 
 # Returns: The crew chat's line for a step's owner's word ``state`` (needs_install,
 #   installing, blocked) about the step of ``req``, from ``name``, with ``words``.
-def _wait_line(state: str, name: str, req: dict, words: str, doc: dict) -> str:
+def _wait_line(state: str, name: str, req: dict, words, doc: dict) -> dict:
     rules = doc.get("rules") or {}
-    waited = crew_rules.words("wait_start", rules.get("wait_start", "1h")).lower()
+    wait = known_saying(crew_rules.words("wait_start", rules.get("wait_start", "1h")))
     entry = _entry_name(str(req.get("entry") or ""))
     if state == "needs_install":
-        return (f"{name}'s Haskap needs {entry} installed to run {_label(req, lower=True)}: "
-                f"it waits up to {waited} for them.")
+        return saying("{name}'s Haskap needs {entry} installed to run the step “{step}”: it "
+                      "waits up to {wait} for them.", name=name, entry=entry, step=_step(req),
+                      wait=wait)
     if state == "installing":
-        return f"{name} is installing {entry} for {_label(req, lower=True)}."
-    return (f"{_label(req)} waits for {name}" + (f": {words.rstrip('.')}" if words else "")
-            + f" (up to {waited}).")
+        return saying("{name} is installing {entry} for the step “{step}”.", name=name,
+                      entry=entry, step=_step(req))
+    if words:
+        # (The member's reason last, with its own full stop: a saying or their text.)
+        return saying("The step “{step}” waits for {name} (up to {wait}): {why}",
+                      step=_step(req), name=name, wait=wait,
+                      why=words if isinstance(words, dict) else
+                      words.rstrip(".") + ".")
+    return saying("The step “{step}” waits for {name} (up to {wait}).", step=_step(req),
+                  name=name, wait=wait)
 
 
 def crew_step_base() -> str:
@@ -1556,9 +1652,9 @@ def _write(path: Path, data) -> None:
 
 
 # Returns: How a step's request is named in the chat ("Step "write the tests"").
-def _label(req: dict, lower: bool = False) -> str:
-    label = str(req.get("label") or req.get("entry") or "a step")[:120]
-    return f"{'the' if lower else 'The'} step “{label}”"
+# Returns: The step's name as a crew line names it: its label, else its entry.
+def _step(req: dict) -> str:
+    return str(req.get("label") or req.get("entry") or "?")[:120]
 
 
 # Returns: What entry ``eid``'s manifest asks the person to confirm before it runs ("" for
@@ -1609,7 +1705,8 @@ def _git_base(work: Path) -> None:
                   "The crew's work as it came")):
         proc = host_git.run_confined(work, *args, writable=[work])
         if proc.returncode != 0:
-            raise store.CrewsError(f"The copy could not be prepared: {proc.stderr.strip()[:300]}")
+            raise store.CrewsError("The copy could not be prepared: {error}",
+                                   error=proc.stderr.strip()[:300])
 
 
 # Returns: The change from the copy's first commit to ``commit`` in ``work``, as a binary patch.

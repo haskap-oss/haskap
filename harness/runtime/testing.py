@@ -1,6 +1,6 @@
 # harness/runtime/testing.py
 # Purpose: Runs the target project's test suite in a worktree, confined, with one rerun of a red result.
-# Used by: harness.agents.sdk_stages, harness.cli.
+# Used by: harness.host.checks.
 # Runs the project's test suite against a worktree, confined as untrusted.TESTS.
 # Flaky-test policy: a red result is rerun once; a green rerun is recorded as
 # flaky_suspected and reran_after_failure, because "it passed the second time" is a claim
@@ -18,7 +18,7 @@ from pathlib import Path
 
 from harness.checks.exit_codes import collected_nothing, runner_error
 from harness.models import SuiteResults
-from harness.runtime import run_python, untrusted
+from harness.runtime import untrusted
 
 # The lines pytest's short summary prints for each failing or erroring test,
 # with or without the trailing " - <reason>". `-q` still prints them; `-rN`
@@ -62,7 +62,7 @@ class _Ran:
 # whole output, collected nothing, runner error reason or "", the exit status and the whole
 # output bounded (check_provenance.LOG_CHARS). A timeout returns a failed run whose runner
 # error is the timeout reason and whose exit status is None, not an exception.
-# Errors: ValueError, ConfinementRefused and ProtectionUnavailable through untrusted.run.
+# Errors: ValueError and ConfinementRefused through untrusted.run.
 # Side effects: Starts the target's test command (and everything it starts) as a confined process.
 def _run_once(command: str, cwd: Path, timeout: int) -> _Ran:
     from harness.checks.runner_end import bounded
@@ -71,8 +71,7 @@ def _run_once(command: str, cwd: Path, timeout: int) -> _Ran:
     try:
         # The target's (and the candidate's) code: confined, writing only the worktree
         # and a scratch folder. A red suite is data, not an error.
-        proc = untrusted.run(run_python.for_test_command(command), kind=untrusted.TESTS,
-                             cwd=cwd, timeout=timeout)
+        proc = untrusted.run(command, kind=untrusted.TESTS, cwd=cwd, timeout=timeout)
     except subprocess.TimeoutExpired as exc:
         said = "".join(x if isinstance(x, str) else (x or b"").decode("utf-8", "replace")
                        for x in (exc.stdout, exc.stderr))
@@ -93,7 +92,7 @@ def _run_once(command: str, cwd: Path, timeout: int) -> _Ran:
 # rerun. Red: rerun once; a green rerun is passed with flaky_suspected, reran_after_failure,
 # both outputs in the summary and the first run's failing ids; a red rerun is failed with the
 # rerun's output and failing ids.
-# Errors: Through untrusted.run (ValueError, ConfinementRefused, ProtectionUnavailable).
+# Errors: Through untrusted.run (ValueError, ConfinementRefused).
 # Side effects: Runs the confined test command once or twice.
 def run_tests(
     *, command: str, cwd: Path, timeout: int = 1800

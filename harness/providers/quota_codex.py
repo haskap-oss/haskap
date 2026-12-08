@@ -30,16 +30,20 @@ from __future__ import annotations
 from pathlib import Path
 
 from harness.providers.quota import QuotaError
+from harness.runtime.language import kept
+from harness.ui.words import saying
 
 ENDPOINTS = (
     ("POST https://auth.openai.com/api/accounts/oauth/token (renew the Sign in with ChatGPT "
      "session; the renewed, verified ID token names the plan); no usage endpoint exists for "
      "these tokens, so windows are only those Codex reported with Haskap's last request"),
 )
+# (Its text kept as its English with its saying, language.kept: the card says it in the
+# person's language, quota.page_view.)
 LIMITATION = {
-    "text": ("OpenAI offers no usage reading for apps that use Sign in with ChatGPT. Codex shows "
-             "the windows only when OpenAI sends them with an answer; ChatGPT shows them in "
-             "Settings, Usage."),
+    "text": kept(saying("OpenAI offers no usage reading for apps that use Sign in with "
+                        "ChatGPT. Codex shows the windows only when OpenAI sends them with an "
+                        "answer; ChatGPT shows them in Settings, Usage.")),
     "url": "https://chatgpt.com/settings/usage",
 }
 
@@ -58,9 +62,9 @@ def read(*, cwd: Path | None = None, timeout: float = 45.0) -> dict:
     try:
         openai_signin.force_refresh()
     except openai_signin.AuthExpired as exc:
-        raise QuotaError("expired", str(exc)) from None
+        raise QuotaError("expired", getattr(exc, "say", None) or str(exc)) from None
     except openai_signin.AuthUnavailable as exc:
-        raise QuotaError("unreachable", str(exc)) from None
+        raise QuotaError("unreachable", getattr(exc, "say", None) or str(exc)) from None
     plan = str(store.public("openai").get("plan") or "")
     return {"tier": {"name": plan, "raw": plan} if plan else None, "windows": [],
             "balances": [], "settings": [],

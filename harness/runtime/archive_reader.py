@@ -2,14 +2,13 @@
 # Purpose: Sends one list or read request about a ZIP archive to the confined archive worker
 #   (harness/runtime/archive_inspect.py, run by file path in its own process) and returns its
 #   answer.
-# Used by: harness.haskap_agents.tools (Haskap's inspect_archive over attached and workspace
-#   archives) and harness.agents.archive_tool (the loop agents' inspect_archive tool).
+# Used by: harness.haskap_agents.tools.
 #
 # Each call runs the worker through harness.runtime.confine with only an empty scratch folder
 # writable and no network, in an environment built by subprocess_env and the confined
 # allowlist (no credentials); the worker sets its own memory, CPU, file-size and process
 # limits and extracts or executes nothing it reads. Which archive may be opened is decided by
-# the caller first (archive_inspect.resolve_archive, harness.runtime.tool_paths.attached_file).
+# the caller first (harness.runtime.tool_paths.attached_file).
 
 from __future__ import annotations
 

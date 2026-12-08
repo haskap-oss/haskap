@@ -39,7 +39,7 @@ help:
 	@echo "  make dev                       the UI on isolated development state; no real keys or email"
 	@echo ""
 	@echo "Inspect:"
-	@echo "  make sandbox-check             what an agent inside the sandbox can reach"
+	@echo "  make sandbox-check             what a catalog entry's jail can reach; the confinement probes"
 	@echo "    add REPO=/path/to/repo to point any command at another checkout"
 	@echo "    add TEST=\"npm test\" if its suite is not run with pytest"
 	@echo "    add SELF=1 to work on this harness itself (refused otherwise)"
@@ -101,7 +101,8 @@ dev:
 
 # --- inspecting ------------------------------------------------------------
 
-# Runs inside the sandbox and lists what an agent there can and cannot reach.
+# Lists what a catalog entry's jail can and cannot reach, probes the confinement of
+# Haskap's own checks and compares this computer with the verified one.
 sandbox-check:
 	$(HARNESS) sandbox-check
 

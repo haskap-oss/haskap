@@ -1,13 +1,8 @@
 # harness/runtime/credentials.py
 # Purpose: The process's private credential store: provider keys kept out of os.environ, and the names never passed to a child.
-# Used by: harness.cli, harness.agents.chain, harness.agents.roles, harness.agents.spec,
-#   harness.github.auth, harness.providers.accounts, harness.providers.quota,
-#   harness.providers.quota_zai, harness.record.redaction, harness.research.search,
-#   harness.runtime.isolation, harness.runtime.protected_fs, harness.runtime.provider_keys,
-#   harness.runtime.proxy, harness.runtime.record_scope, harness.runtime.run_env,
-#   harness.runtime.sandbox, harness.runtime.switchgate, harness.subscription.account_slots,
-#   harness.subscription.broker, harness.ui.server, scripts/live_check.py,
-#   scripts/negative_control/run.py, scripts/replay_preflight.py.
+# Used by: harness.cli, harness.github.auth, harness.machines.local_vm,
+#   harness.providers.accounts, harness.providers.quota, harness.providers.quota_zai and 11 other
+#   modules.
 # Credentials (keys saved from the Providers page, keys exported in the starting shell) are held
 # in a private module dict, not in os.environ, which every subprocess inherits and an agent's
 # shell could read. harden_environment moves exported ones out of the environment;
@@ -55,11 +50,9 @@ PROVIDER_NAMES = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUT
                   "MOONSHOT_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY",
                   "GOOGLE_GENERATIVE_AI_API_KEY", "GOOGLE_APPLICATION_CREDENTIALS",
                   "VERTEXAI_API_KEY", "DEEPINFRA_API_KEY")
-# Keys of a run's own local services (plan sessions in harness.subscription.broker, the switch
-# lease service, records, protected files): its orchestrator's alone, never a subprocess's.
-# The plan key also under its legacy name, so one inherited from an older process is withheld.
-SESSION_NAMES = ("HASKAP_PLAN_KEY", _LEGACY_ENV_PREFIX + "PLAN_KEY", "HASKAP_SWITCH_KEY",
-                 "HASKAP_RECORDS_KEY", "HASKAP_PROTECT_KEY")
+# The plan-session key of Haskap's earlier name: one inherited from an older process is
+# withheld from every subprocess, and not counted as one the person exported.
+SESSION_NAMES = (_LEGACY_ENV_PREFIX + "PLAN_KEY",)
 _CREDENTIAL_NAMES: set[str] = set(PUBLISHING_NAMES) | set(PROVIDER_NAMES) | set(SESSION_NAMES)
 
 
@@ -264,25 +257,6 @@ def secret_for(name: str) -> str | None:
     return None
 
 
-# Returns a model's provider key through secret_for, never a bare os.getenv: keys are kept out
-# of os.environ so agent subprocesses, which inherit it and have a shell, cannot read them.
-# Returns: The key.
-# Errors: RuntimeError when secret_for gives nothing (message names the variable and model).
-def api_key_for(env_name: str, model: str) -> str:
-    key = secret_for(env_name)
-    if not key:
-        raise RuntimeError(
-            f"Environment variable {env_name!r} is not set; required for model {model!r}.")
-    return key
-
-
-# Lists every credential variable the configuration's model specs name (api_key_env),
-# sorted. Derived from the config so a newly added provider is covered. Kept here, not
-# only in harness.agents.roles (which re-exports it), so `harness ui` and the native
-# launcher can harden the environment without importing the agent SDK.
-def credential_env_names(config) -> tuple[str, ...]:
-    return tuple(sorted({spec.api_key_env for spec in config.all_specs()}))
-
 # Moves named credentials out of os.environ into the private store.
 # Returns: The names whose value was moved into the store.
 # Side effects: Registers every name as a credential (present or not); pops each from
@@ -310,9 +284,10 @@ def harden_environment(names: Iterable[str]) -> list[str]:
 
 
 # Returns: The line that tells the person how many credentials they exported harden_environment
-#   moved out of the environment (moved: its answer), or "" when there were none. Haskap's own
-#   service keys (SESSION_NAMES) are not counted. In a sandboxed process every value was handed
-#   in by its supervisor, which already told of the ones the person exported, so "".
+#   moved out of the environment (moved: its answer), or "" when there were none. The
+#   earlier-named service key (SESSION_NAMES) is not counted. In a sandboxed process every
+#   value was handed in by its supervisor, which already told of the ones the person
+#   exported, so "".
 def moved_note(moved: Iterable[str]) -> str:
     if _sandboxed():
         return ""
@@ -338,14 +313,6 @@ def apply_saved_provider_keys() -> list[str]:
 
 # Where each credential in the store came from; only "saved" (provider_keys.apply_saved) is set.
 _SOURCES: dict[str, str] = {}
-
-
-# Returns: "environment" when exported (in os.environ or moved from it), else "saved" or "none".
-#   Never a value.
-def source_of(name: str) -> str:
-    if name in _EXPORTED or os.environ.get(name):
-        return "environment"
-    return _SOURCES.get(name) or "none"
 
 
 # Returns: A copy of the store, with values (for harness.record.redaction's secret scan).
@@ -395,8 +362,8 @@ def dotenv_files_in(root: Path) -> list[Path]:
 
 
 # Returns: The dotenv files in the harness checkout and in each of extra_roots (the target
-#   repository, the working directory), without duplicates. The checkout's are masked in the
-#   sandbox (sandbox.masked_secret_files); this list is a second check for publishing credentials.
+#   repository, the working directory), without duplicates. This list is a check for
+#   publishing credentials.
 def sandbox_visible_env_files(extra_roots: Iterable[Path] = ()) -> list[Path]:
     from harness.paths import harness_root
 

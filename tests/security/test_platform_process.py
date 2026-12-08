@@ -6,7 +6,7 @@
 # 1. Git too old for a protection is never run. Every protection Haskap's git
 #    relies on (host_git.MECHANISMS) has a first git release; a git that
 #    reports an older version, or no version, is refused by host_git itself,
-#    by confined git, and by a run's start check (confine_check.probe), saying
+#    by confined git, and by sandbox-check's confinement probe (confine_check.probe), saying
 #    which protection it lacks. Nothing but `git --version` is run. A stand-in
 #    git reports each version.
 # 2. Nothing a repository says runs a command in any read Haskap makes of an
@@ -14,9 +14,8 @@
 #    attributes and a promisor's lazy fetch, through every kind of read Haskap
 #    does there. A plain git runs them (control).
 # 3. Nothing outlives the execution that started it: for every kind of process
-#    Haskap starts, a real tree (a setsid daemon, a nohup job ignoring TERM and
-#    hang-up, and inside a run a confined command with its own) is gone once
-#    its authorized parent is killed outright (or, for a run, stopped). A
+#    Haskap starts, a real tree (a setsid daemon and a nohup job ignoring TERM and
+#    hang-up) is gone once its authorized parent is killed outright. A
 #    provider runtime outlives the thread that started it, but not its parent.
 
 from __future__ import annotations
@@ -76,7 +75,7 @@ def _stand_in_git(tmp_path: Path, says: str) -> tuple[Path, Path]:
 
 
 # Boundary: git versions. For each version below a protection's first release,
-# host_git, confined git and the run's start check refuse it, naming the
+# host_git, confined git and sandbox-check's confinement probe refuse it, naming the
 # version, the missing protection and the minimum, and the stand-in git is
 # never run beyond --version.
 @pytest.mark.parametrize("version, lacks", [
@@ -231,29 +230,7 @@ MARKER, D, TREE = sys.argv[1], Path(sys.argv[2]), sys.argv[3]
 """
 
 # Each kind's authorized parent: what it starts, as Haskap starts it.
-_RUN = f"""
-from harness.runtime import confine, sandbox
-b = sandbox.Binds()
-b.add_rw(D)
-b.add_ro(Path({str(ROOT)!r}))
-sandbox.add_interpreter(b)
-# Inside: a confined command too (a check, a terminal, a documentation example).
-nest = confine.command([sys.executable, TREE, MARKER, str(D), "c-"], [str(D)])
-sys.exit(sandbox.run_supervised([sys.executable, TREE, MARKER, str(D), "", *nest], b, cwd=D))
-"""
 _HOSTS = {
-    # A run: its supervisor, killed outright or stopped (SIGTERM, as Stop).
-    "run-killed": _RUN,
-    "run-stopped": _RUN,
-    # A turn of Haskap: the UI's request thread starts it and waits.
-    "planner-turn": """
-from harness.ui import server
-def turn():
-    subprocess.Popen(server._dies_with_this_thread(
-        [sys.executable, str(D / "run_host.py"), MARKER, str(D), TREE])).wait()
-threading.Thread(target=turn, daemon=True).start()
-time.sleep(600)
-""",
     # A check the UI runs itself (an attachment's reader), outside any run.
     "check": """
 from harness.runtime import untrusted
@@ -281,19 +258,8 @@ t.join()
 (D / "thread-ended").write_text("x")
 time.sleep(600)
 """,
-    # The browser checks' sandbox, from the session's own thread.
-    "browser": """
-from harness.specialists import browser
-copy, art = D / "copy", D / "art"
-argv = browser.worker_argv([sys.executable, str(copy / "tree.py"), MARKER, str(art), ""],
-                           browser.worker_binds(copy, art), copy)
-threading.Thread(target=lambda: subprocess.Popen(argv, stdin=subprocess.DEVNULL).wait(),
-                 daemon=True).start()
-time.sleep(600)
-""",
 }
-_WHERE = {"provider-runtime": "home", "browser": "art"}
-_NESTED = ("run-killed", "run-stopped", "planner-turn")
+_WHERE = {"provider-runtime": "home"}
 
 
 # Returns the pids, other than this process, whose command line holds `marker`.
@@ -317,7 +283,7 @@ def _until(check, seconds: float) -> bool:
     return check()
 
 
-# Writes the process tree program, the run host and the host program for
+# Writes the process tree program and the host program for
 # `kind` (plus a git repository with a filter for "git-filter"); returns the
 # folder and the host script.
 def _world(tmp_path: Path, kind: str, marker: str) -> tuple[Path, Path]:
@@ -325,7 +291,6 @@ def _world(tmp_path: Path, kind: str, marker: str) -> tuple[Path, Path]:
     d.mkdir()
     tree = d / "tree.py"
     tree.write_text(_TREE)
-    (d / "run_host.py").write_text(_HEAD + _RUN)
     if kind == "git-filter":
         for args in (("init", "-q"), ("config", "filter.p.clean",
                                       f"{sys.executable} {tree} {marker} {d} ''"),
@@ -333,21 +298,18 @@ def _world(tmp_path: Path, kind: str, marker: str) -> tuple[Path, Path]:
             _git(d, *args)
         (d / ".gitattributes").write_text("f.txt filter=p\n")
         (d / "f.txt").write_text("x\n")
-    for sub in ("home", "bin", "copy", "art"):
+    for sub in ("home", "bin"):
         (d / sub).mkdir()
-    for sub in ("home", "copy"):
-        (d / sub / "tree.py").write_text(_TREE)
+    (d / "home" / "tree.py").write_text(_TREE)
     host = tmp_path / "host.py"
     host.write_text(_HEAD + textwrap.dedent(_HOSTS[kind]))
     return d, host
 
 
-# Boundary: process lifetimes. For each kind of process Haskap starts (a run
-# killed or stopped, a turn of Haskap, a UI check, a confined git filter, a
-# provider runtime, the browser sandbox), the full tree starts, the provider
-# runtime survives the thread that started it, and after the authorized parent
-# is killed (or a run stopped with SIGTERM) no process carrying the marker is
-# left.
+# Boundary: process lifetimes. For each kind of process Haskap starts (a UI check, a
+# confined git filter, a provider runtime), the full tree starts, the provider runtime
+# survives the thread that started it, and after the authorized parent is killed no
+# process carrying the marker is left.
 @needs_sandbox
 @needs_landlock
 @pytest.mark.parametrize("kind", list(_HOSTS))
@@ -355,8 +317,7 @@ def test_nothing_a_process_starts_outlives_the_execution_that_started_it(tmp_pat
     marker = f"haskap-lifetime-{os.getpid()}-{kind}-{time.monotonic_ns()}"
     d, host = _world(tmp_path, kind, marker)
     where = d / _WHERE.get(kind, "")
-    expected = ["ready", "setsid", "nohup"] + (["c-ready", "c-setsid", "c-nohup"]
-                                               if kind in _NESTED else [])
+    expected = ["ready", "setsid", "nohup"]
     # The tree's processes also carry the marker in their environment: the cleanup below stops
     # only a process that carries it there and started after the host (its command line naming
     # the marker is never the reason).
@@ -379,9 +340,7 @@ def test_nothing_a_process_starts_outlives_the_execution_that_started_it(tmp_pat
             time.sleep(1.5)
             assert len(_holders(marker)) == before, "the runtime ended with its thread"
         assert len(_holders(marker)) >= len(expected)
-        proc.send_signal(signal.SIGTERM if kind == "run-stopped" else signal.SIGKILL)
-        if kind == "run-stopped":
-            proc.wait(30)
+        proc.send_signal(signal.SIGKILL)
         gone = _until(lambda: not _holders(marker), 20)
         assert gone, f"{kind}: still running after its parent ended: " + "; ".join(
             Path(f"/proc/{p}/cmdline").read_bytes().replace(b"\0", b" ").decode()[:160]

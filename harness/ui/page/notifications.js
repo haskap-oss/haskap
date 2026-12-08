@@ -23,7 +23,7 @@
 //   once from one conversation are one notification ("3 updates in <conversation>"); clicking
 //   one shows Haskap and opens the item. And Settings > Notifications (drawNotificationSettings).
 // Used by: inlined into the page by harness.ui.server.page_bytes; index.html (the bell in the
-//   sidebar's foot, syncDocTitle, Settings' section list, finishSeen), page/trash.js,
+//   sidebar's foot, syncDocTitle, Settings' section list), page/trash.js,
 //   page/myagents.js, page/projects.js, page/projctx.js and index.html renamedToast (notifySaved),
 //   page/new_planner.js (notifSeen).
 //
@@ -33,7 +33,7 @@ const NOTIF_CSS = `
 button.notif-bell{position:relative;border:0;background:none;cursor:pointer;font:inherit}
 button.notif-bell[aria-expanded=true]{background:var(--panel);color:var(--ink)}
 .notif-bell svg{flex:none}
-.notif-count{position:absolute;top:1px;right:1px;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:min(8px,var(--r-cap));
+.notif-count{position:absolute;top:1px;inset-inline-end:1px;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:min(8px,var(--r-cap));
   font-size:10.5px;font-weight:700;line-height:16px;text-align:center;color:var(--st-on,#fff);background:var(--accent-fill);font-style:normal}
 .notif-count.needs{background:var(--st-warning)}
 .notif-count[hidden]{display:none}
@@ -54,15 +54,15 @@ button.notif-bell[aria-expanded=true]{background:var(--panel);color:var(--ink)}
 .notif-sec{font-size:11.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--faint);padding:10px 14px 4px}
 .notif-row{display:flex;gap:10px;align-items:flex-start;padding:9px 14px;cursor:pointer;position:relative}
 .notif-row:hover,.notif-row:focus-visible{background:var(--panel)}
-.notif-row[data-read=false]::after{content:"";position:absolute;right:14px;top:14px;width:7px;height:7px;border-radius:var(--r-dot,50%);background:var(--accent)}
-.notif-row .notif-text{flex:1;min-width:0;padding-right:14px}
+.notif-row[data-read=false]::after{content:"";position:absolute;inset-inline-end:14px;top:14px;width:7px;height:7px;border-radius:var(--r-dot,50%);background:var(--accent)}
+.notif-row .notif-text{flex:1;min-width:0;padding-inline-end:14px}
 .notif-row .notif-t{font-size:13.5px;font-weight:600;line-height:1.3;overflow-wrap:anywhere}
 .notif-row[data-read=true] .notif-t{font-weight:500}
 .notif-row .notif-w{font-size:12.5px;color:var(--ink);opacity:.85;margin-top:1px;overflow-wrap:anywhere}
 .notif-row .notif-m{font-size:11.5px;color:var(--faint);margin-top:3px}
 .notif-acts{display:flex;gap:6px;margin-top:7px;flex-wrap:wrap;align-items:center}
 .notif-acts button{min-height:26px;padding:0 10px;font-size:12px}
-.notif-row .notif-x{position:absolute;right:8px;bottom:8px;opacity:0;font-size:12px;min-height:22px;padding:0 6px;color:var(--dim)}
+.notif-row .notif-x{position:absolute;inset-inline-end:8px;bottom:8px;opacity:0;font-size:12px;min-height:22px;padding:0 6px;color:var(--dim)}
 .notif-row:hover .notif-x,.notif-row:focus-within .notif-x{opacity:1}
 @media (hover:none){.notif-row .notif-x{opacity:1}}
 .notif-empty{padding:18px 14px;color:var(--dim);font-size:13px;margin:0}
@@ -71,13 +71,13 @@ button.notif-bell[aria-expanded=true]{background:var(--panel);color:var(--ink)}
 .toast.notif-needs .tt,.toast.notif-needs .ts2{white-space:normal;overflow-wrap:anywhere}
 .toast .notif-acts{margin-top:9px}
 .toast .notif-acts button{min-height:28px;padding:0 11px;font-size:12.5px}
-.toast .notif-stays{font-size:11px;color:var(--faint);margin-left:auto}
+.toast .notif-stays{font-size:11px;color:var(--faint);margin-inline-start:auto}
 .toast[hidden]{display:none}
 .notif-more{align-self:flex-end;font-size:12.5px;background:var(--raised);border:1px solid var(--line);border-radius:var(--r-pill);padding:4px 12px;
   box-shadow:var(--shadow-md);cursor:pointer;color:var(--ink);min-height:0}
 /* Saved: a short line of its own, centred above the message box, never in the stack. */
 .saved-line{position:fixed;z-index:46;transform:translateX(-50%);display:flex;align-items:center;gap:12px;max-width:calc(100vw - 24px);box-sizing:border-box;
-  padding:8px 10px 8px 14px;border-radius:var(--r-pill);background:var(--ink);color:var(--bg);font-size:13px;box-shadow:var(--shadow-lg);animation:saved-rise .15s ease-out;
+  padding-block:8px;padding-inline:14px 10px;border-radius:var(--r-pill);background:var(--ink);color:var(--bg);font-size:13px;box-shadow:var(--shadow-lg);animation:saved-rise .15s ease-out;
   pointer-events:none}
 /* At phone width: at the top, centred (whatever the last placing said). */
 @media (max-width:860px){.saved-line{left:50%!important;top:64px!important;bottom:auto!important}}
@@ -91,7 +91,7 @@ button.notif-bell[aria-expanded=true]{background:var(--panel);color:var(--ink)}
 @media (prefers-reduced-motion:reduce){.saved-line,.notif-panel{animation:none}}
 /* Settings > Notifications. */
 .notif-kinds{width:100%;border-collapse:collapse;font-size:13.5px;margin-top:6px}
-.notif-kinds th{text-align:left;font-size:12px;font-weight:600;color:var(--dim);padding:6px 8px;border-bottom:1px solid var(--line-soft)}
+.notif-kinds th{text-align:start;font-size:12px;font-weight:600;color:var(--dim);padding:6px 8px;border-bottom:1px solid var(--line-soft)}
 .notif-kinds th:not(:first-child),.notif-kinds td:not(:first-child){text-align:center;width:110px}
 .notif-kinds td{padding:9px 8px;border-bottom:1px solid var(--line-soft);vertical-align:middle}
 .notif-kinds td small{display:block;color:var(--dim);font-size:12px}
@@ -176,13 +176,13 @@ for (const e of ['pointerdown', 'keydown', 'wheel', 'touchstart'])
 function notifHere(it){
   if (typeof view === 'undefined') return false;
   const conv = it.conversation, run = it.run;
-  const open = (conv && (view.kind === 'planner' || view.kind === 'session') && view.id === conv)
+  const open = (conv && view.kind === 'planner' && view.id === conv)
     || (run && view.kind === 'entryrun' && view.id === run);
   const seenAt = conv ? NOTIF.seen.get(conv) : 0;
   return (open && !notifAway()) || (it.event === 'done' && !!seenAt && seenAt >= it.at * 1000 - 30000);
 }
-// Conversation id's answer was drawn in its open page, seen (index.html finishSeen,
-// page/new_planner.js): an answer said a moment later shows no card.
+// Conversation id's answer was drawn in its open page, seen (page/new_planner.js): an answer said
+// a moment later shows no card.
 function notifSeen(id){ if (id && !notifAway()) NOTIF.seen.set(id, Date.now()); }
 
 // Takes the list d: what is new is a card (unless it is from what is open, then read at once), an
@@ -220,10 +220,10 @@ const NOTIF_BELL = '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d
 // When it happened, in words: "just now", "5 min ago", "3 h ago", else the day.
 function notifWhen(at){
   const m = Math.max(0, Math.round((Date.now() - at * 1000) / 60000));
-  if (m < 1) return 'just now';
-  if (m < 60) return m + ' min ago';
-  if (m < 24 * 60) return Math.round(m / 60) + ' h ago';
-  const d = new Date(at * 1000); return d.getDate() + ' ' + MONTHS[d.getMonth()];
+  if (m < 1) return T('just now');
+  if (m < 60) return T('{n} min ago', {n: m});
+  if (m < 24 * 60) return T('{n} h ago', {n: Math.round(m / 60)});
+  const d = new Date(at * 1000); return dayText(d);
 }
 const notifOpenNeeds = () => NOTIF.items.filter(i => i.kind === 'needs' && !i.done);
 // Returns: item it's mark: the amber "!" for what needs you, else a dot (red when it went wrong).
@@ -239,8 +239,8 @@ function notifPaint(){
     const c = b.querySelector('.notif-count');
     c.hidden = !n; c.textContent = n > 99 ? '99+' : String(n); c.classList.toggle('needs', !!needs);
     b.dataset.needs = String(needs); b.dataset.unread = String(NOTIF.unread);
-    const label = 'Notifications' + (needs ? ': ' + needs + (needs === 1 ? ' needs you' : ' need you')
-      : NOTIF.unread ? ': ' + NOTIF.unread + ' unread' : '');
+    const label = needs ? plural(needs, T('Notifications: {n} needs you', {n: needs}), T('Notifications: {n} need you', {n: needs}))
+      : NOTIF.unread ? T('Notifications: {n} unread', {n: NOTIF.unread}) : T('Notifications');
     b.setAttribute('aria-label', label); b.title = label;
   }
   if (NOTIF.panel) notifDrawPanel();
@@ -261,8 +261,8 @@ function notifRow(it){
     a.onclick = e => { e.stopPropagation(); notifPanelClose(); notifOpen(it, true); };
     acts.append(a); tx.append(acts);
   }
-  const x = el('button', 'ghost small notif-x', 'Dismiss'); x.type = 'button'; x.dataset.part = 'notif-dismiss';
-  x.setAttribute('aria-label', 'Dismiss: ' + it.title);
+  const x = el('button', 'ghost small notif-x', T('Dismiss')); x.type = 'button'; x.dataset.part = 'notif-dismiss';
+  x.setAttribute('aria-label', T('Dismiss: {title}', {title: it.title}));
   x.onclick = e => { e.stopPropagation(); const c = NOTIF.cards.get(it.id); if (c) { c.remove(); NOTIF.cards.delete(it.id); }
     notifSend('dismiss', {id: it.id}).then(() => { const f = NOTIF.panel && NOTIF.panel.querySelector('.notif-row'); if (f) f.focus(); }); };
   r.append(notifMark(it), tx, x);
@@ -277,9 +277,9 @@ function notifDrawPanel(){
   const keepId = keep ? keep.dataset.id : '';
   body.textContent = '';
   const needs = notifOpenNeeds(), rest = NOTIF.items.filter(i => !(i.kind === 'needs' && !i.done));
-  if (!NOTIF.items.length) body.append(el('p', 'notif-empty', 'Nothing yet. When a run finishes or something needs you, Haskap lists it here.'));
-  if (needs.length) { const s = el('div', 'notif-sec', 'Needs you · ' + needs.length); s.dataset.part = 'notif-needs-head'; body.append(s, ...needs.map(notifRow)); }
-  if (rest.length) { const s = el('div', 'notif-sec', 'Earlier'); s.dataset.part = 'notif-earlier-head'; body.append(s, ...rest.map(notifRow)); }
+  if (!NOTIF.items.length) body.append(el('p', 'notif-empty', T('Nothing yet. When a run finishes or something needs you, Haskap lists it here.')));
+  if (needs.length) { const s = el('div', 'notif-sec', T('Needs you · {n}', {n: needs.length})); s.dataset.part = 'notif-needs-head'; body.append(s, ...needs.map(notifRow)); }
+  if (rest.length) { const s = el('div', 'notif-sec', T('Earlier')); s.dataset.part = 'notif-earlier-head'; body.append(s, ...rest.map(notifRow)); }
   if (keepId) { const r = body.querySelector('.notif-row[data-id="' + CSS.escape(keepId) + '"]'); if (r) r.focus(); }
   notifPlacePanel();
 }
@@ -291,23 +291,25 @@ function notifPlacePanel(){
   if (!r.width || r.right <= 0 || r.left >= innerWidth || r.bottom <= 0 || r.top >= innerHeight) {
     p.style.left = Math.max(12, (innerWidth - w) / 2) + 'px'; p.style.bottom = '12px'; return;
   }
-  p.style.left = Math.max(12, Math.min(r.left, innerWidth - w - 12)) + 'px';
+  // Its inline start on the bell's (the right edge on a right-to-left page).
+  const start = getComputedStyle(b).direction === 'rtl' ? r.right - w : r.left;
+  p.style.left = Math.max(12, Math.min(start, innerWidth - w - 12)) + 'px';
   p.style.bottom = Math.max(12, innerHeight - r.top + 8) + 'px';
 }
 // Opens or closes the list.
 function notifPanelToggle(){ if (NOTIF.panel) notifPanelClose(); else notifPanelOpen(); }
 function notifPanelOpen(){
   if (NOTIF.panel) return;
-  const p = el('div', 'notif-panel'); p.setAttribute('role', 'dialog'); p.setAttribute('aria-label', 'Notifications');
+  const p = el('div', 'notif-panel'); p.setAttribute('role', 'dialog'); p.setAttribute('aria-label', T('Notifications'));
   p.dataset.part = 'notif-panel'; p.id = 'notif-panel';
-  const head = el('div', 'notif-head'); head.append(el('h3', null, 'Notifications'));
-  const ra = setLink('Mark all read'); ra.dataset.part = 'notif-read-all'; ra.onclick = () => notifSend('read', {all: true});
+  const head = el('div', 'notif-head'); head.append(el('h3', null, T('Notifications')));
+  const ra = setLink(T('Mark all read')); ra.dataset.part = 'notif-read-all'; ra.onclick = () => notifSend('read', {all: true});
   head.append(ra);
   const body = el('div', 'notif-body');
-  const foot = el('div', 'notif-foot'); foot.append(el('span', null, 'Haskap keeps the last 50.'));
+  const foot = el('div', 'notif-foot'); foot.append(el('span', null, T('Haskap keeps the last 50.')));
   const links = el('span', 'notif-links');
-  const cl = setLink('Clear earlier'); cl.dataset.part = 'notif-clear'; cl.onclick = () => notifSend('clear', {});
-  const st = setLink('Settings'); st.dataset.part = 'notif-settings';
+  const cl = setLink(T('Clear earlier')); cl.dataset.part = 'notif-clear'; cl.onclick = () => notifSend('clear', {});
+  const st = setLink(T('Settings')); st.dataset.part = 'notif-settings';
   st.onclick = () => { notifPanelClose(false); if (typeof goSection === 'function') goSection('notifications'); };
   links.append(cl, st); foot.append(links);
   p.append(head, body, foot);
@@ -358,15 +360,15 @@ function notifCard(it){
   const said = it.words || it.where || '';
   const words = el('div', 'ts2', said); words.title = said;
   tb.append(el('div', 'tt', it.title), words);
-  const x = el('button', 'icon ghost x', '×'); x.type = 'button'; x.setAttribute('aria-label', 'Dismiss (it stays in the list)');
+  const x = el('button', 'icon ghost x', '×'); x.type = 'button'; x.setAttribute('aria-label', T('Dismiss (it stays in the list)'));
   x.dataset.part = 'notif-card-close';
   x.onclick = e => { e.stopPropagation(); t.remove(); NOTIF.cards.delete(it.id); notifStack(); notifSend('read', {ids: [it.id]}); };
   t.onclick = e => { if (e.target.closest('button')) return; notifOpen(it, true); };
   if (needs) {
-    const acts = el('div', 'notif-acts'); const a = el('button', 'primary small', it.action || 'Open'); a.type = 'button';
+    const acts = el('div', 'notif-acts'); const a = el('button', 'primary small', it.action || T('Open')); a.type = 'button';
     a.dataset.part = 'notif-card-action';
     a.onclick = e => { e.stopPropagation(); notifOpen(it, true); };
-    acts.append(a, el('span', 'notif-stays', 'Stays until you act')); tb.append(acts);
+    acts.append(a, el('span', 'notif-stays', T('Stays until you act'))); tb.append(acts);
     t.append(notifMark(it), tb, x);
   } else {
     t.append(el('span', 'dot ' + (it.bad ? 'err' : 'ok')), tb, x);
@@ -390,7 +392,7 @@ function notifStack(){
   if (extra > 0) {
     if (!more) { more = el('button', 'notif-more'); more.type = 'button'; more.dataset.part = 'notif-more';
       more.onclick = e => { e.stopPropagation(); notifPanelOpen(); }; }
-    more.textContent = extra + ' more in Notifications';
+    more.textContent = T('{n} more in Notifications', {n: extra});
     if (box.firstChild !== more) box.prepend(more);
   } else if (more) more.remove();
 }
@@ -412,11 +414,11 @@ function notifySaved(text, opts){
   s.append(el('span', 'saved-words', text));
   const gone = () => { clearTimeout(notifSavedTimer); s.remove(); if (notifSavedLine === s) notifSavedLine = null; };
   if (o.undo) {
-    const u = el('button', 'undo', o.undo.label || 'Undo'); u.type = 'button'; if (o.undo.id) u.id = o.undo.id;
+    const u = el('button', 'undo', o.undo.label || T('Undo')); u.type = 'button'; if (o.undo.id) u.id = o.undo.id;
     u.onclick = e => { e.stopPropagation(); u.disabled = true; gone(); o.undo.onClick(); };
     s.append(u);
   }
-  const x = el('button', 'saved-x', '×'); x.type = 'button'; x.setAttribute('aria-label', 'Dismiss'); x.onclick = gone;
+  const x = el('button', 'saved-x', '×'); x.type = 'button'; x.setAttribute('aria-label', T('Dismiss')); x.onclick = gone;
   s.append(x);
   const ms = o.ms || (o.undo ? 10000 : 4000);
   let left = ms, since = Date.now();
@@ -482,8 +484,8 @@ async function notifAlert(items){
     const n = (was && now - was.at < 60000 ? was.n : 0) + list.length;
     NOTIF.alerted.set(k, {n, at: now});
     const last = list[list.length - 1];
-    const name = (last.where || '').replace(/^Conversation · /, '') || 'Haskap';
-    const title = n > 1 ? n + ' updates in ' + name : last.title;
+    const name = last.name || (last.where || '').replace(/^Conversation · /, '') || 'Haskap';
+    const title = n > 1 ? T('{n} updates in {name}', {n, name}) : last.title;
     const body = n > 1 ? list.map(i => i.title).join(' · ') : [last.words, last.where].filter(Boolean).join(' · ');
     const needs = list.some(i => i.kind === 'needs');
     const tag = n > 1 ? 'burst-' + k : last.id;
@@ -504,12 +506,12 @@ const notifBuffers = {};
 // (harness.runtime.notifications): [key, name, what it sounds like, its file]. Each file is
 // written out whole so the server versions it as it does every asset (?v=, page_bytes).
 const NOTIF_TONES = [
-  ['soft-ping', 'Soft ping', 'One soft, short ping', '/assets/sounds/soft-ping.mp3'],
-  ['double-chime', 'Double chime', 'Two bright chimes', '/assets/sounds/double-chime.mp3'],
-  ['rising-sparkle', 'Rising sparkle', 'A quick sparkle going up', '/assets/sounds/rising-sparkle.mp3'],
-  ['wooden-tick', 'Wooden tick', 'A dry wooden tick', '/assets/sounds/wooden-tick.mp3'],
-  ['friendly-bloop', 'Friendly bloop', 'A round, friendly bloop', '/assets/sounds/friendly-bloop.mp3'],
-  ['glass-triad', 'Glass triad', 'Three glassy notes', '/assets/sounds/glass-triad.mp3']];
+  ['soft-ping', T('Soft ping'), T('One soft, short ping'), '/assets/sounds/soft-ping.mp3'],
+  ['double-chime', T('Double chime'), T('Two bright chimes'), '/assets/sounds/double-chime.mp3'],
+  ['rising-sparkle', T('Rising sparkle'), T('A quick sparkle going up'), '/assets/sounds/rising-sparkle.mp3'],
+  ['wooden-tick', T('Wooden tick'), T('A dry wooden tick'), '/assets/sounds/wooden-tick.mp3'],
+  ['friendly-bloop', T('Friendly bloop'), T('A round, friendly bloop'), '/assets/sounds/friendly-bloop.mp3'],
+  ['glass-triad', T('Glass triad'), T('Three glassy notes'), '/assets/sounds/glass-triad.mp3']];
 // Returns: the tone called key, or Soft ping.
 function notifTone(key){ return NOTIF_TONES.find(t => t[0] === key) || NOTIF_TONES[0]; }
 // Plays tone key (the chosen one when none is given). A browser plays it only after the page
@@ -552,28 +554,29 @@ async function drawNotificationSettings(page){
   if (d && Array.isArray(d.items)) notifTake(d, true);
   const s = JSON.parse(JSON.stringify(d.settings || {}));
   const desk = notifDesk();
-  const sysName = desk ? 'System notifications' : 'Browser notifications';
+  const sysName = desk ? T('System notifications') : T('Browser notifications');
   const said = setStatus('notif-status');
   const save = async (changes, words) => {
-    said.textContent = 'Saving…';
+    said.textContent = T('Saving…');
     const r = await post('/api/notifications/settings', changes).catch(e => reachError(e));
-    if (!r || !r.ok) { said.textContent = (r && r.error) || 'Not saved.'; return false; }
+    if (!r || !r.ok) { said.textContent = (r && r.error) || T('Not saved.'); return false; }
     Object.assign(s, r.settings); NOTIF.settings = r.settings; notifTray();
     said.textContent = words; return true;
   };
-  const card = setCard(desk ? 'When Haskap’s window isn’t showing' : 'When Haskap’s tab isn’t showing', null, 'notif-away-card');
+  const card = setCard(desk ? T('When Haskap’s window isn’t showing') : T('When Haskap’s tab isn’t showing'), null, 'notif-away-card');
   // A saved value that could not be used: said as a note (Retry cannot mend what was saved; the
   // next change saves good values over it).
   if ((s.problems || []).length) card.append(el('p', 'notice', sentence(s.problems.join('. ') + '.')));
   // 1. The browser's (the system's) notifications.
   const sw = setSwitch(!!s.system, sysName, async on => {
     if (on && !desk) {
-      if (!('Notification' in window)) { said.textContent = 'This browser cannot show notifications.'; return false; }
+      if (!('Notification' in window)) { said.textContent = T('This browser cannot show notifications.'); return false; }
       let perm = Notification.permission;
       if (perm !== 'granted') { try { perm = await Notification.requestPermission(); } catch (_) { perm = 'denied'; } }
-      if (perm !== 'granted') { said.textContent = 'The browser blocked notifications, so they stay off. They can be allowed in the browser’s site settings.'; return false; }
+      if (perm !== 'granted') { said.textContent = T('The browser blocked notifications, so they stay off. They can be allowed in the browser’s site settings.'); return false; }
     }
-    const ok = await save({system: on}, sysName + (on ? ' are on.' : ' are off.'));
+    const ok = await save({system: on}, desk ? (on ? T('System notifications are on.') : T('System notifications are off.'))
+      : on ? T('Browser notifications are on.') : T('Browser notifications are off.'));
     if (ok) {
       kinds.forEach(cb => { cb.disabled = !on; });
       table.classList.toggle('notif-kinds-off', !on); hint.hidden = on;
@@ -581,95 +584,101 @@ async function drawNotificationSettings(page){
     return ok;
   }, 'notif-system');
   card.append(setRow(sysName, desk
-    ? 'Your computer’s notification centre shows one when something chosen below happens and Haskap’s window isn’t showing. Do Not Disturb is respected. Nothing goes through an outside service.'
-    : 'The browser shows a notification when something chosen below happens and Haskap’s tab isn’t showing. It comes from this browser, through no outside service. The first time, the browser asks to allow it.', sw));
+    ? T('Your computer’s notification centre shows one when something chosen below happens and Haskap’s window isn’t showing. Do Not Disturb is respected. Nothing goes through an outside service.')
+    : T('The browser shows a notification when something chosen below happens and Haskap’s tab isn’t showing. It comes from this browser, through no outside service. The first time, the browser asks to allow it.'), sw));
   // 2. What sends one.
   const row = el('div', 'set-row'); row.dataset.part = 'notif-kinds-row'; const g = el('div', 'set-grow');
-  g.append(el('p', 'set-t', 'What sends one'));
+  g.append(el('p', 'set-t', T('What sends one')));
   const table = el('table', 'notif-kinds' + (s.system ? '' : ' notif-kinds-off')); table.dataset.part = 'notif-kinds';
-  const hd = el('tr'); hd.append(el('th', null, 'Event'), el('th', null, 'In Haskap'), el('th', null, desk ? 'System' : 'Browser'));
+  const hd = el('tr'); hd.append(el('th', null, T('Event')), el('th', null, T('In Haskap')), el('th', null, desk ? T('System') : T('Browser')));
   const thead = el('thead'); thead.append(hd);
   const tbody = el('tbody'); const kinds = [];
   for (const [key, name, sub, needs] of [
-    ['approval', 'Approval needed', 'Before a push to GitHub, a run’s decision or a spending limit', true],
-    ['question', 'A question for you', 'From a conversation, a run or a scheduled job', true],
-    ['failed', 'Something failed', 'A pull request’s check, a run, a service or a scheduled job', true],
-    ['done', 'Finished', 'A turn, a run, a merge or a sign-in', false]]) {
+    ['approval', T('Approval needed'), T('Before a push to GitHub, a run’s decision or a spending limit'), true],
+    ['question', T('A question for you'), T('From a conversation, a run or a scheduled job'), true],
+    ['failed', T('Something failed'), T('A pull request’s check, a run, a service or a scheduled job'), true],
+    ['done', T('Finished'), T('A turn, a run, a merge or a sign-in'), false]]) {
     const tr = el('tr'); tr.dataset.kind = key;
     const a = el('td'); a.append(name, el('small', null, sub));
-    const inH = el('td'); inH.append(el('span', 'notif-always', needs ? 'Stays until done' : '20 seconds'));
+    const inH = el('td'); inH.append(el('span', 'notif-always', needs ? T('Stays until done') : T('20 seconds')));
     const td = el('td'); const cb = el('input'); cb.type = 'checkbox'; cb.checked = !!(s.kinds || {})[key]; cb.disabled = !s.system;
-    cb.id = 'notif-kind-' + key; cb.setAttribute('aria-label', name + ': ' + (desk ? 'system' : 'browser') + ' notification');
+    cb.id = 'notif-kind-' + key; cb.setAttribute('aria-label', desk ? T('{name}: system notification', {name}) : T('{name}: browser notification', {name}));
     cb.onchange = async () => { cb.disabled = true;
-      const ok = await save({kinds: {[key]: cb.checked}}, name + (cb.checked ? ': sends a notification.' : ': no notification.'));
+      const ok = await save({kinds: {[key]: cb.checked}}, cb.checked ? T('{name}: sends a notification.', {name}) : T('{name}: no notification.', {name}));
       if (!ok) cb.checked = !cb.checked; cb.disabled = !s.system; };
     td.append(cb); tr.append(a, inH, td); tbody.append(tr); kinds.push(cb);
   }
   table.append(thead, tbody); g.append(table);
-  const hint = el('p', 'set-d', 'Turn on ' + sysName.toLowerCase() + ' to choose these.'); hint.hidden = !!s.system; g.append(hint);
+  const hint = el('p', 'set-d', desk ? T('Turn on system notifications to choose these.') : T('Turn on browser notifications to choose these.')); hint.hidden = !!s.system; g.append(hint);
   row.append(g); card.append(row);
   // 3. Sound, and which one: each can be listened to (Play), whether the sound is on or off.
-  const tones = el('div', 'notif-tones'); tones.dataset.part = 'notif-tones'; tones.setAttribute('role', 'radiogroup'); tones.setAttribute('aria-label', 'Notification sound');
+  const tones = el('div', 'notif-tones'); tones.dataset.part = 'notif-tones'; tones.setAttribute('role', 'radiogroup'); tones.setAttribute('aria-label', T('Notification sound'));
   for (const [key, name, sub] of NOTIF_TONES) {
     const row = el('div', 'notif-tone'); row.dataset.tone = key;
     const lab = el('label'); const r = el('input'); r.type = 'radio'; r.name = 'notif-tone'; r.value = key; r.id = 'notif-tone-' + key;
     r.checked = (s.tone || 'soft-ping') === key;
     r.onchange = async () => { if (!r.checked) return; notifSound(key);
-      const ok = await save({tone: key}, name + ' is the notification sound.');
+      const ok = await save({tone: key}, T('{name} is the notification sound.', {name}));
       if (!ok) { const was = tones.querySelector('#notif-tone-' + (s.tone || 'soft-ping')); if (was) was.checked = true; } };
     const words = el('span', 'notif-tone-words'); words.append(el('b', null, name), el('small', null, sub));
     lab.append(r, words);
-    const play = el('button', 'small', 'Play'); play.type = 'button'; play.dataset.play = key; play.setAttribute('aria-label', 'Play ' + name);
-    play.onclick = () => { notifSound(key); said.textContent = 'Playing ' + name + '.'; };
+    const play = el('button', 'small', T('Play')); play.type = 'button'; play.dataset.play = key; play.setAttribute('aria-label', T('Play {name}', {name}));
+    play.onclick = () => { notifSound(key); said.textContent = T('Playing {name}.', {name}); };
     row.append(lab, play); tones.append(row);
   }
-  const snd = setSwitch(!!s.sound, 'Sound', on => save({sound: on}, on ? 'A sound plays for what needs you.' : 'No sound.'), 'notif-sound');
-  const srow = setRow('Sound', 'A short sound when something needs you while Haskap isn’t showing. Never in quiet hours or during a voice call.'
-    + (desk ? '' : ' The browser plays it only after the page was used.') + ' Choose which one below; Play lets you hear each first.', snd);
+  const snd = setSwitch(!!s.sound, T('Sound'), on => save({sound: on}, on ? T('A sound plays for what needs you.') : T('No sound.')), 'notif-sound');
+  const srow = setRow(T('Sound'), T('A short sound when something needs you while Haskap isn’t showing. Never in quiet hours or during a voice call.')
+    + (desk ? '' : ' ' + T('The browser plays it only after the page was used.')) + ' ' + T('Choose which one below; Play lets you hear each first.'), snd);
   srow.append(tones); card.append(srow);
   // 4. Quiet hours.
   const times = el('div', 'notif-times'); times.dataset.part = 'notif-quiet-times';
-  const from = el('input'); from.type = 'time'; from.value = (s.quiet || {}).from || '22:00'; from.id = 'notif-quiet-from'; from.setAttribute('aria-label', 'Quiet hours from');
-  const to = el('input'); to.type = 'time'; to.value = (s.quiet || {}).to || '08:00'; to.id = 'notif-quiet-to'; to.setAttribute('aria-label', 'Quiet hours to');
-  const saveTimes = () => save({quiet: {from: from.value, to: to.value}}, 'Quiet hours: ' + from.value + ' to ' + to.value + '.');
+  const from = el('input'); from.type = 'time'; from.value = (s.quiet || {}).from || '22:00'; from.id = 'notif-quiet-from'; from.setAttribute('aria-label', T('Quiet hours from'));
+  const to = el('input'); to.type = 'time'; to.value = (s.quiet || {}).to || '08:00'; to.id = 'notif-quiet-to'; to.setAttribute('aria-label', T('Quiet hours to'));
+  const saveTimes = () => save({quiet: {from: from.value, to: to.value}}, T('Quiet hours: {from} to {to}.', {from: from.value, to: to.value}));
   from.onchange = saveTimes; to.onchange = saveTimes;
-  times.append('From', from, 'to', to); times.hidden = !(s.quiet || {}).on;
-  const qsw = setSwitch(!!(s.quiet || {}).on, 'Quiet hours', async on => {
-    const ok = await save({quiet: {on}}, on ? 'Quiet hours are on, ' + from.value + ' to ' + to.value + '.' : 'Quiet hours are off.');
+  // The two times where the sentence puts them ("From [22:00] to [08:00]").
+  for (const w of T('From {from} to {to}').split(/(\{from\}|\{to\})/)) {
+    if (w === '{from}') times.append(from); else if (w === '{to}') times.append(to); else if (w.trim()) times.append(w.trim());
+  }
+  times.hidden = !(s.quiet || {}).on;
+  const qsw = setSwitch(!!(s.quiet || {}).on, T('Quiet hours'), async on => {
+    const ok = await save({quiet: {on}}, on ? T('Quiet hours are on, {from} to {to}.', {from: from.value, to: to.value}) : T('Quiet hours are off.'));
     if (ok) times.hidden = !on; return ok;
   }, 'notif-quiet');
-  const qrow = setRow('Quiet hours', 'No ' + sysName.toLowerCase() + ' or sound between these times. Everything is still in the list.', qsw);
+  const qrow = setRow(T('Quiet hours'), desk ? T('No system notifications or sound between these times. Everything is still in the list.')
+    : T('No browser notifications or sound between these times. Everything is still in the list.'), qsw);
   qrow.append(times); card.append(qrow);
   page.append(card);
   // 5. The list.
-  const list = setCard('The list', null, 'notif-list-card');
-  const clr = el('button', 'danger', 'Clear the list'); clr.type = 'button'; clr.id = 'notif-clear-list';
+  const list = setCard(T('The list'), null, 'notif-list-card');
+  const clr = el('button', 'danger', T('Clear the list')); clr.type = 'button'; clr.id = 'notif-clear-list';
   clr.onclick = () => {
-    const p = setPop('Clear the list?', {part: 'notif-clear-pop'});
-    p.body.append(el('p', null, 'Haskap removes what finished from the list. What still needs you stays until it’s done.'));
-    const no = el('button', null, 'Keep it'), yes = el('button', 'danger', 'Clear'); no.type = yes.type = 'button';
+    const p = setPop(T('Clear the list?'), {part: 'notif-clear-pop'});
+    p.body.append(el('p', null, T('Haskap removes what finished from the list. What still needs you stays until it’s done.')));
+    const no = el('button', null, T('Keep it')), yes = el('button', 'danger', T('Clear')); no.type = yes.type = 'button';
     no.id = 'notif-clear-keep'; yes.id = 'notif-clear-yes';
     no.onclick = p.close;
     yes.onclick = async () => { yes.disabled = true; const r = await notifSend('clear', {}); p.close();
-      said.textContent = r && r.ok ? 'The list is cleared. What needs you stays.' : ((r && r.error) || 'Not cleared.'); };
+      said.textContent = r && r.ok ? T('The list is cleared. What needs you stays.') : ((r && r.error) || T('Not cleared.')); };
     p.foot.append(no, yes); setTimeout(() => no.focus(), 0);
   };
-  list.append(setRow('Keep the last 50', 'Haskap keeps the last 50 notifications, newest first, on the computer it runs on: every tab and device shows the same list. Older ones go as new ones come.', clr));
+  list.append(setRow(T('Keep the last 50'), T('Haskap keeps the last 50 notifications, newest first, on the computer it runs on: every tab and device shows the same list. Older ones go as new ones come.'), clr));
   page.append(list);
   // 6. The desktop app: the tray.
   if (desk && typeof desk.setTray === 'function') {
-    const app = setCard('The app', null, 'notif-app-card');
+    const app = setCard(T('The app'), null, 'notif-app-card');
     // A Mac has a menu bar, not a tray, and no GNOME to warn about.
     const mac = /Mac/.test(navigator.platform || navigator.userAgent || '');
-    const tray = mac ? 'menu bar' : 'tray';
     // Each label whole, as Help names it (Help's check finds a control by its words).
-    const label = mac ? 'Keep running in the menu bar when the window is closed'
-      : 'Keep running in the tray when the window is closed';
-    const traySays = setSays({true: `Closing the window hides Haskap to an icon in the ${tray}, with Open and Quit, so notifications keep coming.`,
-      false: 'Closing the window quits Haskap.'}, !!s.tray,
-      mac ? '' : 'Plain GNOME shows no tray icons without the AppIndicator extension; without it, open Haskap again from the app launcher.');
+    const label = mac ? T('Keep running in the menu bar when the window is closed')
+      : T('Keep running in the tray when the window is closed');
+    const traySays = setSays({true: mac ? T('Closing the window hides Haskap to an icon in the menu bar, with Open and Quit, so notifications keep coming.')
+      : T('Closing the window hides Haskap to an icon in the tray, with Open and Quit, so notifications keep coming.'),
+      false: T('Closing the window quits Haskap.')}, !!s.tray,
+      mac ? '' : T('Plain GNOME shows no tray icons without the AppIndicator extension; without it, open Haskap again from the app launcher.'));
+    const kept = mac ? T('Closing the window keeps Haskap running in the menu bar.') : T('Closing the window keeps Haskap running in the tray.');
     const tsw = setSwitch(!!s.tray, label,
-      async on => { const kept = await save({tray: on}, on ? `Closing the window keeps Haskap running in the ${tray}.` : 'Closing the window quits Haskap.'); if (kept) traySays.say(on); return kept; }, 'notif-tray');
+      async on => { const ok = await save({tray: on}, on ? kept : T('Closing the window quits Haskap.')); if (ok) traySays.say(on); return ok; }, 'notif-tray');
     app.append(setRow(label, traySays, tsw));
     page.append(app);
   }

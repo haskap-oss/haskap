@@ -1,14 +1,16 @@
 # harness/ui/server.py
-# Purpose: The owner's local HTTP server for the browser UI: serves the page and its API, reads run records, and starts runs, turns and publishes.
+# Purpose: The owner's local HTTP server for the browser UI: serves the page and its API, reads
+#   records, and starts host runs.
 # Used by: harness.cli (harness ui); scripts/demo_ui.py through
 #   tests.support.standin; tests under tests/ui, tests/github, tests/journeys and others.
 #
-# The owner's local HTTP server: the page, its API over the run records, and the
-# children it starts (runs, resumes, turns of Haskap, commit-message drafting, publishes).
 # Locality: serve() binds the socket to 127.0.0.1 only. Every request is also checked
 # for a loopback Host header, or the remote-access address while remote access is on
 # and the request came through the gateway (Handler._host_is_loopback), so a page
-# served elsewhere cannot rebind its name onto this server (DNS rebinding).
+# served elsewhere cannot rebind its name onto this server (DNS rebinding). Through the
+# gateway a request must also carry an active device certificate's fingerprint, which the
+# gateway sets after its TLS handshake required that certificate (Handler._via_gateway,
+# harness.access.device_certs).
 # Owner sign-in: loopback is not a boundary between local principals, and this server
 # can publish with the GitHub token. Every request except the page, its static files,
 # /healthz, the sign-in steps (/api/auth/*) and the setup steps (/api/setup/*, which
@@ -22,33 +24,19 @@
 # (Handler._write_is_same_site: JSON content type, and an Origin, when sent, that is
 # this server's loopback address and port or the remote-access origin through the
 # gateway). A cross-site page has no session and also fails this check.
-# Agents run in harness.runtime.sandbox without the owner's home directory (so without
+# Agents run in jails without the owner's home directory (harness.runtime.jail: so without
 # the browser profile and session files); they can open a TCP connection to this port,
 # and without the session every request is refused.
 # Not protected against: code running unsandboxed as the owner can read the browser
 # profile's storage.
-# What the server does: reads run records (this package writes no file itself;
+# What the server does: reads records (this package writes no file itself;
 # tests/ui/test_ui.py checks the ASTs for write-mode open() and the Path/shutil write
-# calls; os.open, used for the children's stderr files, is not among them); starts
-# host runs (harness.ui.host_runs), with an argv list and no shell, each of which dies with
-# the thread waiting for it (the loop runs, resumes, publishes, turns of Haskap and git drafts it started
-# went with the old system, M13 S4 and S5); keeps control of what it
-# started across restarts (harness.runtime.run_control: control records in the state
-# directory, control_reattached and run_orphaned appended to a run's audit log); keeps
+# calls); starts host runs (harness.ui.host_runs), with an argv list and no shell; keeps
 # catalog entries' long-lived services running while what they need is there, unless the
-# person turned them off (harness.entries.services, ticked by the run-control loop); and
-# causes the writes a person asks for, each made by the module that owns it
-# (conversations and attachments, tickets, the GitHub token and clones, provider keys
-# and switches, agent profiles and settings, saved teams, remote access, execution
-# hosts, checkpoint and continuation decisions). Approving a Git operation records its
-# authorization (harness.github.stages: also a decline, and a pull request state GitHub
-# reported) and spawns "harness publish --authorization", which re-verifies the
-# candidate, makes the final commit, pushes it, opens or marks ready or merges the pull
-# request, and writes each step to the publication record.
-# The owner's controls are the only input it passes to a run in flight: Stop (SIGTERM,
-# then whatever still runs after the grace period is killed), Pause of a loop (a
-# request the loop engine reads at its next safe point) and steering instructions
-# (harness.delegation.steering). It never passes anything between a run's agents.
+# person turned them off (harness.entries.services, ticked by the control loop), and their
+# scheduled jobs; and causes the writes a person asks for, each made by the module that owns it
+# (conversations and attachments, the GitHub token and clones, provider keys and switches,
+# agent profiles and settings, remote access, machines).
 
 from __future__ import annotations
 
@@ -60,16 +48,14 @@ import sys
 import threading
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, parse_qsl, urlparse
 
 from harness.config import PipelineConfig
-from harness.record import events
-from harness.record.jsonl import read_text_safely
-from harness.runtime import child_reaper
+from harness.runtime import language
 from harness.runtime.run_env import subprocess_env
+from harness.ui.words import said_error_text, tr
 
 # The connections whose web search Check again is in progress (one at a time
 # per connection: ``UIState.search_check_again``).
@@ -91,12 +77,13 @@ PAGE_PARTS = HERE / "page"
 # (`demo`, escaped) is its banner, in the page before the first paint: nothing moves
 # when the page's own script runs.
 # Errors: OSError through read_bytes when a page file cannot be read.
-def page_bytes(demo: str = "") -> bytes:
+def page_bytes(demo: str = "", lang: str = "") -> bytes:
     import html as _html
 
-    from harness.ui import asset_version
+    from harness.ui import asset_version, words
 
-    html = INDEX.read_bytes()
+    # (In the language in force, when the page is translated into it: harness.ui.words.)
+    html = words.localise(INDEX.read_bytes(), lang)
     if demo:
         at = html.find(b'<div class="app">')
         banner = ('<body class="demo"><div class="demo-banner">' + _html.escape(demo)
@@ -132,9 +119,8 @@ def _derived_versions() -> dict[str, str]:
 # The page may load only from this server: its own inline script and styles,
 # and the assets above. A font, image or request to anywhere else is refused
 # by the browser.
-# The frames it embeds are its own model viewer (harness.ui.cad_model, /cad-frame/), the 3D
-# viewer of a glTF result (harness.ui.model_frame, /model3d-frame/, sandboxed by its own policy),
-# the PDF viewer of a PDF result (harness.ui.pdf_view, /pdf-frame/, sandboxed by its own policy)
+# The frames it embeds are the 3D viewer of a glTF result (harness.ui.model_frame,
+# /model3d-frame/, sandboxed by its own policy), the PDF viewer of a PDF result (harness.ui.pdf_view, /pdf-frame/, sandboxed by its own policy)
 # and a run's web or game build (harness.ui.result_view, /result-frame/, sandboxed by its own
 # policy), and the sealed frame a background of the person's own code runs in
 # (harness.ui.background_frame, /background-frame/, sandboxed by its own policy). Audio and
@@ -160,7 +146,7 @@ class BodyTooLarge(Exception):
 
 # The writes after which the project context index is woken (Handler.do_POST): a new
 # conversation or message, a conversation's or a project's change, a run's start or decision.
-CONTEXT_WRITES = ("/api/session", "/api/conversation/", "/api/project/", "/api/projects")
+CONTEXT_WRITES = ("/api/conversation/", "/api/project/", "/api/projects")
 
 # The session travels in this header, never a cookie: a cookie for 127.0.0.1
 # is sent to every port on it, including a server an agent starts.
@@ -168,115 +154,33 @@ SESSION_HEADER = "X-Haskap-Session"
 
 # What a proxy adds to a request it forwards. The HTTPS gateway connects over
 # loopback, so these, not the connection, say a request came through it.
+# The gateway's device-certificate header (remote_access.CERT_HEADER) is one of them.
 _FORWARDING_HEADERS = ("X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto",
-                       "X-Forwarded-Port", "Forwarded", "X-Real-IP", "Via")
+                       "X-Forwarded-Port", "Forwarded", "X-Real-IP", "Via",
+                       "X-Haskap-Client-Cert")
 
 
 # Where a person deletes (revokes) a personal access token on GitHub: Haskap
 # forgets the token on Disconnect, and revoking it there is the owner's step.
 # https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#deleting-a-personal-access-token
 GITHUB_TOKEN_SETTINGS = "https://github.com/settings/tokens"
-
-# Ends proc and every process under it (run_control.end_tree): SIGTERM first, then
-# SIGKILL after grace seconds for whatever of the tree still runs, each process verified
-# by pid and start time right before its signal. Nothing happens when proc has exited.
-def _end_process_tree(proc: subprocess.Popen, grace: float) -> None:
-    import time
-
-    from harness.runtime import run_control
-
-    ident = run_control.identify(proc.pid) if proc.poll() is None else None
-    if ident is not None:
-        run_control.end_tree(ident, deadline=time.time() + grace)
+# The page where Haskap's own model is chosen, by its name: the words of a sentence the page
+# makes a link (planner_options "why_link").
+AGENTS_PAGE = "Agents and workflows"
 
 
-# A wrapper that makes ``argv`` die when the thread that started it ends (and
-# so when the UI is killed or crashes): PR_SET_PDEATHSIG, set before the exec
-# (it is kept across it). The signal is tied to the forking thread, so the
-# wrapper must be started from a thread that waits for the child. If the
-# parent is already gone before the setting took hold, nothing starts.
-_DIE_WITH_PARENT = (
-    "import ctypes, os, signal, sys\n"
-    "ctypes.CDLL(None, use_errno=True).prctl(1, signal.SIGKILL, 0, 0, 0)\n"
-    "if os.getppid() != int(sys.argv[1]):\n    sys.exit(1)\n"
-    "os.execvp(sys.argv[2], sys.argv[2:])\n")
-
-
-# Returns argv wrapped in _DIE_WITH_PARENT (run with this interpreter in isolated mode),
-# so the child receives SIGKILL when the thread that forked it ends.
-def _dies_with_this_thread(argv: list[str]) -> list[str]:
-    import os
-
-    if sys.platform == "darwin":
-        from harness.runtime import macos_process
-        parent = macos_process.stat(os.getpid())
-        if parent is None:
-            raise RuntimeError("the native supervisor could not identify its parent")
-        return [sys.executable, "-I", "-S", str(Path(__file__).resolve().parents[1] / "runtime" / "macos_keeper.py"),
-                "", "--parent", str(os.getpid()), parent["start"], "--", *argv]
-    return [sys.executable, "-I", "-S", "-c", _DIE_WITH_PARENT, str(os.getpid()), *argv]
-
-
-# A child run this process started: its run id, process and stderr file.
-@dataclass
-class StartedRun:
-    run_id: str
-    process: subprocess.Popen
-    # What the child printed on stderr (``StderrFile``): said on
-    # the run page when it exits before writing its record.
-    stderr: StderrFile | None = None
-
-
-# A child's stderr in a file beside its control record (the state directory, 0600;
-# harness.runtime.run_control), never in the run's record. A file, not a pipe: a run that
-# outlives a restarted UI would otherwise fail at its next write to stderr.
-class StderrFile:
-    LIMIT = 6000
-
-    # Stores the file's path.
-    def __init__(self, path: Path) -> None:
-        self.path = Path(path)
-
-    # Returns the file's text bounded to LIMIT bytes of its head and of its tail (with the
-    # number of bytes cut between them) and redacted (harness.record.rerun_logs.redact);
-    # "" when it cannot be read. wait is accepted and ignored.
-    def text(self, wait: float = 1.0) -> str:
-        from harness.record.rerun_logs import redact
-
-        del wait                         # what was written is there already
-        try:
-            with open(self.path, "rb") as fh:
-                size = fh.seek(0, 2)
-                fh.seek(0)
-                head = fh.read(self.LIMIT)
-                tail = b""
-                if size > 2 * self.LIMIT:
-                    fh.seek(size - self.LIMIT)
-                    tail = fh.read(self.LIMIT)
-                elif size > self.LIMIT:
-                    tail = fh.read()
-        except OSError:
-            return ""
-        cut = size - len(head) - len(tail)
-        body = head.decode("utf-8", "replace") + (
-            f"\n[... {cut} bytes cut ...]\n" if cut > 0 else "") + tail.decode("utf-8", "replace")
-        return redact(body).strip()
-
-
-# Returns a cache key for an append-only record: (mtime_ns, size). A confined process
-# can reset a file's time, never shrink or rewrite it.
-# Errors: OSError through stat().
-def _version(path: Path) -> tuple[int, int]:
-    st = path.stat()
-    return st.st_mtime_ns, st.st_size
+# Returns: names (unique, in order) joined with commas and "and" before the last.
+def _joined(names: list[str]) -> str:
+    names = list(dict.fromkeys(names))
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
 # Everything the server holds: where to read (config, runs, archive, tickets), the
-# runs, turns, drafting and criterion-check children, publishes and sign-in attempts it started, the browser's launch choices
-# (target and test command), per-session locks, idempotent request results, and the
+# runs, drafting and criterion-check children, publishes and sign-in attempts it started, the browser's launch choices
+# (target and test command), idempotent request results, and the
 # run-control registry. In memory, apart from the control records the registry writes
 # and the target remembered in the state folder. Its lock (_lock) guards the shared
-# maps; _conv_lock serialises every write this process makes to a conversation.
+# maps; _conv_lock serialises moving conversations to Trash, back and away.
 class UIState:
     # Sets up the state for config, registers the record-reclaim config and the lineage
     # roots, and creates the run-control registry (the window's own process identity).
@@ -292,10 +196,8 @@ class UIState:
 
         reclaim.register_config(config)
         # The flags that chose this UI's target (`--repo`, `--self`,
-        # `--test-command`), handed on to every run it starts, so a run
-        # launched here works on the repository the UI is showing. Without
-        # them `harness run` would take the default, which for an objective
-        # is a brand-new project.
+        # `--test-command`): the repository the UI is showing when nothing was
+        # chosen in the browser (target_path, target_chosen).
         self.target_args = tuple(target_args)
         # A target chosen in the browser, overriding the flags this server was
         # started with. Not written to the config (a target is a launch
@@ -317,14 +219,11 @@ class UIState:
         self._origins: dict[str, dict] = {}
         self.runs_root = Path(config.runs_root).resolve()
         self.archive_root = Path(config.resolved_archive_root)
-        # The places a lineage is looked for in, once (harness.record.lineage).
-        from harness.record import lineage
-        lineage.register(self.runs_root, self.archive_root)
         # Where the Library is read from when Haskap finds an item in it or a run is given one
-        # (harness.record.library_inputs), as the Library page reads it.
+        # (harness.record.library_inputs), as the Library page reads it (the host runs folder).
         from harness.record import library_inputs
-        library_inputs.register([self.runs_root, self.archive_root], self.tickets_root)
-        self.started: dict[str, StartedRun] = {}
+        from harness.ui import library_view
+        library_inputs.register(library_view.roots(self), self.tickets_root)
         # GitHub: where the API and git live (overridable so the whole path can
         # be exercised against local stand-ins), where clones go, and the
         # publish children this process spawned.
@@ -337,100 +236,30 @@ class UIState:
         self.github_transport = None
         self.clones_root = clones_root()
         self._github_web = GITHUB_WEB
-        self.publishing: dict[str, subprocess.Popen] = {}
-        # Every child the UI starts goes through here, so a test can capture
-        # the argv without replacing subprocess.Popen for the whole process.
-        # The argv a test sees is the child's own: a run's keeper is added below
-        # it (popen).
-        self.spawn = self.popen
-        self._summaries: dict[tuple, object] = {}
         self._lock = threading.Lock()
-        # One spec turn at a time. Two browser tabs on one session must not
-        # become two model calls on one transcript.
-        self._session_locks: dict[str, threading.Lock] = {}
-        # Every write this process makes to a conversation happens under this
-        # lock: a turn is marked running before its child starts and ended
-        # after it exits, so the child and this process never write at once.
+        # Moving a conversation to Trash, restoring it and deleting it happen under this lock
+        # (harness.ui.conversation_care), so two of them never act on one at once.
         self._conv_lock = threading.Lock()
-        # Agent turns this process is running: the thread waiting on each
-        # sandboxed child, by session. The session file says a turn is
-        # running; this says the process asking is the one running it.
-        self._turns: dict[str, threading.Thread] = {}
-        # The turn's process, by session, while it runs; and the sessions whose
-        # owner pressed Stop on the running turn (``stop_turn``).
-        self._turn_procs: dict[str, subprocess.Popen] = {}
-        # The drafting children running now, by drafting id (run_git_draft), and whether
-        # this window is stopping (stop_drafts, stop_checks): then none is started and each
-        # is ended.
-        self._draft_procs: dict[str, subprocess.Popen] = {}
-        # The targeted criterion-check children running now (run_criterion_tests).
-        self._check_procs: dict[str, subprocess.Popen] = {}
-        self._drafts_stopping = threading.Event()
-        self._turn_stops: set[str] = set()
-        # Set when this window stops (stop_turns): no Haskap turn child starts after it.
-        self._turns_stopping = threading.Event()
         self._allowances: dict[str, float | None] = {}
-        # Requests already acted on (a run started, a run resumed), so a
-        # resent request returns what the first began instead of beginning a
-        # second. In memory, like the processes they started.
-        self._requests: dict[str, dict] = {}
         # Sign-ins in progress (harness.subscription.openai_signin), by id. (The scheduler that
         # resumed loop runs paused at a plan limit went with the run page, M13 S4.)
         self._attempts: dict[str, object] = {}
-        # Every run and turn this UI starts is written down with its process's
-        # identity and held by this process (harness.runtime.run_control), so
-        # a UI restarted later finds it, takes control of it, and can stop it.
-        from harness.runtime import run_control
-
-        self.control = run_control.Registry(self.runs_root)
-        self.control.holder_info = lambda: {"port": getattr(self, "port", None)}
-        # Runs this process controls but did not start (taken over from a
-        # window that ended): run id -> when.
-        self._reattached: dict[str, float] = {}
-        self._stopping: set[str] = set()
-        # Held while a stop is decided and begun: one SIGTERM however many ask at once.
-        self._stop_lock = threading.RLock()
-        self._spawn_local = threading.local()
-        self._spawning: set[str] = set()
-        # Revision runs whose start is recorded (revision_started) and whose process is not yet
-        # in started: they are starting, not ended (_revision_run_state).
-        self._revisions_starting: set[str] = set()
-        self._finishing = threading.Lock()
-        self._publish_lock = threading.Lock()
-        # This process, as its control records name the window that started a run.
-        import os
-
-        me = run_control.identify(os.getpid())
-        self._me = me.as_dict() if me is not None else {}
         self._control_stop = threading.Event()
         self._control_thread: threading.Thread | None = None
 
+    # ---- The control loop -------------------------------------------------
 
-    # ---- Run control across restarts -------------------------------------
-    #
-    # harness.runtime.run_control: every run and turn this UI starts is
-    # written down with its process's verified identity, and held by this
-    # process. A window started later reconciles those records: a run whose
-    # window ended is taken over (Stop works again), a stop that window began
-    # is finished, and a run whose process is gone without an ending is
-    # recorded as such (``run_orphaned``), with Resume as for any interrupted
-    # run. A run another live window holds is left to it.
+    TICK_SECONDS = 5.0
 
-    CONTROL_SCAN_SECONDS = 5.0
-
-    # Reconciles the run-control records now, then every CONTROL_SCAN_SECONDS until
-    # stop_control: a run whose window ended is taken over (Stop works again), a stop that
-    # window began is finished, and a run whose process is gone without an ending is
-    # recorded as run_orphaned. A run another live window holds is left to it.
+    # Ticks catalog entries' long-lived services and the notifications now, then every
+    # TICK_SECONDS until stop_control, and the entries' scheduled jobs when due.
     # Side effects: Starts a daemon thread (once).
     def start_control(self) -> None:
         if self._control_thread is not None:
             return
-        self._control_done: set[str] = set()
-        self.control_scan()
 
-        # Runs control_scan every CONTROL_SCAN_SECONDS until stopped; an error is printed to
-        # stderr and the next scan tries again.
+        # Ticks every TICK_SECONDS until stopped; an error is printed to stderr and the next
+        # tick tries again.
         def loop() -> None:
             from harness.entries import schedules, services
 
@@ -453,11 +282,7 @@ class UIState:
 
             run_services()
             watch()
-            while not self._control_stop.wait(self.CONTROL_SCAN_SECONDS):
-                try:
-                    self.control_scan()
-                except Exception as exc:  # noqa: BLE001 - the next scan tries again
-                    print(f"run control: {type(exc).__name__}: {exc}", file=sys.stderr)
+            while not self._control_stop.wait(self.TICK_SECONDS):
                 run_services()
                 watch()
                 if time.monotonic() - fired >= schedules.TICK_SECONDS:
@@ -468,12 +293,11 @@ class UIState:
                     except Exception as exc:  # noqa: BLE001 - the next tick tries again
                         print(f"entry schedules: {type(exc).__name__}: {exc}", file=sys.stderr)
 
-        self._control_thread = threading.Thread(target=loop, name="run-control", daemon=True)
+        self._control_thread = threading.Thread(target=loop, name="control", daemon=True)
         self._control_thread.start()
 
-    # Stops the scan, the conversation cleanup, the idle-session reaper and the project context
-    # index (after its current pass), and releases every run this window controls (another
-    # window takes them over), and stops the drafting and targeted criterion-check children.
+    # Stops the control loop, the conversation cleanup, the idle-session reaper, Crews and the
+    # project context index (after its current pass).
     def stop_control(self) -> None:
         self._control_stop.set()
         sweeper = getattr(self, "conversation_sweeper", None)
@@ -488,9 +312,6 @@ class UIState:
         indexer = getattr(self, "context_indexer", None)
         if indexer is not None:
             indexer.stop(wait=10.0)
-        self.control.release_all()
-        self.stop_drafts()
-        self.stop_checks()
 
     # Wakes the project context index (harness.context.project_indexer) after a change it may
     # need to index: a message, an answer, a run started or ended, a project change. Nothing
@@ -503,344 +324,6 @@ class UIState:
             # A failure here: the next timed pass indexes it.
             with contextlib.suppress(Exception):
                 indexer.wake()
-
-
-    # Ends every targeted criterion-check child this window started that still runs, as
-    # stop_drafts ends the drafting children: by verified identity (run_control.pin_child,
-    # then run_control.end_tree: SIGTERM, DRAFT_STOP_GRACE, then SIGKILL to its tree). No
-    # check starts after this.
-    # Side effects: signals processes; run_criterion_tests then answers that the check could
-    #   not run, so its tests give no result.
-    def stop_checks(self) -> None:
-        import contextlib
-        import os
-        import time
-
-        from harness.runtime import run_control
-
-        self._drafts_stopping.set()
-        with self._lock:
-            procs = list(self._check_procs.values())
-        for proc in procs:
-            if getattr(proc, "returncode", 0) is not None or not getattr(proc, "pid", 0):
-                continue
-            pinned = run_control.pin_child(proc)
-            if pinned is None:
-                continue
-            fd, root = pinned
-            try:
-                run_control.end_tree(root, deadline=time.time() + self.DRAFT_STOP_GRACE)
-            finally:
-                os.close(fd)
-            with contextlib.suppress(Exception):
-                proc.wait(timeout=5)
-
-    # How long a drafting child stopped with its window has to write its record (SIGTERM)
-    # before it and everything under it is killed.
-    DRAFT_STOP_GRACE = 5.0
-
-    # Ends every drafting child this window started that still runs, by its verified identity
-    # (run_control.pin_child: a pidfd while it is still this process's unreaped child; then
-    # run_control.end_tree: SIGTERM, the grace, then SIGKILL to it and its descendants), and
-    # waits for the drafting threads (harness.github.drafts.join_all). No child is started
-    # after this. A child that was reaped already is not signalled (its pid may be another's).
-    # Side effects: signals processes; the drafts they were making stay the records' text.
-    def stop_drafts(self) -> None:
-        import contextlib
-        import os
-        import time
-
-        from harness.github import drafts
-        from harness.runtime import run_control
-
-        self._drafts_stopping.set()
-        with self._lock:
-            procs = list(self._draft_procs.values())
-        for proc in procs:
-            if getattr(proc, "returncode", 0) is not None or not getattr(proc, "pid", 0):
-                continue
-            pinned = run_control.pin_child(proc)
-            if pinned is None:
-                continue
-            fd, root = pinned
-            try:
-                run_control.end_tree(root, deadline=time.time() + self.DRAFT_STOP_GRACE)
-            finally:
-                os.close(fd)
-            with contextlib.suppress(Exception):
-                proc.wait(timeout=5)
-        drafts.join_all(timeout=10)
-
-    # Ends every turn of Haskap child this window started that still runs, by its verified
-    # identity (run_control.pin_child, then run_control.end_tree: SIGTERM, TURN_STOP_GRACE, then
-    # SIGKILL to it and every process it started), and starts no turn child after this: a turn
-    # thread that has not spawned its child yet (still placing its conversation, for one) is
-    # refused under the same lock that spawns and registers a child (run_spec_turn). A child
-    # reaped already is not signalled (its pid may be another's).
-    # Side effects: signals processes; what the turns saved is kept.
-    def stop_turns(self) -> None:
-        import contextlib
-        import os
-        import time
-
-        from harness.runtime import run_control
-
-        with self._lock:
-            self._turns_stopping.set()
-            procs = list(self._turn_procs.values())
-        for proc in procs:
-            if getattr(proc, "returncode", 0) is not None or not getattr(proc, "pid", 0):
-                continue
-            pinned = run_control.pin_child(proc)
-            if pinned is None:
-                continue
-            fd, root = pinned
-            try:
-                run_control.end_tree(root, deadline=time.time() + self.TURN_STOP_GRACE)
-            finally:
-                os.close(fd)
-            with contextlib.suppress(Exception):
-                proc.wait(timeout=5)
-
-    # Runs one reconciliation pass: each control record that is not done, not being spawned
-    # here and not held by another live window is taken and adopted (_adopt). A record that
-    # cannot be read (damaged) is left as it is: it proves nothing, so nothing is signalled or
-    # closed on its account.
-    def control_scan(self) -> None:
-        done = getattr(self, "_control_done", set())
-        for key in self.control.recorded():
-            with self._lock:
-                spawning = key in self._spawning
-            if key in done or spawning:
-                continue
-            rec = self.control.read(key)
-            if rec is None:
-                continue
-            if rec.get("done"):
-                done.add(key)
-                continue
-            if self.control.held_elsewhere(key) or not self.control.take(key):
-                continue
-            self._adopt(key, rec)
-
-    # Tells whether this process started key (its record names this process, or it is among
-    # the runs or turns held in memory).
-    def _spawned_here(self, key: str, rec: dict | None = None) -> bool:
-        if self._me and (rec or {}).get("spawned_by") == self._me:
-            return True
-        with self._lock:
-            return key in self.started or (key.startswith("turn-")
-                                           and key[len("turn-"):] in self._turn_procs)
-
-    # Returns the process identity a control record names, or None. A record whose window
-    # did not live to complete it (no process yet) is completed from its token
-    # (run_control.find), else from its keeper's list of its tree, which names the keeper with
-    # the same token (Registry.members), and written back when this process holds it.
-    def _identity(self, key: str, rec: dict | None):
-        from harness.runtime import run_control
-
-        rec = rec or {}
-        ident = run_control.Identity.from_dict(rec.get("process") or {})
-        if ident is None and rec.get("token") and not rec.get("done") \
-                and not self._spawned_here(key, rec):
-            ident = run_control.find(str(rec["token"])) \
-                or self.control.members(key, str(rec["token"]))[0]
-            if ident is not None and self.control.holds(key):
-                self.control.update(key, process=ident.as_dict())
-        return ident
-
-    # Returns the evidence of key's process tree beyond its root, as run_control.Tree takes it:
-    # {"seed": the members its keeper listed, "leader": whether the root leads a session of its
-    # own}, from the control record (its "session", seen as the process started) and the
-    # keeper's list, which counts only when it names ident itself as the keeper. {} for no ident.
-    def _evidence(self, key: str, rec: dict | None, ident) -> dict:
-        if ident is None:
-            return {}
-        rec = rec or {}
-        keeper, seed, leads = self.control.members(key, str(rec.get("token") or ""))
-        if keeper is None or (keeper.pid, keeper.start) != (ident.pid, ident.start):
-            seed, leads = {}, False
-        return {"seed": seed, "leader": rec.get("session") == ident.pid or leads}
-
-    # Takes over key's live process now held here, or closes its record. An unverifiable
-    # identity is released untouched; a gone process is finished (_finish). Taking over a
-    # run another window started appends control_reattached to the run's audit log, and a
-    # stop the record asks for is carried out (_begin_stop).
-    def _adopt(self, key: str, rec: dict) -> None:
-        import time
-
-        from harness.runtime import run_control
-
-        ident = self._identity(key, rec)
-        if run_control.unverified(ident):
-            self.control.release(key)
-            return
-        if key in self._stopping:
-            return                       # its stop ends it, and closes its record
-        if not run_control.alive(ident):
-            self._finish(key, rec, ident)
-            return
-        if not self._spawned_here(key, rec) and key not in self._reattached:
-            self._reattached[key] = time.time()
-            previous = (rec.get("controller") or rec.get("spawned_by") or {}).get("pid")
-            rec = self.control.update(key, controller=self._me, reattached_at=time.time())
-            if rec.get("kind") in ("run", "resume"):
-                run_control.append_event(self.runs_root / key, key, events.ControlReattached(
-                    pid=ident.pid, previous_controller=previous if isinstance(previous, int) else None),
-                    process_gone=False)
-        self.control.trim_stderr(key)
-        stop = rec.get("stop")
-        if stop and key not in self._stopping:
-            self._begin_stop(key, ident, stop)
-
-    # Closes key's record once its process is gone, under _finishing: nothing when this
-    # process does not hold it or another process was started under the key since;
-    # otherwise _finish_held.
-    def _finish(self, key: str, rec: dict, ident=None, reason: str = "") -> None:
-        with self._finishing:
-            if not self.control.holds(key):
-                return
-            now = self.control.read(key) or {}
-            if rec.get("token") and now.get("token") != rec.get("token"):
-                # Another process was started under this key since (a
-                # conversation's next turn): its record and lock are its own.
-                return
-            rec = now or rec                        # as it is now: once, whoever comes first
-            if rec.get("done"):
-                self.control.release(key)
-                return
-            self._finish_held(key, rec, ident, reason)
-
-    # _finish under its lock: kills whatever of the process tree is left (each process
-    # verified), appends run_orphaned (once) to a run's audit log that has no ending, marks
-    # the control record done and releases it.
-    def _finish_held(self, key: str, rec: dict, ident, reason: str) -> None:
-        import time
-
-        from harness.runtime import run_control
-
-        if ident is not None:
-            # What its tree left running (its sessions, what its keeper listed,
-            # what carries its token) does not outlive it, each process verified
-            # before its signal.
-            run_control.end_tree(ident, deadline=0, term=False,
-                                 **self._evidence(key, rec, ident))
-        run_dir = self.runs_root / key
-        if rec.get("kind") in ("run", "resume") and not rec.get("orphan_recorded") \
-                and (run_dir / "audit.jsonl").is_file() and not run_control.has_run_end(run_dir):
-            pid = ident.pid if ident is not None else 0
-            if run_control.append_event(run_dir, key, events.RunOrphaned(pid=pid, reason=reason),
-                                        process_gone=True):
-                rec = self.control.update(key, orphan_recorded=True)
-        self.control.update(key, done=True, ended_at=time.time())
-        self.control.release(key)
-        self._reattached.pop(key, None)
-        getattr(self, "_control_done", set()).add(key)
-
-    # Carries out a recorded stop: SIGTERM now unless already sent (recording that it was
-    # sent while this process holds the record), then, in a background thread, kills the rest
-    # of the tree at its deadline (requested_at plus grace) and finishes the record.
-    def _begin_stop(self, key: str, ident, stop: dict) -> None:
-        import signal
-        import time
-
-        from harness.runtime import run_control
-
-        with self._stop_lock:
-            if key in self._stopping:
-                return                   # begun already (a scan and a Stop at once)
-            self._stopping.add(key)
-            deadline = float(stop.get("requested_at") or time.time()) \
-                + float(stop.get("grace") or 0)
-            began = self.control.read(key)
-            recorded = began is not None
-            if not stop.get("term_sent") and run_control.send(ident, signal.SIGTERM) \
-                    and recorded and self.control.holds(key):
-                self.control.update(key, stop={**stop, "term_sent": True})
-
-        # Ends the tree at the deadline and finishes the record when the process is gone.
-        def run() -> None:
-            try:
-                killed = run_control.end_tree(ident, deadline=deadline, term=False,
-                                              **self._evidence(key, began, ident))
-                # Escalated when anything of it had to be killed: under a keeper
-                # the run is its child, and the keeper may end itself once the
-                # run is killed.
-                if recorded and not run_control.alive(ident):
-                    self._finish(key, began, ident,
-                                 reason="stop_escalated" if killed else "")
-            finally:
-                self._stopping.discard(key)
-
-        threading.Thread(target=run, name=f"stop-{key}", daemon=True).start()
-
-    # Starts argv with spawn_run under control (_controlled), the spawn seeing key and the
-    # record's token.
-    # Returns: spawn_run's result.
-    # Errors: RuntimeError through _controlled when another window holds key.
-    def _spawn_controlled(self, key: str, argv: list[str], kind: str):
-        # Runs spawn_run with the control token and key set on the thread for the spawn.
-        def start(token: str):
-            self._spawn_local.token, self._spawn_local.key = token, key
-            try:
-                return self.spawn_run(argv)
-            finally:
-                self._spawn_local.token = self._spawn_local.key = ""
-
-        return self._controlled(key, kind, start, lambda out: out[0])
-
-    # Runs start(token) with key held and written down first (its token), then records its
-    # process's identity (process_of of the result), so nothing starts that a restarted UI
-    # could not find.
-    # Returns: what start returned.
-    # Errors: RuntimeError when another window holds key; if start raises, the record is
-    #   closed and released and the error re-raised.
-    def _controlled(self, key: str, kind: str, start, process_of):
-        import time
-
-        from harness.runtime import run_control
-
-        with self._lock:
-            self._spawning.add(key)
-        try:
-            if not self.control.take(key):
-                raise RuntimeError(f"{key} is controlled by another Haskap window")
-            token = run_control.new_token()
-            getattr(self, "_control_done", set()).discard(key)    # a key used again
-            self.control.write(key, {"key": key, "kind": kind, "token": token,
-                                     "spawned_at": time.time(), "spawned_by": self._me})
-            try:
-                out = start(token)
-            except BaseException:
-                self.control.update(key, done=True, ended_at=time.time())
-                self.control.release(key)
-                raise
-            pid = getattr(process_of(out), "pid", None)
-            if isinstance(pid, int):
-                run_control.register_spawn(pid, token)
-            ident = run_control.identify(pid, token) if isinstance(pid, int) else None
-            # Its own session and process group (numbered by its pid), seen with
-            # the identity checked: every session its tree makes is its own.
-            st = run_control.proc_stat(pid) if ident is not None else None
-            leads = st is not None and st["start"] == ident.start \
-                and st["session"] == st["pgrp"] == pid
-            self.control.update(key, process=ident.as_dict() if ident is not None else None,
-                                **({"session": pid} if leads else {}))
-            return out
-        finally:
-            with self._lock:
-                self._spawning.discard(key)
-
-    # Returns the verified identity of key's process while it runs, else None (also for an
-    # invalid key).
-    def live_identity(self, key: str):
-        from harness.runtime import run_control
-
-        if not run_control.valid_key(key):
-            return None
-        ident = self._identity(key, self.control.read(key))
-        return ident if run_control.alive(ident) else None
-
 
     # ---- Subscription plans ----------------------------------------------
     #
@@ -856,7 +339,8 @@ class UIState:
         with self._lock:
             a = self._attempts.get(attempt_id)
         if a is None:
-            return {"status": "unknown", "message": "No sign-in with that id is in progress."}
+            return {"status": "unknown",
+                    "message": tr("No sign-in with that id is in progress.")}
         out = a.view()
         if out["status"] == "done":
             out["account"] = store.public("openai")
@@ -877,7 +361,7 @@ class UIState:
                 for a in self._attempts.values():
                     if a.status == "pending":
                         a.close()
-                        a.status, a.message = "failed", "Replaced by a newer sign-in."
+                        a.status, a.message = "failed", tr("Replaced by a newer sign-in.")
                 attempt = openai_signin.Attempt(another_account=bool(body.get("another_account")),
                                                 app_port=app_port)
                 self._attempts[attempt.id] = attempt
@@ -898,7 +382,6 @@ class UIState:
             attempts = list(self._attempts.values())
         return openai_signin.callback(attempts, query)
 
-
     # ---- GitHub ----------------------------------------------------------
     #
     # Every GitHub call happens here or in the publish child, never in the
@@ -916,12 +399,12 @@ class UIState:
         try:
             token, source = load_token()
         except TokenPlacementError as exc:
-            raise GitHubError("a GitHub token is in a file the agents can read",
+            raise GitHubError(tr("a GitHub token is in a file the agents can read"),
                               kind="token_placement", recovery=str(exc)) from None
         if not token and source == "disconnected":
-            raise GitHubError("GitHub is disconnected", kind="disconnected",
-                              recovery="connect GitHub again (Choose a repository → Connect "
-                                       "GitHub); local clones and runs are kept")
+            raise GitHubError(tr("GitHub is disconnected"), kind="disconnected",
+                              recovery=tr("connect GitHub again (Choose a repository → Connect "
+                                          "GitHub); local clones and runs are kept"))
         # Live: each request re-checks the token is still the connected one.
         return GitHubClient(token or "", api=self.github_api, transport=self.github_transport,
                             live=True)
@@ -937,7 +420,7 @@ class UIState:
             token, source = load_token()
         except TokenPlacementError as exc:
             return {"connected": False, "source": "refused", "kind": "token_placement",
-                    "error": "a GitHub token is in a file the agents can read",
+                    "error": tr("a GitHub token is in a file the agents can read"),
                     "recovery": str(exc)}
         if not token:
             from harness.github import auth
@@ -948,8 +431,8 @@ class UIState:
                         # Haskap forgot the token; revoking it is a step on
                         # GitHub (auth.forget_token says why it is not sent).
                         "revoke_url": GITHUB_TOKEN_SETTINGS} if gone is not None else {}),
-                    "next": "paste a GitHub token with Contents and Pull requests "
-                            "read/write access for the repositories you want to work on"}
+                    "next": tr("paste a GitHub token with Contents and Pull requests "
+                               "read/write access for the repositories you want to work on")}
         try:
             viewer = self._client().viewer()
         except GitHubError as exc:
@@ -957,8 +440,8 @@ class UIState:
         scopes = viewer.scopes
         warning = ""
         if scopes is not None and "repo" not in scopes and "public_repo" not in scopes:
-            warning = ("this token has no `repo` scope, so it cannot push branches or "
-                       "open pull requests; create one with the `repo` scope")
+            warning = tr("this token has no `repo` scope, so it cannot push branches or "
+                         "open pull requests; create one with the `repo` scope")
         return {"connected": True, "source": source, "login": viewer.login,
                 "name": viewer.name, "scopes": list(scopes) if scopes is not None else None,
                 "warning": warning,
@@ -968,7 +451,7 @@ class UIState:
 
     # Checks a pasted token against GitHub first and stores it only if it works
     # (auth.save_token). Refused when it does not look like a token, or when the token file
-    # would be inside a directory the agent sandbox shows (sandbox.binds_for, shown_inside).
+    # would be inside Haskap's host runs or the project runs work on, which a run's steps read.
     # Returns: github_status() after storing, or {"connected": False, "error", ...}.
     # Side effects: Network request to GitHub; writes the token file.
     def github_connect(self, token: str) -> dict:
@@ -977,28 +460,23 @@ class UIState:
 
         token = (token or "").strip()
         if not auth.looks_like_token(token):
-            return {"connected": False, "error": "that does not look like a GitHub token",
-                    "recovery": "copy the whole token from GitHub → Settings → Developer "
-                                "settings → Personal access tokens", "kind": "input"}
-        # The token file must not sit anywhere the agent sandbox mounts, or
-        # storing it there would hand it to every agent.
-        from harness.runtime import sandbox as sb
-        try:
-            binds = sb.binds_for(self.config, harness_root=sb.HARNESS_ROOT,
-                                 tickets_root=self.tickets_root)
-        except OSError:
-            binds = sb.Binds()
+            return {"connected": False, "error": tr("that does not look like a GitHub token"),
+                    "recovery": tr("copy the whole token from GitHub → Settings → Developer "
+                                   "settings → Personal access tokens"), "kind": "input"}
+        # The token file must not sit where a run's steps could read it: in Haskap's host
+        # runs (each step's jail is given its run's folder) or in the project runs work on
+        # (a run copies it into its workspace, a folder that is not a Git repository whole).
+        from harness.host.cli import runs_root
+
         where = auth.token_path().resolve()
-        # Inside a bound directory and not hidden or masked there
-        # (sandbox.mount_plan): <checkout>/haskap-data/config is hidden.
-        exposed = [p for p in binds.read_only + binds.writable
-                   if (where == p or where.is_relative_to(p)) and sb.shown_inside(binds, where)]
+        exposed = [p for p in (runs_root(), self.target_path()) if p is not None
+                   and (where == Path(p).resolve() or where.is_relative_to(Path(p).resolve()))]
         if exposed:
             return {"connected": False, "kind": "token_placement",
-                    "error": f"the token file {where} would be inside {exposed[0]}, which "
-                             "agents can read",
-                    "recovery": "unset HASKAP_HOME, or point it outside the harness "
-                                "checkout, copies, runs and clones"}
+                    "error": tr("the token file {path} would be inside {folder}, which "
+                                "agents can read", path=where, folder=exposed[0]),
+                    "recovery": tr("unset HASKAP_HOME, or point it outside Haskap's runs and "
+                                   "the project runs work on")}
         try:
             GitHubClient(token, api=self.github_api, transport=self.github_transport).viewer()
         except GitHubError as exc:
@@ -1063,8 +541,9 @@ class UIState:
         from harness.github.remote import is_full_name
 
         if not is_full_name(full_name):
-            return {"ok": False, "error": f"not a repository name: {full_name!r}",
-                    "recovery": "pick a repository from the list", "kind": "input"}
+            return {"ok": False, "error": tr("not a repository name: {name}",
+                                             name=repr(full_name)),
+                    "recovery": tr("pick a repository from the list"), "kind": "input"}
         from harness.github.access import report
 
         try:
@@ -1084,16 +563,7 @@ class UIState:
                         private=repo.private, role_push=repo.can_push, cloned=True)
         return {**found, "repo": repo.to_json(), "clone": str(path), "access": access}
 
-
-    # ---- Git stages (harness.github.stages) ------------------------------
-    #
-    # After review, each Git operation is its own authorization: prepare the
-    # final commit, push it to a branch, open a pull request, mark a draft pull
-    # request ready for review, merge it, or (an advanced choice) commit directly
-    # to the default branch; a decline is recorded too. The page reads
-    # the plan, previews the exact sentence, records the authorization here,
-    # and the publish child carries it out (`harness publish --authorization`).
-
+    # ---- Where records are, and access ----------------------------------
 
     # Returns the run roots: [("live", runs root), ("archive", archive root)].
     @property
@@ -1112,10 +582,12 @@ class UIState:
     # suggestions, the gateway's Caddyfile, the saved file's state (remote_access.deployed)
     # and docker command), whether the request is
     # local, the owner (public fields), the mail settings' readiness, this browser and every
-    # signed-in browser (only when the current session is valid).
+    # signed-in browser (only when the current session is valid), and the device certificates
+    # (harness.access.device_certs.listing) with how long a new one lasts.
     def access(self, *, local: bool, current: str | None) -> dict:
         import socket
 
+        from harness.access import device_certs
         from harness.access import owner as access_owner
         from harness.access import web as access_web
         from harness.runtime import desktop_host, remote_access
@@ -1148,7 +620,9 @@ class UIState:
                 "mail": {"ready": access_config.mail_ready(mail), "sender": mail.sender,
                          "service": preset["name"] if preset and mail.host else ""},
                 "this_device": me.device if me is not None else "",
-                "devices": access_web.default().owner_devices(current) if me is not None else []}
+                "devices": access_web.default().owner_devices(current) if me is not None else [],
+                "device_certs": device_certs.listing() if me is not None else [],
+                "device_cert_days": device_certs.VALID_DAYS}
 
     # Tells whether a request with this session may use the UI: only a valid owner session
     # (harness.access.web.authorize; a pending sign-in is not one), asked the same way of
@@ -1158,141 +632,14 @@ class UIState:
 
         return access_web.authorize(session, client=client) is not None
 
-
-    # Starts argv with subprocess.Popen and kw (UIState.spawn's default). The environment is
-    # the caller's env exactly as given (every caller passes one made by subprocess_env), else
-    # subprocess_env(): never this process's own. For a run spawn_run starts under control,
-    # argv runs under its run keeper (run_control.keeper_argv, the member list path set for
-    # this thread by spawn_run), which hands that environment on to the run unchanged, so the
-    # process returned is the keeper's.
+    # Starts argv with subprocess.Popen and kw. The environment is the caller's env exactly as
+    # given (every caller passes one made by subprocess_env), else subprocess_env(): never this
+    # process's own.
     # Returns: The Popen.
     def popen(self, argv: list[str], *, env: dict | None = None, **kw) -> subprocess.Popen:
-        from harness.runtime import run_control
-
-        members = getattr(self._spawn_local, "members", None)
-        if members is not None:
-            argv = run_control.keeper_argv(argv, members)
         return subprocess.Popen(argv, env=env if env is not None else subprocess_env(), **kw)
 
-    # Starts a run, resume or continuation child detached: stdin and stdout to DEVNULL (the
-    # run's artifacts are the record), stderr to a 0600 file of its own (O_NOFOLLOW) so a
-    # child that exits before writing its record can say why, in a new session, with the
-    # control token in its environment when one is set for this spawn, and then under its run
-    # keeper (popen: the keeper is the process returned; a test's spawn sees the run's argv).
-    # Returns: (the process, its StderrFile).
-    # Side effects: The child is reaped when it exits (child_reaper).
-    def spawn_run(self, argv: list[str]) -> tuple[subprocess.Popen, StderrFile]:
-        import os
-        import uuid
-
-        from harness.runtime import run_control
-
-        env = subprocess_env()
-        # Its own token and key (``_spawn_controlled``): how a restarted UI knows it.
-        token = getattr(self._spawn_local, "token", "")
-        key = getattr(self._spawn_local, "key", "") or f"spawn-{uuid.uuid4().hex[:12]}"
-        if token:
-            env[run_control.TOKEN_ENV] = token
-            # Under its keeper (harness.runtime.run_keeper, added by popen): its whole
-            # tree stays the keeper's descendant, and what it leaves when it ends is ended.
-            self._spawn_local.members = self.control.members_path(key)
-        err = self.control.stderr_path(key)
-        fd = os.open(err, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_CLOEXEC,
-                     0o600)
-        try:
-            proc = self.spawn(argv, cwd=str(Path.cwd()), env=env,
-                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                              stderr=fd, start_new_session=True)
-        finally:
-            self._spawn_local.members = None
-            os.close(fd)
-        # Reaped as soon as it exits, not when a page next asks (child_reaper).
-        child_reaper.watch(proc)
-        return proc, StderrFile(err)
-
-
-    # Builds "python -m harness.cli <command>" with this UI's config, tickets root and target:
-    # the one builder for every child the UI starts.
-    # Inputs: mode None means the UI's own mode ("" for balanced); "" means none (a child
-    #   that must use a recorded mode, such as resume). repo, a repository something
-    #   recorded, wins over the UI's current target when it differs; test_command goes with it.
-    # Returns: the argv list.
-    def cli_argv(self, *command: str, mode: str | None = None,
-                 repo: str | None = None, test_command: str | None = None) -> list[str]:
-        if mode is None:
-            mode = self.config.mode if getattr(self.config, "mode", "") != "balanced" else ""
-        with self._lock:
-            target, command_override = self.target_override, self.test_command_override
-        current = self.target_path()
-        if repo and not (current is not None and Path(repo).resolve() == current.resolve()):
-            where = ["--repo", str(repo), *(["--test-command", test_command]
-                                            if test_command else [])]
-        else:
-            # The UI's own target, as it was given: `--self` is a permission,
-            # not only a path, and is handed on as one.
-            chosen = command_override or test_command
-            where = [*(["--repo", str(target)] if target else self.target_args),
-                     *(["--test-command", chosen] if target and chosen else [])]
-        return [sys.executable, "-m", "harness.cli", "--config", str(self.config_path),
-                "--tickets-root", str(self.tickets_root.resolve()),
-                *where, *(["--mode", mode] if mode else []), *command]
-
-
-    # How long a stopped turn's process has to write its record (SIGTERM, as
-    # Stop run does) before it and everything under it is killed.
-    TURN_STOP_GRACE = 10.0
-    # A stopped run writes its record, postrun and archive first.
-    RUN_STOP_GRACE = 300.0
-    # How long a resume waits for the run's own process to end.
-    RESUME_WAIT = 20.0
-
-    # Stops Haskap turn running in a conversation: its process is sent SIGTERM
-    # (the turn records how it ended and closes its plan sessions), and whatever still runs
-    # after TURN_STOP_GRACE (the supervisor, the turn, a runtime such as Claude Code, Codex
-    # or the Kimi Code CLI) is killed, in a background thread. What the turn saved is kept
-    # and the turn is recorded as stopped by its owner. A turn started by a window that has
-    # ended is stopped by its verified identity.
-    # Returns: (202, the conversation view with "stopping") while stopping; 404 for an
-    #   unknown session; 409 when nothing is running.
-    def stop_turn(self, sid: str) -> tuple[int, dict]:
-        from harness.decide import spec_session
-
-        with self._lock:
-            proc = self._turn_procs.get(sid)
-        try:
-            view = self.session_view(spec_session.load(self.tickets_root, sid))
-        except spec_session.SessionError as exc:
-            return 404, {"error": str(exc)}
-        if proc is None:
-            # A turn a window that has ended started, by its verified identity
-            # (turns end with their window, so this is the rare one left).
-            import time
-
-            key = f"turn-{sid}"
-            ident = self.live_identity(key)
-            if ident is not None and self.control.take(key):
-                with self._lock:
-                    self._turn_stops.add(sid)
-                self._begin_stop(key, ident, {"requested_at": time.time(),
-                                              "grace": self.TURN_STOP_GRACE})
-                return 202, {**view, "stopping": True}
-        if proc is None or proc.poll() is not None:
-            return 409, {"error": "Nothing is running in this conversation.",
-                         "kind": "not_running", "session": view}
-        with self._lock:
-            self._turn_stops.add(sid)
-        threading.Thread(target=_end_process_tree, args=(proc, self.TURN_STOP_GRACE),
-                         name=f"stop-{sid}", daemon=True).start()
-        return 202, {**view, "stopping": True}
-
-    # ---- Conversations ---------------------------------------------------
-    #
-    # A person's message is saved, then the agent's turn runs in the
-    # background and the page polls. The turn's state is the session's
-    # `operation`; every request that changes a conversation names itself
-    # with a request id, so the same request resent (a retry after a
-    # dropped connection, a second tab, a double click) finds its work
-    # already done instead of doing it again.
+    # ---- What runs work on ------------------------------------------------
 
     # Tells whether someone chose what runs work on: in the browser, or with --repo or
     # --self when the UI started (the config's default is not a choice).
@@ -1311,29 +658,6 @@ class UIState:
             return Path(self.config.repo_path).resolve()
         return None
 
-    # Returns the test runner the repository names when it differs from the configured
-    # default ("npm test" for a package.json with a test script), else None.
-    def detected_test_command(self, repo) -> str | None:
-        from harness.checks.environment import detect_test_command
-
-        if not repo or not Path(repo).is_dir():
-            return None
-        found = detect_test_command(Path(repo), self.config.test_command)
-        return (found["command"] if found["source"] == "detected" and found["command"]
-                and found["command"] != self.config.test_command else None)
-
-
-    # Returns requested, else the UI's mode, else "balanced".
-    # Errors: ValueError for a mode that is not committed.
-    def conversation_mode(self, requested: str = "") -> str:
-        from harness.config import available_modes
-
-        mode = requested or getattr(self.config, "mode", "") or "balanced"
-        if mode not in available_modes(self.config_path):
-            raise ValueError(f"no such mode {mode!r}; committed modes are "
-                             + ", ".join(available_modes(self.config_path)))
-        return mode
-
     # Returns what one conversation in mode may spend (its spec stage limit), None when the
     # mode's config cannot be read. Cached per mode.
     def allowance_for(self, mode: str) -> float | None:
@@ -1350,384 +674,14 @@ class UIState:
             self._allowances[mode] = value
         return value
 
-    # Tells whether a workflow run this backend started, or a conversation turn it runs, is
-    # under way (an in-app install is refused meanwhile: harness.runtime.app_install).
+    # Tells whether a host run this backend started is under way (an in-app install is
+    # refused meanwhile: harness.runtime.app_install).
     def work_under_way(self) -> bool:
-        with self._lock:
-            runs = list(self.started.values())
-            turns = list(self._turns.values())
-        return (any(r.process.poll() is None for r in runs)
-                or any(t is not None and t.is_alive() for t in turns))
+        from harness.ui import host_runs
 
-    # Tells whether this process's thread for sid's turn is alive.
-    def turn_running_here(self, sid: str) -> bool:
-        with self._lock:
-            t = self._turns.get(sid)
-        return t is not None and t.is_alive()
-
-    # Returns the latest agent turn as it stands now, not only as last written: a turn this
-    # process runs is running while its thread waits; a saved answer makes it completed
-    # ("finishing"); a turn another process ran is judged by the spec run it wrote, then by
-    # its control record's verified identity, then by its heartbeat; one none of these
-    # accounts for is interrupted (lost). None without an operation.
-    def effective_turn(self, sid: str, op: dict | None, run_ids: list[str], *,
-                       answered: bool = False) -> dict | None:
-        from harness.record import heartbeat, operations
-
-        if not op:
-            return None
-        op = dict(op)
-        runs = list(run_ids)[int(op.get("run_index") or 0):]
-        run_dir = self.runs_root / runs[-1] if runs else None
-        op["run_id"] = runs[-1] if runs else ""
-        if op.get("state") != "running":
-            return op
-        if answered:
-            # The agent's answer is saved; its process is only finishing its
-            # own record. For the conversation the turn is done, and the next
-            # message may be sent.
-            op.update(state="completed", finishing=True)
-            return op
-        beat = heartbeat.read(run_dir) if run_dir is not None else None
-        if self.turn_running_here(sid):
-            op["liveness"] = (operations.liveness(heartbeat_age=beat["age"],
-                                                  heartbeat_ended=False, exited=False)
-                              if beat else operations.LIVE)
-            return op
-        # ``op`` was read before the check above, and a turn thread of this
-        # process records how its turn ended before it stops (``_take_turn``):
-        # a turn that ended in between is read again, as that thread recorded
-        # it, not judged from the child's own record.
-        from harness.decide import spec_session
-
-        try:
-            now = spec_session.header(self.tickets_root, sid).get("operation") or {}
-        except spec_session.SessionError:
-            now = {}
-        if now.get("id") == op.get("id") and now.get("state") != "running":
-            return {**now, "run_id": op["run_id"]}
-        ending = _spec_run_ending(run_dir) if run_dir is not None else None
-        if ending is not None:
-            op.update(ending)
-            op["resolved_from_record"] = True
-            return op
-        # The turn's process by its verified identity (``run_spec_turn``):
-        # running in another window, or known to be gone. A gone one is
-        # interrupted now, not once its heartbeat has been silent for minutes.
-        key = f"turn-{sid}"
-        rec = self.control.read(key) or {}
-        if rec.get("token") and float(rec.get("spawned_at") or 0) \
-                >= (_epoch(op.get("started") or "") or 0) - 5:
-            if self.live_identity(key) is not None:
-                op["liveness"] = operations.LIVE
-                return op
-            if rec.get("process") or rec.get("done"):
-                op.update(state="interrupted", liveness=operations.LOST,
-                          error="the agent's turn ended without recording an answer "
-                                "(the Haskap window running it was closed or restarted)",
-                          recovery="Try again. Nothing from the interrupted turn was saved.")
-                return op
-        if beat is not None:
-            live = operations.liveness(heartbeat_age=beat["age"], heartbeat_ended=beat["ended"])
-            if live != operations.LOST:
-                op["liveness"] = live
-                return op
-        elif _age_of(op.get("started")) < 120:
-            op["liveness"] = operations.LIVE     # its child has not started recording yet
-            return op
-        op.update(state="interrupted", liveness=operations.LOST,
-                  error="the agent's turn ended without recording an answer "
-                        "(the Haskap server may have been restarted during it)",
-                  recovery="Try again. Nothing from the interrupted turn was saved.")
-        return op
-
-    # Returns (each file operation the guard saw one agent turn attempt, with what was
-    # refused and whether the tool call completed, the turn's successful model calls), from
-    # the turn's hooks, spans and proxy records; empty on a read error.
-    def _turn_steps(self, session, run_dir: Path) -> tuple[list[dict], int]:
-        from harness.record.jsonl import read_jsonl
-
-        roots = [session.repo_path] if session.repo_path else []
-        steps, calls = [], 0
-        try:
-            done = {str((json.loads(sp.get("tool_input") or "{}") or {}).get("path") or "")
-                    for sp in read_jsonl(run_dir / "spans.jsonl") if sp.get("tool_name")} \
-                if (run_dir / "spans.jsonl").exists() else set()
-            for h in read_jsonl(run_dir / "hooks.jsonl"):
-                verb, _, target = str(h.get("attempted") or "").partition(" ")
-                if not verb:
-                    continue
-                denied = h.get("decision") == "deny"
-                # Viewing a directory lists it; "Read ." said nothing.
-                if verb == "view" and target and Path(target).is_dir():
-                    verb = "list"
-                short = _shorten_path(target, roots) if target else ""
-                steps.append({"ts": h.get("ts") or "", "op": verb, "denied": denied,
-                              "target": "" if short in (".", "") and verb == "list" else short,
-                              "done": (not denied) and target in done,
-                              "reason": _refusal_words(str(h.get("reason") or ""))
-                              if denied else ""})
-            calls = sum(1 for r in read_jsonl(run_dir / "proxy.jsonl")
-                        if int(r.get("status") or 0) < 400)
-        except (OSError, ValueError):
-            pass
-        steps.sort(key=lambda x: x["ts"])
-        return steps, calls
-
-    # Returns what the running turn has done so far: its recent steps (enough to follow the work
-    # in detail, not only the last few), the step count and model calls (counted, not priced).
-    def turn_progress(self, session, op: dict | None) -> dict:
-        out = {"steps": [], "model_calls": 0}
-        if not op or not op.get("run_id"):
-            return out
-        steps, calls = self._turn_steps(session, self.runs_root / op["run_id"])
-        out.update(steps=steps[-60:], step_count=len(steps), model_calls=calls)
-        return out
-
-    # Returns each finished agent turn's activity in order (one entry per run of the
-    # conversation: steps, model calls, Haskap's web searches and reads, and the
-    # repository readers it sent).
-    def turn_activity(self, session) -> list[dict]:
-        out = []
-        for run_id in session.run_ids or []:
-            run_dir = self.runs_root / run_id
-            if not run_dir.exists():
-                out.append({"run_id": run_id, "steps": [], "model_calls": 0})
-                continue
-            steps, calls = self._turn_steps(session, run_dir)
-            # Haskap's web searches in that turn, from its record
-            # (harness.research.planner_search).
-            from harness.agents import repository_reader
-            from harness.research import planner_search
-
-            out.append({"run_id": run_id, "steps": steps[-200:], "step_count": len(steps),
-                        "model_calls": calls, "searches": planner_search.turn_lines(run_dir),
-                        "reads": planner_search.turn_reads(run_dir),
-                        "readers": repository_reader.turn_lines(run_dir)})
-        return out
-
-    # Builds a conversation for the page: the stored session, the turn as it stands now
-    # (effective_turn; a failure recorded without a classification is classified for
-    # display only), its progress, activity, repository label, mode, allowance, planning
-    # requests, task version, attachments, unresolved calls, where to fix a refused key,
-    # a plan sign-in or a plan limit, and each reply's project context ("context_view").
-    def session_view(self, session) -> dict:
-        view = session.to_json()
-        op = self.effective_turn(session.session_id, session.operation, session.run_ids,
-                                 answered=_answered(session.status, session.awaiting_human,
-                                                    session.turns[-1].ts if session.turns else "",
-                                                    session.operation))
-        if op and op.get("state") == "failed" and not op.get("failure"):
-            # A failure recorded without a classification is classified from
-            # its own text, for display; the record on disk is left as written.
-            raw = str(op.get("error") or "").split("Detail: ", 1)[-1]
-            op = {**op, **classify_turn_failure(1, raw, session, self.allowance_for(session.mode))}
-        view["turn"] = op
-        view["in_flight"] = bool(op and op.get("state") == "running")
-        # Each message of the person's with its stable id and revision, and whether the
-        # latest one may be edited now (edit_target; the page offers Edit only then).
-        from harness.decide import spec_session
-
-        for i, t in enumerate(session.turns):
-            if t.who == "human":
-                view["turns"][i].update(message_id=spec_session.message_id(t, i),
-                                        revision=t.rev)
-        # Under each Haskap reply that used other conversations of its project: which,
-        # and what of them (harness.ui.project_context_view); the raw records stay on disk.
-        from harness.ui import project_context_view
-
-        try:
-            project_context_view.context_views(view["turns"], self.tickets_root)
-        except Exception:  # noqa: BLE001 - a view; the reply is shown without it
-            for t in view["turns"]:
-                t.pop("context", None)
-                t.pop("context_view", None)
-        target, blocked = self.edit_target(session)
-        view["editable"] = target is not None
-        view["edit"] = target
-        view["edit_blocked"] = blocked
-        # Whether a run started from the task version shown now (_task_runs): a version made by
-        # Change task after a run has none, so the page shows its plan card and Start.
-        view["task_started"] = blocked == "run_started" or (
-            target is None and session.status == "ready" and bool(self._task_runs(session)))
-        view["activity"] = self.turn_activity(session)
-        if view["in_flight"]:
-            view["progress"] = self.turn_progress(session, op)
-        mode = session.mode or self.conversation_mode("")
-        view["repo"] = self.repo_label(session.repo_path)
-        # Its title as the sidebar shows it (harness.ui.run_naming), so the page does not wait
-        # for the sidebar's list to name it.
-        from harness.ui import run_naming
-
-        try:
-            view["title"] = run_naming.conversation_title(self, session.session_id)
-        except Exception:  # noqa: BLE001 - a title, never a reason the view fails
-            view["title"] = ""
-        view["effective_mode"] = mode
-        view["mode_recorded"] = bool(session.mode)
-        view["allowance_usd"] = self.allowance_for(mode)
-        # Model requests the conversation used of its allowance
-        # (harness.subscription.planning_requests): one quiet line on the page.
-        from harness.subscription import planning_requests
-
-        try:
-            view["planning_requests"] = planning_requests.usage(self.tickets_root,
-                                                                session.session_id)
-        except Exception:  # noqa: BLE001 - a view; the ledger is what it is
-            view["planning_requests"] = None
-        # Which version of the task this is (1 + those replaced by "Change task").
-        view["task_version"] = len(session.ticket_versions) + (1 if session.ticket_path else 0)
-        # A task the spec agent wrote and the harness refused, which can be
-        # checked again without a model call (recheck_ticket).
-        view["saved_task"] = self.saved_ticket(session) is not None
-        view["attachments"] = self._turn_files(session)
-        view["unresolved_calls"] = self._unresolved_calls(session)
-        if (op or {}).get("failure") == "auth":
-            # Where to fix it: the provider's connection in Model providers,
-            # which is where a key is replaced. No file path and no variable
-            # name here: how a key is stored is not something this page asks a
-            # person to know.
-            from harness.runtime import provider_keys
-
-            prov = provider_keys.PROVIDERS.get(op.get("provider", ""))
-            view["credential_help"] = {
-                "provider": prov.id if prov else "",
-                "page": "#settings/models" + (f"/{prov.id}" if prov else "")}
-        elif (op or {}).get("failure") == "plan_auth":
-            # A plan whose sign-in ended or whose key was refused: renewed on
-            # its own card in Model providers, not by an API key.
-            from harness import providers
-
-            a = providers.adapter((op or {}).get("route") or (op or {}).get("provider") or "")
-            view["credential_help"] = {
-                "provider": a.card if a else "", "connection": a.name if a else "",
-                "page": "#settings/models" + (f"/{a.card}" if a else "")}
-        elif (op or {}).get("failure") == "plan_limit":
-            view["limit_help"] = self.limit_help(op)
-        if session.clarification:
-            # A clarification of Request changes on a loop run (gone with the run page): it
-            # makes no model request.
-            view["planning_requests"] = None
-        return view
-
-    # Answers a poll of a conversation's turn draft while it is written
-    # (harness.decide.turn_stream): only what the stream file gained since "after" and the
-    # session's header; the whole session only when the stream does not say the turn is
-    # over and the turn is not running here (_turn_ended).
-    # Returns: (200, the stream body); 400 for bad input; 404 for an unknown session.
-    def turn_stream(self, sid: str, *, turn: str = "", after: str = "0") -> tuple[int, dict]:
-        from harness.decide import spec_session, turn_stream
-
-        try:
-            seen = max(int(after or 0), 0)
-        except ValueError:
-            return 400, {"error": "after is the last seq the page has, a whole number",
-                         "kind": "input"}
-        try:
-            op = spec_session.header(self.tickets_root, sid).get("operation") or {}
-        except spec_session.SessionError as exc:
-            return 404, {"error": str(exc)}
-        turn = turn or str(op.get("id") or "")
-        if not turn:
-            return 200, {"session_id": sid, "turn": None, "seq": 0, "since": 0,
-                         "reset": False, "text": "", "deltas": [], "streamed": False,
-                         "started": False, "done": True, "outcome": ""}
-        try:
-            out = turn_stream.read(self.tickets_root, sid, turn, after=seen)
-        except turn_stream.StreamError as exc:
-            return 400, {"error": str(exc), "kind": "input"}
-        if not out["done"]:
-            ended = self._turn_ended(sid, turn, op)
-            if ended:
-                out.update(done=True, outcome=ended)
-        return 200, {"session_id": sid, **out}
-
-    # Returns how a turn whose stream has no end line ended, as the session's record has it:
-    # "" while it still runs, "ended" when another turn has started since or the session
-    # cannot be read, "answered", "failed" or "stopped" as effective_turn judges it.
-    def _turn_ended(self, sid: str, turn: str, op: dict) -> str:
-        from harness.decide import spec_session
-
-        if op.get("id") != turn:
-            return "ended"
-        if op.get("state") == "running" and self.turn_running_here(sid):
-            return ""
-        try:
-            session = spec_session.load(self.tickets_root, sid)
-        except spec_session.SessionError:
-            return "ended"
-        now = self.effective_turn(sid, session.operation, session.run_ids,
-                                  answered=_answered(session.status, session.awaiting_human,
-                                                     session.turns[-1].ts if session.turns else "",
-                                                     session.operation)) or {}
-        state = str(now.get("state") or "")
-        if now.get("id") != turn:
-            return "ended"
-        if state == "completed":
-            return "ended" if session.needs_agent else "answered"
-        return {"running": "", "failed": "failed", "interrupted": "stopped"}.get(state, "ended")
-
-    # Returns the model calls a conversation's turns made that the proxy saw answered but no
-    # costed model span covers: usage not yet in its spend.
-    def _unresolved_calls(self, session) -> int:
-        from harness.record.jsonl import read_jsonl
-
-        n = 0
-        for run_id in session.run_ids or []:
-            d = self.runs_root / run_id
-            try:
-                ok = sum(1 for r in read_jsonl(d / "proxy.jsonl") if int(r.get("status") or 0) < 400)
-                # Any costed model span of the conversation (Haskap's,
-                # Designer's, a helper's) alike.
-                costed = any(not sp.get("tool_name") and (sp.get("tokens_in") or sp.get("cost_usd"))
-                             for sp in read_jsonl(d / "spans.jsonl"))
-            except (OSError, ValueError):
-                continue
-            if ok and not costed:
-                n += ok
-        return n
-
-    # Returns what the page shows for each file sent in the conversation (name, kind, pages,
-    # state, readability, sha256; "(missing)" for one that cannot be loaded).
-    def _turn_files(self, session) -> dict:
-        from harness.decide import attachments
-
-        out = {}
-        for t in session.turns:
-            for att_id in t.attachments:
-                try:
-                    r = attachments.load(self.tickets_root, att_id)
-                except attachments.AttachmentError:
-                    out[att_id] = {"name": "(missing)", "state": "failed"}
-                    continue
-                out[att_id] = {k: r.get(k) for k in ("name", "kind", "page_count", "state",
-                                                     "unreadable", "sha256")}
-        return out
-
-    # Returns a checkout as a person names it: its GitHub repository (or directory name) and
-    # branch, asked of git once per path and cached; empty fields for no path.
-    def repo_label(self, path: str) -> dict:
-        from harness.github.remote import GITHUB_WEB, repo_of
-        from harness.runtime import host_git
-
-        if not path:
-            return {"name": "", "branch": "", "github": None}
-        key = ("repo", path)
-        with self._lock:
-            if key in self._summaries:
-                return self._summaries[key]
-        out = {"name": Path(path).name, "branch": "", "github": None}
-        try:
-            if Path(path).is_dir():
-                out["github"] = repo_of(Path(path), base=self.github_git or GITHUB_WEB)
-                r = host_git.run(Path(path), "symbolic-ref", "--short", "HEAD", timeout=30)
-                out["branch"] = r.stdout.strip() if r.returncode == 0 else ""
-                out["name"] = out["github"] or out["name"]
-        except Exception:  # noqa: BLE001 - a label, not a dependency
-            out["branch"] = ""
-        with self._lock:
-            self._summaries[key] = out
-        return out
+        with host_runs._LOCK:
+            procs = [proc for proc, _kind in host_runs._PROCS.values()]
+        return any(proc.poll() is None for proc in procs)
 
     # ---- Attachments ------------------------------------------------------
 
@@ -1744,7 +698,7 @@ class UIState:
 
     # Returns (200, an attachment's record with its pages), or (404, error) when unknown.
     def attachment_view(self, att_id: str) -> tuple[int, dict]:
-        from harness.decide import attachments
+        from harness.documents import attachments
 
         try:
             rec = attachments.load(self.tickets_root, att_id)
@@ -1753,21 +707,23 @@ class UIState:
         return 200, {**rec, "pages": attachments.pages(self.tickets_root, att_id)}
 
     # Discards an attachment (attachments.discard).
-    # Returns: (200, {"removed"}), or (409, error) when it cannot be discarded.
+    # Returns: (200, {"removed"}), or (409, error) when it cannot be discarded: kind "missing"
+    #   when there is no such attachment (already gone), else "attachment".
     def remove_attachment(self, att_id: str) -> tuple[int, dict]:
-        from harness.decide import attachments
+        from harness.documents import attachments
 
         try:
             attachments.discard(self.tickets_root, att_id)
         except attachments.AttachmentError as exc:
-            return 409, {"error": str(exc), "kind": "attachment"}
+            return 409, {"error": str(exc), "kind": ("missing" if isinstance(
+                exc, attachments.NoSuchAttachment) else "attachment")}
         return 200, {"removed": att_id}
 
     # Checks that the named attachments may be sent with a message
     # (attachments.check_sendable, with the partial reads the person acknowledged), for Haskap.
     # Returns: (records, None), or (None, (422, the refusal; the message and files are kept)).
     def _sendable(self, ids, acknowledged):
-        from harness.decide import attachments
+        from harness.documents import attachments
 
         if not ids:
             return [], None
@@ -1778,16 +734,10 @@ class UIState:
         except attachments.AttachmentError as exc:
             return None, (422, {"error": str(exc), "kind": "attachment",
                                 **({"anchor": exc.anchor} if getattr(exc, "anchor", "") else {}),
-                                "recovery": "Your message and files are kept; nothing was sent."})
+                                "recovery": tr("Your message and files are kept; nothing was "
+                                               "sent.")})
 
-    # Binds the checked attachments to the session's latest turn (attachments.bind).
-    def _bind(self, recs, session) -> None:
-        from harness.decide import attachments
-
-        if recs:
-            attachments.bind(self.tickets_root, recs, session.session_id, session.turns[-1].ts)
-
-    # ---- Haskap and team resolution (harness.workflow.resolve) -------
+    # ---- Haskap's model and its connections -------
 
     # Describes Haskap's conversation as its saved agent profile sets it, and the
     # allowance a new conversation may spend, shown before the first turn (which authorises
@@ -1812,10 +762,9 @@ class UIState:
     # planner_options() under the catalogue pin.
     def _planner_options(self) -> dict:
         from harness import providers
-        from harness.agents import spec as spec_mod
+        from harness.catalog.enforcement import model_name
         from harness.providers import accounts, availability
         from harness.runtime import agent_profiles as ap
-        from harness.workflow import resolve
 
         rts = accounts.routes()
         cfg = ap.get("spec")
@@ -1825,7 +774,7 @@ class UIState:
             a = availability.of(e, needs, profile="spec", rts=rts)
             adapter = providers.adapter(e["route"])
             chain.append({**e, "slot": "primary" if i == 0 else f"backup {i}",
-                          "name": resolve.model_name(e["model"]),
+                          "name": model_name(e["model"]),
                           "route_name": adapter.name if adapter else e["route"],
                           "route_kind": adapter.route if adapter else "",
                           "billing": ("plan" if adapter is not None
@@ -1838,8 +787,8 @@ class UIState:
                           **({"limit": a["limit"]} if a.get("limit") else {})})
         # The one routing decision (``availability.agent_status``). Before a
         # conversation exists no paid backup is allowed yet: one counts pending
-        # the person's own "Allow" for that conversation (``spec.paid_approval``),
-        # which its turns' moves along the chain check; the limit shown is not it.
+        # the person's own "Allow" for that conversation, which its turns' moves along the
+        # chain check; the limit shown is not it.
         status = availability.agent_status(
             "spec", cfg.chain() if cfg else [],
             availability.Context("planner", None),
@@ -1865,17 +814,20 @@ class UIState:
                 row["reason"] = o["reason"]
         connections = list(seen.values())
         ready = [c["name"] for c in connections if c["available"]]
+        page = tr("Agents and workflows")
         why = ("" if selected else
-               "Haskap has no model yet. "
-               + (f"{resolve._join(ready, 'and')} can run it. Choose one in Agents and workflows."
-                  if ready else
-                  "Nothing that can run it is connected yet: connect a plan or add an API key "
-                  "in Model providers, then choose its model in Agents and workflows.")
+               (tr("Haskap has no model yet. {names} can run it. Choose one in {page}.",
+                   names=_joined(ready), page=page)
+                if ready else
+                tr("Haskap has no model yet. Nothing that can run it is connected yet: connect "
+                   "a plan or add an API key in Model providers, then choose its model in "
+                   "{page}.", page=page))
                if not chain
                # Every model of the chain must see images (the planner is shown attached
                # pictures itself): a chain with none says so, not each model's reason.
-               else spec_mod.NO_VISION if not any(spec_mod.sees_images(c) for c in chain)
-               else f"Haskap cannot run now: {chain[0]['reason']}")
+               else NO_VISION if not any(_sees_images(c) for c in chain)
+               else tr("Haskap cannot run now: {reason}",
+                       reason=language.shown(chain[0]['reason'])))
         return {"configured": cfg is not None, "profile": "spec", "anchor": "#agent-profiles",
                 "chain": chain, "selected": selected,
                 "status": {k: v for k, v in status.items() if k != "entries"},
@@ -1883,298 +835,11 @@ class UIState:
                                   "route": c["route"], "route_name": c["route_name"]}
                                  for c in paid],
                 "connections": connections,
-                "why": why, "allowance_usd": self.allowance_for(self.config.mode)}
-
-
-    # Returns the conversation a run belongs to (its spec_session_linked record within the
-    # first 50 audit lines), or "".
-    def _run_session(self, run_id: str) -> str:
-        try:
-            for line in (self.runs_root / run_id / "audit.jsonl").read_text(
-                    encoding="utf-8", errors="replace").splitlines()[:50]:
-                rec = json.loads(line)
-                if rec.get("event") == "spec_session_linked":
-                    return str(rec.get("session_id") or "")
-        except (OSError, ValueError):
-            pass
-        return ""
-
-    # Returns the ticket Haskap last offered and the harness then refused, read
-    # back from the conversation's run spans: (run id, its structured answer). None unless
-    # the conversation is awaiting the person and nothing human was said since the refusal,
-    # so a conversation that moved on is never taken back to it.
-    def saved_ticket(self, session) -> tuple[str, dict] | None:
-        from harness.decide.spec_session import VALIDATION_FEEDBACK
-
-        after_human = []
-        for t in session.turns:
-            after_human = [] if t.who == "human" else after_human + [t]
-        if session.status != "awaiting_human" or not any(
-                t.who == "system" and t.text.startswith(VALIDATION_FEEDBACK) for t in after_human):
-            return None
-        for run_id in reversed(session.run_ids or []):
-            path = self.runs_root / run_id / "spans.jsonl"
-            if not path.exists():
-                continue
-            offered = None
-            for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-                try:
-                    sp = json.loads(line)
-                    out = json.loads(sp.get("response") or "null") if sp.get("role") == "spec" else None
-                except (ValueError, TypeError):
-                    continue
-                if isinstance(out, dict) and out.get("ready") and out.get("ticket"):
-                    offered = out
-            if offered is not None:
-                return run_id, offered
-        return None
-
-    # Says how a conversation's task will be verified: the effective test command (the
-    # conversation's override, else the one detected in the repository), where it came
-    # from, what it covers, and whether it can run here ("not_needed", "unsupported",
-    # "no_tests_yet" or "ready"). Nothing from the repository is run. (The sandboxed runner
-    # probe, `harness check-target`, went with the loop CLI, M13 S5.)
-    def verification(self, session) -> dict:
-        import shlex
-
-        from harness.checks.environment import detect_test_command, facts
-
-        repo = Path(session.repo_path or self.config.repo_path)
-        found = detect_test_command(repo, self.config.test_command)
-        override = (session.test_command or "").strip()
-        command = override or found["command"]
-        source = "override" if override else found["source"]
-        out = {"command": command, "source": source, "detected": found,
-               "evidence": found["evidence"], "scope": "the whole repository"}
-        from harness.agents import spec as spec_mod
-
-        if session.recommendation and not spec_mod.recommendation_changes(session.recommendation):
-            # A plan that changes no files (a report, research): no suite verifies it.
-            return {**out, "status": "not_needed",
-                    "detail": "This plan changes no files, so no tests run for it."}
-        if not command:
-            return {**out, "status": "unsupported",
-                    "detail": "Nothing in this repository names a test runner Haskap "
-                              "recognises. Set the command its tests run with."}
-        import re as _re
-        words = shlex.split(command)
-        while words and _re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", words[0]):
-            words.pop(0)      # `PYTHONPATH=src python -m pytest`: the shell's, not the runner
-        paths = [w for w in words[1:] if not w.startswith("-") and w not in ("-m", "pytest")
-                 and (repo / w.split("::")[0]).exists()]
-        if paths:
-            out["scope"] = ", ".join(paths)
-        tests = facts(repo, command)["test_files"]
-        if not tests:
-            return {**out, "status": "no_tests_yet",
-                    "detail": "No tests exist yet. The tests the task creates must run "
-                              "with this command."}
-        return {**out, "status": "ready",
-                "detail": f"{tests} test file{'' if tests == 1 else 's'} found. Failures are reported per "
-                          "candidate after the run."}
-
-    # Overrides how a conversation's task is verified ("" clears the override), saved on the
-    # conversation, which the run reads; when the conversation is about the UI's current
-    # target, the UI's test-command override follows it.
-    # Returns: (200, verification()); 400 for a command that does not parse; 404 unknown session.
-    def set_session_test_command(self, sid: str, command: str) -> tuple[int, dict]:
-        import shlex
-
-        from harness.decide import spec_session
-
-        command = (command or "").strip()
-        try:
-            if command and not shlex.split(command):
-                raise ValueError("empty")
-        except ValueError:
-            return 400, {"error": "That command does not parse as a shell command.",
-                         "kind": "input"}
-        with self._conv_lock:
-            try:
-                session = spec_session.load(self.tickets_root, sid)
-            except spec_session.SessionError as exc:
-                return 404, {"error": str(exc)}
-            session.test_command = command
-            spec_session.save(session, self.tickets_root)
-            # The run's settings digest is taken from the UI's target: keep the
-            # two in step when this conversation is about that target.
-            current = self.target_path()
-            if current is not None and session.repo_path and \
-                    Path(session.repo_path).resolve() == current.resolve():
-                with self._lock:
-                    self.test_command_override = command
-        return 200, self.verification(session)
-
-    # Returns the task view's attachments and its notes without the reference blocks written
-    # for the agents; {} when the task has no conversation or no attachments.
-    def ticket_attachments(self, path: Path, ticket, notes: str) -> dict:
-        from harness.decide import attachments, spec_session
-
-        found = spec_session.find_for_ticket(self.tickets_root, path)
-        if found is None:
-            return {}
-        try:
-            session = spec_session.load(self.tickets_root, found.stem)
-        except spec_session.SessionError:
-            return {}
-        files = attachments.task_view(
-            self.tickets_root, session,
-            "\n".join((ticket.problem, ticket.definition_of_done, notes or "")))
-        if not files:
-            return {}
-        own = (notes or "").split(attachments.REFERENCES_START, 1)[0].strip()
-        return {"attachments": files, "notes_text": own}
-
-    # Records the person's own decision to leave an attachment page they referred to out of
-    # the task, on the conversation and in its transcript.
-    # Returns: (200, view); 400 when the conversation never referred to that page; 404
-    #   unknown session.
-    def exclude_reference(self, sid: str, file: str, page: int) -> tuple[int, dict]:
-        from harness.decide import attachments, spec_session
-
-        with self._conv_lock:
-            try:
-                session = spec_session.load(self.tickets_root, sid)
-            except spec_session.SessionError as exc:
-                return 404, {"error": str(exc)}
-            _ids, refs = attachments.session_references(self.tickets_root, session)
-            if page not in refs.get(file, []):
-                return 400, {"error": f"You did not refer to {file} p. {page} in this conversation.",
-                             "kind": "input"}
-            session.excluded_references.append({"file": file, "page": page,
-                                                "ts": spec_session._now()})
-            spec_session.append(session, "system",
-                                f"The person chose to leave {file} p. {page} out of the task.")
-            spec_session.save(session, self.tickets_root)
-            return 200, self.session_view(session)
-
-    # Checks the saved task again with the current checks, with no model call: the ticket is
-    # the one Haskap already wrote, from its records (saved_ticket). When it passes,
-    # the ticket is written (ticket_doc.write) and the conversation marked ready.
-    # Returns: (200, view); 404 unknown session; 409 while busy or with no saved task; 422
-    #   with the problems when it still fails.
-    # Side effects: Writes the ticket file and saves the conversation.
-    def recheck_ticket(self, sid: str) -> tuple[int, dict]:
-        from harness.agents import spec as spec_mod
-        from harness.agents.schemas import SpecOut
-        from harness.decide import spec_session, ticket_doc
-
-        with self._conv_lock:
-            try:
-                session = spec_session.load(self.tickets_root, sid)
-            except spec_session.SessionError as exc:
-                return 404, {"error": str(exc)}
-            view = self.session_view(session)
-            if view["in_flight"]:
-                return 409, {"error": "Haskap is working.", "kind": "busy", "session": view}
-            found = self.saved_ticket(session)
-            if found is None:
-                return 409, {"error": "There is no saved task to check again.", "session": view}
-            run_id, raw = found
-            out = SpecOut.model_validate(raw)
-            repo = Path(session.repo_path or self.config.repo_path)
-            ticket = spec_mod._to_ticket(out, repo)
-            # A task with no recorded acceptance criteria keeps its definition
-            # of done as its criteria (completeness.criteria_of).
-            outcome = spec_mod.validate(ticket, self.config.model_copy(update={"repo_path": repo}),
-                                        change=spec_mod.is_change(out.setup),
-                                        criteria="acceptance_criteria" in raw["ticket"])
-            dropped = spec_mod.reference_problems(session, self.tickets_root, ticket, out.notes)
-            if outcome.refusals or outcome.ticket_problems or dropped:
-                return 422, {"error": "The saved task still does not pass the task check.",
-                             "problems": list(outcome.ticket_problems) + dropped
-                             + [r.detail for r in outcome.refusals], "session": view}
-            notes = spec_mod.accepted_notes(session, self.tickets_root, ticket, out.notes)
-            ticket = ticket.model_copy(update={"notes": notes})
-            path = ticket_doc.write(ticket, self.tickets_root, notes=notes, source="spec")
-            session.status = "ready"
-            session.ticket_path = str(path)
-            session.problems = []
-            spec_session.append(session, "system",
-                                f"The task Haskap wrote in {run_id} passed the task "
-                                "check when checked again. No model was called.")
-            spec_session.save(session, self.tickets_root)
-            return 200, self.session_view(session)
-
-
-    # Returns: (target, "") when the person's latest message may be edited now, target being
-    #   {"message_id", "revision"}; else (None, a reason id of _EDIT_REFUSALS). Editable: the
-    #   latest human message of a conversation that is open, or ready with a proposed task no
-    #   run started from; not in a clarification conversation or one planning a revision
-    #   after Request changes (their messages feed a run's revision). A turn in flight does not
-    #   stop it: the edit ends that turn (edit_message).
-    def edit_target(self, session) -> tuple[dict | None, str]:
-        from harness.decide import spec_session
-
-        i, t = spec_session.latest_human(session)
-        if t is None:
-            return None, "no_message"
-        if session.clarification:
-            return None, "clarification"
-        if session.revision:
-            return None, "revision"
-        if session.status in ("refused", "exhausted"):
-            return None, "finished"
-        if self._task_runs(session):
-            return None, "run_started"
-        return {"message_id": spec_session.message_id(t, i), "revision": t.rev}, ""
-
-    # Returns: The ids of runs started from the conversation's current task (their audit
-    #   names this conversation and that ticket), and of live runs of the conversation this
-    #   window started; [] when it has no current task.
-    def _task_runs(self, session) -> list[str]:
-        from harness.ui import conversation_list
-
-        if not session.ticket_path:
-            return []
-        name = Path(session.ticket_path).name
-        found = []
-        from harness.record import run_dirs
-
-        for _source, d in run_dirs.run_dirs(self.roots):
-            f = conversation_list.run_facts(d)
-            if f.get("session_id") == session.session_id and f.get("ticket_path") \
-                    and Path(f["ticket_path"]).name == name:
-                found.append(d.name)
-        with self._lock:
-            started = list(self.started.items())
-        found += [r for r, child in started if r not in found and child.process.poll() is None
-                  and self._run_session(r) == session.session_id]
-        return found
-
-
-    # How long an edit's turn waits for the turn it superseded to end: its stop's grace
-    # and the time its thread takes to see it was superseded.
-    SUPERSEDED_WAIT = TURN_STOP_GRACE + 30.0
-
-
-    # ---- Revisions after Request changes (harness.record.revision) -----------
-    #
-    # The person's Request changes on a run's candidate (harness.github.stages.request_changes,
-    # recorded in its publication journal) starts a revision: the run's Haskap
-    # conversation plans it (a revision turn), then a new run of the lineage builds it from
-    # the reviewed candidate (`harness resume --revision`). The run revised keeps its records
-    # and its candidate; its revision journal says how far the revision got.
-
-
-    # Revisions that did not start for a reason that may pass (Try again starts them):
-    # Haskap was busy or not set up, the run could not start or its working copy
-    # was not found.
-    RETRYABLE_NOT_STARTED = ("failed", "working_copy", "busy", "no_planner")
-
-
-    # ---- Clarification of unclear feedback (harness.record.revision) ---------
-    #
-    # Feedback that names nothing to change (revision.classify_feedback, no model), or that
-    # Haskap's revision turn asks about (RevisionPlanOut.clarify), opens a
-    # clarification conversation: a new conversation linked to the run, its conversation,
-    # the candidate and the change request. The run's revision waits ("clarifying"); the
-    # change request stays open and the candidate stays as it was. The person's answer goes,
-    # with the feedback, to the run's own revision turn (the same request and revision
-    # number). At most revision.MAX_QUESTIONS questions are asked; after that, or when the
-    # person returns to the review, the request closes without changes ("withdrawn") and
-    # the candidate is offered again. No model turn runs in the clarification conversation.
-
+                "why": why,
+                # The words of why the page makes the link to Agents and workflows, when it
+                # names that page.
+                "why_link": page if page in why else "",
+                "allowance_usd": self.allowance_for(self.config.mode)}
 
     # ---- Library and storage (harness.record.library) ----------------------
 
@@ -2195,7 +860,6 @@ class UIState:
         if body is not None:
             return library_view.save_limit(body)
         return library_view.summary(self)
-
 
     # ---- Machines (harness.machines; Settings, Machines) ----------------------
 
@@ -2219,7 +883,7 @@ class UIState:
     # Answers GET /api/providers: what the Model providers page shows, from local records
     # only (no request, no quota; harness.providers.connections builds each route entry):
     # {"cards", "providers" (the same entries flat), "permits" (each route's Use this
-    # connection switch), "running" (runs and turns this UI is running)}. Each route carries
+    # connection switch)}. Each route carries
     # its web search line (search_view.card) and, for ChatGPT, can_connect (local only). No
     # variable name, key location, runtime version or claim that a model was tested. Keys
     # are saved, deleted and checked by harness.runtime.provider_keys; this process never
@@ -2227,9 +891,6 @@ class UIState:
     def providers(self, local: bool = True) -> dict:
         from harness.providers import accounts, connections
 
-        with self._lock:
-            running = sum(1 for r in self.started.values() if r.process.poll() is None)
-            turns = len(self._turns)
         rts = accounts.routes(cwd=Path.cwd())
         shown = connections.cards(rts, cwd=Path.cwd())
         from harness.ui import search_view
@@ -2242,8 +903,7 @@ class UIState:
                 r["search"] = search_view.card(r["id"], rts)
         return {"cards": shown,
                 "providers": [r for card in shown for r in card["routes"]],
-                "permits": accounts.permissions(),
-                "running": {"runs": running, "turns": turns}}
+                "permits": accounts.permissions()}
 
     # Returns one route entry as providers() shows it, or None for an unknown route.
     def route_view(self, pid: str) -> dict | None:
@@ -2257,25 +917,16 @@ class UIState:
     # Handles POST /api/providers/<route>/try-again: a person's deliberate retry of a
     # connection at a usage limit that came with no reset time. Nothing is sent: the route
     # may take exactly one real attempt (its next call) through accounts.grant_retry, which
-    # also keeps the pause after repeated refusals. "session" or "profile" in the body name
-    # the agent chain the retry is for; a connection not in that chain is refused.
+    # also keeps the pause after repeated refusals. "profile" in the body names the agent
+    # chain the retry is for; a connection not in that chain is refused.
     # Returns: (200 or 409, {"ok", "granted", "error", "limit", "route"}); 404 for an
-    #   unknown session or profile.
+    #   unknown profile.
     def limit_try_again(self, pid: str, body: dict) -> tuple[int, dict]:
         from harness.providers import accounts
         from harness.runtime import agent_profiles as ap
 
         chain: list[str] | None = None
-        if body.get("session"):
-            from harness.agents import spec as spec_mod
-            from harness.decide import spec_session
-
-            try:
-                session = spec_session.load(self.tickets_root, str(body["session"]))
-            except spec_session.SessionError as exc:
-                return 404, {"ok": False, "error": str(exc)}
-            chain = [e["route"] for e in spec_mod.planner_chain(session)]
-        elif body.get("profile"):
+        if body.get("profile"):
             pid_ = str(body["profile"])
             if pid_ not in ap.BY_ID:
                 return 404, {"ok": False, "error": f"no agent profile {pid_!r}"}
@@ -2283,29 +934,11 @@ class UIState:
             chain = [e["route"] for e in (cfg.chain() if cfg else [])]
         if chain is not None and pid not in chain:
             return 409, {"ok": False, "granted": False, "limit": accounts.limit_of(pid),
-                         "error": "That connection is not in this agent's chain, so trying it "
-                                  "again would change nothing here."}
+                         "error": tr("That connection is not in this agent's chain, so "
+                                     "trying it again would change nothing here.")}
         # ``model``: an API key's refusal of that one model (``api_limits``).
         got = accounts.grant_retry(pid, model=str(body.get("model") or ""))
         return (200 if got["ok"] else 409), {**got, "route": self.route_view(pid)}
-
-    # Returns the plans a failed turn stopped on, each with its limit as accounts.limit_state
-    # reads it now (not as recorded when the turn failed), for Try again or when it returns.
-    def limit_help(self, op: dict) -> list[dict]:
-        from harness import providers
-        from harness.providers import accounts
-
-        out = []
-        # (a turn's recorded stop is flattened into the operation: ``STOP_FIELDS``)
-        for e in op.get("entries") or (op.get("stop") or {}).get("entries") or []:
-            a = providers.adapter(str(e.get("route") or ""))
-            if a is None or a.id not in accounts.LIMIT_ROUTES or any(
-                    r["route"] == a.id for r in out):
-                continue
-            st = accounts.limit_of(a.id)
-            out.append({"route": a.id, "name": a.name, "limit": st,
-                        "reason": accounts.limit_reason(a, st) if st["limited"] else ""})
-        return out
 
     # Handles POST /api/providers/<route>/quota (refresh, a provider read) and .../tier
     # ({"tier"}), through harness.providers.quota; nothing is read for a connection that is
@@ -2321,9 +954,10 @@ class UIState:
             else:
                 quota.set_tier(pid, str(body.get("tier") or ""), cwd=Path.cwd())
         except quota.QuotaError as exc:
-            error = str(exc)
-        out = {"ok": not error, "quota": quota.view(pid, cwd=Path.cwd()) if pid in quota.ROUTES
-               else None, "route": self.route_view(pid)}
+            # (Kept as its saying: in the person's language.)
+            error = said_error_text(exc)
+        out = {"ok": not error, "quota": quota.page_view(quota.view(pid, cwd=Path.cwd()))
+               if pid in quota.ROUTES else None, "route": self.route_view(pid)}
         if dedup is not None:
             out["deduplicated"] = dedup
         if error:
@@ -2362,7 +996,7 @@ class UIState:
                 elif action == "signin/disconnect":
                     out = accounts.disconnect("kimi-code")
                     if not out.get("removed"):
-                        return {"ok": False, "error": out.get("error") or "Not signed out.",
+                        return {"ok": False, "error": out.get("error") or tr("Not signed out."),
                                 "signin": self.kimi_signin_view()}
                 elif action == "signin/models":
                     out = {"models": kimi_signin.refresh_models()}
@@ -2381,7 +1015,8 @@ class UIState:
                 try:
                     quota.refresh("kimi-code", cwd=Path.cwd())
                 except quota.QuotaError as exc:
-                    raise ku.UsageError(exc.code, str(exc)) from None
+                    # (Kept as its saying: the page's words in the person's language.)
+                    raise ku.UsageError(exc.code, said_error_text(exc)) from None
         except ku.UsageError as exc:
             error = str(exc)
         from harness.providers import connections
@@ -2403,9 +1038,10 @@ class UIState:
         out = {**public, "attempt": claude_signin.view(), "usage_url": claude_signin.USAGE_URL}
         if why := claude_signin.relay_refusal():
             # Sign-in is Claude Code's own, in a terminal on the execution
-            # computer (docs/providers-policy.md#claude-sign-in-relayed-through-haskaps-page):
+            # computer (docs/models/providers-policy.md#claude-sign-in-relayed-through-haskaps-page):
             # the page shows the command.
-            out.update(relay=False, relay_reason=why, terminal=claude_signin.terminal_command(),
+            out.update(relay=False, relay_reason=language.shown(why),
+                       terminal=claude_signin.terminal_command(),
                        terminal_where=claude_signin.terminal_where())
         return out
 
@@ -2432,7 +1068,7 @@ class UIState:
             elif action == "signin/disconnect":
                 out = accounts.disconnect("claude-code")
                 if not out.get("removed"):
-                    return {"ok": False, "error": out.get("error") or "Not signed out.",
+                    return {"ok": False, "error": out.get("error") or tr("Not signed out."),
                             "signin": self.claude_signin_view()}
             elif action == "signin/status":
                 out = claude_signin.status(connect=body.get("connect") is True)
@@ -2442,6 +1078,10 @@ class UIState:
             return {"ok": False, "error": str(exc), "signin": self.claude_signin_view()}
         if action in ("signin/code", "signin/status") and not out.get("error"):
             self.fill_profile_defaults()
+        # (Words kept English with their saying, a restriction's reason, in the person's
+        # language.)
+        out = {k: language.shown(v) if k in ("error", "message") and v else v
+               for k, v in out.items()}
         return {"ok": not out.get("error"), **out, "signin": self.claude_signin_view()}
 
     # Returns the Claude sign-in in progress, polled by the page.
@@ -2480,7 +1120,7 @@ class UIState:
             elif action == "signin/disconnect":
                 out = accounts.disconnect("copilot")
                 if not out.get("removed"):
-                    return {"ok": False, "error": out.get("error") or "Not signed out.",
+                    return {"ok": False, "error": out.get("error") or tr("Not signed out."),
                             "signin": self.copilot_signin_view()}
             elif action == "signin/refresh":
                 out = {"account": copilot_signin.refresh()}
@@ -2492,7 +1132,7 @@ class UIState:
         except copilot_cli.RpcError as exc:
             return {"ok": False, "error": str(exc)[:300], "signin": self.copilot_signin_view()}
         if out.get("status") in ("failed", "expired", "cancelled") and action == "signin/start":
-            return {"ok": False, "error": out.get("message") or "The sign-in did not start.",
+            return {"ok": False, "error": out.get("message") or tr("The sign-in did not start."),
                     **out, "signin": self.copilot_signin_view()}
         return {"ok": True, **out, "signin": self.copilot_signin_view()}
 
@@ -2641,9 +1281,8 @@ class UIState:
     # spending. (Each agent's own editor page, with its backups, settings and
     # Clear, is gone; what it saved still applies.)
 
-    # Answers GET /api/agent-profiles: {"profiles" (agent_profiles.views, each with effective agent
-    # settings, declared defaults, raw saved traits, web search and context management), "groups",
-    # "connections", "positions", "setting_choices"}.
+    # Answers GET /api/agent-profiles: {"profiles" (agent_profiles.views, each with web search and
+    # context management), "groups", "connections", "positions", "spread_reviewers"}.
     # Every profile starts unsaved and only the person's own PUT fills one; a saved choice
     # that later becomes unavailable stays, and its chain entry says why.
     def agent_profiles(self) -> dict:
@@ -2662,24 +1301,11 @@ class UIState:
         from harness.ui import search_settings_view
 
         web, capable = search_settings.current(), search_settings_view.capable_profiles()
-        from harness.catalog import custom
-
         for v in views:
             pid = v["id"]
             v["web_search"] = {"mode": web.mode_of(pid), "saved": pid in web.profiles,
                                "default": search_settings.role_default(pid),
                                "capable": pid in capable}
-            default_id = agent_profiles.base_of(pid) if v["custom"] else pid
-            v["setting_defaults"] = {
-                "web_search": search_settings.role_default(default_id),
-                **{key: search_settings.declared_trait(default_id, key)
-                   for key in search_settings.PROFILE_TRAITS}}
-            own = custom.get(pid) if v["custom"] else None
-            raw = {key: (getattr(own, key, "") if own is not None else
-                         (web.profile_settings.get(pid) or {}).get(key, ""))
-                   for key in search_settings.PROFILE_TRAITS}
-            v["profile_settings"] = raw
-            v.update(raw)
         # Each profile's Context management (Auto, Favor quality, Conserve
         # usage), kept apart from its models too, and what it means for each
         # model of its saved chain (harness.runtime.context_strategy).
@@ -2690,10 +1316,12 @@ class UIState:
             sv = v.get("saved") or {}
             chain = [x for x in [sv.get("primary"), *(sv.get("backups") or [])] if x]
             v["context_management"] = context_strategy.profile_view(v["id"], chain, ctx)
-        from harness.catalog import agent_settings
+        from harness.providers import availability
 
+        # (Each agent's status and its entries' reasons, kept English with their sayings
+        # (availability.agent_status), in the person's language: availability.page_form.)
+        views = availability.page_form(views)
         return {"profiles": views, "groups": groups, "connections": connections.connections(rts),
-                "setting_choices": agent_settings.declarations(),
                 # Every chain's positions: a primary and up to five backups.
                 "positions": agent_profiles.POSITIONS,
                 # The person's "spread reviewers across connections" choice; the page shows the
@@ -2714,13 +1342,16 @@ class UIState:
             backups = []
         if not isinstance(backups, list) or not isinstance(body.get("primary"), dict) or \
                 not all(isinstance(b, dict) for b in backups):
-            problems = [{"slot": "primary", "message": "Choose a primary model."}]
+            problems = [{"slot": "primary", "message": tr("Choose a primary model.")}]
             return 422, {"ok": False, "error": problems[0]["message"], "problems": problems}
         try:
             agent_profiles.save(profile_id, body["primary"], backups)
         except agent_profiles.SelectionRefused as exc:
             return 422, {"ok": False, "error": str(exc), "problems": exc.problems}
-        return 200, {"ok": True, "profile": agent_profiles.view(profile_id)}
+        from harness.providers import availability
+
+        return 200, {"ok": True,
+                     "profile": availability.page_form(agent_profiles.view(profile_id))}
 
     # ---- Default setup (harness.runtime.profile_defaults) -----------------
     #
@@ -2767,7 +1398,6 @@ class UIState:
             return 400, {"ok": False, "error": str(exc)}
         return 200, {"ok": True, **out}
 
-
     # Applies the previewed default setup ("apply", only with the preview's digest, plus the
     # customised profiles ticked to replace and the changes unticked), or restores a backup
     # (any other action). profile_defaults backs the saved profiles up first.
@@ -2786,7 +1416,7 @@ class UIState:
             expected = body.get("digest") if isinstance(body.get("digest"), str) else None
             if not expected:
                 # Never applied unseen: the page shows the preview first.
-                return 400, {"ok": False, "error": "Preview the recommended setup first."}
+                return 400, {"ok": False, "error": tr("Preview the recommended setup first.")}
             try:
                 out = profile_defaults.apply(by="ui", include=include, skip=skip, expected=expected)
             except agent_profiles.SelectionRefused as exc:
@@ -2818,25 +1448,25 @@ class UIState:
 
     # Answers POST /api/search/check {"connection"}: the person's Check again on a
     # subscription connection whose search the provider refused for its sign-in
-    # (harness.research.refusals.check_again), one bounded search on that subscription, the
+    # (harness.providers.search.refusals.check_again), one bounded search on that subscription, the
     # only search this page ever sends, one at a time per connection (_SEARCH_CHECKS).
     # Returns: (200, what the check found with the connection's search card); 422 for a
     #   connection that is not a subscription's; 409 when its search was not refused or a
     #   check of it is already running.
     def search_check_again(self, body: dict, session=None) -> tuple[int, dict]:
         from harness.providers import accounts
-        from harness.research import refusals, routes
+        from harness.providers.search import refusals, routes
         from harness.ui import search_view
 
         conn = body.get("connection") if isinstance(body, dict) else None
         if not isinstance(conn, str) or conn not in routes.SUBSCRIPTION_ROUTES:
-            return 422, {"ok": False, "error": "choose a subscription connection to check"}
+            return 422, {"ok": False, "error": tr("choose a subscription connection to check")}
         if routes.route_for(conn).status != routes.REFUSED:
-            return 409, {"ok": False, "error": "this connection's search was not refused; "
-                                               "nothing was sent"}
+            return 409, {"ok": False, "error": tr("this connection's search was not refused; "
+                                                  "nothing was sent")}
         with _SEARCH_CHECKS_LOCK:
             if conn in _SEARCH_CHECKS:
-                return 409, {"ok": False, "error": "a check of this connection is running"}
+                return 409, {"ok": False, "error": tr("a check of this connection is running")}
             _SEARCH_CHECKS.add(conn)
         try:
             out = refusals.check_again(conn, session=session)
@@ -2845,32 +1475,7 @@ class UIState:
                 _SEARCH_CHECKS.discard(conn)
         return 200, {**out, "search": search_view.card(conn, accounts.routes())}
 
-    # ---- Workflow (coding/pipeline@1) -----------------------------------
-    #
-    # The page shows the team and budget from these and lets a person change
-    # the supported parameters. Every check here is the backend's
-    # (harness.workflow.definition); the run checks again before it starts.
-
-    # Returns the config a run started from this UI would load (as cli_argv starts it): the
-    # current target, its test command (an empty override is none; else the runner the
-    # repository names) and mode (else the UI's own).
-    # Errors: through load_config.
-    def _workflow_config(self, mode: str = ""):
-        from harness.config import load_config
-
-        with self._lock:
-            target, command = self.target_override, self.test_command_override
-        # Loaded as the run this UI starts will load it (``cli_argv``): the
-        # definition's settings digest covers the test command too.
-        if not target:
-            command = self.config.test_command if "--test-command" in self.target_args else None
-        # An empty override is none, exactly as cli_argv reads it: choosing a
-        # repository with the field left blank stores "". Then the runner the
-        # repository names, as start_run uses it.
-        command = command or self.detected_test_command(target or self.config.repo_path)
-        return load_config(self.config_path, repo_path=target or self.config.repo_path,
-                           mode=mode or self.config.mode, test_command=command)
-
+    # ---- The repository runs work on -------------------------------------
 
     # Returns {"repo", "branch", "folder", "remote"} of the checkout a run's copy was made
     # from: its GitHub repository (None without a GitHub origin), branch, folder name and
@@ -2897,7 +1502,6 @@ class UIState:
                 self._origins[origin] = cached
         return dict(cached)
 
-
     # Returns a run page's data with secrets removed from its free text the way the report's
     # are (harness.record.redaction.Redactor.free_text, also knowing the asking session):
     # only strings change, so counts, ids and the shape stay as read. fields limits it, for
@@ -2910,76 +1514,12 @@ class UIState:
             return cleaner.free_text(payload)
         return [{**row, **{k: cleaner.free_text(row[k]) for k in fields if k in row}} for row in payload]
 
-    # Builds the troubleshooting report of a conversation (harness.ui.troubleshooting): the same
-    # readable summary the page's Troubleshooting entry shows, for the page and the downloaded
-    # file. Built only from the record of the conversation named, bound to it by its stored
-    # record; the runs it led to are named, with whether their folder is still here and whether
-    # they are still going.
-    # Returns: (200, the report with "redaction" (what was removed and REDACTION_CLAIM)),
-    #   after a Redactor over the whole result removes key, token, link, code and header
-    #   shapes, every key this server holds and the asking session; (404, error) for an
-    #   unknown conversation or kind.
-    def troubleshooting_report(self, kind: str, ident: str, *,
-                               session: str = "") -> tuple[int, dict]:
-        import socket
-        from datetime import UTC, datetime
-
-        from harness import __version__
-        from harness.decide import spec_session
-        from harness.record import redaction, run_dirs
-        from harness.ui import troubleshooting as ts
-
-        base = {"report_version": ts.REPORT_VERSION, "kind": kind, "haskap_version": __version__,
-                "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
-                "execution_computer": socket.gethostname()}
-        if kind == "session":
-            try:
-                s = spec_session.load(self.tickets_root, ident)
-            except spec_session.UnsupportedSession:
-                # Made by an unsupported development version: nothing of it is read.
-                if ts.session_file(self.tickets_root, ident) is None:
-                    return 404, {"error": f"no such conversation: {ident}"}
-                return 200, {**base, "session_id": ident, "summary": None, "unsupported": True,
-                             "error": ("This conversation was made by an unsupported development "
-                                       "version and cannot be shown.")}
-            except spec_session.SessionError as exc:
-                found_file = ts.session_file(self.tickets_root, ident)
-                if found_file is None:
-                    return 404, {"error": str(exc)}
-                report = {**base, **ts.unreadable_session(ident, str(exc), found_file)}
-                return 200, redaction.Redactor(redaction.known_secrets([session])).value(report)
-            view = self.session_view(s)
-            runs = []
-            for rid in s.run_ids:
-                f = run_dirs.find_run(self.roots, rid)
-                runs.append({"run_id": rid, "source": f[0],
-                             "state": "running" if run_dirs.is_running(f[1]) else "ended"}
-                            if f else {"run_id": rid, "state": "no record here"})
-            report = {**base, **ts.build_session(view, session=s, tickets_root=self.tickets_root, runs=runs)}
-            # Bound to the record that was read: a file copied under another
-            # name says whose conversation it is.
-            report["binding"] = {"requested": ident, "record": s.session_id, "ok": s.session_id == ident}
-            report["task_check_notes"] = [x.get("text") for x in view.get("turns") or []
-                                          if x.get("who") == "system"]
-            report["turns"] = [{"who": x.get("who"), "ts": x.get("ts"), "characters": len(x.get("text") or "")}
-                               for x in view.get("turns") or []]
-            report["ticket_path"] = view.get("ticket_path") or ""
-            report["project_folder"] = view.get("repo_path") or ""
-            report["activity"] = view.get("activity")
-        else:
-            return 404, {"error": "no such report"}
-        cleaner = redaction.Redactor(redaction.known_secrets([session]))
-        report = cleaner.value(report)
-        report["redaction"] = {**cleaner.summary(), "claim": ts.REDACTION_CLAIM}
-        return 200, report
-
-
     # Says what a path is and whether a run could be pointed at it, with the same git checks
     # preflight runs (repo_target.check without probing the runner: probing executes the
     # target's own code, and this process holds the GitHub token). Every problem is listed.
     # Returns: {"path", "ok", "exists", "problems"}.
     def inspect_target(self, path: str, test_command: str = "") -> dict:
-        from harness.decide import repo_target
+        from harness.checks import repo_target
 
         try:
             repo = Path(path).expanduser().resolve()
@@ -2988,8 +1528,8 @@ class UIState:
                     "problems": [{"check": "path", "detail": str(exc), "fix": ""}]}
         if not repo.is_dir():
             return {"path": str(repo), "ok": False, "exists": False,
-                    "problems": [{"check": "path", "detail": "no such directory",
-                                  "fix": "pick a directory that exists"}]}
+                    "problems": [{"check": "path", "detail": tr("no such directory"),
+                                  "fix": tr("pick a directory that exists")}]}
         command = test_command or self.test_command_override or self.config.test_command
         # Git only, here: probing the runner executes the target's own code,
         # and this process holds the GitHub token.
@@ -3002,7 +1542,6 @@ class UIState:
         return {"path": str(repo), "ok": not problems, "exists": True,
                 "problems": [{"check": p.check, "detail": p.detail, "fix": p.fix}
                              for p in problems]}
-
 
     # Points later runs at a repository after inspect_target's checks (with test_command,
     # which replaces the config's for this target and is checked too); refused with the
@@ -3056,9 +1595,9 @@ class UIState:
             return None
         out = {"path": doc["path"], "restored": False, "why": ""}
         if self.target_args:
-            out["why"] = "this window was started with its own repository"
+            out["why"] = tr("this window was started with its own repository")
         elif doc.get("github") and not self._github_token_kept():
-            out["why"] = "GitHub is not connected"
+            out["why"] = tr("GitHub is not connected")
         else:
             found = self.set_target(doc["path"], str(doc.get("test_command") or ""),
                                     remember=False)
@@ -3066,7 +1605,7 @@ class UIState:
                 out["restored"] = True
             else:
                 out["why"] = "; ".join(p["detail"] for p in found.get("problems") or []) \
-                    or "it can no longer be chosen"
+                    or tr("it can no longer be chosen")
         self.target_restore = out
         return out
 
@@ -3107,315 +1646,32 @@ class UIState:
         }
 
 
-# Shortens an absolute path for a turn's activity row: relative to the longest of roots that
-# contains it, else its last three segments after "…/"; a relative path is returned as is.
-def _shorten_path(path: str, roots: Sequence[str] = ()) -> str:
-    if not path.startswith("/"):
-        return path
-    for root in sorted((r for r in roots if r), key=len, reverse=True):
-        root = root.rstrip("/")
-        if path == root or path.startswith(root + "/"):
-            return path[len(root):].lstrip("/") or "."
-    parts = [p for p in path.split("/") if p]
-    return path if len(parts) <= 3 else "…/" + "/".join(parts[-3:])
+# Why Haskap cannot start when no model of its chain can see images (planner_options "why").
+NO_VISION = ("Haskap needs a model that can see images. Choose one in Agents and "
+             "workflows.")
 
 
-# Returns the id a request names itself with when it is 8 to 64 characters of
-# [A-Za-z0-9_-], else a fresh "req-<hex>" (a client that sends none gets no idempotency).
-def _request_id(body: dict) -> str:
-    import uuid
-    rid = str(body.get("request_id") or "")
-    return rid if re.fullmatch(r"[A-Za-z0-9_-]{8,64}", rid) else f"req-{uuid.uuid4().hex}"
+# Returns whether a chain entry's model reads images, as the catalogue records it (the rule
+# every image-reading agent is held to: harness.providers.availability).
+def _sees_images(entry: dict) -> bool:
+    from harness.catalog.enforcement import model_info
+
+    return "vision" in ((model_info(str((entry or {}).get("model") or "")) or {}).get("caps")
+                        or ())
 
 
-# Tells whether the agent's answer to the turn in progress is already saved: the
-# conversation ended (ready, refused, exhausted) or awaits the person with a turn saved
-# after the operation started.
-def _answered(status: str, awaiting_human: bool, last_ts: str, op: dict | None) -> bool:
-    if not op or op.get("state") != "running":
-        return False
-    if status in ("ready", "refused", "exhausted"):
-        return True
-    return bool(awaiting_human and last_ts and last_ts >= str(op.get("started") or ""))
+# Returns: planner_options' answer as the page shows it: its connections' and its agent
+#   status's reasons and notes kept with their sayings (harness.providers.availability
+#   .agent_status) in the person's language (availability.page_form); the primary's note
+#   without a closing full stop, which the page adds.
+def _planner_page_form(opts: dict) -> dict:
+    from harness.providers import availability
 
-
-# Why a person's message cannot be edited, by reason id (UIState.edit_target), with what to do.
-_EDIT_REFUSALS = {
-    "no_message": ("There is no message of yours to edit in this conversation.", ""),
-    "not_latest": ("Only your latest message can be edited.", ""),
-    "clarification": ("Messages in a clarification conversation cannot be edited.",
-                      "Answer the question again in a new message."),
-    "revision": (("This conversation is planning changes to a run, so its messages cannot "
-                  "be edited."), "Use Request changes on the run instead."),
-    "finished": ("This conversation has finished, so its messages cannot be edited.",
-                 "Start a new conversation with it."),
-    "run_started": (("A run started from the task this message led to, so the message "
-                     "cannot change."),
-                    "Start a new conversation, or use Request changes on the run."),
-}
-
-
-# Returns why the path guard refused a read, in a few words.
-def _refusal_words(reason: str) -> str:
-    if reason.startswith("path escapes the sandbox"):
-        return "outside the repository"
-    if "may hold credentials" in reason:
-        return "may hold credentials"
-    return reason.split(".")[0][:120]
-
-
-# Returns the seconds since an ISO time, or infinity when it does not parse.
-def _age_of(iso: str | None) -> float:
-    from datetime import UTC, datetime
-    try:
-        return (datetime.now(UTC) - datetime.fromisoformat(str(iso))).total_seconds()
-    except (TypeError, ValueError):
-        return float("inf")
-
-
-# How a spec run's record ends, as the turn's state.
-_SPEC_ENDING_STATE = {"spec_paused": "completed", "spec_ticket": "completed",
-                      "spec_refused": "completed", "spec_no_ticket": "failed",
-                      "run_interrupted": "interrupted"}
-
-
-# Returns how Haskap run in run_dir ended, from its last ending event in
-# audit.jsonl ({"state", "ended", "error"?, "recovery"?}), or None if it has not (or the
-# log cannot be read). The record is the answer when another process ran the turn.
-def _spec_run_ending(run_dir: Path) -> dict | None:
-    from harness.record.jsonl import read_jsonl
-
-    try:
-        entries = read_jsonl(run_dir / "audit.jsonl")
-    except (OSError, ValueError):
-        return None
-    for e in reversed(entries):
-        state = _SPEC_ENDING_STATE.get(e.get("event"))
-        if state is None:
-            continue
-        out = {"state": state, "ended": e.get("ts", "")}
-        if state == "failed":
-            out.update(error=str(e.get("detail") or e.get("reason") or "the turn failed"),
-                       recovery="Try again.")
-        if state == "interrupted":
-            out.update(error="the turn was stopped before the agent answered",
-                       recovery="Try again.")
-        return out
-    return None
-
-
-_PROVIDER_NAME = {"anthropic": "Anthropic", "openai": "OpenAI", "glm": "Z.ai (GLM)", "zai": "Z.ai (GLM)", "kimi": "Kimi", "moonshot": "Kimi"}
-
-
-# Returns an ISO time as epoch seconds, or None when it does not parse.
-def _epoch(iso: str) -> float | None:
-    from datetime import datetime
-
-    try:
-        return datetime.fromisoformat(iso).timestamp()
-    except (TypeError, ValueError):
-        return None
-
-
-# Returns the stop a turn's process reported on its last line (the PlannerStop marker and
-# its JSON: which models of the chain could not take the turn and why), or None.
-def _planner_stop(line: str) -> dict | None:
-    from harness.agents.spec import PlannerStop
-
-    if not line.startswith(PlannerStop.MARKER):
-        return None
-    try:
-        view = json.loads(line[len(PlannerStop.MARKER):])
-    except ValueError:
-        return None
-    return view if isinstance(view, dict) else None
-
-
-# Returns a time as a short sentence part: "at 14:05" today, "on 03 Oct at 14:05"
-# otherwise (where the person viewing the page is, harness.ui.clock; "" for an invalid time).
-def _at(epoch) -> str:
-    from harness.ui import clock
-
-    return clock.text(epoch, "at %H:%M", "on %d %b at %H:%M")
-
-
-# Words a turn a plan stopped as the page shows it: what stopped it in one sentence
-# naming the connection, the step that fixes it, and the failure kind the page acts on
-# (plan_limit: retry after the reset or Try again when no reset time was given;
-# plan_auth: reconnect; plan_interrupted: retry; planner_unavailable: no model of the
-# chain can run now), each chain model kept with why it could not take the turn, and
-# paid backups the person could allow.
-# Returns: {"failure", "provider", "detail" (scrubbed), "error", "recovery", "stop"}.
-def _plan_stop_failure(view: dict) -> dict:
-    from harness.runtime.credentials import scrub
-    from harness.workflow.resolve import _sentence
-
-    who = Who = "Haskap"
-    rows = [r for r in view.get("entries") or [] if isinstance(r, dict)]
-    plans = [r for r in rows if r.get("route_kind") == "subscription"]
-    lead = plans[0] if plans else (rows[0] if rows else {})
-    name = str(lead.get("route_name") or "The plan")
-    stop = str(view.get("stop") or "unavailable")
-    reset = view.get("reset_at")
-    others = [r for r in rows if r is not lead]
-    tail = ("" if not others else
-            " " + "; ".join(f"{r.get('route_name')}: {_sentence(r.get('reason') or 'could not take over')}"
-                            for r in others[:3]))
-    detail = scrub("; ".join(f"{r.get('route_name')} {r.get('model')}: {r.get('reason')}"
-                             for r in rows) or str(view.get("reason") or ""))
-    carry = {"agent": view.get("agent") or "spec", "route": lead.get("route") or "",
-             "route_name": name, "reset_at": reset,
-             "entries": [{k: r.get(k) for k in ("route", "route_name", "route_kind", "model",
-                                                "outcome", "kind", "reason", "reset_at")}
-                         for r in rows][:6]}
-
-    # The paid backups that could take over once the person allows them for
-    # this conversation (``spec.paid_approval``): the page asks first.
-    approval = [r for r in view.get("approval") or [] if isinstance(r, dict)][:5]
-
-    # Returns the failure dict, adding the paid-backup offer to the recovery when there is one.
-    def out(kind: str, error: str, recovery: str) -> dict:
-        if approval:
-            names = " or ".join(f"{r.get('route_name')}" for r in approval)
-            recovery = (f"{names} can take over, billed per token, if you allow paid backups "
-                        f"for this conversation. " + recovery)
-        return {"failure": kind, "provider": lead.get("route") or "", "detail": detail,
-                "error": error, "recovery": recovery,
-                "stop": {**carry, **({"approval": approval} if approval else {})}}
-    backup = ("add a backup model for " + who + " in Agents and workflows")
-    if stop == "plan_limit":
-        if not reset:
-            # No time to wait for: only a person's Try again lets it take one
-            # attempt (``accounts.grant_retry``), and the page offers it from
-            # the limit as it stands then (``limit_help``).
-            return out("plan_limit", f"{Who} could not answer: {name} has reached its "
-                                     f"usage limit.{tail}",
-                       f"{name} did not say when it resets. Choose Try again when you are "
-                       f"ready: it allows one attempt and retries this saved message. Or {backup}.")
-        return out("plan_limit", f"{Who} could not answer: {name} has reached its usage "
-                                 f"limit.{tail}",
-                   f"It resets {_at(reset)}. Retry this saved message after the limit resets, "
-                   f"or {backup}.")
-    if stop == "plan_auth":
-        return out("plan_auth", f"{Who} could not answer: {name} needs to be signed in "
-                                f"again.{tail}",
-                   f"Reconnect {name} in Model providers, then retry this saved message.")
-    if stop == "plan_interrupted":
-        return out("plan_interrupted", f"{Who} could not answer: the connection to {name} "
-                                       "was interrupted.",
-                   "Retry this saved message. Nothing the turn started was lost: your message "
-                   "is kept and nothing was billed per token.")
-    reasons = "; ".join(f"{r.get('route_name')}: {_sentence(r.get('reason') or 'is not usable')}"
-                        for r in rows[:4]) or _sentence(str(view.get("reason") or ""))
-    return out("planner_unavailable",
-               f"No model saved for {who} can answer now. {reasons}".strip(),
-               f"Reconnect it in Model providers, or choose other models for {who} in "
-               "Agents and workflows, then retry this saved message.")
-
-
-# Classifies a failed turn for the page from the last line of its stderr: the stop markers
-# the turn's process writes (PlannerStop, planning_requests.MARKER), the call bound
-# (exit 5 with PlannerStop.CALL_LIMIT), a timeout (exit 124), then the provider error's
-# type names, status codes and a few fixed phrases, so an authentication failure is not
-# taken for an outage, nor a rate limit for either.
-# Inputs: allowance is the conversation's spending limit, for the sentence.
-# Returns: {"failure", "provider", "detail" (scrubbed), "error", "recovery"} (with "stop"
-#   for a plan stop); unrecognised failures keep the exit code and the last 15 lines,
-#   scrubbed and bounded, as the detail.
-def classify_turn_failure(code: int, err: str, session, allowance: float | None) -> dict:
-    import re
-
-    lines = [x.strip() for x in err.strip().splitlines() if x.strip()]
-    last = (lines or ["Haskap's turn failed"])[-1]
-    from harness.agents.spec import PlannerStop
-    from harness.runtime.credentials import scrub
-
-    stop = _planner_stop(last)
-    if stop is not None:
-        return _plan_stop_failure(stop)
-
-    from harness.subscription import planning_requests
-
-    if last.startswith(planning_requests.MARKER):
-        # Paused before sending at the conversation's request allowance
-        # (harness.subscription.planning_requests): the run page's words.
-        try:
-            pz = json.loads(last[len(planning_requests.MARKER):])
-        except ValueError:
-            pz = {}
-        used, lim = pz.get("used"), pz.get("limit")
-        return {"failure": "planning_requests", "provider": "", "detail": last,
-                "error": f"Paused before sending: this conversation used its planning requests "
-                         f"({used} of {lim} model requests).",
-                "recovery": f"Nothing more was sent. Approve the larger budget to allow "
-                            f"{pz.get('new_limit')} in all and retry your saved message, or keep "
-                            "it stopped."}
-
-    if code == 5 and last.startswith(PlannerStop.CALL_LIMIT):
-        n = last[len(PlannerStop.CALL_LIMIT):].strip()
-        return {"failure": "call_limit", "provider": "", "detail": last,
-                "error": f"Haskap stopped this turn after {n} model "
-                         f"call{'' if n == '1' else 's'}, the most one message may take "
-                         f"(HASKAP_PLANNER_MAX_CALLS={n}).",
-                "recovery": "Nothing more was sent. Try again lets Haskap continue "
-                            "(a new model call); or answer below."}
-
-    detail = scrub(last)
-    low = last.lower()
-    m = re.search(r"\b(anthropic|openai|glm|zai|kimi|moonshot)(?:exception|/|\b)", low)
-    # The names Z.ai and Moonshot appear under in an error are the connection
-    # cards' own ids (``glm``, ``kimi``), which the credential help looks up.
-    prov = {"zai": "glm", "moonshot": "kimi"}.get(m.group(1), m.group(1)) if m else ""
-    if not prov:
-        model = str(getattr(getattr(session, "spec_model", None), "model", "") or "")
-        prov = model.split("/")[0] if "/" in model else ""
-    name = _PROVIDER_NAME.get(prov, "The model provider")
-
-    # Returns one classified failure dict.
-    def out(kind: str, error: str, recovery: str) -> dict:
-        return {"failure": kind, "provider": prov, "detail": detail, "error": error,
-                "recovery": recovery}
-    if code == 124:
-        return out("timeout", "The agent's turn took too long and was stopped.",
-                    "Reload in a minute to see anything it saved, then retry this saved message.")
-    if "BudgetExceeded" in last or "spend ceiling" in last or "ceiling" in low:
-        cap = f"${allowance:.2f}" if allowance is not None else "its limit"
-        if "cannot start" in low:
-            # Refused at admission (harness.record.budget): the call's worst
-            # case does not fit what is left, and nothing was sent.
-            return out("allowance", f"This conversation's API spending limit ({cap} in "
-                                    f"{getattr(session, 'mode', '') or 'this'} mode) is too small "
-                                    "for Haskap's next call on this model. Nothing was sent.",
-                        "Start a new conversation with a larger API spending limit, or choose a "
-                        "cheaper model for Haskap.")
-        return out("allowance", f"This conversation has used its API spending limit ({cap} in "
-                                f"{getattr(session, 'mode', '') or 'this'} mode).",
-                    "Nothing more can be spent here. Start a new conversation if the task needs more.")
-    if "authenticationerror" in low or "authentication_error" in low or re.search(r"\b401\b", low) \
-            or "invalid x-api-key" in low or "api key is invalid" in low or "incorrect api key" in low \
-            or "refused the key" in low or "rejected the key" in low:
-        # The last two are how a saved chain says it ran out because a
-        # connection refused its key (harness.agents.chain), which is this
-        # failure whatever the provider's own wording was.
-        return out("auth", f"{name} rejected the API key.",
-                    (f"Update the {name} API key, then retry this saved message."
-                              if prov in _PROVIDER_NAME else
-                              "Update the API key, then retry this saved message."))
-    if "ratelimiterror" in low or "rate_limit" in low or re.search(r"\b429\b", low):
-        return out("rate_limit", f"{name} is limiting requests from this key.",
-                    "Wait a few minutes, then retry this saved message.")
-    if any(k in low for k in ("serviceunavailable", "internalservererror", "overloaded",
-                              "apiconnectionerror", "503", "502", "529", "service unavailable")):
-        return out("provider_unavailable", f"{name} did not answer.",
-                    "Retry this saved message; if it keeps failing, the provider may be down.")
-    if "timeout" in low:
-        return out("timeout", f"{name} took too long to answer.",
-                    "Retry this saved message.")
-    # Nothing recognised it: what the process said last, bounded and redacted, and
-    # how it exited, so the record itself says what went wrong (one line rarely
-    # does: a traceback's last line, a log line written after the turn).
-    detail = scrub(f"exit {code}: " + "\n".join(lines[-15:]))[-1900:]
-    return out("failed", "The agent's turn failed.", recovery="Retry this saved message.")
+    out = availability.page_form(opts)
+    status = out.get("status")
+    if isinstance(status, dict) and status.get("primary_note"):
+        status["primary_note"] = str(status["primary_note"]).rstrip(".。")
+    return out
 
 
 # Returns: The request's Content-Length, 0 when it is missing, not a number or negative.
@@ -3453,6 +1709,11 @@ class Handler(BaseHTTPRequestHandler):
         from harness.ui import clock
 
         clock.use_zone(self.headers.get(clock.HEADER) if ok else None)
+        # (And the browser's language, for Settings, Language's Automatic: harness.runtime.language.)
+        if ok and self.headers.get("X-Haskap-Language"):
+            from harness.runtime import language
+
+            language.note_browser(self.headers.get(language.HEADER))
         return ok
 
     # Tells whether the request's Host header names a loopback host, or the remote-access
@@ -3464,13 +1725,19 @@ class Handler(BaseHTTPRequestHandler):
         return host in _LOOPBACK_HOSTS or self._via_gateway()
 
     # Tells whether the request is for the remote-access address, with remote access on, an
-    # X-Forwarded-For header, a Host equal to the saved address, and a caller that is not a
+    # X-Forwarded-For header, a Host equal to the saved address, the gateway's header naming
+    # an active device certificate (harness.access.device_certs.device_allowed: a revoked one
+    # is refused here at once, even before the gateway restarts), and a caller that is not a
     # sandboxed process (a run on this computer can reach this port and write its own
     # forwarding headers).
     def _via_gateway(self) -> bool:
+        from harness.access import device_certs
+        from harness.runtime import remote_access
+
         r = self.state.remote
         return bool(r.enabled and self.headers.get("X-Forwarded-For")
                     and (self.headers.get("Host") or "").lower() == r.netloc
+                    and device_certs.device_allowed(self.headers.get(remote_access.CERT_HEADER))
                     and not self._caller().sandboxed)
 
     # Returns which process connected (harness.access.peers.of_connection), looked up once
@@ -3525,6 +1792,40 @@ class Handler(BaseHTTPRequestHandler):
             return f"a write must be application/json, not {ctype or 'nothing'!r}"
         return ""
 
+    # Makes or revokes a device certificate (POST /api/access/device-cert {name, legacy},
+    # /api/access/device-cert/revoke {id}); the caller has checked the session and that the
+    # browser is on this computer, connected directly. Making answers the .p12 file (base64),
+    # its one-time password and a file name once: none of them is kept. Either then writes the
+    # gateway's trust files and restarts the gateway (remote_access.apply_device_change).
+    # Returns: (status, body); a refusal is 200 with ok False, "reason" and "error".
+    def _device_cert(self, action: str, body: dict, current: str) -> tuple[int, dict]:
+        import base64
+
+        from harness.access import device_certs
+        from harness.runtime import remote_access
+
+        words = {"name": tr("Give the device a name, for example “Alex’s phone”, of at most "
+                            "{n} characters.", n=device_certs.NAME_MAX),
+                 "duplicate": tr("A device certificate with that name already exists. Revoke "
+                                 "it first, or choose another name."),
+                 "unknown": tr("That device certificate is not on the list any more."),
+                 "revoked": tr("That device certificate was already revoked.")}
+        try:
+            if action == "device-cert":
+                made = device_certs.make(body.get("name"), legacy=body.get("legacy") is True)
+                out = {"cert": made.record, "p12": base64.b64encode(made.p12).decode(),
+                       "password": made.password, "filename": made.filename}
+            else:
+                out = {"cert": device_certs.revoke(str(body.get("id") or ""))}
+        except device_certs.DeviceCertError as exc:
+            return 200, {"ok": False, "reason": exc.reason, "error": words.get(exc.reason, str(exc))}
+        try:
+            gateway = remote_access.apply_device_change()
+        except OSError as exc:
+            gateway = {"reloaded": False, "state": "failed", "detail": str(exc)}
+        return 200, {"ok": True, **out, "gateway": gateway,
+                     "device_certs": device_certs.listing()}
+
     # Returns why a credential may not be entered over this request, or "": a request a
     # proxy forwarded is accepted only with remote access on and X-Forwarded-Proto https; a
     # direct loopback connection crossed no network.
@@ -3532,9 +1833,9 @@ class Handler(BaseHTTPRequestHandler):
         if not self.headers.get("X-Forwarded-For"):
             return ""
         if not self.state.remote.enabled:
-            return "this request came through a proxy, and remote access is not enabled"
+            return tr("this request came through a proxy, and remote access is not enabled")
         if (self.headers.get("X-Forwarded-Proto") or "").lower() != "https":
-            return "a key can be entered from another computer only over HTTPS"
+            return tr("a key can be entered from another computer only over HTTPS")
         return ""
 
     # Sends payload with status and the headers every answer carries (no framing, no
@@ -3554,6 +1855,12 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", cache)
         if policy:
             self.send_header("Content-Security-Policy", policy)
+        if ctype.startswith("application/json"):
+            # (The language in force, for the desktop app's spellchecker.)
+            from harness.runtime import language
+
+            with contextlib.suppress(Exception):
+                self.send_header(language.IN_FORCE, language.current())
         self.end_headers()
         self.wfile.write(payload)
 
@@ -3569,8 +1876,9 @@ class Handler(BaseHTTPRequestHandler):
                     break
                 left -= len(chunk)
         self.close_connection = True
-        self._json(413, {"error": f"That is too large to send in one message (the limit is "
-                                  f"{limit // 1024} KB). Attach it as a file or shorten it."})
+        self._json(413, {"error": tr("That is too large to send in one message (the limit is "
+                                     "{n} KB). Attach it as a file or shorten it.",
+                                     n=limit // 1024)})
 
     # Sends obj as a JSON answer with status.
     def _json(self, status: int, obj) -> None:
@@ -3640,7 +1948,7 @@ class Handler(BaseHTTPRequestHandler):
     def _locked(self) -> bool:
         if self.state.authorised(self._session_header(), client=self._client()):
             return False
-        self._json(401, {"error": "Sign in to use Haskap.", "locked": True})
+        self._json(401, {"error": tr("Sign in to use Haskap."), "locked": True})
         return True
 
     # Answers the setup routes (harness.ui.setup_routes) only with a setup grant from a
@@ -3786,8 +2094,15 @@ class Handler(BaseHTTPRequestHandler):
         # drawn from them, in the product's font, with its logo. Everything
         # the page shows after that comes through a route below the lock.
         if path in ("/", "/index.html"):
-            return self._send(200, page_bytes(self.state.demo), "text/html; charset=utf-8",
-                              policy=PAGE_POLICY)
+            from harness.runtime import language
+
+            # (The page in the language in force: Settings, Language, or under Automatic the
+            # browser's, which the page's own request names in Accept-Language.)
+            if not self.headers.get(language.HEADER):
+                first = str(self.headers.get("Accept-Language") or "").split(",")[0]
+                language.note_browser(first.split(";")[0].strip())
+            return self._send(200, page_bytes(self.state.demo, language.current()),
+                              "text/html; charset=utf-8", policy=PAGE_POLICY)
 
         if path == "/favicon.ico" or path.startswith("/assets/"):
             name = "favicon.ico" if path == "/favicon.ico" else path[len("/assets/"):]
@@ -3818,7 +2133,6 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return None
-
 
         if path.startswith("/model3d-frame/"):
             # The Results tab's 3D viewer of a glTF result: fixed files and three.js pinned by
@@ -3972,6 +2286,11 @@ class Handler(BaseHTTPRequestHandler):
 
         if crews_routes.get(self, path, query):
             return None
+        # Settings, System, Language (harness.ui.language_routes).
+        from harness.ui import language_routes
+
+        if language_routes.get(self, path, query):
+            return None
 
         if path == "/api/voice/status":
             # Whether voice input is ready here (harness.voice.route.status): a read, so a page
@@ -4000,7 +2319,8 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/api/system/checks":
             if not self._is_local():
-                return self._json(403, {"error": "System checks are available on the execution computer only."})
+                return self._json(403, {"error": tr("System checks are available on the "
+                                                        "execution computer only.")})
             from harness.runtime import system_checks
             return self._json(200, system_checks.snapshot())
 
@@ -4054,7 +2374,6 @@ class Handler(BaseHTTPRequestHandler):
                 "desktop": desktop_wording.describe(),
             })
 
-
         if path == "/api/github":
             return self._json(200, self.state.github_status())
 
@@ -4097,27 +2416,12 @@ class Handler(BaseHTTPRequestHandler):
             skip = [x for x in (query.get("skip") or [""])[0].split(",") if x]
             return self._json(200, self.state.profile_defaults(include, skip))
 
-        if path == "/api/request-settings":
-            # Settings → Execution: the ceiling of a run's default request
-            # limit (harness.runtime.request_settings). Reads a local file.
-            from harness.runtime import request_settings
-
-            return self._json(200, {"settings": request_settings.current().view()})
         if path == "/api/key-spend-cap":
             # Settings, Models: the spending cap for pay-per-use keys and today's spending on
             # keys (harness.runtime.key_spend_cap). Reads local files.
             from harness.runtime import key_spend_cap
 
             return self._json(200, key_spend_cap.view())
-        if path == "/api/token-settings":
-            # Settings → Execution: the token limits (harness.runtime.token_settings),
-            # with how each connection holds them. Reads a local file.
-            from harness.runtime import token_settings
-            from harness.subscription import token_enforcement
-
-            return self._json(200, {"settings": token_settings.current().view(),
-                                    "routes": token_enforcement.routes_view()})
-
         if path == "/api/library/items":
             query = parse_qs(url.query)
             return self._json(200, self.state.library_answer(
@@ -4172,17 +2476,8 @@ class Handler(BaseHTTPRequestHandler):
             opts = self.state.planner_options()
             if isinstance(opts, dict):
                 opts = {**opts, "catalog": plan_runs.catalog_connection(opts.get("selected"))}
+                opts = _planner_page_form(opts)
             return self._json(200, opts)
-
-        if path == "/api/library":
-            import contextlib
-
-            from harness.ui import team as team_mod
-
-            caps = set()
-            with contextlib.suppress(Exception):
-                caps = set((self.state.hosts([])["hosts"] or [{}])[0].get("capabilities") or [])
-            return self._json(200, team_mod.library(capabilities=caps))
 
         if path == "/api/install":
             # What ./setup.sh installed and what sign-in uses, for the page
@@ -4205,35 +2500,21 @@ class Handler(BaseHTTPRequestHandler):
             if not app_install.available():
                 return self._json(404, {"error": "not found"})
             if not self._is_local():
-                return self._json(403, {"error": "Installs are available in the Haskap app on this Mac only."})
+                return self._json(403, {"error": tr("Installs are available in the Haskap app on "
+                                                        "this Mac only.")})
             return self._json(200, app_install.snapshot())
 
         if path == "/api/access":
             return self._json(200, self.state.access(local=self._is_local(),
                                                      current=self._session_header()))
 
-
-        if path.startswith("/api/session/") and path.endswith(("/report", "/troubleshooting")):
-            # A conversation's Troubleshooting: the readable summary the page shows
-            # (/troubleshooting) and the same thing as a file to save (/report). Both are built
-            # from the one conversation's own record, redacted, and behind the owner's sign-in
-            # like every other read.
-            tail = "/report" if path.endswith("/report") else "/troubleshooting"
-            ident = path[len("/api/session/"):-len(tail)]
-            status, report = self.state.troubleshooting_report(
-                "session", ident, session=self._session_header() or "")
-            if status != 200 or tail == "/troubleshooting":
-                return self._json(status, report)
-            return self._download(json.dumps(report, indent=1, default=str).encode(),
-                                  f"haskap-session-{ident}-report.json", "application/json")
-
         if path == "/api/browse":
             return self._json(200, self.state.browse(
                 (query.get("path") or [""])[0]))
 
         if path == "/api/conversations":
-            # The sidebar's light list: titles, Projects and relations, from session header
-            # lines and run audit heads only (harness.ui.conversation_list).
+            # The sidebar's light list: titles, Projects and relations, from conversation
+            # records and run audit heads only (harness.ui.conversation_list).
             from harness.ui import conversation_list
             return self._json(200, self.state.page_cleaned(
                 conversation_list.listing(self.state), session=self._session_header() or ""))
@@ -4252,61 +2533,12 @@ class Handler(BaseHTTPRequestHandler):
             from harness.ui import conversation_care
             return self._json(*conversation_care.answer_get(self.state, path, query))
 
-        if path == "/api/sessions":
-            from harness.decide import spec_session
-            rows = spec_session.listing(self.state.tickets_root)
-            for row in rows:
-                op = self.state.effective_turn(
-                    row["session_id"], row.get("operation"), row.get("run_ids") or [],
-                    answered=_answered(row.get("status", ""), bool(row.get("awaiting_human")),
-                                       row.get("last_turn_ts", ""), row.get("operation")))
-                row["turn"] = op
-                row["in_flight"] = bool(op and op.get("state") == "running")
-            return self._json(200, {"sessions": rows})
-
         if path == "/api/attachments/kinds":
-            from harness.decide import attachments
+            from harness.documents import attachments
 
             return self._json(200, attachments.kinds_view(self.state.config.attachments.limits()))
         if path.startswith("/api/attachments/"):
             return self._json(*self.state.attachment_view(path[len("/api/attachments/"):]))
-
-        if path.startswith("/api/session/") and path.endswith("/stream"):
-            # The agent's reply as it is written; polled while a turn runs.
-            return self._json(*self.state.turn_stream(
-                path[len("/api/session/"):-len("/stream")],
-                turn=(query.get("turn") or [""])[0], after=(query.get("after") or ["0"])[0]))
-
-        if path.startswith("/api/session/") and path.endswith("/verification"):
-            from harness.decide import spec_session
-            sid = path[len("/api/session/"):-len("/verification")]
-            try:
-                return self._json(200, self.state.verification(
-                    spec_session.load(self.state.tickets_root, sid)))
-            except spec_session.SessionError as exc:
-                return self._json(404, {"error": str(exc)})
-
-        if path.startswith("/api/session/"):
-            from harness.decide import spec_session
-            sid = path[len("/api/session/"):]
-            try:
-                # A read. Loading a session never advances it and never costs
-                # anything: that is what makes reconnecting safe.
-                session = spec_session.load(self.state.tickets_root, sid)
-                if session.designer:
-                    # A conversation with the earlier Designer: old records get no viewer.
-                    raise spec_session.SessionError(
-                        "that conversation was with the earlier Designer, which is gone")
-                return self._json(200, self.state.session_view(session))
-            except spec_session.SessionError as exc:
-                # Deleted permanently, or never there: said so, with the runs it kept
-                # (harness.ui.conversation_care.gone_view).
-                from harness.ui import conversation_care
-
-                return self._json(404, conversation_care.gone_view(self.state, sid, str(exc)))
-
-        if path == "/api/ticket":
-            return self._ticket((query.get("path") or [""])[0])
 
         return self._json(404, {"error": "no such endpoint"})
 
@@ -4337,10 +2569,7 @@ class Handler(BaseHTTPRequestHandler):
     # remote access, hosts, provider keys, switches, quota and sign-ins, subscriptions,
     # continuation, newer-base, working-copy, profile-defaults and checkpoint decisions,
     # stack and plan previews, workflow checks, steering and Pause of a live running run
-    # (refused while another window controls it), Stop, the targeted criterion check, the
-    # Git stages (validate-branch, preview, authorize, decline, request-changes,
-    # approve-local, resume; authorize and resume
-    # spawn "harness publish --authorization"; POST /api/run/<id>/publish answers 404),
+    # (refused while another window controls it), Stop, the targeted criterion check,
     # commit-message drafts (save, regenerate), GitHub connect, disconnect and select, and
     # conversation messages, retries, stops and settings, and the person's corrections of a
     # project's knowledge (harness.ui.project_context_view). The Claude sign-in code is cleared
@@ -4362,18 +2591,21 @@ class Handler(BaseHTTPRequestHandler):
             return None
         if path == "/api/system/checks":
             if not self._is_local():
-                return self._json(403, {"error": "System checks are available on the execution computer only."})
+                return self._json(403, {"error": tr("System checks are available on the "
+                                                        "execution computer only.")})
             body = self._body()
             from harness.runtime import system_checks
             try:
                 return self._json(*system_checks.start(body.get("kind", "")))
             except (ValueError, TypeError):
-                return self._json(400, {"error": "Choose installation checks or the full test suite."})
+                return self._json(400, {"error": tr("Choose installation checks or the full "
+                                                    "test suite.")})
         if path == "/api/install":
             # The native Mac app's in-app install of one component (harness.runtime.app_install):
             # a component id only, run by the backend, refused while runs or turns are under way.
             if not self._is_local():
-                return self._json(403, {"error": "Installs are available in the Haskap app on this Mac only."})
+                return self._json(403, {"error": tr("Installs are available in the Haskap app on "
+                                                        "this Mac only.")})
             body = self._body()
             from harness.runtime import app_install
             cid = body.get("component") if isinstance(body, dict) else None
@@ -4381,12 +2613,14 @@ class Handler(BaseHTTPRequestHandler):
                                                  busy=self.state.work_under_way()))
         if path == "/api/system/removal-helper":
             if not self._is_local():
-                return self._json(403, {"error": "Download removal instructions on the execution computer."})
+                return self._json(403, {"error": tr("Download removal instructions on the "
+                                                    "execution computer.")})
             # A source download only. The backend cannot uninstall its desktop
             # host through the VM and never executes this helper.
             helper = HERE.parents[1] / "desktop/uninstall.py"
             if not helper.is_file():
-                return self._json(404, {"error": "This installation does not include the removal helper."})
+                return self._json(404, {"error": tr("This installation does not include the "
+                                                    "removal helper.")})
             return self._json(200, {"filename": "haskap-uninstall.py", "source": helper.read_text()})
         if path == "/api/attachments":
             # JSON like every other write (the same-site rule above depends on
@@ -4456,6 +2690,10 @@ class Handler(BaseHTTPRequestHandler):
 
         if crews_routes.post(self, path, body):
             return None
+        from harness.ui import language_routes
+
+        if language_routes.post(self, path, body):
+            return None
 
         if path.startswith("/api/attachments/") and path.endswith("/remove"):
             return self._json(*self.state.remove_attachment(
@@ -4468,12 +2706,6 @@ class Handler(BaseHTTPRequestHandler):
                                           str(body.get("test_command") or ""))
             return self._json(200 if found["ok"] else 400, found)
 
-        if path == "/api/request-settings":
-            # Saves the ceiling only; it approves no run's larger budget.
-            from harness.runtime import request_settings
-
-            out = request_settings.save(body)
-            return self._json(200 if out["ok"] else 422, out)
         if path == "/api/key-spend-cap":
             # Settings, Models: the spending cap for pay-per-use keys, a day
             # (harness.runtime.key_spend_cap); it approves nothing and sends nothing.
@@ -4481,22 +2713,6 @@ class Handler(BaseHTTPRequestHandler):
 
             out = key_spend_cap.save(body.get("usd_per_day"))
             return self._json(200 if out["ok"] else 422, out)
-        if path == "/api/token-settings":
-            # Saves the token limits; sends nothing to any provider.
-            from harness.runtime import token_settings
-
-            out = token_settings.save(body)
-            return self._json(200 if out["ok"] else 422, out)
-
-        if path == "/api/agent-profiles/spread-reviewers":
-            # Settings → Agent profiles: the "spread reviewers across connections" switch. A local
-            # record only (no provider is contacted). Separation is never weakened by it.
-            from harness.runtime import agent_profiles
-
-            on = bool(body.get("on"))
-            agent_profiles.set_spread_reviewers(on)
-            return self._json(200, {"ok": True, "spread_reviewers": on})
-
         if path == "/api/library/delete":
             try:
                 return self._json(200, self.state.library_delete(body))
@@ -4563,15 +2779,27 @@ class Handler(BaseHTTPRequestHandler):
                        if action == "account/verify" else
                        access.change_resend(current, body, client=self._client()))
                 return self._json(res.status, {"ok": res.status == 200, **res.body})
-            if action in ("enable", "disable", "check", "gateway") and not self._is_local():
-                return self._json(403, {"error": "only a browser on the execution computer, "
-                                                 "connected directly, can change remote access"})
+            if action in ("enable", "disable", "check", "gateway", "device-cert",
+                          "device-cert/revoke") and not self._is_local():
+                return self._json(403, {"error": tr("only a browser on the execution computer, "
+                                                    "connected directly, can change remote "
+                                                    "access")})
+            if action in ("device-cert", "device-cert/revoke"):
+                return self._json(*self._device_cert(action, body, current))
             if action == "enable":
+                from harness.access import device_certs
                 from harness.runtime import desktop_host
 
                 unavailable = desktop_host.remote_access_unavailable()
                 if unavailable:
                     return self._json(200, {"ok": False, "error": unavailable})
+                if not device_certs.any_active():
+                    # The gateway lets in only devices with a certificate: make one first.
+                    return self._json(200, {"ok": False, "reason": "no_device_cert",
+                                            "error": tr("No device has a certificate yet. The "
+                                                        "gateway lets in only devices with one, "
+                                                        "so make a certificate for a device "
+                                                        "first.")})
                 try:
                     r = remote_access.enable(str(body.get("origin") or ""))
                 except ValueError as exc:
@@ -4587,14 +2815,18 @@ class Handler(BaseHTTPRequestHandler):
             if action == "check":
                 r = self.state.remote
                 if not r.enabled:
-                    return self._json(200, {"ok": False, "detail": "Browser access from other devices is off."})
+                    return self._json(200, {"ok": False,
+                                            "detail": tr("Browser access from other devices is "
+                                                         "off.")})
                 return self._json(200, remote_access.check_gateway(
                     r.origin, str(body.get("ca_file") or "")))
             if action == "gateway":
                 # Saves the gateway's Caddyfile; a file the person edited is left as it is.
                 r = self.state.remote
                 if not r.enabled:
-                    return self._json(200, {"ok": False, "detail": "Browser access from other devices is off."})
+                    return self._json(200, {"ok": False,
+                                            "detail": tr("Browser access from other devices is "
+                                                         "off.")})
                 return self._json(200, remote_access.save_caddyfile(r.origin, getattr(self.state, "port", 8765)))
             return self._json(404, {"error": "no such action"})
 
@@ -4624,8 +2856,8 @@ class Handler(BaseHTTPRequestHandler):
             rest = path[len("/api/machines/"):].split("/")
             mid, act = ("", rest[0]) if len(rest) == 1 else (rest + [""])[:2]
             if not self._is_local():
-                return self._json(403, {"error": "only a browser on this PC, connected directly, "
-                                                 "can change the machines"})
+                return self._json(403, {"error": tr("only a browser on this PC, connected "
+                                                    "directly, can change the machines")})
             return self._json(200, self.state.machine_action(mid, act, body))
 
         if path in ("/api/providers/kimi-code/usage/refresh",
@@ -4734,12 +2966,11 @@ class Handler(BaseHTTPRequestHandler):
             if action == "openai/connect" and not self._is_local():
                 # OpenAI returns to 127.0.0.1 on the computer that started the
                 # sign-in: a browser elsewhere would land on its own address.
-                return self._json(403, {"error": "connect from a browser on the execution "
-                                                 "computer: OpenAI returns to this computer's "
-                                                 "own address after sign-in"})
+                return self._json(403, {"error": tr("connect from a browser on the execution "
+                                                    "computer: OpenAI returns to this "
+                                                    "computer's own address after sign-in")})
             return self._json(200, self.state.subscription_action(
                 action, body, port=self.server.server_address[1]))
-
 
         if path in ("/api/profile-defaults/apply", "/api/profile-defaults/restore"):
             # Apply recommended setup / Restore previous profiles
@@ -4758,7 +2989,6 @@ class Handler(BaseHTTPRequestHandler):
             # Refresh availability: model lists and compatibility, no inference.
             return self._json(*self.state.catalog_refresh(body))
 
-
         if path == "/api/github/connect":
             # A token is a credential: entered over a connection that crossed
             # no network, or HTTPS through the gateway, like a provider key.
@@ -4775,7 +3005,6 @@ class Handler(BaseHTTPRequestHandler):
                                              str(body.get("test_command") or ""))
             return self._json(200 if found.get("ok") else 400, found)
 
-
         if path.startswith("/api/project/") and path.endswith("/knowledge"):
             # The person's correction, exclusion, outdated mark, removal or restore of one item
             # of a project's knowledge (harness.ui.project_context_view).
@@ -4790,28 +3019,6 @@ class Handler(BaseHTTPRequestHandler):
             answered = conversation_list.post(self.state, path, body)
             if answered is not None:
                 return self._json(*answered)
-
-
-        if path.startswith("/api/session/") and path.endswith("/stop"):
-            sid = path[len("/api/session/"):-len("/stop")]
-            return self._json(*self.state.stop_turn(sid))
-
-        if path.startswith("/api/session/") and path.endswith("/test-command"):
-            sid = path[len("/api/session/"):-len("/test-command")]
-            return self._json(*self.state.set_session_test_command(
-                sid, str(body.get("command") or "")))
-
-        if path.startswith("/api/session/") and path.endswith("/exclude-reference"):
-            sid = path[len("/api/session/"):-len("/exclude-reference")]
-            try:
-                page = int(body.get("page"))
-            except (TypeError, ValueError):
-                return self._json(400, {"error": "page must be a number", "kind": "input"})
-            return self._json(*self.state.exclude_reference(sid, str(body.get("file") or ""), page))
-
-        if path.startswith("/api/session/") and path.endswith("/recheck"):
-            sid = path[len("/api/session/"):-len("/recheck")]
-            return self._json(*self.state.recheck_ticket(sid))
 
         return self._json(404, {"error": "no such endpoint"})
 
@@ -4851,7 +3058,6 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---- handlers --------------------------------------------------------
 
-
     # Returns a checkout's current branch, or "" (git is asked each time).
     @staticmethod
     def _branch_of(checkout: Path) -> str:
@@ -4866,93 +3072,9 @@ class Handler(BaseHTTPRequestHandler):
         return out.stdout.strip() if out.returncode == 0 else ""
 
 
-    # Answers GET /api/ticket: a ticket Haskap wrote, confined to the tickets root
-    # (its name only, resolved inside it; read with jsonl.read_text_safely, at most 1 MiB),
-    # with the sha256 of exactly the text shown (approving a requirement change sends it
-    # back), its declared requirement changes, its parsed fields and attachments.
-    # Returns: through _json: 200; 400 without a path; 404 when it cannot be read.
-    def _ticket(self, raw: str) -> None:
-        if not raw:
-            return self._json(400, {"error": "path required"})
-        root = self.state.tickets_root.resolve()
-        try:
-            p = (root / Path(raw).name).resolve()
-            p.relative_to(root)
-            text = read_text_safely(p, cap=1 << 20)
-        except (OSError, ValueError):
-            return self._json(404, {"error": "no such ticket"})
-        # The sha of exactly what is shown, and what it declares. Approving a
-        # requirement change sends this sha back; the run refuses a file that
-        # differs from it (harness.decide.requirement_changes).
-        from harness.decide import ticket_doc
-        from harness.decide.requirement_changes import ticket_sha256
-
-        fields: dict = {}
-        try:
-            parsed, notes = ticket_doc.parse(text)
-            declared = [c.model_dump() for c in parsed.requirement_changes]
-            problem = ""
-            # What the setup page renders; the text above stays the record.
-            heading = re.search(r"^#\s+[^:\n]+:\s*(.+)$", text, re.MULTILINE)
-            fields = {"id": parsed.id, "title": heading.group(1).strip() if heading else "",
-                      "problem": parsed.problem, "definition_of_done": parsed.definition_of_done,
-                      "expected_files": list(parsed.expected_files), "notes": notes,
-                      "new_files": list(parsed.new_files), "new_symbols": list(parsed.new_symbols),
-                      "external_names": list(parsed.external_names),
-                      "protected_files": list(parsed.protected_files),
-                      "limitations": list(parsed.limitations),
-                      # A loop's inputs, held fixed for the whole run.
-                      "constraints": list(parsed.constraints),
-                      "evaluator": (parsed.evaluator.model_dump(mode="json")
-                                    if parsed.evaluator is not None else None),
-                      "rubric": parsed.rubric,
-                      **_criteria_fields(parsed),
-                      "revises": ticket_doc.revision_of(text),
-                      **self.state.ticket_attachments(p, parsed, notes)}
-        except ticket_doc.TicketDocError as exc:
-            declared, problem = [], str(exc)
-        return self._json(200, {"path": str(p), "text": text,
-                                "sha256": ticket_sha256(text.encode("utf-8")),
-                                "requirement_changes": declared, "problem": problem,
-                                "fields": fields})
-
-
-# Returns a ticket's acceptance criteria as the task pages show them (each with its id)
-# and where they came from ("listed", or split from the definition of done), the same
-# list the completeness check judges (completeness.criteria_of).
-def _criteria_fields(ticket) -> dict:
-    from harness.decide import completeness
-
-    found, source = completeness.criteria_of(ticket)
-    return {"acceptance_criteria": [{"id": c.id, "text": c.text} for c in found],
-            "criteria_source": source}
-
-
-# Returns a task's text (its name under tickets_root, at most 20,000 characters) for the
-# Auto web search rules, or None without one or when it cannot be read.
-def _ticket_text(tickets_root, ticket_path: str) -> str | None:
-    if not ticket_path:
-        return None
-    try:
-        return (Path(tickets_root) / Path(ticket_path).name).read_text(encoding="utf-8")[:20000]
-    except (OSError, UnicodeDecodeError):
-        return None
-
-
-# Returns the attachment ids and acknowledged partial reads a request names: strings
-# only, at most 20 of each.
-def _attached(body: dict) -> dict:
-    ids = body.get("attachments") or []
-    ack = body.get("acknowledge_partial") or []
-    ok = lambda xs: tuple(str(x) for x in xs if isinstance(x, str))[:20] if isinstance(xs, list) else ()
-    return {"attachments": ok(ids), "acknowledged": ok(ack)}
-
-
 # The UI's threaded HTTP server. Shut down or closed, it stops the continuation scheduler
 # (which reads whatever environment is current at each scan, so outliving its server in
-# one process it would act on another's places), ends its turns of Haskap
-# (UIState.stop_turns), then UIState.stop_control (releases every
-# run this window controls, ends its drafting children and the SSH hosts' shared connections).
+# one process it would act on another's places), then UIState.stop_control.
 class _UIServer(ThreadingHTTPServer):
     # A browser that closed its connection before the answer was sent (a reload, a
     # closed tab) is routine: nothing is logged. Any other error is logged as before.
@@ -4963,18 +3085,13 @@ class _UIServer(ThreadingHTTPServer):
             return
         super().handle_error(request, client_address)
 
-    # Cancels the system checks and app installs, then UIState.stop_turns and
-    # UIState.stop_control.
+    # Cancels the system checks and app installs, then UIState.stop_control.
     def _stop_continuations(self) -> None:
         from harness.runtime import app_install, system_checks
 
         system_checks.cancel()
         app_install.cancel()
         state = getattr(self.RequestHandlerClass, "state", None)
-        # Its turns of Haskap end with it (none starts after), and its runs are let go, for
-        # another window to take over.
-        if state is not None and hasattr(state, "stop_turns"):
-            state.stop_turns()
         if state is not None and hasattr(state, "stop_control"):
             state.stop_control()
         if sys.platform == "darwin":
@@ -4988,14 +3105,14 @@ class _UIServer(ThreadingHTTPServer):
 
             kvm_vm.stop_on_quit()
 
-    # Stops serving, then releases the runs.
+    # Stops serving, then the continuations.
     def shutdown(self) -> None:
         try:
             super().shutdown()
         finally:
             self._stop_continuations()
 
-    # Closes the socket, then releases the runs.
+    # Closes the socket, then stops the continuations.
     def server_close(self) -> None:
         try:
             super().server_close()
@@ -5004,12 +3121,10 @@ class _UIServer(ThreadingHTTPServer):
 
 
 # Builds the UI server on 127.0.0.1:port (never 0.0.0.0), not yet serving: restores the
-# repository chosen last, starts the continuation scheduler, the run-control scan and the
-# conversation cleanup (conversation_care.Sweeper) and the idle-session reaper
-# (harness.haskap_agents.conversation.Reaper),
-# removes what drafting calls and turns of Haskap of an ended window left
-# (drafts.remove_leftovers, drafting.remove_leftovers), and fills empty agent profiles from subscriptions connected since Haskap last looked
-# (profile_defaults.fill_new_connections); a
+# repository chosen last, starts the control loop, the conversation cleanup
+# (conversation_care.Sweeper), the idle-session reaper (harness.haskap_agents.conversation.Reaper),
+# Crews, the pull request watch and the project context index, and fills empty agent profiles
+# from subscriptions connected since Haskap last looked (profile_defaults.fill_new_connections); a
 # failure of those is printed to stderr. Every request but the public routes needs the
 # owner's session (Handler._locked); there is no way to start it without that.
 # Returns: the server (call serve_forever on it).
@@ -5032,8 +3147,7 @@ def serve(*, config: PipelineConfig, config_path: Path, tickets_root: Path,
     httpd = _UIServer(("127.0.0.1", port), handler)
     httpd.daemon_threads = True
     state.port = httpd.server_address[1]
-    # The runs earlier windows started: reconciled now, and every few seconds
-    # (harness.runtime.run_control).
+    # Catalog entries' services, notifications and scheduled jobs, ticked every few seconds.
     state.start_control()
     # Trash's retention and automatic cleanup of inactive conversations: now, and every
     # hour (harness.ui.conversation_care.Sweeper).
@@ -5074,15 +3188,6 @@ def serve(*, config: PipelineConfig, config_path: Path, tickets_root: Path,
     except Exception as exc:  # noqa: BLE001 - retrieval then says the index is not ready
         state.context_indexer = None
         print(f"starting the project context index failed: {type(exc).__name__}", file=sys.stderr)
-    # What drafting calls and turns of Haskap of a window that ended left in the runs
-    # folder, when their process is verified gone (harness.github.drafts.remove_leftovers).
-    try:
-        from harness.github import drafts
-
-        drafts.remove_leftovers(Path(config.runs_root))
-    except Exception as exc:  # noqa: BLE001 - a tidy-up, never a reason not to start
-        print(f"removing what interrupted drafting left failed: {type(exc).__name__}",
-              file=sys.stderr)
     # A subscription connected while no Haskap window was looking (on a new
     # data root: every one already signed in) fills the empty profiles as a
     # sign-in on the page does.

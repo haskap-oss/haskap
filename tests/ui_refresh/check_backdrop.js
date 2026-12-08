@@ -1,4 +1,5 @@
 'use strict';
+require('./page_t');  // (the page's T in every vm context: page_t.js)
 // tests/ui_refresh/check_backdrop.js: the page's background module (harness/ui/page/ambient_background.js)
 // in Node, with a WebGL test double: preferences (an old Bokeh, layered or removed choice loads as
 // None), the settings a shader names in tagged lines, the shader the graphics card is given, compile

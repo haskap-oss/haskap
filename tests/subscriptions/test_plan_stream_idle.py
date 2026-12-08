@@ -16,7 +16,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 import os
 import threading
@@ -29,11 +28,7 @@ import pytest
 from harness.subscription import classify, idle_bound
 from harness.subscription.codex_runtime import AppServer
 from tests.support.kimi_fixture import needs_real_cli
-from tests.support.plan_standin import needs_codex
 
-ROOT = Path(__file__).resolve().parents[2]
-CONFIG = ROOT / "config/pipeline.yaml"
-NS = "mcp__haskap"
 TID = "thread-1"
 
 
@@ -189,191 +184,6 @@ def test_streamed_reasoning_keeps_a_turn_alive_past_the_bound(tmp_path):
 
 # ------------------------------------------------ the pinned Codex, on the plan path
 
-# Starts stand-in OpenAI sign-in and Responses servers with script, signs in, and points
-# this process at them in local-only mode.
-# Returns: The auth and API stand-ins (the caller closes them).
-def _codex_world(tmp_path, monkeypatch, script):
-    from harness.subscription import openai_signin
-    from tests.support.standin_openai_auth import OpenAIAuth
-    from tests.support.standin_responses import Responses
-
-    auth, api = OpenAIAuth(), Responses(script)
-    monkeypatch.setenv("HASKAP_SUBSCRIPTIONS", str(tmp_path / "subs"))
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    monkeypatch.setenv("HASKAP_OPENAI_AUTH_BASE", auth.base)
-    monkeypatch.setenv("HASKAP_OPENAI_API_BASE", api.base_url)
-    monkeypatch.setenv("HASKAP_LOCAL_ONLY", "1")
-    import urllib.request
-
-    a = openai_signin.Attempt()
-    urllib.request.urlopen(a.authorize_url, timeout=10).read()
-    return auth, api
-
-
-# Runs one role call on the ChatGPT plan in work with the given resume and replay
-# folders.
-# Returns: The result and the conversation.
-def _role(role, schema_cls, config, *, work, resume_dir, replay_from=None):
-    from harness.config import ModelSpec
-    from harness.subscription import plan_role
-    from tests.support.call_scope import call_scope
-
-    spec = ModelSpec(model="openai/gpt-5.6-terra", api_key_env="OPENAI_API_KEY")
-    # In its call's scope, as sdk_stages makes every call.
-    with call_scope(work.parent / "call-run", role.value):
-        return asyncio.run(plan_role.run_role_on_plan(
-            role=role, spec=spec, message="TASK: record that the step ran, then report.",
-            response_schema=schema_cls, config=config, config_path=CONFIG, workspace=work,
-            resume_dir=resume_dir, replay_from=replay_from, hook_log=work.parent / "hooks.jsonl"))
-
-
-# Returns the processes (other than pytest) whose command line names path.
-def _processes_under(path: Path) -> list[str]:
-    found = []
-    for d in Path("/proc").iterdir():
-        if not d.name.isdigit():
-            continue
-        try:
-            cmd = (d / "cmdline").read_bytes().replace(b"\0", b" ").decode("utf-8", "replace")
-        except OSError:
-            continue
-        if str(path) in cmd and "pytest" not in cmd:
-            found.append(f"{d.name}: {cmd[:200]}")
-    return found
-
-
-# Returns the plan.json records directly under store's conversation folders.
-def _plan_records(store: Path) -> list[dict]:
-    return [json.loads(p.read_text()) for p in store.glob("*/plan.json")]
-
-
-# Checks end to end with the pinned Codex that a stream silent after a tool call is
-# ended at the bound by Codex's own interrupt, pauses as a connection with the work
-# saved and no process left, and resumes in the same thread without rerunning the tool.
-@pytest.mark.toolchain
-@needs_codex()
-def test_a_silent_provider_pauses_as_a_connection_and_resumes_in_its_session(tmp_path, monkeypatch):
-    from harness.agents import schemas
-    from harness.config import load_config
-    from harness.models import Role
-    from harness.runtime import confine
-    from harness.subscription import plan_role
-    from tests.support.plan_standin import fill
-    from tests.support.standin_responses import call, text
-
-    if confine.abi() < 1:
-        pytest.skip("no Landlock on this kernel")
-    state = {"resumed": False}
-
-    # Stand-in Responses reply: a terminal call, then a 90 s stall until resumed, then
-    # the answer.
-    def script(body, n):
-        done = [it for it in body.get("input", []) if it.get("type") == "function_call_output"]
-        if not done:
-            return call("terminal", {"command": "echo ran >> calls.log && cat calls.log"},
-                        namespace=NS)
-        if not state["resumed"]:
-            return {"stall": 90}
-        schema = ((body.get("text") or {}).get("format") or {}).get("schema") or {}
-        return text(json.dumps(fill({"implemented": True, "what_changed": "recorded the step",
-                                     "test_added": "none"}, schema)))
-
-    auth, api = _codex_world(tmp_path, monkeypatch, script)
-    monkeypatch.setenv("HASKAP_PLAN_IDLE_SECONDS", "4")
-    monkeypatch.setenv("HASKAP_PLAN_RETRIES", "0")
-    config = load_config(CONFIG).model_copy(update={"runs_root": tmp_path / "runs",
-                                                    "repo_path": tmp_path})
-    work = tmp_path / "work"
-    work.mkdir()
-    first, second = tmp_path / "calls-1", tmp_path / "calls-2"
-    try:
-        start = time.monotonic()
-        with pytest.raises(plan_role.PlanPaused) as paused:
-            _role(Role.BUILDER, schemas.BuilderOut, config, work=work, resume_dir=first)
-        took = time.monotonic() - start
-        # Ended at the bound: Codex dropped the provider's connection (its own
-        # interrupt), long before the stand-in would have closed it.
-        assert api.stalls and api.stalls[0]["closed_by_client"], api.stalls
-        assert api.stalls[0]["held"] < 30 and took < 60, (api.stalls, took)
-        stop = paused.value
-        assert (stop.failure.kind, stop.failure.code) == (classify.AMBIGUOUS, idle_bound.CODE)
-        assert stop.failure.idle_seconds == 4.0
-        assert stop.detail.startswith("The provider stopped responding (")
-        extra = stop.checkpoint_extra()
-        # The internal kind every resume path reads; the reason says what it was.
-        assert extra["kind"] == "plan_limit" and extra["reason"] == "connection"
-        assert extra["failure"]["code"] == idle_bound.CODE and extra["reset_at"] is None
-        rec = _plan_records(first)
-        assert len(rec) == 1 and rec[0]["status"] == "paused" and rec[0]["thread_id"]
-        assert rec[0]["failure"]["code"] == idle_bound.CODE
-        assert rec[0]["turns"][-1]["idle"]["bound_seconds"] == 4
-        assert rec[0]["started_items"] == [], "the finished tool call is not left open"
-        # No runtime process stays behind once the call has paused.
-        time.sleep(1)
-        assert _processes_under(tmp_path / "state") == []
-        assert (work / "calls.log").read_text() == "ran\n"
-
-        state["resumed"] = True
-        n = len(api.responses())
-        result, conv = _role(Role.BUILDER, schemas.BuilderOut, config, work=work,
-                             resume_dir=second, replay_from=first)
-        assert result is not None and result.implemented
-        assert conv.resumed and conv.thread_id == rec[0]["thread_id"]
-        later = api.responses()[n:]
-        assert len(later) == 1, "the resumed turn answered in one request"
-        sent = json.dumps(later[0]["body"]["input"])
-        # In its own session: the finished tool call and its result are there,
-        # and the agent is told the connection dropped, not that a limit stopped it.
-        assert "function_call_output" in sent and "ran" in sent
-        assert "connection to the model provider dropped" in sent
-        assert "plan limit" not in sent
-        assert (work / "calls.log").read_text() == "ran\n", "the finished tool call ran again"
-    finally:
-        api.close()
-        auth.close()
-
-
-# Checks with the pinned Codex that reasoning streamed for longer than the bound is not
-# cut.
-@pytest.mark.toolchain
-@needs_codex()
-def test_a_model_reasoning_at_length_is_not_cut(tmp_path, monkeypatch):
-    from harness.agents import schemas
-    from harness.config import load_config
-    from harness.models import Role
-    from tests.support.plan_standin import fill
-    from tests.support.standin_responses import text
-
-    # Stand-in Responses reply: an answer preceded by six reasoning deltas one second
-    # apart.
-    def script(body, n):
-        schema = ((body.get("text") or {}).get("format") or {}).get("schema") or {}
-        return text(json.dumps(fill({"narrative": "n", "blocking_issue": "b",
-                                     "decision_needed": "d"}, schema)),
-                    think={"deltas": 6, "pause": 1.0})
-
-    auth, api = _codex_world(tmp_path, monkeypatch, script)
-    monkeypatch.setenv("HASKAP_PLAN_IDLE_SECONDS", "3")
-    monkeypatch.setenv("HASKAP_PLAN_RETRIES", "0")
-    config = load_config(CONFIG).model_copy(update={"runs_root": tmp_path / "runs",
-                                                    "repo_path": tmp_path})
-    work = tmp_path / "work"
-    work.mkdir()
-    try:
-        start = time.monotonic()
-        result, _conv = _role(Role.ESCALATION, schemas.EscalationOut, config, work=work,
-                             resume_dir=tmp_path / "calls")
-        took = time.monotonic() - start
-    finally:
-        api.close()
-        auth.close()
-    assert result is not None and result.decision_needed == "d"
-    assert took >= 6, "the stand-in's reasoning did not stream"
-    assert len(api.responses()) == 1 and api.stalls == []
-    rec = _plan_records(tmp_path / "calls")
-    assert rec[0]["status"] == "completed"
-    assert all("idle" not in t for t in rec[0].get("turns") or [])
-
 
 # ------------------------------------------------- the pinned Kimi Code CLI
 
@@ -516,11 +326,8 @@ def test_kimi_thinking_at_length_is_not_cut(kimi, tmp_path):
     assert took >= 6 and "idle" not in out["runtime"] and kimi.world.stalls == []
 
 
-# Checks that a turn through the run's broker carries idle_seconds to the runtime the
-# session drives.
-def test_the_runs_broker_gives_its_session_the_bound(monkeypatch):
-    import tempfile
-
+# Checks that a plan session's turn carries idle_seconds to the runtime the session drives.
+def test_a_plan_session_gives_its_runtime_the_bound(monkeypatch):
     from harness.subscription import broker
 
     seen: list[dict] = []
@@ -534,7 +341,7 @@ def test_the_runs_broker_gives_its_session_the_bound(monkeypatch):
             seen.append(kw)
             return TurnResult(turn_id="t", status="completed", text="{}")
 
-        # Closes nothing (the broker closes its runtime when the session ends).
+        # Closes nothing (the session closes its runtime when it ends).
         def close(self):
             pass
 
@@ -547,127 +354,19 @@ def test_the_runs_broker_gives_its_session_the_bound(monkeypatch):
     monkeypatch.setattr(broker.Session, "_admit", lambda self: None)
     monkeypatch.setattr(broker.Session, "_answered", lambda self, result, started: None)
     monkeypatch.setattr(broker.Session, "_remember", lambda self, result, failure: None)
-    d = Path(tempfile.mkdtemp(prefix="br-"))
-    b = broker.Broker(d / "plan.sock", d, [d], key="k", models={"gpt-5.6-terra"},
-                      allowed={("openai", "gpt-5.6-terra")})
+    s, _ = broker.session(provider="openai", model="gpt-5.6-terra", instructions="x",
+                          tools_socket=None)
     try:
-        rs = broker.RemoteSession(str(d / "plan.sock"))
-        rs.open_remote(key="k", provider="openai", model="gpt-5.6-terra", instructions="x",
-                       tools_socket="", resume_thread="")
-        out = rs.turn(text="go", images=[], output_schema=None, idle_seconds=42)
-        rs.close()
+        out = s.turn(text="go", images=[], output_schema=None, idle_seconds=42)
     finally:
-        b.stop()
-        for f in d.iterdir():
-            f.unlink()
-        d.rmdir()
+        s.close()
     assert out["status"] == "completed", out
     assert seen and seen[0]["idle_seconds"] == 42.0, seen
 
 
 # --------------------------------------------------- the bound's configuration
 
-# Checks the bound's default of 600 s, that values outside its range are refused, that
-# it is part of the config dump, and that the variable is capped at the maximum.
-def test_the_bound_is_configured_with_a_hard_maximum(monkeypatch):
-    from pydantic import ValidationError
-
-    from harness.config import load_config
-
-    monkeypatch.delenv("HASKAP_PLAN_IDLE_SECONDS", raising=False)
-    cfg = load_config(CONFIG)
-    assert cfg.plan_stream_idle_seconds == idle_bound.DEFAULT_SECONDS == 600
-    assert idle_bound.seconds_of(cfg) == 600.0
-    for bad in (idle_bound.MAX_SECONDS + 1, idle_bound.MIN_SECONDS - 1):
-        with pytest.raises(ValidationError):
-            cfg.model_validate({**cfg.model_dump(), "plan_stream_idle_seconds": bad})
-    # The digest a saved definition binds binds the setting.
-    changed = cfg.model_copy(update={"plan_stream_idle_seconds": 300})
-    assert changed.model_dump(mode="json")["plan_stream_idle_seconds"] == 300
-    assert idle_bound.seconds_of(changed) == 300.0
-    monkeypatch.setenv("HASKAP_PLAN_IDLE_SECONDS", "99999")
-    assert idle_bound.seconds_of(cfg) == idle_bound.MAX_SECONDS
-
 
 # ------------------------------------------------- the pause, its record and words
-
-# Writes a run folder paused at a plan checkpoint with failure and, when given, reason,
-# with the audit events a pause records.
-# Returns: The run folder.
-def _pause_run(tmp_path: Path, *, reason: str | None, failure: dict, reset_at=None) -> Path:
-    from datetime import UTC, datetime
-
-    run = tmp_path / "runs" / "run-idle"
-    (run / "checkpoints").mkdir(parents=True)
-    content = {"kind": "plan_limit", "failure": failure, "provider": "openai",
-               "model": "gpt-6-sol", "role": "browser_acceptance", "thread_id": "th-1",
-               "reset_at": reset_at, "on_limit": "resume_automatically",
-               "policy": "subscription_only", "fallback_usd": 0.0}
-    if reason is not None:
-        content["reason"] = reason
-    body = json.dumps(content, sort_keys=True)
-    (run / "checkpoints" / "1.json").write_text(body)
-    import hashlib
-
-    sha = hashlib.sha256(body.encode()).hexdigest()
-    ts = datetime.now(UTC).isoformat()
-    events = [
-        {"ts": ts, "run_id": run.name, "event": "billing_transition", "billed_from": "plan",
-         "billed_to": "paused", "reason": failure["kind"], "role": "browser_acceptance",
-         "model": "openai/gpt-6-sol", "policy": "subscription_only", "allowance_usd": 0.0,
-         "detail": "The provider stopped responding (ChatGPT plan, gpt-6-sol)"},
-        {"ts": ts, "run_id": run.name, "event": "budget_checkpoint", "ticket_id": "T-1",
-         "round": 1, "stage": "acceptance", "checkpoint_id": "cp1-x", "sha256": sha,
-         "path": "checkpoints/1.json", "detail": "The provider stopped responding",
-         "recorded_usd": 0.0, "envelope_usd": 40.0, "working_usd": 36.0,
-         "workflow_sha256": ""},
-        {"ts": ts, "run_id": run.name, "event": "budget_exceeded", "ticket_id": "T-1",
-         "stage": "acceptance", "detail": "The provider stopped responding (ChatGPT plan, gpt-6-sol)",
-         "round": 0},
-        {"ts": ts, "run_id": run.name, "event": "ticket_outcome", "ticket_id": "T-1",
-         "status": "paused_limit", "rounds_used": 1},
-    ]
-    from tests.support import audit_fixture as af
-
-    head = af.run_start().to_record(run.name)
-    (run / "audit.jsonl").write_text("".join(json.dumps(e) + "\n" for e in [head, *events]))
-    return run
-
-
-IDLE = classify.Failure(classify.AMBIGUOUS, idle_bound.message(600), None, idle_bound.CODE,
-                        None, 600.0).view()
-
-
-# Checks that a connection pause, recorded with or without its reason, is never due at a
-# reset and waits for the person, while a limit pause still is.
-@pytest.mark.parametrize("reason", ["connection", None], ids=["recorded", "older-record"])
-def test_the_scheduler_never_waits_for_a_reset_on_a_connection_pause(tmp_path, reason):
-    from harness.subscription import continuation
-
-    # Set to resume by itself, with a reset time on the record (a stale one, or a
-    # route's): a connection pause still waits for the person.
-    run = _pause_run(tmp_path, reason=reason, failure=IDLE, reset_at=time.time() - 3600)
-    due, why = continuation.due(run, account_state="connected")
-    assert due is False and "not a usage limit" in why and "connection" in why, why
-    view = continuation.view(run, account_state="connected")
-    assert view["reason"] == "connection" and view["next"] == "your_choice"
-    assert view["failure"]["code"] == idle_bound.CODE and view["failure"]["idle_seconds"] == 600
-    # A limit's pause is still due at its reset.
-    limit = classify.Failure(classify.EXHAUSTED, "used up", 429, "usageLimitExceeded",
-                             time.time() - 3600).view()
-    other = _pause_run(tmp_path / "limit", reason=None, failure=limit, reset_at=time.time() - 3600)
-    assert continuation.view(other, account_state="connected")["reason"] == ""
-    assert continuation.due(other, account_state="connected")[1] != why
-
-
-# The run page's pause panels (index.html), rendered in Chrome from the page's
-# own source with the few page helpers they call stubbed.
-_STUBS = """
-const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls;
-  if (text != null) e.textContent = text; return e; };
-const atTime = t => 'at ' + t, roleName = r => r, modelName = m => m, money = x => '$' + x;
-const requestId = () => 'k';
-const contRefused = new Map();
-"""
 
 

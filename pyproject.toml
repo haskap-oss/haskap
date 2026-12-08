@@ -33,7 +33,7 @@ dependencies = [
     # Arrives with the SDK today; declared because the sign-in imports it.
     "pyjwt[crypto]==2.15.1",
     # Attached and inspected images: their size, orientation and conversion
-    # (harness.decide.attach_worker, harness.specialists.inspection). Arrives
+    # (harness.documents.attach_worker, harness.specialists.inspection). Arrives
     # with the SDK today; declared because Haskap imports it.
     "pillow==13.0.0",
     # The logo: harness/ui/assets/haskap-oss.svg is the only logo art, and every raster of it

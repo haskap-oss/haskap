@@ -1,6 +1,6 @@
 # harness/runtime/plain_copy.py
 # Purpose: Copies a folder that confined code could write, without ever following a link in it.
-# Used by: harness.loop.measure, harness.host.graph.
+# Used by: harness.host.graph.
 # Copies the regular files and folders of src into dest and leaves out every link (dangling
 # or not) and every other kind of entry (a pipe, a socket, a device), so the host never reads
 # through a link the confined code made to some file outside the folder.

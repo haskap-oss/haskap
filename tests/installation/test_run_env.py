@@ -20,7 +20,6 @@ from pathlib import Path
 
 import pytest
 
-from harness.decide.efficacy import _run_suite
 from harness.runtime.run_env import script_dirs, subprocess_env
 from harness.runtime.testing import run_tests
 
@@ -107,28 +106,11 @@ def test_without_the_fix_the_command_is_not_found(foreign_project):
 # Checks the real entry point run_tests from "/" with a bare os.environ.
 def test_run_tests_passes_from_a_foreign_cwd(foreign_project, monkeypatch):
     monkeypatch.chdir(Path(os.sep))          # cwd is not the repo
-    monkeypatch.setattr(os, "environ", dict(BARE_ENV))
+    # The test's own scratch Haskap folders stay named: the run's read scope looks them up.
+    kept = {k: v for k, v in os.environ.items() if k.startswith(("HASKAP_", "XDG_"))}
+    monkeypatch.setattr(os, "environ", {**BARE_ENV, **kept})
     results = run_tests(command="pytest -q", cwd=foreign_project, timeout=120)
     assert results.passed, results.summary
-
-
-# Checks that the efficacy suite runner resolves pytest and can import a package
-# of the project under test (not exit 127 or 4), from "/" with a bare os.environ.
-def test_the_efficacy_suite_runner_gets_the_same_environment(tmp_path, monkeypatch):
-    project = tmp_path / "efficacy-copy"
-    (project / "mypkg").mkdir(parents=True)
-    (project / "mypkg" / "__init__.py").write_text("VALUE = 7\n")
-    (project / "tests").mkdir()
-    (project / "tests" / "conftest.py").write_text("from mypkg import VALUE\n")
-    (project / "tests" / "test_it.py").write_text(
-        "from mypkg import VALUE\n\ndef test_v():\n    assert VALUE == 7\n"
-    )
-    monkeypatch.chdir(Path(os.sep))
-    monkeypatch.setattr(os, "environ", dict(BARE_ENV))
-    code, output = _run_suite("pytest -q", project, 120)
-    assert code != 127, "the command did not resolve"
-    assert code != 4, f"the tree under test was not importable:\n{output}"
-    assert code == 0, output
 
 
 # Proves a provider key noted as a credential and exported in the shell does not
@@ -237,7 +219,7 @@ _NOT_PYTHON = {
     # Pure bash: `git init/config/add/commit` against a throwaway repo. It
     # holds no credential, imports nothing, and starts no interpreter that
     # could strip an environment. Its *caller*
-    # (scripts/negative_control/run.py) is covered, which is where the
+    # (a test that seeds a scratch repository) is covered, which is where the
     # environment it receives is actually decided.
     "scripts/scratch_repo.sh",
     "dev/tools/scratch_repo.sh",
@@ -273,7 +255,7 @@ def test_the_only_uncovered_spawner_is_the_one_with_no_python_process():
 
 # Proves every module that calls apply_saved_provider_keys also calls
 # harden_environment (paired per module), so exported keys are taken out of
-# os.environ; at least two loaders are found.
+# os.environ; at least one loader (harness.cli) is found.
 def test_anything_that_loads_credentials_also_hardens_them():
     import ast
 
@@ -289,7 +271,7 @@ def test_anything_that_loads_credentials_also_hardens_them():
             f"{path.relative_to(ROOT)} loads credentials into the private "
             "store but never takes them out of os.environ, so every "
             "subprocess it starts inherits them")
-    assert checked >= 2, f"expected to find the credential loaders, saw {checked}"
+    assert checked >= 1, f"expected to find the credential loaders, saw {checked}"
 
 
 # Returns True when an env= expression is a dict built only from literals, the
@@ -323,20 +305,11 @@ SANITIZERS = ("subprocess_env", "untrusted_environment")
 # Spawns reviewed one by one whose env= no syntactic rule can prove clean, by
 # (file, enclosing function), each with why it inherits nothing it should not.
 REVIEWED = {
-    # Standalone standard-library mixed runner is itself inside untrusted.run's
-    # confinement. runner_environment passes only fixed runtime/locale names;
-    # no provider credentials or arbitrary ambient variables reach test children.
-    ("harness/decide/marked_runner.py", "run"),
-    # A stdlib-only (-I -S) group keeper: it relays the environment its parent
-    # (harness.runtime.run_control, harness.ui.server) already built with subprocess_env.
-    ("harness/runtime/macos_keeper.py", "main"),
     # Haskap's workspace worker (standard library only, copied into a scratch folder and
     # started -I -S -B): it runs one command with the environment it was started with, which
     # harness.runtime.confined_driver.run built from subprocess_env(harness_tools=False), with
     # PATH set to the request's (a fixed system PATH by default).
     ("harness/haskap_agents/workspace_driver.py", "run"),
-    # validate() returns the request's env passed through confine.untrusted_environment.
-    ("harness/runtime/macos_exec.py", "handle"),
     # popen() starts Haskap's Windows launcher with the broker's own START_ENV (no token) plus
     # only Windows' system names (SystemRoot, windir, SystemDrive, LOCALAPPDATA, TEMP, TMP) and a
     # PATH of Haskap's interpreter folder and System32; the program's environment goes by handle.
@@ -344,9 +317,6 @@ REVIEWED = {
     # main() of the Windows check starts the launcher with only Windows' system names
     # (SystemRoot, windir, LOCALAPPDATA, TEMP, TMP) from the person's own shell.
     ("scripts/windows_check.py", "main"),
-    # _launch_owner() spawns validate()'s argv/env/cwd unchanged behind the probe
-    # wrapper; that env already passed through confine.untrusted_environment.
-    ("harness/runtime/macos_exec.py", "_launch_owner"),
     # _controls() runs the Seatbelt probe children with a literal three-key env
     # (PATH/HOME/TMPDIR into its own temporary folder) plus FIXTURE_ENVIRONMENT;
     # nothing from os.environ is inherited.
@@ -354,9 +324,6 @@ REVIEWED = {
     # _mac_tool() runs Apple's own system tools (codesign, spctl, hdiutil) with the
     # installer's environment; argv is fixed commands plus a pinned download path.
     ("harness/runtime/toolchain_install.py", "_mac_tool"),
-    # _foreign_libraries() runs /usr/bin/otool -L on a verified binary: a system
-    # tool, fixed path, no untrusted input and no environment the tool reads.
-    ("harness/writing/install.py", "_foreign_libraries"),
     # run_turn() starts the Seatbelt-jailed Claude CLI with the command and env
     # self._command() built (its own minimal policy env; no inherited credentials).
     ("harness/subscription/claude_runtime.py", "run_turn"),
@@ -369,9 +336,6 @@ REVIEWED = {
     # chat_catalog() reads the pinned Codex CLI's bundled model list with the
     # caller's fixed allowlist env; nothing is inherited.
     ("harness/subscription/native_codex.py", "chat_catalog"),
-    # _render_mac() renders diagrams under confine with confine.environment()'s
-    # literal PATH/LANG allowlist for the sandboxed child.
-    ("harness/writing/diagrams.py", "_render_mac"),
     # environment() is an allowlist (USER, LOGNAME, LANG, LC_ALL, TMPDIR and fixed switches).
     ("harness/subscription/native_claude.py", "installed"),
     # run() is the saved machine's side of a remote entry run (standard library only, no
@@ -487,26 +451,6 @@ def test_no_subprocess_anywhere_inherits_a_raw_environment():
     assert seen >= 16, f"expected the walk to find the spawns, saw {seen}"
 
 
-# Checks that rerunning a reviewer's pytest evidence in a clean snapshot resolves
-# the command (not 127) and reproduces the failure.
-def test_the_evidence_rerun_resolves_a_reviewers_command(tmp_path):
-    from harness.decide.evidence import Evidence, rerun
-
-    snap = tmp_path / "clean-snapshot"
-    (snap / "tests").mkdir(parents=True)
-    source = "def test_repro():\n    assert False\n"
-    # The witness is the reviewer's own file, not one the candidate already
-    # has: a copy of a candidate file at its own path is not evidence.
-    record = Evidence(
-        claim="the suite fails", test_path="tests/test_repro.py",
-        command="pytest -q tests/test_repro.py",
-        observed="FAILED tests/test_repro.py::test_repro",
-        test_source=source)
-    result = rerun(evidence=record, clean_snapshot=snap, timeout=120)
-    assert result.exit_code != 127, result.reason       # 127: the shell found no such command
-    assert result.reproduced, f"{result.reason} (exit {result.exit_code})"
-
-
 # Proves GITHUB_TOKEN is stripped in a process that never imported
 # harness.github.auth.
 def test_a_process_that_never_imported_the_github_code_still_strips_its_token():
@@ -538,8 +482,7 @@ def test_an_application_gets_the_machine_s_tools_not_the_harness_s(monkeypatch):
 
 
 # The UI's own spawn (UIState.popen, every child's default): without an env it gives
-# subprocess_env (no credential this process holds), with one it gives exactly that, and a
-# run under its run keeper gets that environment unchanged.
+# subprocess_env (no credential this process holds), with one it gives exactly that.
 def test_the_ui_s_spawn_never_hands_on_its_own_environment(tmp_path, monkeypatch):
     import json
 
@@ -565,9 +508,3 @@ def test_the_ui_s_spawn_never_hands_on_its_own_environment(tmp_path, monkeypatch
     # Python itself may add LC_CTYPE (its C locale coercion); nothing else is added.
     got = seen(env=given)
     assert {k: got[k] for k in given} == given and set(got) - set(given) <= {"LC_CTYPE"}
-    state._spawn_local.members = tmp_path / "run.members"
-    try:
-        kept = seen(env=given)
-    finally:
-        state._spawn_local.members = None
-    assert {k: kept[k] for k in given} == given and set(kept) - set(given) <= {"LC_CTYPE"}

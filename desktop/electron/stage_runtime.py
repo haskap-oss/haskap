@@ -35,7 +35,7 @@ TEXT_SUFFIXES = {'.sh', '.py', '.js', '.cjs', '.mjs', '.html', '.css', '.json',
                  '.yaml', '.yml', '.toml', '.md', '.txt', '.lock', '.svg', '.ps1',
                  '.tex', '.patch', '.diff', '.webmanifest', '.spec', '.j2'}
 TEXT_NAMES = {'Dockerfile', 'LICENSE', '.dockerignore', '.gitignore', 'Makefile',
-              '.upstream-sha', 'confined_shell'}
+              '.upstream-sha'}
 
 
 def source_bytes(path: Path) -> bytes:

@@ -1,4 +1,4 @@
-# Catalog audit against goal.md
+# Catalog audit against [goal.md](goal.md)
 
 Every catalog entry must work 100% as it does without Haskap. Each item below is a gap to fix.
 Status: [ ] open, [~] in progress, [x] fixed and tested.
@@ -643,10 +643,10 @@ the first two for orchestrators). Upstreams support many more.
 - [x] The other own-client entries researched against upstream (2026-11-26): every gap found
       is listed, entry by entry, in section 7.
 
-## 3. Features cut by a written rule (docs/entries.md, "These are the only features that stay out")
+## 3. Features cut by a written rule (docs/guides/entries.md, "These are the only features that stay out")
 
 These rules are excuses written by earlier agents, not the owner's policy. Every one is a bug:
-support the feature, then delete its excuse from docs/entries.md. Same for every manifest's
+support the feature, then delete its excuse from docs/guides/entries.md. Same for every manifest's
 `exceptions:` list (section 4).
 
 - [x] goose's local inference: done ("inference: goose" on the Local connection: its local

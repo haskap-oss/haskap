@@ -24,13 +24,10 @@ def _help_paragraphs_with_setup_sh() -> list[str]:
 
 
 def _backend_messages() -> list[str]:
-    from harness.cad import runtime as cad_runtime
     from harness.documents import runtime as doc_runtime
     from harness.providers import connections
-    from harness.specialists import cad_viewer
 
-    return [*setup_routes.REFUSED.values(), cad_runtime.MISSING, doc_runtime.MISSING,
-            cad_viewer.NEEDS_CAD, *connections.INSTALL.values(),
+    return [*setup_routes.REFUSED.values(), doc_runtime.MISSING, *connections.INSTALL.values(),
             "There is no owner to recover: run ./setup.sh to set Haskap up.",
             ("Setup is complete: the owner signs in with their email address and password. To set "
             "a new password (or recover access), run ./setup.sh recover-owner."),
@@ -41,7 +38,7 @@ def _backend_messages() -> list[str]:
             ("the Claude subscription needs Claude Code 2.1.311 on the execution computer. Run "
             "./setup.sh install claude-code there"),
             "the Codex runtime is not installed: run `./setup.sh install codex`",
-            "CAD tools: broken (why). ./setup.sh install cad installs them again.",
+            "Document readers: broken (why). ./setup.sh install documents installs them again.",
             "./setup.sh install documents",
             "Install git (Ubuntu or Debian: sudo apt install git).",
             "Not installed yet: ./setup.sh installs it (a run that failed is retried).",
@@ -63,7 +60,7 @@ def test_mac_wording_leaves_no_linux_instruction(text):
 
 
 def test_help_paragraphs_were_found():
-    # The HELP extraction above must keep finding the provider/owner/CAD paragraphs.
+    # The HELP extraction above must keep finding the provider/owner/tools paragraphs.
     assert len(_help_paragraphs_with_setup_sh()) >= 6
 
 
@@ -79,21 +76,11 @@ def test_owner_recovery_is_said_unavailable_never_promised():
     assert "not available in the Mac app" in said
 
 
-def test_restrictions_name_what_enforces_them_on_the_mac():
-    from harness.catalog import enforcement
-
-    sources = [c.enforced_by for c in enforcement.CAPABILITIES_SELECTABLE.values()]
-    assert any("Landlock" in s for s in sources)   # the Linux text the Mac rewrites
+def test_sandbox_names_are_said_as_the_mac_has_them():
     for text in ["Landlock and bubblewrap (harness.runtime.confine, sandbox)",
-                 "bubblewrap --unshare-net (harness.specialists.browser)",
-                 "bubblewrap --unshare-net and a fresh browser profile (harness.specialists.browser)",
-                 "the app-scoped terminal mode: a confined shell the run's broker runs ...",
-                 *sources]:
+                 "Landlock writes only in its copy", "bubblewrap"]:
         said = platform_text.mac_text(text)
         assert "Landlock" not in said and "bubblewrap" not in said, said
-    assert "no macOS sandbox" in platform_text.mac_text(
-        "bubblewrap --unshare-net (harness.specialists.browser)")
-    assert "refused" in platform_text.mac_text("the app-scoped terminal mode: a confined shell x")
 
 
 def test_linux_keeps_its_text(monkeypatch):
@@ -207,9 +194,11 @@ def test_linux_and_container_pages_keep_their_text():
     assert "through the HTTPS gateway or through an SSH tunnel" in html
     # "How access works" (a pop-up since the Settings rebuild, cf143f62) names the terminal's
     # session commands, each as code.
-    assert "'.venv/bin/harness access sessions list'), ' and ', el('code', null, 'revoke'), ' do the same from a terminal.'" in html
+    # (One sentence for translation, harness.ui.words: each command goes where it names it.)
+    assert "T('In the Haskap folder on {host}, {list} and {revoke} do the same from a terminal.'" in html
+    assert "cmds = {list: '.venv/bin/harness access sessions list', revoke: 'revoke'}" in html
     assert "On the computer that runs Haskap, run ./setup.sh in the Haskap folder" in html
-    for source in ("harness/compute/resources.py", "harness/compute/routing.py"):
+    for source in ("harness/compute/resources.py",):
         assert "This PC" in (ROOT / source).read_text()
 
 
@@ -225,7 +214,7 @@ def test_mac_access_and_setup_fallback_text_is_branched_on_the_mac():
     assert intro.index("if (!nativeMac())") < intro.index("access sessions list")
     fallback = html[html.index("Quit Haskap and open it again"):][:300]
     assert "new setup link" in fallback
-    assert html.index("nativeMac()\n    ? 'Quit Haskap") < html.index("On the computer that runs Haskap, run ./setup.sh in the Haskap folder")
+    assert html.index("nativeMac()\n    ? T('Quit Haskap") < html.index("On the computer that runs Haskap, run ./setup.sh in the Haskap folder")
 
 
 def test_mac_missing_program_hints_do_not_say_choose_install_for_git_or_ssh(monkeypatch):
@@ -237,7 +226,7 @@ def test_mac_missing_program_hints_do_not_say_choose_install_for_git_or_ssh(monk
     monkeypatch.setattr(desktop_host.sys, "platform", "darwin")
     git = capabilities.setup_hint("git")
     assert "xcode-select --install" in git and "choose Install" not in git
-    for m in ("node", "cad", "documents"):
+    for m in ("node", "documents"):
         if m in capabilities.SETUP and m in app_install.APP_COMPONENTS:
             assert "choose Install for it in Settings > System > Tools on this Mac" in \
                 capabilities.setup_hint(m)
@@ -293,3 +282,23 @@ def test_claude_card_offers_the_install_instead_of_a_dead_button():
     body = page[page.index("function claudeActions("):page.index("function claudeTerminal(")]
     assert "rt.install_action === 'install-official-cli'" in body
     assert "appInstallControl({id: 'claude-code'}" in body
+
+
+# The Mac wording of every page text reads whole: no "a macOS sandbox sandbox" (a machine's
+# bubblewrap sandbox stays one: machines are Linux), no code span cut so its closing backtick or
+# arguments are left behind, and a fenced code block (what a terminal shows) left as it is.
+def test_the_mac_wording_of_every_page_text_reads_whole():
+    from harness.ui import words
+
+    for text in words.page_keys()[0]:
+        mac = platform_text.mac_text(text)
+        if mac == text:
+            continue
+        assert "sandbox sandbox" not in mac, mac
+        assert mac.count("`") % 2 == 0, mac
+        assert not re.search(r"\(Backend > Start / reconnect\) (?:install|--help|status|stop)\b", mac), mac
+        assert re.findall(r"```[\s\S]*?```", mac) == re.findall(r"```[\s\S]*?```", text), mac
+    assert platform_text.mac_text("Install it with `./setup.sh install copilot`.") \
+        == "Install it in Settings > System > Tools on this Mac."
+    assert platform_text.mac_text("Haskap’s bubblewrap sandbox on the machine") \
+        == "Haskap’s bubblewrap sandbox on the machine"

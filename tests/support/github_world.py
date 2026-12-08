@@ -1,13 +1,14 @@
 # tests/support/github_world.py
-# Purpose: The stand-in GitHub and the published-run world the GitHub, publish and UI tests share.
+# Purpose: The stand-in GitHub and the world (GitHub and Haskap's clone of it) the GitHub and UI
+#   tests share.
 # Used by: tests/conftest.py (registers the world and ui fixtures), tests/support/standin.py,
-#   tests/support/workcopy_world.py, tests/github/test_github_publish.py,
+#   tests/github/test_github_publish.py,
 #   tests/github/test_git_stages.py, tests/github/test_git_stages_ui.py,
 #   tests/github/test_github_ui.py and 67
 #   other test modules.
 # A bare repository stands in for GitHub's git side; FakeGitHub answers the REST calls from that
-# repository's actual refs. `world` is a finished run whose candidate is awaiting approval, made
-# the way a build makes one; `ui` serves the real UI over it, signed in.
+# repository's actual refs. `world` is that GitHub with Haskap's clone of it; `ui` serves the real
+# UI with it, signed in.
 
 from __future__ import annotations
 
@@ -23,15 +24,10 @@ from pathlib import Path
 import pytest
 
 from harness.config import load_config
-from harness.github import publish as pub
 from harness.github.client import GitHubClient
 from harness.github.clones import ensure_clone
-from harness.record import events
-from harness.runtime.git_ops import commit_all, create_worktree
 from harness.ui import server
-from tests.support import audit_fixture as af
 from tests.support import signin
-from tests.support.probes import capture_diff
 
 FULL = "acme/widgets"
 TOKEN = "ghp_" + "T" * 36
@@ -239,17 +235,19 @@ class FakeGitHub:
     # Merges pull request pr with method in the bare repository with real git, as GitHub does:
     # a merge commit, one squashed commit, or the head's commits replayed onto the base.
     # Returns: the new base commit.
-    def _merge(self, pr, method):
+    def _merge(self, pr, method, title="", message=""):
         base_ref = f"refs/heads/{pr['base']['ref']}"
         base, head = self._sha(base_ref), pr["head"]["sha"]
         tree = self._git("merge-tree", "--write-tree", base, head).stdout.split()[0]
+        # (GitHub's own title and message unless commit_title and commit_message were sent.)
+        given = (title + (f"\n\n{message}" if message else "")) if title else ""
         if method == "merge":
             new = self._git("commit-tree", tree, "-p", base, "-p", head, "-m",
-                            f"Merge pull request #{pr['number']} from {FULL.split('/')[0]}/"
-                            f"{pr['head']['ref']}").stdout.strip()
+                            given or f"Merge pull request #{pr['number']} from "
+                            f"{FULL.split('/')[0]}/{pr['head']['ref']}").stdout.strip()
         elif method == "squash":
             new = self._git("commit-tree", tree, "-p", base, "-m",
-                            f"{pr['title']} (#{pr['number']})").stdout.strip()
+                            given or f"{pr['title']} (#{pr['number']})").stdout.strip()
         else:
             new = base
             for c in self._git("rev-list", "--reverse", f"{base}..{head}").stdout.split():
@@ -437,9 +435,13 @@ class FakeGitHub:
                     return ok({"message": "Pull Request is not mergeable"}, 405)
                 if now["mergeable_state"] == "blocked" and not self.admin_bypass:
                     return ok({"message": "Required status checks or reviews are not satisfied"}, 405)
-                new = self._merge(pr, data.get("merge_method", "merge"))
+                new = self._merge(pr, data.get("merge_method", "merge"),
+                                  str(data.get("commit_title") or ""),
+                                  str(data.get("commit_message") or ""))
                 pr.update(state="closed", merged=True, merge_commit_sha=new)
                 self.merges.append({"number": pr["number"], "method": data.get("merge_method"),
+                                    "title": data.get("commit_title"),
+                                    "message": data.get("commit_message"),
                                     "sha": new, "head": now["head"]["sha"],
                                     "state_at_merge": now["mergeable_state"]})
                 return ok({"sha": new, "merged": True, "message": "Pull Request successfully merged"})
@@ -498,31 +500,17 @@ class FakeGitHub:
         return ok({"message": f"unhandled {method} {path}"}, 500)
 
 
-# The scrub_verified record of a reviewer's snapshot of commit sha in repo (round 1, candidate-a,
-# as audit_fixture.build names it): how a run's record names the commit and tree the gate judged.
-def reviewed(repo, sha, *, role="security_reviewer", candidate_id="candidate-a"):
-    return events.ScrubVerified(ticket_id="T-1", round=1, candidate_id=candidate_id, role=role,
-                                files_scrubbed=1, tokens_checked=0, verified=True,
-                                paths_in_scope=1, paths_out_of_scope=0, commit=sha,
-                                tree=git(repo, "rev-parse", f"{sha}^{{tree}}"))
-
-
-# Fixture (function scope): GitHub (bare), the harness's clone of it, a working copy with a
-# candidate branch, and a finished run whose candidate is awaiting approval (its integrity
-# validation recorded).
-# Returns: a dict of those paths, the FakeGitHub, a GitHubClient on it, the candidate tip, the
-#   base commit and the publish Locations.
+# Fixture (function scope): GitHub (bare) and the harness's clone of it.
+# Returns: a dict of those paths, the FakeGitHub, a GitHubClient on it and the base commit.
 @pytest.fixture
 def world(tmp_path):
     return make_world(tmp_path)
 
 
-# Builds the world fixture's GitHub, clone, working copy and finished run under tmp_path.
+# Builds the world fixture's GitHub and clone under tmp_path (run_id and base_by are not read).
 # Inputs: default_branch is the bare repository's (and FakeGitHub's) default branch; empty=True
-#   leaves GitHub with no commits, so the run's base is Haskap's empty base commit
-#   (harness.runtime.repo_copy.empty_base_commit, by the stand-in's account) and the
-#   candidate adds src/app.py; base_by says who that base commit is by ("account", or
-#   "local": repo_copy.LOCAL_AUTHOR, as a run started without an account makes it). run_id names
+#   leaves GitHub with no commits, and the candidate adds src/app.py; base_by is not read.
+#   run_id names
 #   the run (a second world in one test needs its own: publication records are kept by run id).
 #   root ({"name", "email", "message"}) makes GitHub's default branch hold one commit with no
 #   files and no parent, made with plain git by that author at 2000-01-01 (a repository's
@@ -558,80 +546,14 @@ def make_world(tmp_path, *, default_branch="main", empty=False, run_id="run-1",
     clone = ensure_clone(FULL, default_branch, token=None, root=tmp_path / "clones",
                          git_base=base_git)
 
-    # The working copy: a local clone of the clone, as repo_copy makes one.
-    copy = tmp_path / "copies" / "widgets"
-    subprocess.run(["git", "clone", "-q", str(clone), str(copy)], check=True, capture_output=True)
-    _ident(copy)
-    if empty:
-        from harness.runtime.repo_copy import empty_base_commit
-
-        # By the stand-in's account, as a run started with GitHub connected makes it; or by
-        # LOCAL_AUTHOR ("local"), as a run started without an account makes it.
-        base_sha = empty_base_commit(copy, identity={
-            "name": "Octo", "email": "4242+octo@users.noreply.github.com"}
-            if base_by == "account" else None)
+    if empty or root:
+        base_sha = git(clone, "rev-parse", "--verify", "--quiet", "HEAD", check=False)
     else:
         base_sha = git(clone, "rev-parse", "HEAD")
-    wt = create_worktree(repo=copy, root=copy / ".haskap-worktrees",
-                         branch="harness/run-1/abc1234567", base_ref=base_sha)
-    _ident(wt.path)
-    (wt.path / "src").mkdir(exist_ok=True)
-    (wt.path / "src" / "app.py").write_text("def total(xs):\n    return sum(xs)\n")
-    diff = capture_diff(worktree=wt)
-    commit_all(worktree=wt, message="candidate")
-    tip = git(copy, "rev-parse", wt.branch)
-
-    run_dir = tmp_path / "runs" / run_id
-    af.write(run_dir, af.run_start(objective="fix total"),
-             events.WorkingCopy(path=str(copy), origin=str(clone), base_sha=base_sha, reused=False),
-             events.Plan(tickets=[{"id": "T-1", "problem": "total() adds one",
-                                   "definition_of_done": "total([1,2]) == 3"}], ticket_path=""),
-             af.build(branch=wt.branch, diff_sha256=diff.sha256, files=list(diff.files)),
-             af.verdict(branch=wt.branch, role="security_reviewer", reasoning="Correct.\nMore."),
-             # The reviewer's snapshot, as a run records it: exported from the candidate's commit
-             # and tree, which is how the record names the candidate the gate judged.
-             reviewed(copy, tip),
-             events.Gate(ticket_id="T-1", round=1, branch=wt.branch, passed=False,
-                         failures=["human_approval"],
-                         findings=[{"check": "tests", "passed": True, "detail": "suite passed"},
-                                   {"check": "human_approval", "passed": False,
-                                    "detail": "human approval required and not recorded"}]),
-             af.outcome("awaiting_approval"), af.run_end())
-    # Its post-run integrity validation passed, bound to this record.
-    af.validated(run_dir)
     fake = FakeGitHub(bare, default_branch=default_branch)
     client = GitHubClient(TOKEN, api="https://api.test", transport=fake)
-    return {"gh": gh, "bare": bare, "git_base": base_git, "clone": clone, "copy": copy,
-            "wt": wt, "run_dir": run_dir, "fake": fake, "client": client, "tip": tip,
-            "base_sha": base_sha, "tmp": tmp_path,
-            "where": pub.Locations(copy_roots=(tmp_path / "copies",),
-                                   agent_writable=(tmp_path / "runs", tmp_path / "copies"))}
-
-
-# Records an open_pr authorization of the world's run as the Approve tab's default path sends one
-# (stages.authorize): the candidate at tip (its tree read from the working copy) to destination,
-# on the new branch haskap/<run-id> off the stand-in's default branch, as a draft with a fixed
-# message and title, and the first base commit when the run's base is Haskap's empty base
-# commit. accept_stale_head and accept_incomplete are those decisions; any other kw overrides an
-# authorization field.
-# Returns: the authorization.
-# Errors: the stages' PublishRefused (nothing is recorded).
-def _authorize(w, **kw):
-    from harness.github import stages
-
-    tip = kw.pop("tip", w["tip"])
-    tree = git(w["copy"], "rev-parse", "--verify", "--quiet", f"{tip}^{{tree}}",
-               check=False) if tip else ""
-    body = {"operation": "open_pr", "confirm": True, "repo": kw.pop("destination", FULL),
-            "base": w["fake"].default_branch, "head_branch": f"haskap/{w['run_dir'].name}",
-            "branch_mode": "new", "candidate_commit": tip, "candidate_tree": tree,
-            "commit_message": "fix: total() adds one", "pr_title": "total() adds one",
-            "pr_body": "Summary", "draft": True,
-            "accept_stale_base": kw.pop("accept_stale_head", ""),
-            "accept_incomplete": kw.pop("accept_incomplete", ""),
-            "first_base_commit": pub.is_empty_base(w["copy"], w["base_sha"]), **kw}
-    return stages.authorize(w["run_dir"], body, where=w["where"], git_base=w["git_base"],
-                            viewer=viewer_of(w["fake"]))
+    return {"gh": gh, "bare": bare, "git_base": base_git, "clone": clone, "fake": fake,
+            "client": client, "base_sha": base_sha, "tmp": tmp_path}
 
 
 # Returns: The account the stand-in GitHub fake answers GET /user with, as
@@ -647,28 +569,6 @@ def viewer_of(fake):
         for r in rows)
     return Viewer(login=fake.login, name=fake.name, scopes=("repo",), id=fake.user_id,
                   email=email, email_verified=verified)
-
-
-# Carries out authorization a of the world's run (stages.execute) with client (the world's by
-# default) and TOKEN, as the `harness publish --authorization` child does.
-# Returns: publication_state() of the run's record afterwards.
-# Errors: the stages' PublishRefused and GitHubError.
-def _execute(w, a, client=None):
-    from harness.github import stages
-    from harness.github.record import publication_state, read_publication
-
-    stages.execute(w["run_dir"], a["auth_id"], where=w["where"], token=TOKEN,
-                   client=client or w["client"], git_base=w["git_base"])
-    return publication_state(read_publication(w["run_dir"].name))
-
-
-# Publishes the world's run the way the Approve tab's default path does, through the Git stages
-# (the only publishing path): _authorize(w, **kw), then _execute() with client.
-# Returns: _execute()'s answer.
-# Errors: the stages' PublishRefused (one from authorizing records nothing) and GitHubError.
-def _publish(w, **kw):
-    client = kw.pop("client", None)
-    return _execute(w, _authorize(w, **kw), client)
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -696,10 +596,11 @@ class TokenCheckingGitHub(FakeGitHub):
 def ui(world, tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
-    runs = world["run_dir"].parent
+    runs = tmp_path / "runs"
+    runs.mkdir(exist_ok=True)
     config = load_config(ROOT / "config/pipeline.yaml").model_copy(
         update={"runs_root": runs, "archive_root": tmp_path / "archive",
-                "copy_root": world["copy"].parent})
+                "copy_root": tmp_path / "copies"})
     srv = server.serve(config=config, config_path=ROOT / "config/pipeline.yaml",
                        tickets_root=tmp_path / "tickets", port=0)
     state = srv.RequestHandlerClass.state
@@ -719,73 +620,6 @@ def ui(world, tmp_path, monkeypatch):
            "session": session}
     srv.shutdown()
     srv.server_close()
-
-
-# A process that has already exited, returned by the stubbed spawn in git_cmd.
-class _Exited:
-    pid = 1
-
-    # Always 0 (exited).
-    def poll(self):
-        return 0
-
-
-# Returns: the Approve tab's authorization body for operation op on run_id's candidate at tip
-#   (its tree read from the world's working copy), to destination, as the default path names it:
-#   the new branch haskap/<run_id> off main, a draft pull request, a fixed message and the
-#   candidate's title; kw overrides any field.
-def approve_body(ui, run_id, tip, destination=FULL, op="open_pr", **kw):
-    tree = git(ui["world"]["copy"], "rev-parse", "--verify", "--quiet", f"{tip}^{{tree}}",
-               check=False) if tip else ""
-    body = {"operation": op, "confirm": True, "repo": destination, "base": "main",
-            "head_branch": f"haskap/{run_id}", "branch_mode": "new", "candidate_commit": tip,
-            "candidate_tree": tree, "commit_message": f"fix: total() adds one ({run_id})",
-            "pr_title": "total() adds one", "pr_body": "Summary", "draft": True}
-    body.update(kw)
-    return body
-
-
-# Approves and publishes run_id's candidate at tip the way the Approve tab's default path does
-# (approve_body(): one open_pr authorization), then runs the `harness publish --authorization`
-# child it starts through the real CLI in this process (git_cmd).
-# Returns: the child's exit code; 3, with the refusal printed to stderr as the CLI prints one,
-#   when the authorization was refused and nothing was started.
-def publish_cmd(run_id, tip, ui, destination=FULL, **kw):
-    import sys
-
-    answer, code = git_cmd(ui, run_id, approve_body(ui, run_id, tip, destination, **kw))
-    if code is None:
-        print(f"not published: {answer.get('error')}", file=sys.stderr)
-        if answer.get("recovery"):
-            print(f"  next: {answer['recovery']}", file=sys.stderr)
-        return 3
-    return code
-
-
-# Runs a Git stage operation exactly as the Approve tab starts it: state.git_authorize (or
-# git_resume for action "resume") with spawn captured, then the `harness publish --authorization`
-# argv it built, parsed by the real CLI and run in this process against the UI's stand-in
-# GitHub (ui["fake"] as the child's transport). One substitution only: the config is the UI's
-# own, which a test cannot write into the config file the argv names.
-# Returns: (the route's answer, cli.main's exit code or None when nothing was started).
-def git_cmd(ui, run_id, body, action="authorize"):
-    from harness import cli
-    from harness.github import client as gh_client
-
-    state, argv = ui["state"], []
-    state.spawn = lambda a, **kw: argv.extend(a) or _Exited()
-    try:
-        _status, answer = (state.git_resume if action == "resume" else state.git_authorize)(
-            run_id, body)
-    finally:
-        state.spawn = subprocess.Popen
-    if not answer.get("started"):
-        return answer, None
-    assert argv[1:3] == ["-m", "harness.cli"] and "--authorization" in argv
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(cli, "_config_for", lambda _args: ui["config"])
-        mp.setattr(gh_client, "urllib_transport", ui["fake"])
-        return answer, cli.main(argv[3:])
 
 
 # GETs `path` from the UI with the signed-in session and returns the decoded JSON.

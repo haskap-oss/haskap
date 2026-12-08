@@ -778,9 +778,11 @@ RENDER_CPU=1 lipsync out/rig/obama_rigged.glb line.wav -t line.txt --no-render -
 """
     proc = _jailed(tmp_path, script, timeout=1200, headless=True)
     out = proc.stdout + proc.stderr
-    tails = "".join((ws / f).read_text()[-1500:] for f in ("rig.err", "talk.err")
+    # (lipsync's own errors first and whole enough to say why, then the rig's, then the output:
+    # a failure under a busy computer's load must say what failed.)
+    tails = "".join(f"--- {f}\n" + (ws / f).read_text()[-4000:] for f in ("talk.err", "rig.err")
                     if (ws / f).is_file())
-    assert proc.returncode == 0, (out + tails)[-4000:]
+    assert proc.returncode == 0, (tails + "--- output\n" + out[-2000:])[:8000]
     assert "audio-devices 0" in proc.stdout
     import json
 

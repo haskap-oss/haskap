@@ -1,11 +1,9 @@
 # harness/runtime/served.py
 # Purpose: Ends a socket service completely when it stops: its accept loop and the connections it
 #   is still serving.
-# Used by: harness.runtime.protected_fs, harness.runtime.record_scope, harness.runtime.switchgate,
-#   harness.specialists.browser, harness.specialists.deps, harness.subscription.broker,
-#   harness.subscription.zai_gate, harness.subscription.copilot_runtime,
-#   harness.runtime.container_engine and the entries' services (harness.entries: agent_jails,
-#   ask_person, broker, meter_service, remote, rendered_skills, risk_service, signin_hold).
+# Used by: harness.entries.agent_jails, harness.entries.ask_person, harness.entries.broker,
+#   harness.entries.intercept, harness.entries.meter_service, harness.entries.remote and 11 other
+#   modules.
 # Closing a listening socket does not wake a thread blocked in accept() on it: the thread, and the
 # last connection it accepted, would stay for the life of the process. shutdown() first wakes it
 # (accept raises OSError). A service's connections are ended the same way (each reader sees its

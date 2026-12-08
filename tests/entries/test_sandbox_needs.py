@@ -137,12 +137,12 @@ def test_a_need_is_supported_exactly_where_this_computer_can_give_it(probes, nee
         why = support.refusal(m, "api_key")
         assert why.startswith(f"Echo agent {local_vm.reason(m)}, which on a Mac runs in this "
                               "Mac's Linux VM"), why
-        assert all(why for row in [support.matrix(m)["api_key"]] for why in row.values())
+        assert all(support.refusal(m, "api_key", k) for k in support.COMPUTE)
         return
     assert support.refusal(m, "api_key") == ""
     probes[need] = f"needs {need}, and this computer lacks the piece"
     assert support.refusal(m, "api_key") == f"Echo agent needs {need}, and this computer lacks the piece"
-    assert all(why for row in [support.matrix(m)["api_key"]] for why in row.values())
+    assert all(support.refusal(m, "api_key", k) for k in support.COMPUTE)
 
 
 def test_a_required_gpu_in_compute_is_checked_like_the_need(probes):

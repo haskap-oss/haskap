@@ -6,7 +6,11 @@
 #   message (``text``). Assembled here from real data, with no model call, so it shows at once and
 #   costs nothing. The page draws it as Haskap's first message in an ordinary conversation; the
 #   person replies, and the conversation goes on as any. ``suggestions`` stay in the answer for
-#   callers that offer them; the page writes them into the message instead.
+#   callers that offer them; the page writes them into the message instead. Every sentence of it,
+#   the suggestions' labels and requests too, is in the person's language (harness.ui.words: each
+#   a whole sentence, tr("English {placeholder}"), translated in the server catalogues; an
+#   entry's outcome is the catalog's own words, harness.ui.words.catalog_text), still with no
+#   model call. The conversation keeps it as shown; nothing reads it back as English.
 # Used by: harness.ui.agents_routes (GET /api/agents/opening; POST /api/agents/planner keeps it as
 #   the conversation's first message, harness.haskap_agents.planner.create), page/new_planner.js,
 #   tests/haskap_agents/test_opening.py.
@@ -24,6 +28,7 @@ import re
 from pathlib import Path
 
 from harness.haskap_agents import catalog_view
+from harness.ui.words import N_, catalog_text, tr, tr_known
 
 # What can be opened: New agent, New workflow.
 KINDS = ("agent", "workflow")
@@ -77,50 +82,45 @@ _BY_WORDS = ((re.compile(r"kubernetes|terraform|\bci\b|devops|deploy", re.IGNORE
              (re.compile(r"interface|\bui\b|front ?end|landing page|website|\bsite\b", re.IGNORECASE),
               {"web"}),
              (re.compile(r"python", re.IGNORECASE), {"python"}))
-# A pack's group in a word or two, for "like Slidev (slides)".
-_GROUP_WORDS = {
-    "coding-agents": "coding", "skills": "coding", "teams": "coding", "testing": "testing",
-    "video": "video", "audio": "music and voice", "slides": "slides", "diagrams": "diagrams",
-    "design-copy": "design and copy", "games": "games", "3d": "3D models",
-    "answer": "research", "write": "science writing", "experiment": "experiments",
-    "plans": "plan reviews", "documents": "documents", "data": "data",
-    "code": "security review", "dependencies": "dependency checks", "apps": "app security",
-    "docs": "docs review", "pages": "page review", "lint": "code linting"}
-# Hand-written examples, so each reads as a real sentence. For New agent: one per skill pack
-#   (by its entry id), used when that pack is installed (or chosen).
+# Hand-written examples, so each reads as a real sentence (English marked N_, shown with
+#   tr_known in the person's language). For New agent: one per skill pack (by its entry id), used
+#   when that pack is installed (or chosen).
 _AGENT_SAYS = {
-    "devops-skills": "Make an agent that writes my Kubernetes, Terraform or CI setup, with Cloud "
-                     "and DevOps Skills.",
-    "ui-ux-pro-max": "Make an agent that makes my app look professional, with UI/UX Pro Max.",
-    "superpowers": "Make an agent that plans a change, then builds it test-first, with "
-                   "Superpowers.",
-    "trail-of-bits-skills": "Make an agent that reviews my changes for security problems, with "
-                            "Trail of Bits Skills.",
-    "anthropic-skills": "Make an agent that drafts documents, slides and spreadsheets, with "
-                        "Anthropic Skills.",
-    "scientific-skills": "Make an agent that critiques a paper's method and evidence, with "
-                         "Scientific Skills.",
-    "marketing-skills": "Make an agent that writes landing page copy and checks my SEO, with "
-                        "Marketing Skills.",
+    "devops-skills": N_("Make an agent that writes my Kubernetes, Terraform or CI setup, with "
+                        "Cloud and DevOps Skills."),
+    "ui-ux-pro-max": N_("Make an agent that makes my app look professional, with UI/UX Pro Max."),
+    "superpowers": N_("Make an agent that plans a change, then builds it test-first, with "
+                      "Superpowers."),
+    "trail-of-bits-skills": N_("Make an agent that reviews my changes for security problems, "
+                               "with Trail of Bits Skills."),
+    "anthropic-skills": N_("Make an agent that drafts documents, slides and spreadsheets, with "
+                           "Anthropic Skills."),
+    "scientific-skills": N_("Make an agent that critiques a paper's method and evidence, with "
+                            "Scientific Skills."),
+    "marketing-skills": N_("Make an agent that writes landing page copy and checks my SEO, with "
+                           "Marketing Skills."),
 }
 # For New workflow: (the entries it uses, the example), used when every entry it names is listed,
 #   those whose entries are all installed first.
 _WORKFLOW_SAYS = (
-    (("superpowers", "gitleaks"), ("Build a fix with Superpowers, scan it for secrets with "
-                                   "gitleaks, then ask me.")),
-    (("devops-skills", "guarddog"), ("Write my Kubernetes, Terraform or CI setup with Cloud and "
-                                     "DevOps Skills, then check it with GuardDog.")),
-    (("mutmut",), "Measure how good my tests are with mutmut, then write up what to improve."),
-    (("gpt-researcher",), "Turn a research question into a cited report with GPT Researcher."),
-    (("slidev",), "Turn my notes into a slide deck with Slidev, then check that it reads well."),
+    (("superpowers", "gitleaks"), N_("Build a fix with Superpowers, scan it for secrets with "
+                                     "gitleaks, then ask me.")),
+    (("devops-skills", "guarddog"), N_("Write my Kubernetes, Terraform or CI setup with Cloud and "
+                                       "DevOps Skills, then check it with GuardDog.")),
+    (("mutmut",), N_("Measure how good my tests are with mutmut, then write up what to "
+                     "improve.")),
+    (("gpt-researcher",), N_("Turn a research question into a cited report with GPT "
+                             "Researcher.")),
+    (("slidev",), N_("Turn my notes into a slide deck with Slidev, then check that it reads "
+                     "well.")),
 )
-# Requests that need no pack, for when the installed ones are too few.
-_PLAIN_AGENT = (("Review my changes", ("Make an agent that reviews my changes before I share them "
-                 "and lists what to fix.")),
-                ("Write the changelog", ("Make an agent that writes the changelog from my "
-                 "commits.")),
-                ("Explain my code", ("Make an agent that explains a part of my code in plain "
-                 "words.")))
+# Requests that need no pack, for when the installed ones are too few: (label, request).
+_PLAIN_AGENT = ((N_("Review my changes"), N_("Make an agent that reviews my changes before I "
+                                             "share them and lists what to fix.")),
+                (N_("Write the changelog"), N_("Make an agent that writes the changelog from my "
+                                               "commits.")),
+                (N_("Explain my code"), N_("Make an agent that explains a part of my code in "
+                                           "plain words.")))
 
 
 # Returns: The signals of the repository at ``root`` (a set of words such as "code", "web",
@@ -170,11 +170,18 @@ def _fits(m) -> set[str]:
     return got
 
 
-# Returns: The outcome of manifest ``m`` as words that follow "to": its first clause, lower case
-#   first ("Write a PRD; plan my product" -> "write a PRD").
-def _to(m) -> str:
-    o = (m.outcome or m.name).split(";")[0].strip().rstrip(".")
-    return o[:1].lower() + o[1:]
+# Returns: (the outcome of manifest ``m`` as words inside a sentence, as a label): its first
+#   clause in the person's language (harness.ui.words.catalog_text: the catalog's own words, the
+#   name when it has none). In English the first letter is lowered inside a sentence and raised
+#   for a label ("Write a PRD; plan my product" -> "write a PRD", "Write a PRD"); a translation
+#   is kept as written.
+def _to(m) -> tuple[str, str]:
+    english = " ".join(str(m.outcome or "").split())
+    shown = catalog_text(english) if english else str(m.name)
+    o = re.split(r"[;；]", shown)[0].strip().rstrip(".。")
+    if english and shown != english:
+        return o, o
+    return o[:1].lower() + o[1:], o[:1].upper() + o[1:]
 
 
 # Returns: A skill's name in words: "red-team-review" -> "Red team review".
@@ -183,17 +190,18 @@ def _skill_words(name: str) -> str:
     return w[:1].upper() + w[1:]
 
 
-# Returns: One entry as the opening knows it: {"id", "name", "kind", "group" (in words),
-#   "skills" (the names its manifest offers), "installed", "fits" (how many of ``signals`` it
-#   fits), "outcome" (as words after "to"), "check" (its first entry point that acts as a
-#   check, or "")}.
+# Returns: One entry as the opening knows it: {"id", "name", "kind", "skills" (the names its
+#   manifest offers), "installed", "fits" (how many of ``signals`` it fits), "outcome" (as words
+#   inside a sentence, in the person's language), "label" (the outcome as a label), "asks"
+#   (whether the outcome is a question, not a doing), "check" (its first entry point that acts as
+#   a check, or "")}.
 def _row(e, signals: set[str]) -> dict:
     m = e.manifest
+    to, label = _to(m)
     return {"id": m.id, "name": m.name, "kind": m.kind,
-            "group": _GROUP_WORDS.get(m.group or "", ""),
             "skills": [s.name for s in (m.pack.skills if m.pack else ())],
             "installed": catalog_view.pack_installed(e), "fits": len(_fits(m) & signals),
-            "outcome": _to(m),
+            "outcome": to, "label": label, "asks": "?" in to or "？" in to,
             "check": next((p.id for p in m.entry_points if p.check is not None), "")}
 
 
@@ -209,14 +217,26 @@ def _ranked(signals: set[str]) -> list[dict]:
     return sorted(rows.values(), key=lambda r: (not r["installed"], -r["fits"], pos[r["id"]]))
 
 
-# Returns: "A", "A or B", "A, B or C" (``word`` "and": "A and B").
+# Returns: "A", "A or B", "A, B or C" in the person's language (``word`` "and": "A and B").
 def _or(xs: list[str], word: str = "or") -> str:
-    return xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + f" {word} " + xs[-1]
+    if len(xs) == 1:
+        return xs[0]
+    names = xs[0]
+    for x in xs[1:-1]:
+        names = tr("{names}, {name}", names=names, name=x)
+    if word == "and":
+        return tr("{names} and {last}", names=names, last=xs[-1])
+    return tr("{names} or {last}", names=names, last=xs[-1])
 
 
-# Returns: How a pack is named in a list: "Slidev (slides)".
-def _named(r: dict) -> str:
-    return f"{r['name']} ({r['group']})" if r["group"] else r["name"]
+# Returns: ``sentences`` as one paragraph: a space between two, none after a full-width stop
+#   (Chinese and Japanese write none).
+def _join(*sentences: str) -> str:
+    out = ""
+    for x in (x.strip() for x in sentences):
+        if x:
+            out = x if not out else out + ("" if out.endswith(("。", "！", "？")) else " ") + x
+    return out
 
 
 # Returns: Up to three suggestions [{"label", "request"}], the first ``rows`` that are not None.
@@ -235,10 +255,16 @@ def _three(*rows) -> list[dict]:
 #   that uses <pack> to <what it is for>." (just "uses <pack>" when that is not a plain doing).
 def _says(r: dict) -> str:
     if r["id"] in _AGENT_SAYS:
-        return _AGENT_SAYS[r["id"]]
-    to = r["outcome"]
-    return (f"Make an agent that uses {r['name']}." if "?" in to or not to
-            else f"Make an agent that uses {r['name']} to {to}.")
+        return tr_known(_AGENT_SAYS[r["id"]])
+    if r["asks"] or not r["outcome"]:
+        return tr("Make an agent that uses {name}.", name=r["name"])
+    return tr("Make an agent that uses {name} to {outcome}.", name=r["name"], outcome=r["outcome"])
+
+
+# Returns: The sentence that a pack is not installed yet, so Haskap asks first ("" when it is).
+def _not_installed(pack: dict) -> str:
+    return "" if pack["installed"] else tr(
+        "{name} isn't installed yet, so I'll ask before using it.", name=pack["name"])
 
 
 # Returns: The opening of New agent: what Haskap can make, with the installed packs that fit
@@ -248,37 +274,63 @@ def _agent(rows: list[dict], pack: dict | None, place: str) -> tuple[str, list[d
     if pack is not None:
         name, to = pack["name"], pack["outcome"]
         # Requests around the chosen pack, for when its skills are too few for three.
-        around = ({"label": f"For {place}", "request": f"Make an agent to {to} for {place}, "
-                   f"using {name}."},
-                  {"label": "Before I share my work", "request": f"Make an agent that uses {name} "
-                   "on my work before I share it and lists what to fix."},
-                  {"label": "In plain words", "request": f"Make an agent that uses {name} and "
-                   "explains what it finds in plain words."})
+        around = ({"label": tr("For {place}", place=place),
+                   "request": tr("Make an agent to {outcome} for {place}, using {name}.",
+                                 outcome=to, place=place, name=name)},
+                  {"label": tr("Before I share my work"),
+                   "request": tr("Make an agent that uses {name} on my work before I share it "
+                                 "and lists what to fix.", name=name)},
+                  {"label": tr("In plain words"),
+                   "request": tr("Make an agent that uses {name} and explains what it finds in "
+                                 "plain words.", name=name)})
         if not pack["skills"]:
-            text = (f"{name} runs as a catalog entry and has no skills an agent can carry, so it "
-                    "fits a workflow better. Tell me what you need, or pick one:")
-            return text, _three({"label": f"{to[:1].upper()}{to[1:]}",
-                                 "request": f"Make an agent to {to}, using {name}."}, *around)
+            text = tr("{name} runs as a catalog entry and has no skills an agent can carry, so it "
+                      "fits a workflow better.", name=name)
+            return text, _three({"label": pack["label"],
+                                 "request": tr("Make an agent to {outcome}, using {name}.",
+                                               outcome=to, name=name)}, *around)
         skills = pack["skills"]
-        text = (f"I can make an agent that uses {pack['name']}. It carries "
-                + (f"its {skills[0]} skill" if len(skills) == 1 else
-                   f"skills such as {_or(skills[:3], 'and')}")
-                + (". " if pack["installed"] else
-                   f". {pack['name']} isn't installed yet, so I'll ask before using it. ")
-                + "Tell me what it should do, or pick one:")
+        carries = (tr("I can make an agent that uses {name}. It carries its {skill} skill.",
+                      name=name, skill=skills[0]) if len(skills) == 1 else
+                   tr("I can make an agent that uses {name}. It carries skills such as {skills}.",
+                      name=name, skills=_or(skills[:3], "and")))
+        text = _join(carries, _not_installed(pack))
         other = next((r for r in carry if r["id"] != pack["id"] and r["fits"]), None)
         return text, _three(
-            *({"label": _skill_words(s), "request": f"Make an agent that uses the {s} skill from "
-               f"{name} to {to}."} for s in skills[:3]),
+            *({"label": _skill_words(s),
+               "request": tr("Make an agent that uses the {skill} skill from {name} to {outcome}.",
+                             skill=s, name=name, outcome=to)} for s in skills[:3]),
             around[0],
-            {"label": f"With {other['name']} too", "request": f"Make an agent that uses "
-             f"{name} and {other['name']} together."} if other else None,
+            {"label": tr("With {name} too", name=other["name"]),
+             "request": tr("Make an agent that uses {name} and {other} together.", name=name,
+                           other=other["name"])} if other else None,
             *around[1:])
-    text = "I can make an agent for a job you do often."
+    text = tr("I can make an agent for a job you do often.")
     return text, _three(
-        *({"label": f"{r['outcome'][:1].upper()}{r['outcome'][1:]}", "request": _says(r)}
-          for r in carry[:3]),
-        *({"label": label, "request": req} for label, req in _PLAIN_AGENT))
+        *({"label": r["label"], "request": _says(r)} for r in carry[:3]),
+        *({"label": tr_known(label), "request": tr_known(req)} for label, req in _PLAIN_AGENT))
+
+
+# Returns: The request of a workflow that runs entry ``a`` and then ``b`` (each row as _row gives
+#   it): a runs (when its outcome is a question) or does its outcome with it; b checks the work
+#   (a check), runs, or does its outcome.
+def _chained(a: dict, b: dict) -> str:
+    first, second = a["name"], b["name"]
+    if a["asks"]:
+        if b["check"]:
+            return tr("Run {first}, then check it with {second}.", first=first, second=second)
+        if b["asks"]:
+            return tr("Run {first}, then run {second}.", first=first, second=second)
+        return tr("Run {first}, then {outcome} with {second}.", first=first, second=second,
+                  outcome=b["outcome"])
+    if b["check"]:
+        return tr("{outcome} with {first}, then check it with {second}.", outcome=a["label"],
+                  first=first, second=second)
+    if b["asks"]:
+        return tr("{outcome} with {first}, then run {second}.", outcome=a["label"], first=first,
+                  second=second)
+    return tr("{outcome} with {first}, then {then} with {second}.", outcome=a["label"],
+              first=first, then=b["outcome"], second=second)
 
 
 # Returns: The opening of New workflow: what a workflow is, with the installed entries that fit
@@ -290,20 +342,14 @@ def _workflow(rows: list[dict], pack: dict | None) -> tuple[str, list[dict]]:
     def chain(a: dict | None, b: dict | None) -> dict | None:
         if not a or not b or a["id"] == b["id"]:
             return None
-        then = (f"then check it with {b['name']}" if b["check"]
-                else f"then run {b['name']}" if "?" in b["outcome"]
-                else f"then {b['outcome']} with {b['name']}")
-        first = (f"Run {a['name']}" if "?" in a["outcome"]
-                 else f"{a['outcome'][:1].upper()}{a['outcome'][1:]} with {a['name']}")
-        return {"label": f"{a['name']}, then {b['name']}", "request": f"{first}, {then}."}
+        return {"label": tr("{first}, then {second}", first=a["name"], second=b["name"]),
+                "request": _chained(a, b)}
 
-    lead = ("A workflow is a set of steps you can run again. Each step is a project from the "
-            "catalog, a skill pack, or one of your own agents.")
+    lead = tr("A workflow is a set of steps you can run again. Each step is a project from the "
+              "catalog, a skill pack, or one of your own agents.")
     if pack is not None:
-        text = (f"{lead} I'll build it around {pack['name']}, to {pack['outcome']}."
-                + ("" if pack["installed"] else
-                   f" {pack['name']} isn't installed yet, so I'll ask before using it.")
-                + " Tell me what it should do, or pick one:")
+        text = _join(lead, tr("I'll build it around {name}, to {outcome}.", name=pack["name"],
+                              outcome=pack["outcome"]), _not_installed(pack))
         others = [r for r in work if r["id"] != pack["id"]]
         return text, _three(
             chain(pack, checks[0] if checks else None),
@@ -315,45 +361,53 @@ def _workflow(rows: list[dict], pack: dict | None) -> tuple[str, list[dict]]:
     usable = [(ids, req) for ids, req in _WORKFLOW_SAYS if all(i in listed for i in ids)]
     usable.sort(key=lambda x: not all(listed[i]["installed"] for i in x[0]))
     return lead, _three(
-        *({"label": listed[ids[0]]["name"], "request": req} for ids, req in usable),
+        *({"label": listed[ids[0]]["name"], "request": tr_known(req)} for ids, req in usable),
         chain(work[0] if work else None, checks[0] if checks else None),
         chain(work[1] if len(work) > 1 else None, checks[1] if len(checks) > 1 else None))
 
 
-# What an agent or a workflow is and how making one goes, said after the lead in every opening.
-_CAN = {
-    "agent": ("**What you get:** its own instructions for that job, the tools you allow, and "
-              "skills from {packs}. Every run has Haskap's controls: its sandbox, a check before "
-              "risky commands, your spending limit and your approval mode.\n\n"
-              "**How it goes:** tell me what it should do. I'll ask what I need, then show you "
-              "the agent. Nothing is kept until you press Save agent. After that you can "
-              "@mention it in any conversation, or use it as a step in a workflow."),
-    "workflow": ("**What you get:** the steps in order, shown as a graph; what it asks for each "
-                 "time you use it (such as which repository, or the question); and checks "
-                 "between steps. Every step runs with Haskap's controls: its sandbox, a check "
-                 "before risky commands and your spending limit.\n\n"
-                 "**How it goes:** tell me what it should do, what it starts from and what you "
-                 "want at the end. I'll show you the workflow. Press Save workflow to keep it on "
-                 "the Workflows tab. When you want to use it, tell me what to run it on, and "
-                 "I'll make the plan. Nothing runs until you start that plan."),
-}
-# The closing of a lead written for clickable suggestions ("…, or pick one:").
-_PICK = re.compile(r"\s*Tell me what (?:it should do|you need), or pick one:\s*$")
+# Returns: What an agent or a workflow is and how making one goes, said after the lead in every
+#   opening, in the person's language; ``packs`` the installed packs to name (an agent's skills
+#   come from them), [] for none.
+def _can(kind: str, packs: list[str]) -> str:
+    if kind == "workflow":
+        return tr("**What you get:** the steps in order, shown as a graph; what it asks for each "
+                  "time you use it (such as which repository, or the question); and checks "
+                  "between steps. Every step runs with Haskap's controls: its sandbox, a check "
+                  "before risky commands and your spending limit.") + "\n\n" + tr(
+            "**How it goes:** tell me what it should do, what it starts from and what you want at "
+            "the end. I'll show you the workflow. Press Save workflow to keep it on the Workflows "
+            "tab. When you want to use it, tell me what to run it on, and I'll make the plan. "
+            "Nothing runs until you start that plan.")
+    get = (tr("**What you get:** its own instructions for that job, the tools you allow, and "
+              "skills from your installed packs, such as {packs}. Every run has Haskap's "
+              "controls: its sandbox, a check before risky commands, your spending limit and your "
+              "approval mode.", packs=_or(packs[:2])) if packs else
+           tr("**What you get:** its own instructions for that job, the tools you allow, and "
+              "skills from skill packs you install from the Catalog. Every run has Haskap's "
+              "controls: its sandbox, a check before risky commands, your spending limit and your "
+              "approval mode."))
+    return get + "\n\n" + tr(
+        "**How it goes:** tell me what it should do. I'll ask what I need, then show you the "
+        "agent. Nothing is kept until you press Save agent. After that you can @mention it in any "
+        "conversation, or use it as a step in a workflow.")
 
 
-# Returns: Haskap's whole opening message (Markdown, as its conversation messages are): the
-#   ``lead`` (what it can make here), what an agent or workflow has and how making one goes, and
-#   the ``suggestions`` as examples written into the message, the person's to type or adapt.
+# Returns: Haskap's whole opening message (Markdown, as its conversation messages are), in the
+#   person's language: "I'm Haskap.", the ``lead`` (what it can make here), what an agent or
+#   workflow has and how making one goes, and the ``suggestions`` as examples written into the
+#   message, the person's to type or adapt.
 def message(kind: str, lead: str, suggestions: list[dict], packs: list[str] | None = None) -> str:
-    where = (f"your installed packs, such as {_or(packs[:2])}" if packs
-             else "skill packs you install from the Catalog")
-    parts = ["I'm Haskap. " + _PICK.sub("", lead).strip(), _CAN[kind].replace("{packs}", where)]
+    parts = [_join(tr("I'm Haskap."), lead), _can(kind, list(packs or []))]
     if suggestions:
-        parts.append("**For example**\n" + "\n".join(f"- {s['request']}" for s in suggestions))
+        parts.append(tr("**For example**") + "\n"
+                     + "\n".join(f"- {s['request']}" for s in suggestions))
     return "\n\n".join(parts)
 
 
-# Assembles Haskap's opening of New agent or New workflow, with no model call.
+# Assembles Haskap's opening of New agent or New workflow, with no model call, in the person's
+#   language (harness.ui.words: the language in force; the catalog's outcomes as
+#   harness.ui.words.catalog_text gives them).
 # Inputs: ``kind`` "agent" or "workflow"; ``pack`` a skill pack's entry id chosen in the Catalog
 #   ("" for none); ``repo`` the person's repository (its folder), whose file names say which
 #   entries fit.
@@ -370,7 +424,7 @@ def assemble(kind: str, *, pack: str = "", repo: Path | str | None = None) -> di
         chosen = next((r for r in rows if r["id"] == pack and r["kind"] == "skill-pack"), None)
         if chosen is None:
             raise ValueError(f"{pack!r} is not a skill pack of the catalog")
-    place = (Path(repo).resolve().name if repo else "") or "my project"
+    place = (Path(repo).resolve().name if repo else "") or tr("my project")
     lead, suggestions = (_agent(rows, chosen, place) if kind == "agent"
                          else _workflow(rows, chosen))
     packs = [r["name"] for r in rows

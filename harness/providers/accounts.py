@@ -1,11 +1,8 @@
 # harness/providers/accounts.py
 # Purpose: Each provider route's state from local records: switch, disconnection markers and generations, limits, refusals.
-# Used by: harness.ui (server, search_settings_view, search_view), harness.runtime (credentials, dispatch_gate,
-#   profile_defaults, provider_keys, switchgate), harness.providers (availability, check_command,
-#   connections, last_used, quota), harness.subscription (broker, claude_signin, continuation, kimi_signin,
-#   openai_signin, policy), harness.agents.chain, harness.catalog.capabilities,
-#   harness.research (routes, run, search_policy, search_switch),
-#   harness.workflow (agents, resolve, v4).
+# Used by: harness.catalog.capabilities, harness.entries.search_service,
+#   harness.haskap_agents.hosting, harness.haskap_agents.researcher, harness.haskap_agents.spread,
+#   harness.providers.availability and 34 other modules.
 # What each provider route can do for this user now, read from local records only (a
 # key's last list read, a subscription sign-in, the person's switches and markers, the
 # last usage limit a provider reported); nothing here sends an inference request. A
@@ -40,6 +37,9 @@ from pathlib import Path
 from harness import desktop_host, providers
 from harness.catalog import capabilities
 from harness.providers import Adapter, api_limits, route_policy
+from harness.runtime.language import kept as _kept
+from harness.runtime.language import shown
+from harness.ui.words import saying, tr
 
 
 # One route as it stands now (``routes``): connected, permitted, its state and reason,
@@ -747,24 +747,45 @@ def clock_text(epoch: float) -> str:
 
 
 # The one sentence an API key's kept refusal says: who refused and what to do, never
-# a balance or quota of Haskap's reckoning.
+# a balance or quota of Haskap's reckoning. Kept as its English with its saying
+# (language.kept): what a model or a log reads is the English; the page shows it in the
+# person's language (language.shown).
 def _api_reason(adapter: Adapter, state: dict) -> str:
     who = API_COMPANY.get(adapter.id, adapter.name)
-    problem, scope = state.get("problem"), state.get("scope")
-    what = "this model" if scope == "model" else "this key"
+    problem, model = state.get("problem"), state.get("scope") == "model"
     if problem == "balance":
-        return f"{who} says the account's balance is used up; add credit, then choose Try again."
+        return _kept(saying("{who} says the account's balance is used up; add credit, then "
+                           "choose Try again.", who=who))
     if problem == "model":
-        return (f"{who} says this model is not available to the account; choose Try again "
-                "once it is.")
+        return _kept(saying("{who} says this model is not available to the account; choose Try "
+                           "again once it is.", who=who))
     if state.get("reset_at"):
-        return f"{who} is rate-limiting {what}; it resets at {clock_text(state['reset_at'])}."
-    said = (f"{who} is rate-limiting {what}" if problem == "rate"
-            else f"{who}'s service kept failing for {what}")
+        when = clock_text(state["reset_at"])
+        return _kept(saying("{who} is rate-limiting this model; it resets at {when}.", who=who,
+                           when=when) if model else
+                    saying("{who} is rate-limiting this key; it resets at {when}.", who=who,
+                           when=when))
+    rate = problem == "rate"
     if state.get("cooldown_until"):
-        return (f"{said} with no reset time and {state['attempts']} tries were refused; Try "
-                f"again returns at {clock_text(state['cooldown_until'])}.")
-    return f"{said} and gave no reset time; choose Try again when you are ready."
+        v = {"who": who, "n": state["attempts"], "when": clock_text(state["cooldown_until"])}
+        if rate:
+            return _kept(saying("{who} is rate-limiting this model with no reset time and {n} "
+                               "tries were refused; Try again returns at {when}.", **v) if model
+                        else saying("{who} is rate-limiting this key with no reset time and {n} "
+                                    "tries were refused; Try again returns at {when}.", **v))
+        return _kept(saying("{who}'s service kept failing for this model with no reset time and "
+                           "{n} tries were refused; Try again returns at {when}.", **v) if model
+                    else saying("{who}'s service kept failing for this key with no reset time "
+                                "and {n} tries were refused; Try again returns at {when}.", **v))
+    if rate:
+        return _kept(saying("{who} is rate-limiting this model and gave no reset time; choose Try "
+                           "again when you are ready.", who=who) if model else
+                    saying("{who} is rate-limiting this key and gave no reset time; choose Try "
+                           "again when you are ready.", who=who))
+    return _kept(saying("{who}'s service kept failing for this model and gave no reset time; "
+                       "choose Try again when you are ready.", who=who) if model else
+                saying("{who}'s service kept failing for this key and gave no reset time; choose "
+                       "Try again when you are ready.", who=who))
 
 
 # The first sentence of a provider's answer, without its full stop.
@@ -774,43 +795,60 @@ def _first_sentence(text: str) -> str:
 
 
 # What a plan's kept refusal of one model says: who refused, the plan then, the
-# provider's own first sentence, and what to do.
+# provider's own first sentence (quoted as it is, in its own words), and what to do.
 def _plan_reason(adapter: Adapter, state: dict) -> str:
     who = PLAN_COMPANY.get(adapter.id, adapter.name)
-    plan = f" ({state['level']})" if state.get("level") else ""
+    plan = str(state.get("level") or "")
     said = _first_sentence(state.get("detail") or "")
-    return (f"{who} refused this model for your plan{plan}" + (f": “{said}”" if said else "")
-            + ". Choose Try again once your plan includes it.")
+    if plan and said:
+        return _kept(saying("{who} refused this model for your plan ({plan}): “{said}”. Choose "
+                           "Try again once your plan includes it.", who=who, plan=plan,
+                           said=said))
+    if plan:
+        return _kept(saying("{who} refused this model for your plan ({plan}). Choose Try again "
+                           "once your plan includes it.", who=who, plan=plan))
+    if said:
+        return _kept(saying("{who} refused this model for your plan: “{said}”. Choose Try again "
+                           "once your plan includes it.", who=who, said=said))
+    return _kept(saying("{who} refused this model for your plan. Choose Try again once your "
+                       "plan includes it.", who=who))
 
 
-# The one sentence a limited route says wherever it is shown.
+# The one sentence a limited route says wherever it is shown: its English, keeping its
+# saying (language.kept) for the page.
 def limit_reason(adapter: Adapter, state: dict) -> str:
     if state.get("problem") == PLAN:
         return _plan_reason(adapter, state)
     if state.get("problem"):
         return _api_reason(adapter, state)
-    who = adapter.name if adapter.id == "kimi-code" else f"The {adapter.name}"
+    who = adapter.name if adapter.id == "kimi-code" else \
+        saying("The {name}{#a connection's name, as a sentence's subject}", name=adapter.name)
     if state.get("reset_at"):
+        when = clock_text(state["reset_at"])
         src = state.get("reset_source") or {}
         if src.get("kind") == "usage_reading" and src.get("read_at"):
-            return (f"{who} is at its usage limit; resets at {clock_text(state['reset_at'])} "
-                    f"(reset time from {src.get('reader') or adapter.name}'s usage reading at "
-                    f"{clock_text(float(src['read_at']))}).")
-        return f"{who} is at its usage limit; resets at {clock_text(state['reset_at'])}."
+            return _kept(saying("{who} is at its usage limit; resets at {when} (reset time from "
+                               "{reader}'s usage reading at {read}).", who=who, when=when,
+                               reader=src.get("reader") or adapter.name,
+                               read=clock_text(float(src["read_at"]))))
+        return _kept(saying("{who} is at its usage limit; resets at {when}.", who=who, when=when))
+    reading = _reading_words(adapter, state)
     if state.get("cooldown_until"):
-        return (f"{who} is at its usage limit; no reset time was given and {state['attempts']} "
-                f"tries were refused, so Try again returns at {clock_text(state['cooldown_until'])}"
-                f".{_reading_words(adapter, state)}")
-    return (f"{who} is at its usage limit; no reset time was given; retry when you are ready."
-            + _reading_words(adapter, state))
+        return _kept(saying("{who} is at its usage limit; no reset time was given and {n} tries "
+                           "were refused, so Try again returns at {when}.{reading}", who=who,
+                           n=state["attempts"], when=clock_text(state["cooldown_until"]),
+                           reading=reading))
+    return _kept(saying("{who} is at its usage limit; no reset time was given; retry when you "
+                       "are ready.{reading}", who=who, reading=reading))
 
 
 # Returns: What a limit with no reset time says of the usage reading the card shows beside it
-#   (harness.providers.quota.reading, the local file only): that the reading is older than the
-#   refusal, or that a later reading shows no window used up; "" without a reading or with
-#   one whose times are not numbers. The kept reading never works out the routes, so the
-#   sentence of a route being worked out (routes) does not work them out again.
-def _reading_words(adapter: Adapter, state: dict) -> str:
+#   (harness.providers.quota.reading, the local file only), as a saying (a part of
+#   limit_reason's): that the reading is older than the refusal, or that a later reading shows
+#   no window used up; "" without a reading or with one whose times are not numbers. The kept
+#   reading never works out the routes, so the sentence of a route being worked out (routes)
+#   does not work them out again.
+def _reading_words(adapter: Adapter, state: dict) -> dict | str:
     from harness.providers import quota
 
     if adapter.id not in quota.RESET_ROUTES:
@@ -824,13 +862,13 @@ def _reading_words(adapter: Adapter, state: dict) -> str:
     if not read_at or not refused:
         return ""
     if float(read_at) < float(refused):
-        return (f" Its usage bars are from {clock_text(float(read_at))}, before this refusal at "
-                f"{clock_text(float(refused))}.")
+        return saying(" Its usage bars are from {read}, before this refusal at {refused}.",
+                      read=clock_text(float(read_at)), refused=clock_text(float(refused)))
     full = [w for w in seen.get("windows") or () if isinstance(w, dict)
             and (w.get("over_limit") or float(w.get("used_percent") or 0) >= 100)]
     return ("" if full else
-            f" Its usage reading at {clock_text(float(read_at))}, after the refusal, shows no "
-            "window used up: it may have been a short rate limit.")
+            saying(" Its usage reading at {read}, after the refusal, shows no window used up: "
+                   "it may have been a short rate limit.", read=clock_text(float(read_at))))
 
 
 # The record a provider's refusal at a usage limit leaves. With a reset time it is that
@@ -1132,8 +1170,8 @@ def plan_limits(route_id: str, *, key_mode: bool | None = None, cwd: Path | None
     a = providers.adapter(route_id)
     level = plan_level(route_id, key_mode=key_mode, cwd=cwd)
     under = _level_key(route_id, key_mode=key_mode, cwd=cwd)
-    kept = (_sub_account(route_id, key_mode, cwd) or {}).get("model_limits")
-    for mid, raw in sorted((kept if isinstance(kept, dict) else {}).items()):
+    stored = (_sub_account(route_id, key_mode, cwd) or {}).get("model_limits")
+    for mid, raw in sorted((stored if isinstance(stored, dict) else {}).items()):
         if a is None or not isinstance(raw, dict) or raw.get("problem") != PLAN or (
                 str(raw.get("level") or "") != under):
             continue        # made under another plan: no longer this account's answer
@@ -1207,8 +1245,7 @@ def record_api_refusal(route_id: str, *, kind: str, label: str, model: str, code
     if route_id not in api_limits.ROUTES or not problem:
         return None
     mid = _model_id(model)
-    # A service failing (an overloaded model) is the model's, as a run's own
-    # block of it is (``chain._block_key``); a rate limit is the key's unless the
+    # A service failing (an overloaded model) is the model's; a rate limit is the key's unless the
     # provider's answer names the model.
     per_model = bool(mid) and (problem in (api_limits.MODEL, api_limits.OUTAGE) or (
         problem == api_limits.RATE and mid.lower() in (detail or "").lower()))
@@ -1320,12 +1357,12 @@ def grant_retry(route_id: str, now: float | None = None, model: str = "") -> dic
     a = providers.adapter(route_id)
     out: dict = {"ok": False, "granted": False, "route": route_id, "error": "", "limit": None}
     if a is None or route_id not in LIMIT_ROUTES:
-        out["error"] = "That connection has no usage limit to try again."
+        out["error"] = tr("That connection has no usage limit to try again.")
         return out
     route = routes().get(route_id)
     if route is None or route.state not in ("limited", "ready"):
-        out["error"] = (route.reason if route is not None and route.reason
-                        else f"{a.name} is not connected.")
+        out["error"] = (shown(route.reason) if route is not None and route.reason
+                        else tr("{name} is not connected.", name=a.name))
         return out
     scopes = [_model_id(model)] if model else [""]
     if not model and not route.limit and route.model_limits:
@@ -1343,18 +1380,20 @@ def _grant_one(a: Adapter, route_id: str, scope: str, now: float) -> dict:
         state = limit_state(limit_record(route_id, model=scope), now)
         out["limit"] = state
         if not state["unknown_reset"]:
-            out["error"] = (limit_reason(a, state) + " There is nothing to try again before then."
-                            if state["limited"] else f"{a.name} is not at a usage limit.")
+            out["error"] = (tr("{reason} There is nothing to try again before then.",
+                               reason=shown(limit_reason(a, state)))
+                            if state["limited"] else tr("{name} is not at a usage limit.",
+                                                        name=a.name))
             return out
         if state["retry_granted"]:
             return {**out, "ok": True, "granted": False}
         if not state["can_retry"]:
-            out["error"] = limit_reason(a, state)
+            out["error"] = shown(limit_reason(a, state))
             return out
         rec = dict(limit_record(route_id, model=scope) or {})
         rec["retry_granted_at"] = now
         if not _write_limit(route_id, rec, model=scope):
-            out["error"] = f"{a.name} has no sign-in or key to record that in."
+            out["error"] = tr("{name} has no sign-in or key to record that in.", name=a.name)
             return out
         return {**out, "ok": True, "granted": True, "limit": limit_state(rec, now)}
 
@@ -1394,7 +1433,8 @@ def _limit_route(a: Adapter, rec: dict | None, offered: frozenset[str] | None) -
 
 # A connected route the person turned off: ineligible whatever else is true of it.
 def _off(a: Adapter, offered: frozenset[str] | None = None) -> Route:
-    return Route(a, True, False, "not_permitted", OFF_REASON, offered, switch=False)
+    return Route(a, True, False, "not_permitted", _kept(saying("Turned off in Model providers.")),
+                 offered, switch=False)
 
 
 # A connection (or its only way in) the provider's rules do not let Haskap use
@@ -1407,7 +1447,8 @@ def _restricted(a: Adapter, why: str, offered: frozenset[str] | None = None, *,
 # A route the person disconnected: not connected, whatever credential remains.
 def _gone(a: Adapter) -> Route:
     return Route(a, False, False, "not_connected",
-                 f"{a.name} is disconnected; connect it again in Settings, Models.",
+                 _kept(saying("{name} is disconnected; connect it again in Settings, Models.",
+                             name=a.name)),
                  disconnected=True)
 
 
@@ -1420,7 +1461,7 @@ def _key_route(a: Adapter, allowed: dict[str, bool], cwd: Path | None) -> Route:
     offered = provider_keys.offered(a.id)
     if st["state"] == "not_configured":
         return Route(a, False, False, "not_connected",
-                     f"Add your {a.name} key in Settings, Models.", None)
+                     _kept(saying("Add your {name} key in Settings, Models.", name=a.name)), None)
     if not allowed.get(a.id, True):
         return _off(a, offered)
     if st["state"] == "rejected":
@@ -1444,10 +1485,10 @@ def _local_route(a: Adapter, allowed: dict[str, bool]) -> Route:
     setup = local_models.load()
     if setup is None:
         return Route(a, False, False, "not_connected",
-                     ("Download a local model and pick it in Settings, Models, Local model."
-                      if local_models.haskap_way() else
-                      "Add your local model server's address and models in Settings, Model "
-                      "providers."), None)
+                     _kept(saying("Download a local model and pick it in Settings, Models, Local "
+                                 "model.") if local_models.haskap_way() else
+                          saying("Add your local model server's address and models in Settings, "
+                                 "Model providers.")), None)
     offered = frozenset(setup.models)
     if not allowed.get(a.id, True):
         return _off(a, offered)
@@ -1470,11 +1511,11 @@ def _api_route(a: Adapter, rec: dict, offered: frozenset[str] | None) -> Route:
 
 # Why the native Mac workflow runtime behind a subscription card (``native``:
 # native_codex or native_claude) cannot run now, or "": its readiness reason while
-# native workflows are on (the same gate the run itself passes at start,
-# cli._enter_sandbox), or the launcher's plain startup NOT READY reason when its
+# native workflows are on (native Codex's is checked again before its app-server starts:
+# native_codex.command), or the launcher's plain startup NOT READY reason when its
 # check turned them off. "" off the native Mac app (Linux and the container paths are
 # unchanged) and when the owner turned native workflows off (the card then says the
-# runtime is not enabled, as before). The run is refused at start either way.
+# runtime is not enabled, as before).
 def _mac_not_ready(native) -> str:
     from harness.ui import platform_text
 
@@ -1498,35 +1539,36 @@ def _plan_route(a: Adapter, allowed: dict[str, bool]) -> Route:
     offered = frozenset(acc.models) if acc.models is not None else None
     if not acc.connected:
         return Route(a, False, False, "not_connected",
-                     "Sign in with ChatGPT in Settings, Models.", None)
+                     _kept(saying("Sign in with ChatGPT in Settings, Models.")), None)
     if not allowed.get(a.id, True):
         return _off(a, offered)
     if pub["auth_state"] == "expired":
         return Route(a, True, True, "expired",
-                     "The ChatGPT sign-in ended; sign in again in Settings, Models.",
+                     _kept(saying("The ChatGPT sign-in ended; sign in again in Settings, Models.")),
                      offered)
     from harness.subscription import native_codex
     if why := _mac_not_ready(native_codex):
         # This card governs ChatGPT workflows (agent runs); the Mac's text-only
         # ChatGPT conversation is separate and needs no agent execution.
         return Route(a, True, True, "unsupported",
-                     f"{why} ChatGPT conversations still work from Mac accounts in Settings, "
-                     "Models.", offered)
+                     _kept(saying("{why} ChatGPT conversations still work from Mac accounts in "
+                                 "Settings, Models.", why=why)), offered)
     if native_codex.enabled() and native_codex.installed() is None:
         from harness.ui import platform_text
         return Route(a, True, True, "not_installed",
-                     f"ChatGPT workflows run Haskap's own verified copy of Codex "
-                     f"{native_codex.VERSION}, kept in Haskap's data folder. Install it from "
-                     f"{platform_text.TOOLS_PAGE}. The Codex you already have is not changed.",
+                     _kept(saying("ChatGPT workflows run Haskap's own verified copy of Codex "
+                                 "{version}, kept in Haskap's data folder. Install it from "
+                                 "{page}. The Codex you already have is not changed.",
+                                 version=native_codex.VERSION, page=platform_text.TOOLS_PAGE)),
                      offered)
     from harness.ui import platform_text
     if platform_text.native_mac() and not native_codex.enabled():
         # Signed in (the OAuth callback listens on this Mac's own 127.0.0.1), but the
         # workflow runtime that would use the sign-in is not enabled in the Mac app.
         return Route(a, True, True, "not_installed",
-                     "ChatGPT workflows in the Mac app need Haskap's native workflow runtime, "
-                     "which is not enabled yet. ChatGPT conversations use Mac accounts in "
-                     "Settings, Models.", offered)
+                     _kept(saying("ChatGPT workflows in the Mac app need Haskap's native workflow "
+                                 "runtime, which is not enabled yet. ChatGPT conversations use "
+                                 "Mac accounts in Settings, Models.")), offered)
     return _limit_route(a, acc.limit, offered)
 
 
@@ -1545,8 +1587,8 @@ def _kimi_code_route(a: Adapter, allowed: dict[str, bool], cwd: Path | None) -> 
             # signs in with OAuth: "/login"); Settings asks for no key.
             import dataclasses
 
-            return dataclasses.replace(route, reason="Choose Continue with Kimi in Settings, "
-                                                     "Models.")
+            return dataclasses.replace(route, reason=_kept(saying(
+                "Choose Continue with Kimi in Settings, Models.")))
         if route.connected and (why := route_policy.reason(a.id, "client")):
             # The membership key alone: kept, never used (route_policy).
             return _restricted(a, why, route.offered)
@@ -1560,8 +1602,8 @@ def _kimi_code_route(a: Adapter, allowed: dict[str, bool], cwd: Path | None) -> 
         return _off(a, offered)
     if acc.get("state") == "expired":
         return Route(a, True, True, "expired",
-                     "The Kimi sign-in has ended; choose Continue with Kimi again in Settings, "
-                     "Models.", offered)
+                     _kept(saying("The Kimi sign-in has ended; choose Continue with Kimi again in "
+                                 "Settings, Models.")), offered)
     from harness.ui import platform_text
     if platform_text.native_mac():
         # On a Mac the Kimi Code CLI runs only in its Seatbelt policy (kimi_macos: the
@@ -1590,18 +1632,18 @@ def _glm_coding_route(a: Adapter, allowed: dict[str, bool], cwd: Path | None) ->
     key, _ = glm_coding.key()
     if key is None:
         return Route(a, False, False, "not_connected",
-                     "Add your GLM Coding Plan key in Settings, Models.")
+                     _kept(saying("Add your GLM Coding Plan key in Settings, Models.")))
     acc = glm_coding.account() or {}
     if not allowed.get(a.id, True):
         return _off(a)
     if acc.get("state") == "rejected":
         return Route(a, True, True, "rejected",
-                     "Z.ai refused the GLM Coding Plan key; replace it in Settings, Model "
-                     "providers.", None)
+                     _kept(saying("Z.ai refused the GLM Coding Plan key; replace it in Settings, "
+                                 "Model providers.")), None)
     if acc.get("state") == "plan_expired":
         return Route(a, True, True, "expired",
-                     "Z.ai says the GLM Coding Plan has expired; renew it, then save the key "
-                     "again in Settings, Models.", None)
+                     _kept(saying("Z.ai says the GLM Coding Plan has expired; renew it, then save "
+                                 "the key again in Settings, Models.")), None)
     from harness.subscription import glm_macos, native_claude
     from harness.ui import platform_text
     if native_claude.enabled() or platform_text.native_mac():
@@ -1612,11 +1654,13 @@ def _glm_coding_route(a: Adapter, allowed: dict[str, bool], cwd: Path | None) ->
         # is kept.
         ok, why = glm_macos.readiness()
         if not ok:
-            return Route(a, True, True, "unsupported", f"{why} Your key is kept.", None)
+            return Route(a, True, True, "unsupported",
+                         _kept(saying("{why} Your key is kept.", why=why)), None)
         if claude_code.installed() is None:
             return Route(a, True, True, "not_installed",
-                         f"The GLM Coding Plan on this Mac needs the verified Claude Code "
-                         f"{claude_code.pinned_version()}. Your key is kept.", None)
+                         _kept(saying("The GLM Coding Plan on this Mac needs the verified Claude "
+                                     "Code {version}. Your key is kept.",
+                                     version=claude_code.pinned_version())), None)
         return _limit_route(a, acc.get("limit"), None)
     if claude_code.installed() is None:
         return Route(a, True, True, "not_installed",
@@ -1634,14 +1678,14 @@ def _copilot_route(a: Adapter, allowed: dict[str, bool]) -> Route:
     acc = copilot_signin.account()
     if acc is None:
         return Route(a, False, False, "not_connected",
-                     "Sign in to GitHub Copilot in Settings, Models.")
+                     _kept(saying("Sign in to GitHub Copilot in Settings, Models.")))
     offered = frozenset(acc["models"]) if isinstance(acc.get("models"), list) else None
     if not allowed.get(a.id, True):
         return _off(a, offered)
     if acc.get("state") == "expired":
         return Route(a, True, True, "expired",
-                     "The GitHub Copilot sign-in has ended; sign in again in Settings, Models & "
-                     "usage.", offered)
+                     _kept(saying("The GitHub Copilot sign-in has ended; sign in again in "
+                                 "Settings, Models & usage.")), offered)
     if why := copilot_cli.refusal():
         state = "not_installed" if copilot_cli.missing() else "unsupported"
         return Route(a, True, True, state, desktop_host.say(
@@ -1658,12 +1702,12 @@ def _claude_code_route(a: Adapter, allowed: dict[str, bool]) -> Route:
     acc = claude_signin.account()
     if acc is None:
         return Route(a, False, False, "not_connected",
-                     "Sign in with Claude in Settings, Models.")
+                     _kept(saying("Sign in with Claude in Settings, Models.")))
     if not allowed.get(a.id, True):
         return _off(a)
     if acc.get("state") == "expired":
         return Route(a, True, True, "expired",
-                     "Claude ended the sign-in; sign in again in Settings, Models.",
+                     _kept(saying("Claude ended the sign-in; sign in again in Settings, Models.")),
                      None)
     if acc.get("state") == "other_method":
         return Route(a, True, True, "other_method",
@@ -1673,19 +1717,22 @@ def _claude_code_route(a: Adapter, allowed: dict[str, bool]) -> Route:
         # This card governs Claude workflows (agent runs); the Mac's text-only
         # Claude conversation is separate and needs no agent execution.
         return Route(a, True, True, "unsupported",
-                     f"{why} Claude conversations still work from Mac accounts in Settings, "
-                     "Models.", None)
+                     _kept(saying("{why} Claude conversations still work from Mac accounts in "
+                                 "Settings, Models.", why=why)), None)
     if claude_code.installed() is None:
         from harness.subscription import native_claude
         from harness.ui import platform_text
         if native_claude.enabled():
             return Route(a, True, True, "not_installed",
-                         f"This Mac needs the verified Claude Code {claude_code.pinned_version()} for native workflows.", None)
+                         _kept(saying("This Mac needs the verified Claude Code {version} for "
+                                     "native workflows.", version=claude_code.pinned_version())),
+                         None)
         if platform_text.native_mac():
             return Route(a, True, True, "not_installed",
-                         "Claude workflows in the Mac app need Haskap's native workflow runtime, "
-                         "which is not enabled yet. Claude conversations use Mac accounts in "
-                         "Settings, Models.", None)
+                         _kept(saying("Claude workflows in the Mac app need Haskap's native "
+                                     "workflow runtime, which is not enabled yet. Claude "
+                                     "conversations use Mac accounts in Settings, Models.")),
+                         None)
         return Route(a, True, True, "not_installed",
                      desktop_host.say("The Claude subscription needs Claude Code on this computer; "
                                       "run ./setup.sh install claude-code.", "install",

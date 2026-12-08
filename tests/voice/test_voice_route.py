@@ -147,7 +147,9 @@ def test_voice_js_writes_a_wav_the_server_reads(tmp_path):
         "const vm = require('vm'), fs = require('fs');\n"
         "const ctx = {window: {}, document: {}, performance: {now: () => 0}, btoa: s => "
         "Buffer.from(s, 'binary').toString('base64'), Float32Array, Uint8Array, ArrayBuffer,"
-        " DataView, Math, String};\n"
+        " DataView, Math, String,\n"
+        # (The page's T with no catalogue: the English, its {placeholders} filled.)
+        " T: (s, v) => v ? s.replace(/\\{(\\w+)\\}/g, (m, k) => k in v ? String(v[k]) : m) : s};\n"
         "vm.createContext(ctx); vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), ctx);\n"
         "const v = ctx.window.HaskapVoice; const n = 48000, c = new Float32Array(n);\n"
         "for (let i = 0; i < n; i++) c[i] = 0.25 * Math.sin(2 * Math.PI * 220 * i / 48000);\n"

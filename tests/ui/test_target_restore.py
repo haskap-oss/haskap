@@ -17,15 +17,35 @@ from __future__ import annotations
 import json
 import shutil
 import stat
+import subprocess
 import threading
 from pathlib import Path
 
 import pytest
 
 from tests.support import signin
-from tests.support.loop_world import make_repo
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+# Makes a git repository at root/repo holding files (path: text) in one commit on main.
+# Returns: the repository's path.
+def make_repo(root: Path, files: dict[str, str]) -> Path:
+    repo = root / "repo"
+    repo.mkdir(parents=True)
+
+    # Runs git in the repository with a fixed identity.
+    def git(*args: str) -> None:
+        subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t",
+                        *args], check=True, capture_output=True)
+
+    git("init", "-q", "-b", "main")
+    for rel, text in files.items():
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (repo / rel).write_text(text)
+    git("add", "-A")
+    git("commit", "-q", "-m", "base")
+    return repo
 
 
 # Starts a UI server on a free port with runs and tickets under tmp_path, serving on a

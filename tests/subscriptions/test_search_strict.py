@@ -9,9 +9,7 @@
 # check (search_gate_check); a search that still runs without asking stops the turn, and
 # the session's search is turned off for its later turns; a Codex model whose search is
 # OpenAI's hosted tool (GPT-5.5) gets none. Without strict limits each runtime's gate
-# works as above and can fail open. Haskap's conversation keeps Settings'
-# strict limits as a run does: its session is opened from the planner's own research
-# (planner_search.research_for, plan_role._search_args). Nothing leaves 127.0.0.1.
+# works as above and can fail open. Nothing leaves 127.0.0.1.
 
 from __future__ import annotations
 
@@ -422,55 +420,3 @@ def test_under_strict_limits_a_hook_codex_does_not_trust_means_codex_runs_withou
     assert a.withdrawn.startswith("unavailable: ")
     assert a.boundary["web_search"] == "disabled" and a.boundary["search_withdrawn"] == a.withdrawn
     assert "web" not in _offered(seen[0]) and codex["search"] == []
-
-
-# ------------------------------------------------------------------ Haskap
-
-# Returns the session arguments a turn of Haskap on connection and model is opened
-# with for its search (plan_role._search_args on the grant of its own research,
-# planner_search.research_for), under scratch settings: Strict search limits as saved
-# (on by default) or turned off when strict is False.
-def _planner_search_args(tmp, monkeypatch, connection: str, model: str, *,
-                         strict: bool = True) -> dict:
-    from types import SimpleNamespace
-
-    from harness.research import planner_search as ps
-    from harness.research import run as research_run
-    from harness.research import tools as research_tools
-    from harness.runtime import search_settings as ss
-    from harness.subscription import plan_role
-    from tests.support import team_world as tw
-
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp / "planner-cfg"))
-    monkeypatch.delenv(ss.ENV, raising=False)
-    monkeypatch.delenv(ps.SEARCHED_ENV, raising=False)
-    if not strict:
-        ss.save({"strict": False})
-    talk = SimpleNamespace(objective="Which is the latest version of httpx? Pin it.",
-                           turns=[], run_ids=[])
-    r = ps.research_for(talk, runs_root=tmp / "planner-runs", run_id="spec-turn")
-    assert r is not None, "a latest-version request searches under Auto"
-    r.policy.rts = tw.routes(monkeypatch, connected=("chatgpt", "kimi-code"))
-    handle, _ctx = r.install(web=research_run.WEB_TOOLS, label="spec", stage="spec",
-                             role="spec", ledger=None)
-    try:
-        own, cap = research_tools.native_grant(handle, connection, model)
-        assert cap, "the planner's own runtime is granted search"
-        return plan_role._search_args(own, connection)
-    finally:
-        research_tools.uninstall(handle)
-
-
-# Checks that a turn of Haskap is never opened under Strict search limits now (retired with the
-# search limits, 2026-11-20), on Codex and on the Kimi Code CLI, whatever an old saved
-# "strict" says: its own runtime's search is granted with no cap.
-@pytest.mark.parametrize("connection,model", [("chatgpt", "gpt-5.6-terra"),
-                                              ("kimi-code", "kimi-code/kimi-for-coding")])
-def test_a_task_planner_session_is_not_opened_under_strict_limits(
-        tmp_path, monkeypatch, connection, model):
-    from harness.runtime import search_settings as ss
-
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "planner-cfg"))
-    ss.save({"strict": True})
-    args = _planner_search_args(tmp_path, monkeypatch, connection, model)
-    assert "search_strict" not in args

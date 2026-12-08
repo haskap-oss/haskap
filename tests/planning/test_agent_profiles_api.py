@@ -146,49 +146,6 @@ def test_a_saved_profile_persists_in_order_and_survives_a_restart(journey):
     assert profile(journey, "builder")["saved"]["primary"] == OPUS
 
 
-# The spread-reviewers switch round-trips through the API: GET /api/agent-profiles reports it,
-# POST /api/agent-profiles/spread-reviewers sets it, and the next GET reflects the new value.
-def test_spread_reviewers_api_round_trips(journey):
-    _, out = call(journey, "GET", "/api/agent-profiles")
-    assert out["spread_reviewers"] is False, out
-    status, saved = call(journey, "POST", "/api/agent-profiles/spread-reviewers", {"on": True})
-    assert status == 200 and saved == {"ok": True, "spread_reviewers": True}, saved
-    _, again = call(journey, "GET", "/api/agent-profiles")
-    assert again["spread_reviewers"] is True, again
-    assert agent_profiles.spread_reviewers() is True
-    call(journey, "POST", "/api/agent-profiles/spread-reviewers", {"on": False})
-    _, off = call(journey, "GET", "/api/agent-profiles")
-    assert off["spread_reviewers"] is False, off
-
-
-# The spread-reviewers choice defaults off, persists, survives a profile save (which rewrites the
-# file) and a restart-like reread, and can be turned back off.
-def test_spread_reviewers_choice_persists_and_survives_a_save(journey):
-    assert agent_profiles.spread_reviewers() is False
-    agent_profiles.set_spread_reviewers(True)
-    assert agent_profiles.spread_reviewers() is True
-    status, out = call(journey, "PUT", "/api/agent-profiles/builder",
-                       {"primary": SONNET, "backups": []})
-    assert status == 200 and out["ok"] is True, out
-    assert agent_profiles.spread_reviewers() is True, "a profile save dropped the choice"
-    importlib.reload(agent_profiles)      # a new process reads the same file
-    assert agent_profiles.spread_reviewers() is True
-    agent_profiles.set_spread_reviewers(False)
-    assert agent_profiles.spread_reviewers() is False
-
-
-def test_spread_reviewers_handoff_preserves_the_reviewed_setting(journey, monkeypatch):
-    agent_profiles.set_spread_reviewers(True)
-    monkeypatch.setenv(agent_profiles.SPREAD_REVIEWERS_ENV, agent_profiles.spread_reviewers_handoff())
-    agent_profiles.set_spread_reviewers(False)
-    assert agent_profiles.spread_reviewers() is True
-    from harness.config import _spread_reviewers_setting
-
-    assert _spread_reviewers_setting() is True
-    monkeypatch.setenv(agent_profiles.SPREAD_REVIEWERS_ENV, "0")
-    assert agent_profiles.spread_reviewers() is False
-
-
 # Clearing a profile (the store's clear: Delete permanently of an agent of the person's) empties it
 # and leaves the others; clearing twice succeeds. No route clears one: the editor's Clear profile
 # is gone, and DELETE on a profile is not found.
@@ -542,24 +499,15 @@ def test_an_unreadable_file_is_kept_aside_before_a_save_replaces_it(journey):
 
 # ------------------------------------------------------------------ page order
 
-# A lead sits with its own helper, right after the role it leads (agent_profiles.ORDER); there
-# is no Designer profile: agents and workflows are made through Haskap.
-def test_a_lead_sits_with_its_helper_and_there_is_no_designer():
+# The page lists Haskap first, then the built-in profiles in agent_profiles.ORDER; there is no
+# Designer profile, and no lead, helper or planner profile: agents and workflows are made
+# through Haskap.
+def test_the_page_order_and_there_is_no_designer():
     ids = [p.id for p in agent_profiles.PROFILES]
-    assert "designer" not in ids and "designer" not in agent_profiles.BY_ID
-    pos = {pid: ids.index(pid) for pid in (
-        "spec", "planner", "research", "lead-researcher", "research-helper",
-        "builder", "lead-builder", "builder-helper", "reviewer-security", "reviewer-architecture",
-        "lead-reviewer", "reviewer-helper")}
-    # Each lead group is three (or four, for review) consecutive positions, in this order.
-    assert pos["research"] + 1 == pos["lead-researcher"] and \
-        pos["lead-researcher"] + 1 == pos["research-helper"], pos
-    assert pos["builder"] + 1 == pos["lead-builder"] and \
-        pos["lead-builder"] + 1 == pos["builder-helper"], pos
-    assert pos["reviewer-security"] + 1 == pos["reviewer-architecture"] and \
-        pos["reviewer-architecture"] + 1 == pos["lead-reviewer"] and \
-        pos["lead-reviewer"] + 1 == pos["reviewer-helper"], pos
-    assert pos["spec"] < pos["planner"] < pos["research"], pos
+    for gone in ("designer", "planner", "lead-builder", "builder-helper", "escalation"):
+        assert gone not in ids and gone not in agent_profiles.BY_ID, gone
+    assert ids[0] == "spec"
+    assert ids.index("reviewer-security") + 1 == ids.index("reviewer-architecture"), ids
 
 
 # Architecture reviewer is reviewer-architecture's display name now ("Design reviewer" read as

@@ -1,9 +1,8 @@
 # harness/record/prices.py
 # Purpose: The versioned model price table, pinned per run, and request size measurement.
-# Used by: harness.cli, harness.agents.{roles,sdk_stages,spec},
-#   harness.github.drafts, harness.record.{budget,resume_preview}, harness.runtime.proxy,
-#   harness.subscription.{claude_runtime,kimi_runtime}, harness.workflow.{agents,v4},
-#   scripts.live_check.
+# Used by: harness.providers.{client_models,openrouter}, harness.providers.search.key_search,
+#   harness.record.budget, harness.runtime.{gemini,openrouter_images,proxy},
+#   harness.subscription.{claude_runtime,kimi_runtime}, scripts.openrouter_prices.
 # Three price sources, in order: config/prices.yaml (prices a person configured and checked
 # against the providers' pages, with its version and sources), then the litellm table
 # installed with the harness (read from its backup file beside the package, never
@@ -20,14 +19,11 @@ from __future__ import annotations
 
 import base64
 import binascii
-import hashlib
 import importlib.metadata
 import importlib.util
 import json
 import math
-import os
-import tempfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -68,8 +64,7 @@ DEFAULT_OUTPUT_LIMIT = 128_000
 # Reads HASKAP_MAX_OUTPUT_TOKENS: the most output tokens one model request may ask for.
 # Returns: The value as an int, or None when it is unset or not a positive whole number.
 #   Callers apply it: harness.runtime.proxy gives an API request the smaller of this, its
-#   own limit and what the allowance covers; harness.agents.roles caps a role's output
-#   with it; harness.subscription.claude_runtime and kimi_runtime pass it through a
+#   own limit and what the allowance covers; harness.subscription.claude_runtime and kimi_runtime pass it through a
 #   setting their runtime documents. With no value, each answer's limit is its model's own.
 def owner_output_bound() -> int | None:
     from harness.paths import env
@@ -356,140 +351,6 @@ def price_of(model: str) -> Price | None:
 
 
 # ------------------------------------------------------------------ the snapshot
-
-# The prices one run charges at: every model it can route to, plus the models that had
-# no price (`unpriced`). Frozen; `_by_bare` maps a bare model name to its first
-# configured full id.
-@dataclass(frozen=True)
-class Snapshot:
-    version: str
-    checked: str
-    sources: dict[str, str]
-    models: dict[str, Price]
-    unpriced: tuple[str, ...] = ()
-    _by_bare: dict[str, str] = field(default_factory=dict, compare=False, repr=False)
-
-    # Fills the bare-name index from the model ids.
-    def __post_init__(self) -> None:
-        for m in self.models:
-            self._by_bare.setdefault(m.split("/", 1)[-1], m)
-
-    # Returns: The pinned price for a configured id, for "<provider>/<model>", or for the bare
-    #   name a provider's request carries ("claude-opus-5" for anthropic/claude-opus-5);
-    #   None when none matches.
-    def price(self, model: str, provider: str = "") -> Price | None:
-        if model in self.models:
-            return self.models[model]
-        if provider and f"{provider}/{model}" in self.models:
-            return self.models[f"{provider}/{model}"]
-        full = self._by_bare.get(model.split("/", 1)[-1])
-        return self.models.get(full) if full else None
-
-    # Returns: The configured id a request's model name stands for, or "".
-    def full_name(self, model: str, provider: str = "") -> str:
-        if model in self.models:
-            return model
-        if provider and f"{provider}/{model}" in self.models:
-            return f"{provider}/{model}"
-        return self._by_bare.get(model.split("/", 1)[-1], "")
-
-    # Returns: The snapshot as pinned in prices.json, with sorted keys.
-    def as_dict(self) -> dict[str, Any]:
-        return {"schema": SCHEMA, "version": self.version, "checked": self.checked,
-                "sources": dict(sorted(self.sources.items())),
-                "models": {m: p.as_dict() for m, p in sorted(self.models.items())},
-                "unpriced": sorted(self.unpriced)}
-
-    # Returns: The canonical bytes written to prices.json (sorted-key JSON plus a newline).
-    def body(self) -> bytes:
-        return (json.dumps(self.as_dict(), indent=1, sort_keys=True) + "\n").encode()
-
-    # The SHA-256 hex digest of `body()`.
-    @property
-    def sha256(self) -> str:
-        return hashlib.sha256(self.body()).hexdigest()
-
-    # A display label, "price table <version>".
-    @property
-    def label(self) -> str:
-        return f"price table {self.version or 'unversioned'}"
-
-    # Returns: A Snapshot from its pinned form; models whose price cannot be read are left out.
-    @classmethod
-    def from_dict(cls, d: dict[str, Any]) -> Snapshot:
-        models = {}
-        for m, v in (d.get("models") or {}).items():
-            p = Price.from_dict(v) if isinstance(v, dict) else None
-            if p is not None:
-                models[str(m)] = p
-        return cls(str(d.get("version") or ""), str(d.get("checked") or ""),
-                   dict(d.get("sources") or {}), models, tuple(d.get("unpriced") or ()))
-
-
-# Returns: Today's prices for `models`: the configured table first, then OpenRouter's pinned
-#   list, then the installed litellm table, then the models.dev snapshot; a model in none is listed in `unpriced`.
-def snapshot_for(models) -> Snapshot:
-    t = configured()
-    found, missing = {}, []
-    for m in sorted(set(models)):
-        p = (t.models.get(m) or _from_openrouter_list(m) or _from_bundled(m)
-             or _from_models_dev(m) or _from_provider_list(m))
-        if p is None:
-            missing.append(m)
-        else:
-            found[m] = p
-    return Snapshot(t.version, t.checked, dict(t.sources), found, tuple(missing))
-
-
-# Writes the run's price table to <run_dir>/prices.json atomically (temp file, fsync,
-#   mode 0644, rename).
-# Returns: The snapshot's SHA-256. The digest on the run's `prices_pinned` record binds the
-#   file to the run: `pinned` refuses a file that no longer matches it.
-# Errors: OSError from the write; the temp file is removed on any failure.
-def pin(run_dir: Path, snap: Snapshot) -> str:
-    path = Path(run_dir) / FILE_NAME
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=".prices-", dir=path.parent)
-    try:
-        with os.fdopen(fd, "wb") as fh:
-            fh.write(snap.body())
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.chmod(tmp, 0o644)
-        os.replace(tmp, path)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
-    return snap.sha256
-
-
-# Reads the table a run pinned.
-# Inputs: sha256, when given, must match the file's digest.
-# Returns: The Snapshot, or None when the file is missing or unreadable, its digest does
-#   not match sha256, or it is not valid JSON.
-def pinned(run_dir: Path, sha256: str = "") -> Snapshot | None:
-    try:
-        body = (Path(run_dir) / FILE_NAME).read_bytes()
-    except OSError:
-        return None
-    if sha256 and hashlib.sha256(body).hexdigest() != sha256:
-        return None
-    try:
-        snap = Snapshot.from_dict(json.loads(body))
-    except ValueError:
-        return None
-    return snap
-
-
-# Returns: The SHA-256 of today's snapshot for `models`; with no models, of the configured
-#   file's bytes ("" when it cannot be read).
-def digest(models=None) -> str:
-    if models is not None:
-        return snapshot_for(models).sha256
-    try:
-        return hashlib.sha256(CONFIG.read_bytes()).hexdigest()
-    except OSError:
-        return ""
 
 
 # ------------------------------------------------------------------ requests

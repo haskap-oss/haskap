@@ -81,4 +81,17 @@ function workspacePermission(permission,pageURL,origin,media){
   if(Array.isArray(media))return media.length>0&&media.every(kind=>kind==='audio');
   return media==='audio';
 }
-module.exports={workspacePermission,STARTUP,REMOVE,backendURL,startupURL,startupContentType,backendNavigation,backendResource,externalURL,appAction,redact,bootLink,WORKSPACE_PREFERENCES,workspaceCommandScript,notificationPayload,notificationClickScript};
+// The spellchecker languages for Haskap's language in force ``code`` (a primary subtag such as "fr" or "pt", from the
+// backend's X-Haskap-Language-In-Force), from ``available`` (session.availableSpellCheckerLanguages): its own dictionary
+// ("fr"), else the first of its regional ones ("pt-BR"), then American English beside it for code, commands and names;
+// [] when there is no dictionary for it (the spellchecker is left as it is).
+const SPELL_ALIASES=Object.freeze({fil:'tl',no:'nb'});
+function spellLanguages(code,available){
+  const want=String(code||'').toLowerCase();if(!/^[a-z]{2,3}$/.test(want)||!Array.isArray(available))return [];
+  const list=available.map(String),key=SPELL_ALIASES[want]||want;
+  const own=list.find(a=>a.toLowerCase()===key)||(key==='en'&&list.find(a=>a==='en-US'))||list.find(a=>a.toLowerCase().startsWith(key+'-'));
+  if(!own)return [];
+  const english=list.find(a=>a==='en-US')||list.find(a=>a.toLowerCase().startsWith('en'));
+  return english&&english!==own&&key!=='en'?[own,english]:[own];
+}
+module.exports={spellLanguages,workspacePermission,STARTUP,REMOVE,backendURL,startupURL,startupContentType,backendNavigation,backendResource,externalURL,appAction,redact,bootLink,WORKSPACE_PREFERENCES,workspaceCommandScript,notificationPayload,notificationClickScript};

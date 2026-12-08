@@ -35,8 +35,13 @@ from pathlib import Path
 PROGRESS = "setup-progress.json"
 # How often the free space is read while something installs.
 SAMPLE_SECONDS = 2.0
-# The share of an item's size its partial progress may reach before it finishes.
+# The share of an item's size its partial progress may reach before it finishes; an item that
+# writes more than that (more than estimated) stretches: its size, and its part's, grow with what
+# it writes, so the bar keeps moving rather than stopping there.
 CEILING = 0.95
+# How long a text note may stay the same while an install still runs before a "still working"
+# note says so (and every this often after).
+QUIET_SECONDS = 30.0
 
 
 # Returns: The progress file's path (harness.paths.state_dir()/PROGRESS).
@@ -246,6 +251,9 @@ class Progress:
             return
         made = _tops(item.get("root")) - item.get("before", set())
         taken = sum(_tree_bytes(d) for d in made) if made else None
+        # (Only what it wrote in its own folders stretches it: free space moves with every
+        # program's writes.)
+        own = taken is not None
         if taken is None:
             now = self.free() if item["free0"] is not None else None
             if now is None:
@@ -256,6 +264,12 @@ class Progress:
                 return
             p = self._part(item["part"])
             cap = int(item["bytes"] * CEILING)
+            if own and taken > cap and item["bytes"] > 0:
+                # (More than estimated: the item, and its part, stretch to what it writes.)
+                grown = int(taken / CEILING) + 1 - item["bytes"]
+                item["bytes"] += grown
+                p["bytes"] += grown
+                cap = int(item["bytes"] * CEILING)
             # At the ceiling and still writing: finishing, not stuck; only for the part's last
             # item (a catalog entry with others still to come keeps the part's bytes moving).
             last = item["base"] + item["bytes"] >= p["bytes"] * CEILING
@@ -311,16 +325,26 @@ def _progress_line(name: str, here: Path | None, before: set[Path], total: int,
             word = phase() or ""
         except Exception:  # noqa: BLE001 - progress is shown, never needed
             word = ""
+    now = time.monotonic()
+    shown.setdefault("start", now)
     if total > 0:
+        # (More than estimated: the size it says grows with what it writes.)
+        total = shown["total"] = max(total, shown.get("total", 0), int(taken / CEILING) + 1)
         key = (min(taken * 20 // total, 19), word)      # every 5% of the expected size
         label = f"{sizes.amount(taken)} of {sizes.amount(total)} ({min(int(taken * 100 / total), 99)}%)"
     else:
         key = (taken // 25_000_000, word)               # every 25 MB when the size is unknown
         label = f"{sizes.amount(taken)} so far"
-    if key == shown.get("key"):
-        return None
-    shown["key"] = key
     lead = f"    {name}:" + (f" {word} —" if word else "")
+    if key == shown.get("key"):
+        # (Nothing new for a while, but still running: said, so it never looks stuck.)
+        if now - shown.get("said", now) < QUIET_SECONDS:
+            return None
+        shown["said"] = now
+        minutes, seconds = divmod(int(now - shown["start"]), 60)
+        took = f"{minutes} min {seconds:02d} s" if minutes else f"{seconds} s"
+        return f"{lead} still working, {sizes.amount(taken)} written ({took} so far)"
+    shown["key"], shown["said"] = key, now
     return f"{lead} {label}"
 
 

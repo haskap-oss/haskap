@@ -26,7 +26,7 @@ from tests.support import provider_standin
 from tests.support.claude_fixture import needs_claude
 
 # The dormant path the provider rules keep Haskap from using, exercised
-# against stand-ins only (docs/providers-policy.md).
+# against stand-ins only (docs/models/providers-policy.md).
 from tests.support.policy_lift import lift_kimi_key  # noqa: F401
 
 SONNET = {"route": "anthropic", "model": "anthropic/claude-sonnet-5"}
@@ -223,8 +223,8 @@ def _new_process(monkeypatch, here, exported=None):
     credentials.harden_environment(sorted(KEYS))
 
 
-# Returns the keys the supervisor would pass into a run's sandbox
-# (cli._enter_sandbox), by variable name.
+# Returns the keys this process would hand a run (credentials.secret_for), by variable
+# name.
 def _handed_to_a_run() -> dict[str, str]:
     return {n: v for n in sorted(KEYS) if (v := credentials.secret_for(n))}
 
@@ -274,25 +274,6 @@ def test_a_key_removed_while_a_process_runs_is_not_handed_on_after_that(here, mo
     assert credentials.secret_for("ANTHROPIC_API_KEY") is None
     pk.save("anthropic", provider_standin.GOOD["anthropic"])
     assert credentials.secret_for("ANTHROPIC_API_KEY") == provider_standin.GOOD["anthropic"]
-
-
-# A run still names the key it needs: with that route disconnected the key is
-# missing, so the run refuses to start rather than using another.
-def test_the_required_key_names_of_a_run_are_unchanged_but_nothing_is_supplied(here, monkeypatch):
-    from pathlib import Path
-
-    from harness.agents.roles import env_is_ready, required_key_names
-    from harness.config import load_config
-
-    config = load_config(Path(__file__).resolve().parents[2] / "config/pipeline.yaml")
-    names = required_key_names(config)
-    assert names, "the default team uses at least one key"
-    needed = names[0]
-    adapter = next(a for a in pk.PROVIDERS.values() if a.env == needed)
-    _new_process(monkeypatch, here, {needed: "sk-key-exported-in-the-shell-00"})
-    assert needed not in env_is_ready(config)
-    accounts.disconnect(adapter.id)
-    assert needed in env_is_ready(config)
 
 
 # ------------------------------------------------------------------ the page's endpoint

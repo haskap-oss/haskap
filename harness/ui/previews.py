@@ -26,6 +26,8 @@ import time
 import urllib.parse
 from pathlib import Path
 
+from harness.ui.words import tr
+
 DIR = "haskap-preview"
 QUERY = "__haskap_preview"
 # How long a bridge's list of ports may be old before its run is taken to be gone.
@@ -236,7 +238,8 @@ def _pipe(a, b) -> None:
 def open_preview(folder: Path, step: str, port: int) -> tuple[int, dict]:
     found = dict(_dirs(folder)).get(step)
     if found is None or port not in ports_in(found):
-        return 404, {"error": f"Nothing is listening on port {port} in that step now."}
+        return 404, {"error": tr("Nothing is listening on port {port} in that step now.",
+                                 port=port)}
     with _LOCK:
         live = _PREVIEWS.get(port)
         if live is not None and not (live.where == found and live.alive()):
@@ -246,8 +249,9 @@ def open_preview(folder: Path, step: str, port: int) -> tuple[int, dict]:
             try:
                 live = Preview(found, port)
             except OSError:
-                return 409, {"error": f"Port {port} is in use on this computer, so its preview "
-                                      "cannot open there: stop what uses it and try again."}
+                return 409, {"error": tr("Port {port} is in use on this computer, so its "
+                                         "preview cannot open there: stop what uses it and try "
+                                         "again.", port=port)}
             _PREVIEWS[port] = live
     return 200, {"url": f"http://localhost:{port}/?{QUERY}={live.token}", "port": port}
 

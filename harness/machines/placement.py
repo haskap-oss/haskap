@@ -28,8 +28,7 @@
 #   A machine reached by SSH alone (kind "ssh") has no Incus: there the step runs in the
 #   machine's own bubblewrap sandbox as Haskap's user, by harness.machines.ssh_machine; this
 #   PC's Linux VM (harness.machines.kvm_vm) is one, started for the step.
-# Used by: harness.entries.broker (a launch placed on a machine), harness.compute.remote
-#   (a measurement on a machine), tests/machines.
+# Used by: harness.entries.broker (a launch placed on a machine), tests/machines.
 
 from __future__ import annotations
 
@@ -51,6 +50,8 @@ from harness.entries import remote
 from harness.machines import incus, registry, tunnel
 from harness.machines.fit import fit  # placement.fit(step needs, machine)
 from harness.runtime import no_core
+from harness.runtime.language import kept
+from harness.ui.words import saying
 
 IMAGE = "haskap-base"
 # The unprivileged user each step runs as in its instance (made in the prepared image).
@@ -622,33 +623,36 @@ def _wait_ready(inst: Instance, call, wait: float = 60.0) -> None:
 
 
 # Returns: Why machine ``name`` cannot take a step now ("" when it can): this PC without an
-#   Incus the user can reach, or an added machine whose last check did not find it ready.
+#   Incus the user can reach, or an added machine whose last check did not find it ready. Its
+#   English, keeping its saying (language.kept): the page says it in the person's language.
 def problem(name: str) -> str:
     try:
         t = target(name)
     except registry.MachineError as exc:
-        return str(exc)
+        return kept(exc.say)
     if t.local:
         return ""
     if (t.machine or {}).get("state") != "ready":
-        return ("that machine did not answer its last check (Settings, Machines: Check "
-                "now)")
+        return kept(saying("that machine did not answer its last check (Settings, Machines: "
+                           "Check now)"))
     return ""
 
 
 # Returns: "" when some machine can take a step now (this PC's own Incus, or an added machine
-#   whose last check found it ready), else why none can.
+#   whose last check found it ready), else why none can: a clause after an entry's name, its
+#   English keeping its saying (language.kept), so a sentence it is part of
+#   (harness.entries.support.here_refusal) is said in the person's language on the page.
 def any_ready() -> str:
     if incus.local_socket() is not None:
         return ""
     try:
         ms = registry.load()
     except Exception:  # noqa: BLE001 - unreadable settings: no machine can be used
-        return "needs a machine, and the machines cannot be read"
+        return kept(saying("needs a machine, and the machines cannot be read"))
     if any(m.get("state") == "ready" for m in ms):
         return ""
     if not ms:
-        return ("needs a machine (Settings, Machines: Add machine), and none is added, and this "
-                "PC has no Incus")
-    return ("needs a machine that answered its last check (Settings, Machines: Check now), and "
-            "none did")
+        return kept(saying("needs a machine (Settings, Machines: Add machine), and none is added, "
+                           "and this PC has no Incus"))
+    return kept(saying("needs a machine that answered its last check (Settings, Machines: Check "
+                       "now), and none did"))

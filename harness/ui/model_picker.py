@@ -95,25 +95,55 @@ SMALL = ("mini", "nano", "flash", "lite", "haiku", "small", "tiny", "luna", "air
          "free", "image", "audio", "tts", "embed", "guard", "vl", "ocr", "search", "realtime")
 
 
+def _language():
+    from harness.runtime import language
+
+    return language
+
+
 # A blocked model's tag in the list, by availability's kind; its full reason is in the row's
 # title and the picker's Help.
-TAGS = {"credit_billed": "Needs usage credits", "not_in_plan": "Not in your plan",
-        "tier_unknown": "Choose your plan", "limited": "At its limit",
-        "not_offered": "Not offered to you", "capability": "Can’t use tools",
-        "context_limited": "Window too small", "retired": "Retired",
-        "runtime_version": "Needs a newer client", "restricted": "Not allowed here",
-        "unsupported": "No longer supported", "unknown_model": "Not known to Haskap",
-        "route_mismatch": "Not served here", "expired": "Sign in again",
-        "not_connected": "Not connected", "not_installed": "Client not installed",
-        "rejected": "Sign in again", "not_permitted": "Turned off",
-        "other_method": "Signed in another way", "hosting": "Can’t run Haskap here"}
+# Returns: the tag in the language in force; "Unavailable" for a kind it does not name.
+def _tag(kind: str) -> str:
+    from harness.ui.words import tr
+
+    tags = {"credit_billed": lambda: tr("Needs usage credits"),
+            "not_in_plan": lambda: tr("Not in your plan"),
+            "tier_unknown": lambda: tr("Choose your plan"),
+            "limited": lambda: tr("At its limit"),
+            "not_offered": lambda: tr("Not offered to you"),
+            "capability": lambda: tr("Can’t use tools"),
+            "context_limited": lambda: tr("Window too small"),
+            "retired": lambda: tr("Retired"),
+            "runtime_version": lambda: tr("Needs a newer client"),
+            "restricted": lambda: tr("Not allowed here"),
+            "unsupported": lambda: tr("No longer supported"),
+            "unknown_model": lambda: tr("Not known to Haskap"),
+            "route_mismatch": lambda: tr("Not served here"),
+            "expired": lambda: tr("Sign in again"),
+            "not_connected": lambda: tr("Not connected"),
+            "not_installed": lambda: tr("Client not installed"),
+            "rejected": lambda: tr("Sign in again"),
+            "not_permitted": lambda: tr("Turned off"),
+            "other_method": lambda: tr("Signed in another way"),
+            "hosting": lambda: tr("Can’t run Haskap here")}
+    return tags[kind]() if kind in tags else tr("Unavailable")
+
 
 # A connection that cannot be used now, in a few words for its section's header, by its
 # state (accounts.Route.state).
-STATE_WORDS = {"limited": "at its limit", "expired": "signed out", "rejected": "signed out",
-               "not_permitted": "turned off", "not_installed": "client not installed",
-               "other_method": "signed in another way", "restricted": "not allowed here",
-               "unsupported": "no longer supported", "not_connected": "not connected"}
+# Returns: the words in the language in force; "can’t be used now" for a state it does not name.
+def _state_words(state: str) -> str:
+    from harness.ui.words import tr
+
+    words = {"limited": lambda: tr("at its limit"), "expired": lambda: tr("signed out"),
+             "rejected": lambda: tr("signed out"), "not_permitted": lambda: tr("turned off"),
+             "not_installed": lambda: tr("client not installed"),
+             "other_method": lambda: tr("signed in another way"),
+             "restricted": lambda: tr("not allowed here"),
+             "unsupported": lambda: tr("no longer supported"),
+             "not_connected": lambda: tr("not connected")}
+    return words[state]() if state in words else tr("can’t be used now")
 
 
 # Returns: (name, line): a listed row as the picker shows it. Where the client's line leads with
@@ -217,17 +247,19 @@ def _kind(rid: str) -> str:
 #   ``hosting`` is why Haskap's agents cannot run on it ("" when they can).
 def _status(r, hosting: str = "") -> dict:
     from harness.providers import availability
+    from harness.ui.words import tr
 
     st = availability.connection_status(r)
     if st.get("available") and r.switch:
         if hosting:
-            return {"usable": False, "kind": "hosting", "words": "can’t run Haskap here",
-                    "reason": hosting, "reset_at": None}
+            return {"usable": False, "kind": "hosting", "words": tr("can’t run Haskap here"),
+                    "reason": _language().shown(hosting), "reset_at": None}
         return {"usable": True, "kind": "", "words": "", "reason": "", "reset_at": None}
     state = r.state if r.switch else "not_permitted"
     reset = (r.limit or {}).get("reset_at") if state == "limited" else None
-    return {"usable": False, "kind": state, "words": STATE_WORDS.get(state, "can’t be used now"),
-            "reason": str(st.get("reason") or r.reason or ""),
+    return {"usable": False, "kind": state, "words": _state_words(state),
+            # (A reason kept English with its saying is shown in the person's language.)
+            "reason": _language().shown(st.get("reason") or r.reason or ""),
             "reset_at": reset if isinstance(reset, int | float) else None}
 
 
@@ -323,7 +355,7 @@ def _suggested(rid: str, rows: list[dict]) -> list[str]:
 # Returns: route_id's section of the picker: its plan's name (plan_names.plan), its kind, its
 #   status (_status), and its listing (client_models.listing, or ``last`` when ``cached``; when
 #   that has no models, Haskap's pinned list, client_models.pinned_list) with the rows as the
-#   picker shows them (rows_of), each with "available", "reason", "kind" and "tag" (TAGS),
+#   picker shows them (rows_of), each with "available", "reason", "kind" and "tag" (_tag),
 #   "route" and "maker", judged for agent ``profile``'s needs; a big one's Suggested.
 def _section(w: dict, rts, *, cached: bool, refresh: bool, profile: str = PROFILE) -> dict:
     from harness.providers import availability, client_models, plan_names
@@ -349,9 +381,11 @@ def _section(w: dict, rts, *, cached: bool, refresh: bool, profile: str = PROFIL
             name = name.removesuffix(tail)
         if not name or name == row.get("id") or "/" in name:
             name = pretty(str(row.get("id") or row["model"]))
+        # (A reason kept English with its saying is shown in the person's language.)
         rows.append({**row, "name": name, "route": rid, "maker": maker(rid, row),
-                     "available": a["available"], "reason": a["reason"], "kind": a["kind"],
-                     "tag": "" if a["available"] else TAGS.get(a["kind"], "Unavailable")})
+                     "available": a["available"], "reason": _language().shown(a["reason"]),
+                     "kind": a["kind"],
+                     "tag": "" if a["available"] else _tag(a["kind"])})
     p = plan_names.plan(rid)
     out = {"route": rid, "kind": w["kind"], "name": p["name"], "short": p["short"],
            "tier": p["tier"], "provider": p["provider"], "status": status,
@@ -369,11 +403,13 @@ def _section(w: dict, rts, *, cached: bool, refresh: bool, profile: str = PROFIL
 #   (connections.plan_choice_offered); else None. Nothing is read from the provider.
 def _plan_choice(rid: str, p: dict) -> dict | None:
     from harness.providers import connections, plan_names, quota
+    from harness.ui.words import tr
 
     if (p.get("tier") or rid not in plan_names.PROVIDER or not quota.tier_choices(rid)
             or not connections.plan_choice_offered(rid)):
         return None
-    return {"label": f"Which {p['provider']} plan?", "href": f"#settings/models/{rid}"}
+    return {"label": tr("Which {provider} plan?", provider=p["provider"]),
+            "href": f"#settings/models/{rid}"}
 
 
 # Returns: The starred models, newest first: [{route, model}] ([] when none or unreadable).
@@ -474,7 +510,8 @@ def _fallback(rts, current: dict, cid: str) -> str:
                 providers.split(str(current.get("model") or ""))[1]) != (
                     st["route"], providers.split(str(st["model"] or ""))[1]):
         return ""
-    return st["fallback_note"]
+    # (Kept English with its saying: shown in the person's language.)
+    return _language().shown(st["fallback_note"])
 
 
 # Returns: (status, POST /api/composer/model's answer).
@@ -482,22 +519,24 @@ def choose(body: dict) -> tuple[int, dict]:
     from harness.haskap_agents import planner
     from harness.providers import accounts, availability, client_models
     from harness.runtime import agent_profiles as ap
+    from harness.ui.words import tr
 
     rid, model = str(body.get("route") or ""), str(body.get("model") or "")
     effort, cid = str(body.get("effort") or ""), str(body.get("conversation") or "")
     if not rid or not model:
-        return 400, {"error": "Choose a model."}
+        return 400, {"error": tr("Choose a model.")}
     rts = accounts.routes()
     rows = [r for r in client_models.last(rid)["models"] if r["model"] == model]
     if not rows:
-        return 400, {"error": f"{providers.adapter(rid).name if providers.adapter(rid) else rid} "
-                              "does not list this model."}
+        return 400, {"error": tr("{name} does not list this model.", name=providers.adapter(
+            rid).name if providers.adapter(rid) else rid)}
     if effort and effort not in (rows[0].get("efforts") or []):
-        return 400, {"error": "That model does not take this effort level."}
+        return 400, {"error": tr("That model does not take this effort level.")}
     a = availability.of({"route": rid, "model": model}, ap.BY_ID[PROFILE].needs,
                         profile=PROFILE, rts=rts)
     if not a["available"]:
-        return 400, {"error": a["reason"] or "Haskap cannot use this model now."}
+        return 400, {"error": _language().shown(a["reason"])
+                     or tr("Haskap cannot use this model now.")}
     cfg = ap.get(PROFILE)
     backups = [b for b in (cfg.backups if cfg else []) if (b["route"], b["model"]) != (rid, model)]
     try:
@@ -525,9 +564,10 @@ def get(handler, path: str, query: dict) -> bool:
         return False
     q = lambda k: str((query.get(k) or [""])[0])  # one query value
     from harness.runtime import agent_profiles as ap
+    from harness.ui.words import tr
 
     if q("profile") and q("profile") not in ap.BY_ID:
-        handler._json(404, {"error": "no such agent"})
+        handler._json(404, {"error": tr("no such agent")})
         return True
     handler._json(200, models(q("route"), q("conversation"), refresh=q("refresh") == "1",
                               cached=q("cached") == "1", profile=q("profile")))
@@ -536,10 +576,12 @@ def get(handler, path: str, query: dict) -> bool:
 
 # Answers POST /api/composer/model and /api/composer/pin. Returns: True when it answered.
 def post(handler, path: str, body: dict) -> bool:
+    from harness.ui.words import tr
+
     if path == "/api/composer/pin":
         route, model = str(body.get("route") or ""), str(body.get("model") or "")
         if not route or not model or len(route) > 100 or len(model) > 300 or "|" in route:
-            handler._json(400, {"error": "Choose a model to star.", "kind": "picker"})
+            handler._json(400, {"error": tr("Choose a model to star."), "kind": "picker"})
             return True
         handler._json(200, {"ok": True, "pins": pin(route, model, bool(body.get("pinned")))})
         return True
@@ -550,7 +592,7 @@ def post(handler, path: str, body: dict) -> bool:
         from harness.ui import agents_routes
 
         if not agents_routes._ID.match(cid):
-            handler._json(404, {"error": "no such conversation"})
+            handler._json(404, {"error": tr("no such conversation")})
             return True
         busy = agents_routes._busy(cid)
         if busy is not None:

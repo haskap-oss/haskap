@@ -7,13 +7,9 @@ from urllib.request import Request, urlopen
 
 import pytest
 
-from harness import providers
-from harness.catalog import capabilities
 from harness.providers.openrouter import bound_request
 from harness.record import prices
 from harness.review.families import (
-    FamilySeparationError,
-    assert_reviewer_separation,
     model_family,
 )
 from harness.runtime import profile_defaults as pd
@@ -89,25 +85,6 @@ def test_public_model_list_cannot_validate_a_bad_key(service):
     assert got["state"] == "accepted" and REF in got["check"]["listed"]
     assert [path for path, _ in service][-2:] == ["/api/v1/key", "/api/v1/models"]
     assert GOOD not in json.dumps(got)
-
-
-def test_curated_models_have_prices_tools_and_actual_training_families():
-    refs = capabilities.models_on("openrouter")
-    assert len(refs) >= 10
-    for ref in refs:
-        assert prices.price_of(ref) is not None
-        assert providers.client_model(ref) == "openai/" + ref.removeprefix(
-            "openrouter/"
-        )
-        assert providers.family_of(ref) in {"openai", "anthropic", "moonshot", "zai"}
-        assert capabilities.capability("openrouter", ref).family == providers.family_of(ref)
-    assert model_family("openrouter/unknown/gpt-fake") == "unknown"
-    with pytest.raises(FamilySeparationError):
-        assert_reviewer_separation(
-            builder_model=REF,
-            reviewer_models={"reviewer": "anthropic/claude-opus-5-5"},
-            branch="fixture",
-        )
 
 
 def test_request_pins_price_and_model_identity():

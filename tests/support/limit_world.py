@@ -4,17 +4,15 @@
 #   tests/providers/test_connection_switch.py, tests/execution/test_spending_limit_runs.py,
 #   tests/subscriptions/test_limit_kimi_key_run.py and 7 other test modules.
 # The four subscription connections as their own records show them, a limit recorded the way the
-# broker records it, and what each place that judges a connection says of it (`consumers`). No
+# broker records it. No
 # provider is reached.
 
 from __future__ import annotations
 
-import json
 import time
 from pathlib import Path
 
-from harness.agents import chain as chain_mod
-from harness.providers import accounts, availability, connections
+from harness.providers import accounts
 from harness.runtime import provider_keys
 from harness.subscription import (
     classify,
@@ -24,9 +22,6 @@ from harness.subscription import (
     kimi_signin,
     store,
 )
-from harness.subscription.policy import RunBilling
-from harness.workflow import agents as wa
-from tests.support.planner_world import api
 
 INSTALLED = {"version": "2.1.285", "home": Path("/nonexistent"), "binary": Path("/nonexistent/claude")}
 # The four subscription connections, each with a model that can take Haskap and a builder's work.
@@ -94,62 +89,6 @@ def hit_limit(route: str, reset_at: float | None = None) -> dict:
 # The connection's current Route.
 def at(route: str) -> accounts.Route:
     return accounts.routes()[rid(route)]
-
-
-# Returns: Whether model can be Haskap's: it reads images (GLM models do not).
-def planner_can(model: str) -> bool:
-    from harness.catalog.enforcement import model_info
-
-    return "vision" in (model_info(model).get("caps") or ())
-
-
-# What each place that judges the connection says of its model, from the same records: the Model
-# providers card, the profile picker, Haskap (with a journey; for a model that reads
-# images), run setup and execution
-# (live and from a run's snapshot).
-# Inputs: journey reads the card, picker and planner through that UI server instead.
-# Returns: {consumer: (available, reason)}.
-# Errors: AssertionError when the card's state or the planner's selection disagrees with availability.
-def consumers(route: str, journey=None) -> dict:
-    model = MODELS[route]
-    route = rid(route)
-    sel = {"route": route, "model": model}
-    rts = accounts.routes()
-    out: dict[str, tuple[bool, str]] = {}
-    # The Model providers card (through the server when there is one, else as it builds it).
-    if journey is not None:
-        _, listing = api(journey, "GET", "/api/providers")
-        card = next(r for r in listing["providers"] if r["id"] == route)
-    else:
-        card = connections.route_entry(rts[route], rts)
-    [m] = [x for x in card["models"] if x["ref"] == model]
-    out["card"] = (m["available"], m["reason"])
-    assert card["state"] == ("ready" if m["available"] else "limited"), card["state"]
-    # The profile picker: Haskap's, or the Builder's for a model that reads no images
-    # (Haskap takes only models that do).
-    picker = "spec" if planner_can(model) else "builder"
-    options = availability.options(picker)
-    [o] = [x for x in options if (x["route"], x["model"]) == (route, model)]
-    out["picker"] = (o["available"], o["reason"])
-    # Haskap.
-    if journey is not None and planner_can(model):
-        _, planner = api(journey, "GET", "/api/planner")
-        [p] = [c for c in planner["chain"] if (c["route"], c["model"]) == (route, model)]
-        out["planner"] = (p["available"], p["reason"])
-        assert (planner["selected"] is not None) is p["available"]
-    # Run setup.
-    params = {"agents": {"builder-a": {"profile": "builder", "chain": [sel]}}}
-    problems = wa.availability(params, rts)["problems"]
-    why = availability.of(sel, ("tool_calls",), profile="builder", rts=rts)["reason"]
-    out["setup"] = (not problems, why if problems and why in problems[0].message else "")
-    # Execution: the chain's own checks, on the connections as a run reads them (here, and the way
-    # a sandboxed run does, from the supervisor's snapshot).
-    c = chain_mod.AgentChain("builder-a", "builder", "builder", (chain_mod.Entry(route, model),))
-    for name, table in (("execution", rts), ("execution (a run's snapshot)",
-                                             chain_mod._from_snapshot(json.loads(json.dumps(chain_mod.snapshot()))))):
-        checks = chain_mod.evaluate(c, 0, billing=RunBilling(allowance_usd=0.0), routes=table, role="builder")
-        out[name] = (not chain_mod.failed(checks), chain_mod.reason_of(checks))
-    return out
 
 
 # Every model request the stand-in provider has seen, the refused ones included (Kimi's stand-in

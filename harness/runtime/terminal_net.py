@@ -1,17 +1,10 @@
 # harness/runtime/terminal_net.py
-# Purpose: Enforces each terminal's effective Downloads mode and records public connections.
-# Used by: harness.agents.roles, harness.agents.sdk_stages, harness.agents.confined_tools,
-#   harness.runtime.untrusted, harness.specialists.documentation, harness.cli.
-# Offline (none) refuses internet sockets. Package registries (registries) reaches only the
-# declared registry hosts through the allow-listing proxy. Open downloads (open) reaches only
-# public addresses through a per-call recording proxy: private, LAN, loopback and cloud-metadata
-# addresses and internet UDP are refused, with only the narrow configured loopback and local
-# Unix allowances. Open records host, port, TLS server name, time and bytes in network.jsonl;
-# HTTPS URLs and contents are not intercepted. Connection time and per-run bytes are bounded.
-# Approve everything adds durable first-host and package-install pauses. A helper never gets
-# more than its lead (stricter). The app mode stays capability-bound and outside Downloads.
-# Legacy decide/network_of/network_refusal readers below exist only for older run records.
-# Model API egress and subscription runtimes do not pass through this module.
+# Purpose: The package-registry allow-list and its proxy: a process limited to the package
+#   registries (and configured indexes) reaches them through this process's AllowListProxy.
+# Used by: harness.runtime.untrusted (proxy, loopback_indexes).
+# Connection time is bounded; a resolved address that is not
+# public is refused unless it is a configured private index. Model API egress and
+# subscription runtimes do not pass through this module.
 
 from __future__ import annotations
 
@@ -19,420 +12,17 @@ import contextlib
 import ipaddress
 import re
 import select
-import shlex
 import socket
 import threading
 import time
 from collections.abc import Mapping
-from contextvars import ContextVar
-from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 from urllib.parse import urlsplit
-
-NONE, REGISTRIES, OPEN, APP = "none", "registries", "open", "app"
-# app: an agent whose commands reach only the copy of the application Haskap started on
-# this computer (capability attack_app, which no agent is offered in this build: a
-# fail-closed foundation, reaching nothing without TARGETS). confine_net allows exactly the
-# started endpoints (TARGETS) and refuses every other address, including another loopback
-# port, a LAN address, a public host and the system resolver. Narrower than registries:
-# no package registry and no internet.
-_ORDER = {NONE: 0, APP: 1, REGISTRIES: 2, OPEN: 3}
-# Roles whose agents have a terminal (harness.agents.roles.build_agent); a
-# reader helper has none, which its call's record says.
-TERMINAL_ROLES = frozenset({"builder", "security_reviewer", "architecture_reviewer",
-                            "test_engineer", "documentation", "helper"})
 
 # The public registries, by host and port.
 PUBLIC = (("pypi.org", 443), ("files.pythonhosted.org", 443), ("registry.npmjs.org", 443))
 # Bound abandoned or endless connections; the previous idle-only timeout did not bound a busy one.
 CONNECTION_SECONDS = 900
-# A shared ceiling prevents concurrent Open terminals from downloading without bound.
-RUN_DOWNLOAD_BYTES = 2 * 1024**3
-_BYTE_USED: dict[str, int] = {}
-_BYTE_LOCK = threading.Lock()
-
-
-def charge_bytes(run_dir, amount: int) -> bool:
-    """Charges bytes to one run's shared Open-download ceiling, returning whether they fit."""
-    if not run_dir or amount <= 0:
-        return True
-    key = str(run_dir)
-    with _BYTE_LOCK:
-        used = _BYTE_USED.get(key, 0)
-        if used + amount > RUN_DOWNLOAD_BYTES:
-            return False
-        _BYTE_USED[key] = used + amount
-        return True
-
-
-# This call's mode (set by harness.agents.sdk_stages.run_traced_role for each role
-# call; a helper's call starts with its lead's).
-MODE: ContextVar[str | None] = ContextVar("haskap_terminal_net", default=None)
-
-# The endpoints of the application Haskap started, as "host:port" strings, for the app
-# mode's allow-list (set by the run once the application is up; an app-scoped terminal
-# reaches only these). Empty means no started application, so app mode reaches nothing.
-TARGETS: ContextVar[tuple[str, ...]] = ContextVar("haskap_app_targets", default=())
-
-# The kept sealed target's id the Attacker's live terminal joins (set by the run's engine for an
-# attacker call, together with TARGETS). "" when there is none: the app-scoped terminal is then
-# fail-closed (a local confined shell with no address to reach), so the feature degrades to
-# code-reading rather than to an uncontained terminal.
-SEALED: ContextVar[str] = ContextVar("haskap_sealed_id", default="")
-
-# The scope of one agent call's commands: its run, agent, configuration and assignment, which
-# the terminal's risky-command check (download_scope.check_command) and approve everything
-# read. Every terminal command is made inside one (harness.agents.confined_terminal refuses a
-# command without one): a run's call sets it around the call (recording, from
-# harness.agents.sdk_stages); a call that belongs to no run gets the named OUTSIDE_RUN scope
-# (its commands are checked all the same, with nothing recorded to a run). A thread that
-# serves the call's tools (harness.subscription.tool_server) is given it explicitly (captured,
-# carried). Approve everything belongs to one agent call, never to the process-wide registry
-# proxy.
-APPROVAL: ContextVar[dict | None] = ContextVar("haskap_terminal_approval", default=None)
-# A scope with no run: its "scope" names it, its "run_dir" is None.
-RUN, OUTSIDE_RUN = "run", "outside_run"
-
-
-# The per-call proxy of one approval scope: one holder, made where the scope begins and stopped
-# where it ends, shared by every context copied from the scope (the SDK readies an agent's tools
-# and runs each tool call in copies of the call's context) and by every thread its scope is
-# carried to. A proxy started in any of them is the scope's, so it is stopped with the scope and
-# its pause is raised wherever the call's commands run. After the scope ends no proxy starts.
-class CallProxies:
-    def __init__(self) -> None:
-        self.proxy: AllowListProxy | None = None
-        self.closed = False
-        self.lock = threading.Lock()
-
-    # Stops the proxy and refuses any later one.
-    def close(self) -> None:
-        with self.lock:
-            self.closed = True
-            current, self.proxy = self.proxy, None
-        if current is not None:
-            current.stop()
-
-
-_CALL_PROXY: ContextVar[CallProxies | None] = ContextVar("haskap_terminal_call_proxy",
-                                                          default=None)
-
-
-# Raised for a terminal command whose scope cannot be used: none is in effect, or the call it
-# belongs to has ended. Never a reason to run the command unchecked.
-class ScopeMissing(RuntimeError):
-    pass
-
-
-def approve_everything(run_dir, agent: str):
-    """Sets this call's durable host-approval scope and restores it on exit."""
-    return recording(run_dir, agent, approve_all=True)
-
-
-def recording(run_dir, agent: str, *, approve_all: bool = False, config=None,
-              assignment: str = ""):
-    """Sets this call's network-recording scope and cleans up its proxy on exit. Without a
-    run_dir the scope is the named OUTSIDE_RUN one: commands are checked, nothing is recorded,
-    and what approve everything would ask is refused (there is no run to ask in)."""
-    return _approval_scope(Path(run_dir) if run_dir else None, agent, approve_all=approve_all,
-                           config=config, assignment=assignment)
-
-
-@contextlib.contextmanager
-def _approval_scope(run_dir, agent: str, *, approve_all: bool = True, config=None,
-                    assignment: str = ""):
-    token = APPROVAL.set({"scope": RUN if run_dir else OUTSIDE_RUN,
-                          "run_dir": str(run_dir) if run_dir else None, "agent": agent,
-                          "approve_all": approve_all, "config": config,
-                          "assignment": assignment})
-    proxies = CallProxies()
-    held = _CALL_PROXY.set(proxies)
-    try:
-        yield
-    finally:
-        proxies.close()
-        _CALL_PROXY.reset(held)
-        APPROVAL.reset(token)
-
-
-# Returns: The scope a terminal command is made in now.
-# Errors: ScopeMissing when there is none, or when the call it belongs to has ended.
-def command_scope() -> dict:
-    scope = APPROVAL.get()
-    if not scope:
-        raise ScopeMissing(
-            "Haskap internal error: this terminal command has no call scope, so Haskap's "
-            "command check cannot be made. The command was not run.")
-    proxies = _CALL_PROXY.get()
-    if proxies is not None and proxies.closed:
-        raise ScopeMissing(
-            "Haskap internal error: the agent call this terminal belongs to has ended, so "
-            "Haskap's command check cannot be made for it. The command was not run.")
-    return scope
-
-
-# The terminal state of one agent call, as one value: what its commands are checked and
-# recorded against (APPROVAL and its proxy holder), its terminal mode (MODE) and the started
-# application it may reach (TARGETS, SEALED). Taken where the call runs (captured) and set on a
-# thread that serves the call's tools (carried), nothing else of the context with it.
-@dataclass(frozen=True)
-class CallScope:
-    approval: dict | None
-    proxies: CallProxies | None
-    mode: str | None
-    targets: tuple[str, ...]
-    sealed: str
-
-
-# Returns: This context's call scope.
-def captured() -> CallScope:
-    return CallScope(APPROVAL.get(), _CALL_PROXY.get(), MODE.get(), TARGETS.get(), SEALED.get())
-
-
-# Sets scope (from captured) for the block and restores what was set before on exit. The proxy
-# holder is the call's own: the block neither stops it nor makes another.
-@contextlib.contextmanager
-def carried(scope: CallScope):
-    tokens = [(APPROVAL, APPROVAL.set(scope.approval)),
-              (_CALL_PROXY, _CALL_PROXY.set(scope.proxies)),
-              (MODE, MODE.set(scope.mode)), (TARGETS, TARGETS.set(scope.targets)),
-              (SEALED, SEALED.set(scope.sealed))]
-    try:
-        yield
-    finally:
-        for var, token in reversed(tokens):
-            var.reset(token)
-
-
-def _call_proxy() -> AllowListProxy | None:
-    proxies = _CALL_PROXY.get()
-    return proxies.proxy if proxies is not None else None
-
-
-def raise_if_paused() -> None:
-    current = _call_proxy()
-    paused = getattr(current, "paused", None) if current is not None else None
-    if paused is not None:
-        current.paused = None
-        raise paused
-
-
-def observed_hosts() -> list[str]:
-    current = _call_proxy()
-    if current is None:
-        return []
-    with current._lock:
-        return sorted({str(row["host"]) for row in current.requests if row.get("host")})
-
-
-def _package_install(words: list[str]) -> bool:
-    if not words:
-        return False
-    while words and (re.match(r"^[A-Za-z_]\w*=", words[0]) or words[0] in {"env", "command"}):
-        words = words[1:]
-    if not words:
-        return False
-    name = Path(words[0]).name
-    rest = words[1:]
-    if name.startswith("python") and rest[:2] == ["-m", "pip"]:
-        name, rest = "pip", rest[2:]
-    if name == "uv" and rest[:1] == ["pip"]:
-        name, rest = "pip", rest[1:]
-    return ((name.startswith("pip") and rest[:1] == ["install"])
-            or (name == "npm" and rest[:1] in (["install"], ["i"]))
-            or (name in {"pnpm", "yarn"} and rest[:1] in (["add"], ["install"])))
-
-
-def require_command_approval(command: str) -> None:
-    scope = APPROVAL.get()
-    if not scope or not scope.get("approve_all"):
-        return
-    try:
-        lexer = shlex.shlex(command, posix=True, punctuation_chars=";&|")
-        words = list(lexer)
-    except ValueError:
-        return
-    separators = {";", ";;", "&", "&&", "|", "||"}
-    segments, current = [], []
-    for word in words:
-        if word in separators:
-            segments.append(current)
-            current = []
-        else:
-            current.append(word)
-    segments.append(current)
-    if not any(_package_install(segment) for segment in segments):
-        return
-    if not scope.get("run_dir"):
-        # Approve everything asks the person in the run; a call of no run cannot ask.
-        raise ScopeMissing("Approve everything asks before a package installation, and this "
-                           "call belongs to no run that could ask. The command was not run.")
-    from harness.record import interruptions
-
-    interruptions.require_approval(
-        Path(scope["run_dir"]), kind="install", key=command,
-        agent=str(scope.get("agent") or "agent"),
-        question="Approve this package installation command?",
-        details={"command": command})
-
-
-# Returns: the kept sealed target's id for this call's live terminal, or "" when there is none.
-def sealed_id() -> str:
-    return SEALED.get()
-
-
-# Returns: The narrower of two modes. A None or unknown mode narrows nothing; when
-#   neither is a known mode, REGISTRIES (no decision opens nothing).
-def stricter(a: str | None, b: str | None) -> str:
-    known = [m for m in (a, b) if m in _ORDER]
-    return min(known, key=_ORDER.__getitem__) if known else REGISTRIES
-
-
-# Decides the terminal network of role's call.
-# Inputs: network is whether the calling agent has Network in commands (network_of);
-#   profile is the agent profile the call runs as.
-# Returns: NONE for documentation; else OPEN with network; without, NONE for an agent
-#   that builds CAD models (cad_terminal) and REGISTRIES for any other. The run's web search
-#   permissions and the agent's Web access never enter.
-def decide(role: str, network: bool = False, profile: str | None = None) -> str:
-    if role == "documentation":
-        return NONE
-    if app_terminal(profile):
-        # Before the network check: an app-scoped agent never opens the internet,
-        # whatever else it declares.
-        return APP
-    if network is True:
-        return OPEN
-    return NONE if cad_terminal(profile) else REGISTRIES
-
-
-# Tells whether profile tests a running application (its capabilities name attack_app; no
-# agent is offered it in this build): its terminal reaches only the copy of
-# the application Haskap started, nothing else. False when the capabilities cannot be read.
-def app_terminal(profile: str | None) -> bool:
-    if not profile:
-        return False
-    from harness.catalog import custom, protocols
-
-    try:
-        caps = custom.capabilities_of(profile)
-        if caps is None:
-            caps = protocols.capabilities_of(profile)
-        return "attack_app" in (caps or ())
-    except Exception:  # noqa: BLE001 - unreadable capabilities: the other agents' mode
-        return False
-
-
-# Tells whether profile builds CAD models (its capabilities name cad_modeling: a custom
-# agent's, or a built-in agent's by its protocol): its terminal has no package registry,
-# so no other CAD package can be installed beside Haskap's pinned CAD library. False when
-# the capabilities cannot be read.
-def cad_terminal(profile: str | None) -> bool:
-    if not profile:
-        return False
-    from harness.catalog import custom, protocols
-
-    try:
-        caps = custom.capabilities_of(profile)
-        if caps is None:
-            caps = protocols.capabilities_of(profile)
-        return "cad_modeling" in (caps or ())
-    except Exception:  # noqa: BLE001 - unreadable capabilities: the other agents' mode
-        return False
-
-
-# Returns: Whether profile (the agent profile a call runs as) has Network in commands: a
-#   custom agent's, or one of Haskap's own agents in that format, by its capability
-#   (harness.catalog.custom.capabilities_of, a run's snapshot first); a built-in profile's
-#   only when kept (the run's kept search permissions,
-#   harness.research.search_policy.Persisted.network, set at Start from its profile's own
-#   setting) names it and network_refusal accepts it. False for any other profile, without a
-#   kept record and when either cannot be read (fails closed).
-def network_of(profile: str | None, kept=None) -> bool:
-    if not profile:
-        return False
-    from harness.catalog import custom
-
-    try:
-        caps = custom.capabilities_of(profile)
-        if caps is not None:
-            return "network_commands" in caps
-        return profile in (getattr(kept, "network", None) or ()) and not network_refusal(profile)
-    except Exception:  # noqa: BLE001 - unreadable capabilities open nothing
-        return False
-
-
-# Returns: Why a built-in profile cannot have its own Network in commands setting, one
-#   sentence; "" when it can: a built-in profile whose agent runs commands (its tools give Run
-#   commands; a lead variant's and a helper's by their base), except Documentation, whose
-#   terminal never has a network. A custom agent's is its capability, chosen in My agents.
-def network_refusal(profile_id: str) -> str:
-    from harness.catalog import custom, protocols
-    from harness.runtime import agent_profiles as ap
-
-    d = ap.BY_ID.get(profile_id) if isinstance(profile_id, str) else None
-    if d is None:
-        return f"There is no agent profile {profile_id!r}."
-    if custom.ID_RE.match(profile_id) or profile_id in custom.BUILTIN_IDS:
-        return (f"{d.name}'s Network in commands is one of its tools: duplicate it into My "
-                "agents to change it." if profile_id in custom.BUILTIN_IDS else
-                f"{d.name}'s Network in commands is one of its tools: change it in My agents.")
-    if "documentation" in (profile_id, d.variant_of):
-        return "Documentation's commands never have a network."
-    if "run_commands" not in (protocols.capabilities_of(profile_id) or ()):
-        return f"{d.name} runs no commands."
-    return ""
-
-
-# Returns: The mode role's terminal is built with: NONE for documentation, else MODE
-#   when it holds a known mode, else REGISTRIES (a terminal built outside a decided call
-#   gets no more than the package registries).
-def mode_for(role: str) -> str:
-    current = MODE.get()
-    if role == "documentation":
-        return NONE
-    return current if current in _ORDER else REGISTRIES
-
-
-# The note a call's record carries when no decided call set its registry-only terminal
-# (started).
-UNDECIDED = "registries only: no decided call set this terminal"
-
-
-# Returns: Whether the terminal of a call now was built outside a decided call (MODE holds
-#   no known mode).
-def _undecided() -> bool:
-    return MODE.get() not in _ORDER
-
-
-# Builds the terminal fields a RoleStarted record carries.
-# Inputs: role is a Role or its value; permissions is the helper's permission kind.
-# Returns: {} for a role without a terminal (not in TERMINAL_ROLES, or a "reader"
-#   helper); else terminal_network (mode_for), terminal_hosts and
-#   terminal_private_hosts ("host:port", only for REGISTRIES, else empty lists) and
-#   terminal_notes (NOTES for the mode, then UNDECIDED for a registry-only terminal that
-#   no decided call set).
-def started(role, permissions: str | None = None) -> dict:
-    name = getattr(role, "value", role)
-    if name not in TERMINAL_ROLES or (name == "helper" and permissions == "reader"):
-        return {}
-    mode = mode_for(name)
-    registries = mode == REGISTRIES
-    return {"terminal_network": mode,
-            "terminal_hosts": hosts() if registries
-            else sorted(TARGETS.get()) if mode == APP else [],
-            "terminal_private_hosts": sorted(f"{h}:{p}" for h, p in private()) if registries
-            else [],
-            "terminal_notes": list(NOTES[mode]) + ([UNDECIDED] if registries
-                                                    and _undecided() else [])}
-
-
-# What each mode's record says besides (``RoleStarted.terminal_notes``).
-NOTES = {OPEN: ["udp: allowed", "listen: loopback only"],
-         REGISTRIES: ["udp: refused", "listen: loopback only", "tls: server name checked"],
-         APP: ["udp: refused", "only the started application reachable", "no internet"],
-         NONE: ["udp: refused", "no internet sockets"]}
 
 
 # ------------------------------------------------------------------ the allow-list
@@ -550,16 +140,11 @@ def private(env: Mapping[str, str] | None = None) -> frozenset[tuple[str, int]]:
                      if hp not in PUBLIC and (hp in named or hp[0] in named))
 
 
-# Returns: allowed() as sorted "host:port" strings.
-def hosts() -> list[str]:
-    return sorted(f"{h}:{p}" for h, p in allowed())
-
-
 # Returns: Why the proxy may not connect to the IP address text (cloud metadata,
 #   unspecified, loopback, link-local, multicast, CGNAT, reserved, private or otherwise
 #   not global, including an IPv4 address in an IPv4-mapped, 6to4 or NAT64 form), or ""
 #   when it is public. Text that is not an IP address is refused too. Delegates to
-#   harness.research.fetch.address_refusal.
+#   harness.providers.search.fetch.address_refusal.
 def address_refusal(address: str) -> str:
     from harness.providers.search.fetch import address_refusal as why
 
@@ -603,14 +188,9 @@ class AllowListProxy:
     # Side effects: Binds 127.0.0.1 on an ephemeral port and starts a daemon thread
     #   serving it; url is the proxy's http:// URL.
     def __init__(self, allow: frozenset[tuple[str, int]] | None = None,
-                 private_ok: frozenset[tuple[str, int]] | None = None,
-                 approval: dict | None = None, public: bool = False) -> None:
+                 private_ok: frozenset[tuple[str, int]] | None = None) -> None:
         self.allow = allow if allow is not None else allowed()
         self.private = private_ok if private_ok is not None else private()
-        self.public = public
-        self.approval = dict(approval) if approval else None
-        self.run_id = str((self.approval or {}).get("run_dir") or "")
-        self.paused = None
         self.requests: list[dict] = []
         self._lock = threading.Lock()
         proxy = self
@@ -633,12 +213,10 @@ class AllowListProxy:
             #   connection after it.
             def _refuse(self, target: str, why: str = "") -> None:
                 proxy._note(self.command, target, False, why=why)
-                rule = ("a public address this process may reach. It reaches public downloads "
-                        "through Haskap's recording proxy only" if proxy.public else
-                        "a package registry this process may reach. It reaches the package "
+                rule = ("a package registry this process may reach. It reaches the package "
                         "registries only")
                 body = (f"Haskap: {target} is not {rule}"
-                        f"{f' ({why})' if why else ''}: see docs/security.md, "
+                        f"{f' ({why})' if why else ''}: see docs/reference/security.md, "
                         "\"Network by process\".\n").encode()
                 self.send_response(403)
                 self.send_header("Content-Type", "text/plain")
@@ -654,16 +232,10 @@ class AllowListProxy:
             # Side effects: Records the request; a 502 is recorded as forwarded with
             #   its error. On success sets self.entry to the recorded entry.
             def _open(self, host: str, port: int, target: str) -> socket.socket | None:
-                from harness.record import interruptions
-
                 try:
                     up, address = proxy.connect(host, port)
                 except Refused as exc:
                     self._refuse(target, str(exc))
-                    return None
-                except interruptions.PersonPaused as exc:
-                    proxy.paused = exc
-                    self._refuse(target, "approval is required; the run is paused for your decision")
                     return None
                 except OSError as exc:
                     proxy._note(self.command, target, True, error=str(exc))
@@ -710,7 +282,7 @@ class AllowListProxy:
                 except OSError:
                     up.close()
                     return None
-                sent, received = _relay(self.connection, up, run_dir=proxy.run_id)
+                sent, received = _relay(self.connection, up)
                 proxy._finish(self.entry, sent=sent, received=received)
                 return None
 
@@ -742,7 +314,7 @@ class AllowListProxy:
                     up.close()
                     return None
                 # The answer only: nothing more the client sends reaches it.
-                received = _relay_back(up, self.connection, run_dir=proxy.run_id)
+                received = _relay_back(up, self.connection)
                 proxy._finish(self.entry, received=received)
                 return None
 
@@ -769,7 +341,7 @@ class AllowListProxy:
 
     # Returns whether this proxy may consider a host, before its public-address check.
     def permits(self, host: str, port: int) -> bool:
-        return self.public or (host, port) in self.allow
+        return (host, port) in self.allow
 
     # Connects to an allowed host and port at an address its single resolution gave.
     # Returns: (connected socket with a 30 s timeout, the address text connected to).
@@ -779,18 +351,6 @@ class AllowListProxy:
     #   or IPv6 address, or no address accepts the connection (the last connect error).
     # Side effects: DNS lookup; network connection.
     def connect(self, host: str, port: int) -> tuple[socket.socket, str]:
-        if self.approval and self.approval.get("approve_all"):
-            from harness.record import interruptions
-
-            if not self.approval.get("run_dir"):
-                raise Refused("approval is required, and this call belongs to no run that "
-                              "could ask")
-            key = f"{host}:{port}"
-            interruptions.require_approval(
-                Path(self.approval["run_dir"]), kind="host", key=key,
-                agent=str(self.approval.get("agent") or "agent"),
-                question=f"Approve the first connection to {key} in this run?",
-                details={"host": host, "port": port}, run_scope="key")
         try:
             infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
         except (OSError, UnicodeError) as exc:
@@ -833,23 +393,13 @@ class AllowListProxy:
         with self._lock:
             entry.update(forwarded=False, why=why)
 
-    # Records a connection once, without URL contents or credentials.
+    # Notes a connection's byte counts and end once.
     def _finish(self, entry: dict, *, sent: int = 0, received: int = 0) -> None:
         with self._lock:
             if entry.get("recorded"):
                 return
             entry["recorded"] = True
             entry.update(bytes_sent=sent, bytes_received=received, ended_at=time.time())
-            row = {k: v for k, v in entry.items()
-                   if k in {"method", "host", "port", "address", "tls_server_name", "forwarded",
-                            "started_at", "ended_at", "bytes_sent", "bytes_received", "why", "error"}}
-        if self.run_id and entry.get("host"):
-            from harness.record import jsonl
-
-            jsonl.append(Path(self.run_id) / "network.jsonl", {
-                "event": "network_connection", "agent": (self.approval or {}).get("agent", ""),
-                "url": "unknown" if entry.get("method") == "CONNECT" else "not intercepted",
-                **row})
 
     # Stops serving and closes the listening socket. Tunnels already relaying in
     # their own threads are not interrupted.
@@ -1004,9 +554,9 @@ def _is_literal(host: str) -> bool:
     return True
 
 
-# Copies bytes both ways, with idle and total deadlines and a shared per-run byte ceiling.
+# Copies bytes both ways, with idle and total deadlines.
 # Returns (client-to-host, host-to-client) byte counts; closes b, never a.
-def _relay(a: socket.socket, b: socket.socket, *, run_dir: str = "") -> tuple[int, int]:
+def _relay(a: socket.socket, b: socket.socket) -> tuple[int, int]:
     counts = [0, 0]
     try:
         a.settimeout(None)
@@ -1023,7 +573,7 @@ def _relay(a: socket.socket, b: socket.socket, *, run_dir: str = "") -> tuple[in
             for fd, _ev in ready:
                 s = socks[fd]
                 data = s.recv(65536)
-                if not data or not charge_bytes(run_dir, len(data)):
+                if not data:
                     return tuple(counts)
                 counts[0 if s is a else 1] += len(data)
                 (b if s is a else a).sendall(data)
@@ -1035,15 +585,15 @@ def _relay(a: socket.socket, b: socket.socket, *, run_dir: str = "") -> tuple[in
     return tuple(counts)
 
 
-# Copies up's answer to client under the same total deadline and run byte ceiling.
-def _relay_back(up: socket.socket, client: socket.socket, *, run_dir: str = "") -> int:
+# Copies up's answer to client under the same total deadline.
+def _relay_back(up: socket.socket, client: socket.socket) -> int:
     count = 0
     try:
         deadline = time.monotonic() + CONNECTION_SECONDS
         while time.monotonic() < deadline:
             up.settimeout(min(300, max(1, deadline - time.monotonic())))
             data = up.recv(65536)
-            if not data or not charge_bytes(run_dir, len(data)):
+            if not data:
                 break
             count += len(data)
             client.sendall(data)
@@ -1060,32 +610,10 @@ _PROXY_LOCK = threading.Lock()
 
 
 # Returns: This process's AllowListProxy, started on first use with allowed() and
-#   private() as they are then; later environment changes do not reach it. Inside a call's
-#   scope (or for an open terminal) the call's own proxy instead, kept in the scope's
-#   CallProxies, so whichever copy of the call's context starts it, the scope stops it.
-# Errors: ScopeMissing inside a scope that has ended (no proxy starts for it).
+#   private() as they are then; later environment changes do not reach it.
 # Side effects: The first call binds a loopback port and starts the proxy thread.
-def proxy(mode: str | None = None) -> AllowListProxy:
+def proxy() -> AllowListProxy:
     global _PROXY
-    approval = APPROVAL.get()
-    public = (mode or MODE.get()) == OPEN
-    if approval or public:
-        proxies = _CALL_PROXY.get()
-        if proxies is None:
-            # An open terminal outside any scope: this context's own holder.
-            proxies = CallProxies()
-            _CALL_PROXY.set(proxies)
-        with proxies.lock:
-            if proxies.closed:
-                raise ScopeMissing("the agent call this proxy was for has ended")
-            current = proxies.proxy
-            if current is None or current.approval != approval or current.public != public:
-                if current is not None:
-                    current.stop()
-                current = AllowListProxy(approval=approval, public=public,
-                                         private_ok=frozenset() if public else None)
-                proxies.proxy = current
-        return current
     with _PROXY_LOCK:
         if _PROXY is None:
             _PROXY = AllowListProxy()
@@ -1107,20 +635,3 @@ def loopback_indexes(env: Mapping[str, str] | None = None) -> list[str]:
     return sorted(out)
 
 
-# Returns: HASKAP_CONFINE_NET for a terminal of mode: "none", "app=<targets>", or
-#   "registries=<proxy URL>[|<loopback indexes>]". Open always uses the public proxy.
-# Side effects: For REGISTRIES and OPEN, starts the appropriate per-call or shared proxy.
-def confine_env(mode: str) -> str:
-    if mode == NONE:
-        return "none"
-    if mode == APP:
-        # Only the started application's endpoints; none means no started application,
-        # so the terminal reaches nothing (fail closed).
-        targets = [t for t in TARGETS.get() if t]
-        return "app=" + ",".join(targets) if targets else "none"
-    if mode == REGISTRIES:
-        return "registries=" + proxy(mode).url
-    if mode == OPEN:
-        local = loopback_indexes()
-        return "public=" + proxy(mode).url + ("|" + ",".join(local) if local else "")
-    return "none"

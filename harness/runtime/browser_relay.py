@@ -53,8 +53,7 @@
 # its process group, SIGKILL past either), and the entry reaches the relay at a loopback TCP
 # port of its own (``endpoint``), the one more endpoint the entry's Seatbelt policy is to
 # allow: a Seatbelt policy cannot hold a listener to loopback, so no in-jail forwarder can serve
-# it there. The relay must run in Haskap's unconfined supervisor (Seatbelt does not nest); a
-# relay asked for inside a confined worker is refused.
+# it there. The relay runs in Haskap's own unconfined process (Seatbelt does not nest).
 #
 # The design is not browser-use's: any entry that drives Chrome over CDP (Playwright's MCP
 # server, an agent's own CDP client) is given the same service by declaring the need. The
@@ -634,11 +633,8 @@ class BrowserService:
     # Chrome policy's controls passed, its gate on loopback, the browser under sandbox-exec held
     # to its polled limit, then set up and served as on Linux. Called inside start's handler.
     def _start_mac(self, gate_class) -> None:
-        from harness.runtime import confine_check, macos_exec, memory_limit
+        from harness.runtime import confine_check, memory_limit
 
-        if os.environ.get(macos_exec.AUTH_ENV):
-            raise BrowserError("the browser relay runs only from Haskap's own supervisor on a "
-                               "Mac (Seatbelt policies do not nest inside a confined worker)")
         if Path(os.path.realpath(self.browser)) != Path(os.path.realpath(mac_browser())):
             raise BrowserError("on a Mac the relay's browser is the signature-verified Google "
                                "Chrome only")
@@ -686,8 +682,8 @@ class BrowserService:
         self._serve()
 
     # Returns: macOS: the browser's own temporary folder (made), its HOME, TMPDIR and working
-    #   directory, as the Mac's other Chrome tools have theirs (Mermaid's Puppeteer, the CAD
-    #   viewer: confine.environment and cwd in their scratch folder). A working directory outside
+    #   directory, as the Mac's other confined tools have theirs (confine.environment and cwd in
+    #   their scratch folder). A working directory outside
     #   every grant makes the shell fail getcwd ("cannot access parent directories").
     def mac_scratch(self) -> Path:
         scratch = self.dir / "t"
@@ -730,7 +726,7 @@ class BrowserService:
         return macos_seatbelt.command(
             inner, writable, readable=[*apps, *self.uploads], net="registries",
             proxy=self.gate_url, parent=os.getpid(), denied=sandbox.secret_paths(),
-            protected=macos_seatbelt.protected_paths(writable), chrome=True, mark=self.mark)
+            chrome=True, mark=self.mark)
 
     # Returns: The browser's jail command: no network but its way out (the gate, behind the
     #   forwarder), its folder read-only, the downloads folder writable and the upload folders

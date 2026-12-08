@@ -136,11 +136,20 @@ def test_turning_crews_on_needs_the_password_and_the_emailed_code(auth):
     st, done = _post(w, sid, "/api/crews/turn-on/verify", {"pending": sent["pending"],
                                                             "code": code})
     assert st == 200 and done["me"] == {"on": True, "name": "Ray Lee",
-                                        "id": node_mod.current().place.my_id()}
+                                        "id": node_mod.current().place.my_id(), "ask_first": False,
+                                        "translate": True}
     assert done["running"] is True and len(done["me"]["id"]) == 64
     # The key stays on this computer, readable by its owner only.
     key = node_mod.current().place.root / "key"
     assert key.exists() and key.stat().st_mode & 0o077 == 0
+    # Ask before joining a crew: off until turned on; no invites wait.
+    assert done["invites"] == []
+    st, out = _post(w, sid, "/api/crews/ask-first", {"on": True})
+    assert st == 200 and out["me"]["ask_first"] is True
+    st, out = _post(w, sid, "/api/crews/invites/join", {"crew": "crew-" + "0" * 16})
+    assert st == 400 and "isn't here" in out["error"]
+    assert _post(w, sid, "/api/crews/invites/join", {"crew": "../x"})[0] == 400
+    assert _post(w, sid, "/api/crews/ask-first", {"on": False})[1]["me"]["ask_first"] is False
     # A code used once does not work again.
     st, _out = _post(w, sid, "/api/crews/turn-on/verify", {"pending": sent["pending"],
                                                             "code": code})
@@ -351,6 +360,8 @@ def test_a_step_offered_to_this_haskap(auth, sam, tmp_path, monkeypatch):
     crew_id = sam.node.start_crew(sam.conversation(), "Sam's crew")["id"]
     sam.node.bring(crew_id, me)
     server = node_mod.current()
+    # What this Haskap can run is fixed, not this checkout's installed entries.
+    monkeypatch.setattr(server, "capabilities", lambda: {"can": ["codex"], "connections": ["codex"]})
     until(lambda: server.place.crew_doc(crew_id))
     told = []
     sam.node.handlers["step.status"] = lambda peer, how, msg, body: told.append(msg) or {"t": "ok", "ok": True}

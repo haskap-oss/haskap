@@ -138,7 +138,7 @@ def specs(conv) -> list[tools.Spec]:
         code, out = host_runs.steer_folder(folder, str(a.get("text") or ""),
                                            str(a.get("step") or ""))
         if code >= 300:
-            return f"Not given: {out.get('error')}", True
+            return f"Not given: {out.get('error_en') or out.get('error')}", True
         return (f"Given to {out.get('step')}: it goes into its next model request, and the "
                 "chat shows a quiet line when it does."), False
 

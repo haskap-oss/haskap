@@ -1,37 +1,33 @@
 // harness/ui/page/graph.js
-// Purpose: Renders run, workflow and plan graphs as interactive SVG (layout, pan and zoom, details panel, PNG export).
-// Used by: inlined into the page by harness.ui.server.page_bytes; index.html selectTab, graphPanel and the
-//   Activity-to-Graph link (window.HaskapGraph); page/stack.js openPlanGraph, closePlanGraph;
-//   page/status.js (HaskapGraph.glyphs); page/voice_call.js (exportSvg: a plan's graph as a
-//   picture on the call's slides).
+// Purpose: Renders a catalog entry's graph, a Haskap plan's or saved workflow's graph and a host
+//   run's live Workflow graph as interactive SVG (layout, pan and zoom, details panel, PNG export).
+// Used by: inlined into the page by harness.ui.server.page_bytes; window.HaskapGraph's mountGraph
+//   and unmount: page/catalog.js (an entry's graph, GET /api/catalog/<id>/graph), page/plan.js,
+//   page/new_planner.js and page/myagents.js (a workflow's graph, harness/ui/plan_graph.py),
+//   page/entry_run.js and page/conversation_run.js (a host run's live Workflow graph,
+//   GET /api/entry-runs/<id>/graph, with its step buttons), page/voice_call.js (exportSvg: a
+//   plan's graph as a picture on the call's slides); page/plan.js (askedWords);
+//   page/status.js (HaskapGraph.glyphs).
 //
-// The run page's Graph view: the run as a spatial graph, drawn from
-// GET /api/run/<id>/graph (harness/ui/run_graph.py), which reads only
-// records (the run's and those of the runs it continues). Parallel
-// branches side by side, helpers grouped under the agent that asked, review
-// paths, revision loops and retries as curved back-edges; pan, zoom, fit,
-// keyboard and touch. Read-only: nothing here
-// dispatches work, edits the team or reaches a provider.
+// The graphs it draws are made by harness/entries/entry_graph.py (an entry's own steps with
+// Haskap's ring around them) and harness/ui/plan_graph.py (a workflow of entries, each a group
+// that folds into one card; a live run's states and step details from harness/ui/host_runs.py and
+// harness/ui/step_details.py). Rows of stages, rounds as a loop box, a step that repeats as a box
+// round its card, revisions as lanes back; pan, zoom, fit, keyboard and touch. Read-only: nothing
+// here dispatches work, edits a workflow or reaches a provider.
 //
-// Kept in its own file (served inside the page, harness/ui/server.py
-// page_bytes); the page uses window.HaskapGraph (mount, shown, reveal on the
-// run page; mountGraph and unmount for plan previews).
+// Kept in its own file (served inside the page, harness/ui/server.py page_bytes).
 (function () {
   'use strict';
   const SVG = 'http://www.w3.org/2000/svg';
-  // Card sizes by kind, and the spacing the layout keeps between them.
-  const SIZE = {agent: [220, 72], helper: [204, 66], attempt: [180, 66], check: [156, 40], io: [252, 58],
-    human: [156, 40], outcome: [164, 56], group: [252, 66]};
-  // HEAD: a helper group's header line, then the line its delegation labels sit on.
-  const PAD = 14, HEAD = 44, CGAP = 16, COLS = 3, PILL = [176, 30];
-  // Between two rows of helpers: room for the lower row's delegation labels,
-  // which sit on the line just above it (routeEdge), clear of the row above.
-  const LGAP = 28;
-  const STATE_WORD = {planned: 'Planned', queued: 'Queued', working: 'Working', waiting: 'Waiting',
-    paused: 'Paused', completed: 'Completed', failed: 'Failed', stopped: 'Stopped',
-    skipped: 'Skipped', not_reached: 'Not reached', superseded: 'Replaced', blocked: 'Blocked',
-    interrupted: 'Interrupted', retrying: 'Retrying', repeating: 'Repeating', running: 'Running',
-    warning: 'Warning', refused: 'Refused', not_applicable: 'Not applicable'};
+  // Card sizes by kind.
+  // (Any other kind, as plan_graph's "tool" card, is drawn at an agent's size.)
+  const SIZE = {agent: [220, 72], check: [156, 40], io: [252, 58], human: [156, 40], group: [252, 66]};
+  const STATE_WORD = {planned: T('Planned'), queued: T('Queued'), working: T('Working'), waiting: T('Waiting'),
+    paused: T('Paused'), completed: T('Completed'), failed: T('Failed'), stopped: T('Stopped'),
+    skipped: T('Skipped'), not_reached: T('Not reached'), superseded: T('Replaced'), blocked: T('Blocked'),
+    interrupted: T('Interrupted'), retrying: T('Retrying'), repeating: T('Repeating'), running: T('Running'),
+    warning: T('Warning'), refused: T('Refused'), not_applicable: T('Not applicable')};
   // One glyph per state, so a state is never told by colour alone (the
   // Activity rows, dots and status words draw the same ones: page/status.js).
   // Working: a play mark; a retry or repetition: a circular arrow;
@@ -54,17 +50,6 @@
   GLYPH.record = 'M-2.6 -1.9 H2.6 M-2.6 0 H2.6 M-2.6 1.9 H0.9';
   // Refused (a helper the delegation limits did not start): Activity's mark for it (page/status.js).
   GLYPH.refused = GLYPH.blocked;
-  // A card at work again: on a later attempt of its step (an earlier one is drawn beside it) or in a
-  // later round. The records' state stays 'working' (data-state); the card says which.
-  // Returns: 'retrying', 'repeating' or 'working' for a working non-attempt node, else n.state.
-  function shownState(st, n) {
-    if (n.state !== 'working' || n.kind === 'attempt') return n.state;
-    const nodes = (st.data || {}).nodes || [];
-    if (nodes.some(a => a.kind === 'attempt' && a.attached_to === n.id && (!a.round || !n.round || a.round === n.round))) return 'retrying';
-    return n.round > 1 && n.rounds > 1 ? 'repeating' : 'working';
-  }
-  // Whether the person asked for reduced motion (prefers-reduced-motion).
-  const reduce = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   // Mounted graphs by key: each one's state object (st).
   const graphs = new Map();
   let measureCtx = null, fontFamily = '';
@@ -105,31 +90,19 @@
       if (measureCtx.measureText(text.slice(0, m) + '…').width <= max) lo = m; else hi = m - 1; }
     return text.slice(0, lo).trimEnd() + '…';
   }
-  // A duration in seconds as "45s", "3m05s", "3m" or "1h02m"; '' when unknown.
-  function dur(sec) {
-    if (sec == null || !isFinite(sec)) return '';
-    sec = Math.max(0, Math.round(sec));
-    if (sec < 60) return sec + 's';
-    const m = Math.floor(sec / 60), r = sec % 60;
-    if (m < 60) return m + 'm' + (r ? String(r).padStart(2, '0') + 's' : '');
-    return Math.floor(m / 60) + 'h' + String(m % 60).padStart(2, '0') + 'm';
-  }
-  // An ISO time as the local hour and minute on a 24-hour clock ("14:05"); '' when it cannot be read.
-  const clock = iso => { const d = new Date(iso || ''); return isNaN(d) ? ''
-    : String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
   // A duration in seconds in words, as a step's details say it ("45 s", "3 min 12 s", "1 h 4 min");
   // '' when unknown.
   function durWords(sec) {
     if (sec == null || !isFinite(sec)) return '';
     sec = Math.max(0, Math.round(sec));
-    if (sec < 60) return sec + ' s';
+    if (sec < 60) return T('{n} s', {n: sec});
     const m = Math.floor(sec / 60), r = sec % 60;
-    if (m < 60) return m + ' min' + (r ? ' ' + r + ' s' : '');
-    return Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : '');
+    if (m < 60) return r ? T('{m} min {s} s', {m, s: r}) : T('{n} min', {n: m});
+    return m % 60 ? T('{h} h {m} min', {h: Math.floor(m / 60), m: m % 60}) : T('{n} h', {n: Math.floor(m / 60)});
   }
-  const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September',
-    'October', 'November', 'December'];
-  const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const MONTH_NAMES = [T('January'), T('February'), T('March'), T('April'), T('May'), T('June'), T('July'), T('August'), T('September'),
+    T('October'), T('November'), T('December')];
+  const DAY_NAMES = [T('Sunday'), T('Monday'), T('Tuesday'), T('Wednesday'), T('Thursday'), T('Friday'), T('Saturday')];
   // When a standing request was said (its local date, "YYYY-MM-DD"), as the reason beside the setting
   // it decided: "you asked today", "you asked yesterday", "you asked on Tuesday" within the last 7
   // days, else "you asked on 3 November" (with the year when it is not this one). Several requests:
@@ -141,17 +114,12 @@
     const d = days.reduce((a, b) => (b > a ? b : a));
     const t = now ? new Date(now) : new Date(), today = new Date(t.getFullYear(), t.getMonth(), t.getDate());
     const ago = Math.round((today - d) / 86400000);
-    if (ago <= 0) return 'you asked today';
-    if (ago === 1) return 'you asked yesterday';
-    if (ago < 7) return 'you asked on ' + DAY_NAMES[d.getDay()];
-    return 'you asked on ' + d.getDate() + ' ' + MONTH_NAMES[d.getMonth()] + (d.getFullYear() !== today.getFullYear() ? ' ' + d.getFullYear() : '');
+    if (ago <= 0) return T('you asked today');
+    if (ago === 1) return T('you asked yesterday');
+    if (ago < 7) return T('you asked on {day}', {day: DAY_NAMES[d.getDay()]});
+    return d.getFullYear() !== today.getFullYear() ? T('you asked on {date} {month} {year}', {date: d.getDate(), month: MONTH_NAMES[d.getMonth()], year: d.getFullYear()})
+      : T('you asked on {date} {month}', {date: d.getDate(), month: MONTH_NAMES[d.getMonth()]});
   }
-  // The node's model (recorded, else planned); {} when neither.
-  const modelOf = n => (n.model && n.model.name) ? n.model : (n.planned_model || {});
-  // The node's connection (recorded, else planned); {} when neither.
-  const connOf = n => (n.connection && n.connection.name) ? n.connection : (n.planned_connection || {});
-  // A connection's name without its " · ..." detail, a Kimi sign-in said as "(sign-in)".
-  const shortConn = c => String(c.name || '').replace(/ · .*$/, '').replace(/ \(Kimi sign-in\)$/, ' (sign-in)');
 
   // ------------------------------------------------------------------ styles
   // Adds the graph's stylesheet to the page head once (#graph-style).
@@ -172,12 +140,11 @@
   --st-waiting:var(--dim);--st-paused:var(--dim);--st-interrupted:var(--dim);
   --st-failed:var(--ink);--st-blocked:var(--ink);--st-completed:var(--dim);
   --st-planned:var(--dim);--st-not-reached:var(--dim);--st-skipped:var(--dim);--st-on:var(--bg);
-  --gw:max(100%,min(1240px,calc(100vw - 344px)));width:var(--gw);margin-left:calc((100% - var(--gw)) / 2)}
-@media (max-width:860px){.g-host{width:100%;margin-left:0}}
+  --gw:max(100%,min(1240px,calc(100vw - 344px)));width:var(--gw);margin-inline-start:calc((100% - var(--gw)) / 2)}
+@media (max-width:860px){.g-host{width:100%;margin-inline-start:0}}
 .g-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:space-between}
 .g-status{display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--ink);min-width:0;flex-wrap:wrap}
 .g-status .g-chip{font-weight:600}
-.g-host[data-stale] .g-canvas,.g-host[data-stale] .g-nav{visibility:hidden}
 .g-tools{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .g-tools button{min-height:32px;padding:0 10px;font-size:13.5px}
 .g-tools button.g-icon{width:34px;padding:0;font-size:17px;line-height:1}
@@ -188,6 +155,12 @@
 .g-canvas{position:relative;height:min(70vh,760px);min-height:420px;border:1px solid var(--line);border-radius:var(--r-card);background:var(--bg);overflow:hidden;overflow:clip;
   background-image:radial-gradient(var(--line-soft) 1px,transparent 1px);background-size:22px 22px}
 .g-canvas svg{width:100%;height:100%;display:block;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+/* A graph is drawn left to right on every page: on a right-to-left page its drawing (and its
+   map) stays left to right, each label still reading its own way (unicode-bidi:plaintext), while
+   the toolbar, the overview column, the stages list and the details panel are mirrored with the
+   page (the column on the left, the panel at the left edge). */
+.g-canvas svg,.g-mini svg{direction:ltr}
+.g-canvas svg text{unicode-bidi:plaintext}
 .g-canvas svg.g-dragging{cursor:grabbing}
 .g-canvas svg:focus{outline:none}
 .g-legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--dim);align-items:center}
@@ -198,38 +171,20 @@
 .g-loop{fill:var(--round-bg);stroke:var(--round);stroke-width:1.2;opacity:.85}
 .g-loop-label{font-size:11.5px;font-weight:600;fill:var(--round)}
 .g-repeat-glyph{fill:none;stroke:var(--round);stroke-width:1.3;stroke-linecap:round;stroke-linejoin:round}
-.g-cluster rect.g-cbox{fill:var(--panel);stroke:var(--line);stroke-width:1}
-.g-cluster text,.g-chead{font-size:11px;fill:var(--dim);font-weight:600}
-.g-chead{paint-order:stroke;stroke:var(--panel);stroke-width:4px;stroke-linejoin:round}
-.g-ctoggle rect{fill:var(--raised);stroke:var(--line)} .g-ctoggle text{font-size:13px;fill:var(--ink);font-weight:700}
-.g-ctoggle{cursor:pointer} .g-ctoggle:focus-visible rect{stroke:var(--accent);stroke-width:2}
-.g-pill rect{fill:var(--raised);stroke:var(--line);stroke-dasharray:4 3} .g-pill text{font-size:12px;fill:var(--dim);font-weight:600}
-.g-pill{cursor:pointer} .g-pill:focus-visible rect{stroke:var(--accent);stroke-width:2;stroke-dasharray:none}
 .g-edge{fill:none;stroke:var(--faint);stroke-width:1.5}
 .g-edge.e-planned{stroke:var(--pend);stroke-width:1.3}
-.g-edge.e-active{stroke:var(--st-running);stroke-width:2}
-.g-edge.k-delegation{stroke:var(--accent);opacity:.75;stroke-width:1.3}
-.g-edge.k-delegation.e-planned{stroke:var(--pend);opacity:1}
-.g-edge.k-delegation.e-active{stroke:var(--st-running);opacity:1}
 .g-edge.k-revision{stroke:var(--st-warning);stroke-width:1.6}
 .g-edge.k-revision.e-planned{stroke:var(--skip)}
-.g-edge.k-retry{stroke:var(--st-failed);stroke-width:1.6}
-.g-edge.k-failure{stroke:var(--st-failed);stroke-width:2}
-.g-flow{fill:none;stroke:var(--st-running);stroke-width:2.6;stroke-dasharray:3 15;stroke-linecap:round;animation:g-flow 1.1s linear infinite;opacity:.9}
-@keyframes g-flow{to{stroke-dashoffset:-18}}
 .g-elabel{font-size:11px;fill:var(--dim);paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-linejoin:round}
-.g-elabel.k-retry,.g-elabel.k-failure{fill:var(--st-failed)} .g-elabel.k-revision{fill:var(--st-warning)}
+.g-elabel.k-revision{fill:var(--st-warning)}
 .g-node{cursor:pointer;outline:none}
 .g-node .g-card{fill:var(--raised);stroke:var(--line);stroke-width:1.2;filter:drop-shadow(0 1px 1.5px color-mix(in srgb,var(--ink) 9%,transparent))}
 .g-node .g-bar-l{fill:var(--pend)}
 .g-node .g-title{font-size:13px;font-weight:650;fill:var(--ink)}
-.g-node .g-title .g-profile{font-size:11.5px;font-weight:400;fill:var(--dim)}
 .g-node .g-model{font-size:12px;fill:var(--dim)}
 .g-node .g-meta{font-size:11px;fill:var(--faint)}
 .g-node.s-working .g-meta{fill:var(--st-running);font-weight:650}
 .g-node .g-word{font-size:11px;font-weight:650;fill:var(--dim)}
-.g-node .g-conn rect{fill:var(--panel);stroke:var(--line)} .g-node .g-conn text{font-size:11px;fill:var(--dim);font-weight:600}
-.g-node .g-conn.c-api rect{stroke:var(--st-warning);stroke-opacity:.55}
 .g-node .g-glyph circle{fill:var(--pend)} .g-node .g-glyph path{fill:none;stroke:var(--st-on);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .g-node:is(.s-working,.s-running,.s-retrying,.s-repeating,.s-warning,.s-refused) .g-glyph path{stroke:var(--on-accent)}
 .g-node .g-ring{fill:none;stroke:var(--st-running);stroke-width:2;opacity:0}
@@ -255,40 +210,33 @@
 .g-node.s-not_reached .g-glyph path,.g-node.s-skipped .g-glyph path{stroke:var(--skip)}
 .g-node.s-planned .g-card,.g-node.s-not_reached .g-card,.g-node.s-skipped .g-card,.g-node.s-queued .g-card{fill:var(--bg);filter:none}
 .g-node.s-not_reached,.g-node.s-skipped{opacity:.72}
-.g-node.k-attempt .g-card{fill:var(--panel)}
-.g-node.k-outcome .g-card{stroke-width:1.8}
 /* A workflow's boundary (what it uses, what it produces) and Haskap's shared gates: drawn at full
    strength, set apart by shape and fill, never by fading. */
 .g-node.k-io .g-card{fill:var(--accent-soft);stroke:var(--accent);stroke-width:1.2;stroke-dasharray:none}
 .g-node.k-io .g-bar-l,.g-node.k-io .g-glyph{display:none}
 .g-node.k-io .g-title{font-weight:700}
 .g-node.g-haskap .g-card{fill:var(--panel);stroke-dasharray:none}
-.g-panel{position:absolute;top:10px;right:10px;bottom:10px;width:340px;max-width:calc(100% - 20px);overflow:auto;background:var(--raised);
+.g-panel{position:absolute;top:10px;inset-inline-end:10px;bottom:10px;width:340px;max-width:calc(100% - 20px);overflow:auto;background:var(--raised);
   border:1px solid var(--line);border-radius:var(--r-card);box-shadow:var(--shadow-lg);padding:14px 16px;font-size:13.5px;z-index:3}
 .g-panel[hidden]{display:none}
-.g-panel h3{margin:0;font-size:16px;display:flex;align-items:center;gap:8px;padding-right:34px}
-.g-panel .g-close{position:absolute;top:8px;right:8px;width:32px;min-height:32px;padding:0;font-size:18px;line-height:1}
+.g-panel h3{margin:0;font-size:16px;display:flex;align-items:center;gap:8px;padding-inline-end:34px}
+.g-panel .g-close{position:absolute;top:8px;inset-inline-end:8px;width:32px;min-height:32px;padding:0;font-size:18px;line-height:1}
 .g-panel dl{display:grid;grid-template-columns:96px 1fr;gap:6px 10px;margin:12px 0 0}
 .g-panel dt{color:var(--dim);font-size:12.5px} .g-panel dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .g-panel .g-sub{color:var(--dim);font-size:12.5px;margin-top:3px}
-.g-panel .g-note{margin-top:10px;padding:8px 10px;border-radius:var(--r-box);background:var(--panel);border-left:3px solid var(--pend);font-size:13px;white-space:pre-line}
-.g-panel .g-note.t-err{border-left-color:var(--st-failed)} .g-panel .g-note.t-warn{border-left-color:var(--st-warning)}
-.g-panel h4{margin:14px 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--faint)}
-.g-panel ul{margin:0;padding-left:18px} .g-panel li{margin:3px 0}
-.g-panel .g-links{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
-.g-panel .g-links button{min-height:30px;font-size:13px;text-align:left}
+.g-panel .g-note{margin-top:10px;padding:8px 10px;border-radius:var(--r-box);background:var(--panel);border-inline-start:3px solid var(--pend);font-size:13px;white-space:pre-line}
+.g-panel .g-note.t-err{border-inline-start-color:var(--st-failed)} .g-panel .g-note.t-warn{border-inline-start-color:var(--st-warning)}
 .g-panel .g-why{color:var(--dim);font-size:12.5px}
 .g-panel .g-step-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
 .g-panel .g-step-acts button{min-height:32px;font-size:13px}
-.g-flash{outline:2px solid var(--accent);outline-offset:2px;border-radius:min(6px,var(--r-cap))}
 .g-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 @media (max-width:640px){
   .g-canvas{height:62vh;min-height:360px}
-  .g-panel{position:fixed;left:0;right:0;bottom:0;top:auto;width:auto;max-width:none;max-height:58vh;border-radius:min(16px,var(--r-cap)) min(16px,var(--r-cap)) 0 0;z-index:40;padding:14px 16px 20px}
+  .g-panel{position:fixed;inset-inline:0;bottom:0;top:auto;width:auto;max-width:none;max-height:58vh;border-radius:min(16px,var(--r-cap)) min(16px,var(--r-cap)) 0 0;z-index:40;padding:14px 16px 20px}
   .g-tools button{min-height:36px} .g-tools .g-long{display:none}
 }
 @media (prefers-reduced-motion: reduce){
-  .g-flow{animation:none;display:none} .g-node.s-working .g-ring{animation:none;opacity:.45}
+  .g-node.s-working .g-ring{animation:none;opacity:.45}
   .g-node.s-working .g-halo{animation:none;opacity:.32}
 }
 .g-empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--dim);font-size:14px;pointer-events:none;padding:20px;text-align:center}
@@ -297,8 +245,13 @@
 .g-more[hidden]{display:none}
 .g-more[data-dir=right]{right:calc(8px + var(--g-side,0px));top:50%;transform:translateY(-50%)} .g-more[data-dir=left]{left:8px;top:50%;transform:translateY(-50%)}
 .g-more[data-dir=down]{bottom:8px;left:calc((100% - var(--g-side,0px)) / 2);transform:translateX(-50%)}
+.g-more{direction:ltr}
 .g-canvas:has(.g-more[data-dir=right]:not([hidden]))::after{content:'';position:absolute;top:0;right:var(--g-side,0px);bottom:0;width:36px;pointer-events:none;
   background:linear-gradient(to right,transparent,color-mix(in srgb,var(--ink) 9%,transparent))}
+/* Right to left, the overview column is on the left: the drawing's right edge is the canvas's. */
+[dir=rtl] .g-more[data-dir=right]{right:8px} [dir=rtl] .g-more[data-dir=left]{left:calc(8px + var(--g-side,0px))}
+[dir=rtl] .g-more[data-dir=down]{left:calc(var(--g-side,0px) + (100% - var(--g-side,0px)) / 2)}
+[dir=rtl] .g-canvas:has(.g-more[data-dir=right]:not([hidden]))::after{right:0}
 .g-empty[hidden]{display:none}
 /* The overview of a graph too large to read whole (placeOverview), never over
    the drawing: on a wide view a column beside it (its map, "Whole graph" and
@@ -308,7 +261,7 @@
 .g-canvas{display:flex}
 .g-canvas.g-sided{--g-side:196px}
 .g-side{flex:0 0 196px;box-sizing:border-box;display:flex;flex-direction:column;gap:6px;padding:8px;min-height:0;overflow:hidden auto;
-  border-left:1px solid var(--line);background:var(--raised)}
+  border-inline-start:1px solid var(--line);background:var(--raised)}
 .g-side[hidden],.g-olist[hidden],.g-nav[hidden]{display:none}
 .g-side-row{display:flex;align-items:center;justify-content:space-between;gap:4px}
 .g-canvas .g-mini svg{display:block;width:auto;height:auto;margin:0 auto;overflow:hidden;cursor:pointer;touch-action:none}
@@ -320,25 +273,25 @@
 .g-mini .m-card.s-planned,.g-mini .m-card.s-not_reached,.g-mini .m-card.s-skipped,.g-mini .m-card.s-queued{fill:var(--line)}
 .g-mini .m-view{fill:color-mix(in srgb,var(--accent) 14%,transparent);stroke:var(--accent);stroke-width:1.6;vector-effect:non-scaling-stroke}
 .g-stages{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
-.g-stages button{display:grid;grid-template-columns:14px 1fr;column-gap:7px;align-items:start;width:100%;min-height:0;padding:5px 6px;text-align:left;
-  border:0;border-left:3px solid transparent;border-radius:var(--r-box);background:none;color:var(--ink);font-size:12.5px;line-height:1.3;cursor:pointer}
+.g-stages button{display:grid;grid-template-columns:14px 1fr;column-gap:7px;align-items:start;width:100%;min-height:0;padding:5px 6px;text-align:start;
+  border:0;border-inline-start:3px solid transparent;border-radius:var(--r-box);background:none;color:var(--ink);font-size:12.5px;line-height:1.3;cursor:pointer}
 .g-stages button:hover{background:var(--panel)}
-.g-stages button[aria-current=true]{background:var(--accent-soft);border-left-color:var(--accent)}
-.g-stages .st-ic,.g-stages .g-dot{margin-top:2px} .g-stages .g-sname{font-weight:650;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.g-stages .g-sline{grid-column:2;color:var(--dim);font-size:12px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.g-side .g-sline{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.g-stages button[aria-current=true]{background:var(--accent-soft);border-inline-start-color:var(--accent)}
+.g-stages .st-ic,.g-stages .g-dot{margin-top:2px} .g-stages .g-sname{font-weight:650;min-width:0;overflow-wrap:anywhere}
+.g-stages .g-sline{grid-column:2;color:var(--dim);font-size:12px;min-width:0;overflow-wrap:anywhere}
+.g-side .g-sline{white-space:normal}
 .g-olist{position:absolute;inset:0;z-index:4;overflow:auto;background:var(--bg);padding:10px 10px 14px;display:flex;flex-direction:column;gap:8px}
 .g-olist .g-stages{gap:6px}
-.g-olist .g-stages button{grid-template-columns:16px 1fr;padding:9px 10px;font-size:15px;border:1px solid var(--line);border-left-width:4px;background:var(--raised)}
-.g-olist .g-stages button[aria-current=true]{border-left-color:var(--accent);background:var(--accent-soft)}
+.g-olist .g-stages button{grid-template-columns:16px 1fr;padding:9px 10px;font-size:15px;border:1px solid var(--line);border-inline-start-width:4px;background:var(--raised)}
+.g-olist .g-stages button[aria-current=true]{border-inline-start-color:var(--accent);background:var(--accent-soft)}
 .g-olist .g-stages .g-sname{white-space:normal} .g-olist .g-stages .g-sline{font-size:13px;white-space:normal}
 .g-olist .g-whole{align-self:center;font-size:13px}
 .g-nav{display:flex;align-items:stretch;gap:6px}
 .g-nav button{min-height:40px;font-size:14px}
 .g-nav .g-step{width:44px;padding:0;font-size:20px;line-height:1}
-.g-nav .g-where{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:7px;padding:0 10px;text-align:left}
-.g-nav .g-where b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:650}
-.g-nav .g-where span{margin-left:auto;color:var(--dim);font-size:12.5px;white-space:nowrap}
+.g-nav .g-where{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:7px;padding:0 10px;text-align:start}
+.g-nav .g-where b{min-width:0;overflow-wrap:anywhere;font-weight:650}
+.g-nav .g-where span{margin-inline-start:auto;color:var(--dim);font-size:12.5px;white-space:nowrap}
 .g-nav .g-where[aria-expanded=true]{background:var(--accent-soft);border-color:var(--accent)}
 .g-tools button[disabled]{opacity:.45;cursor:default}
 .g-exported{font-size:12.5px;color:var(--dim)}
@@ -347,8 +300,8 @@
    screen): toolbar, canvas and key one under the other, the canvas taking
    the room left; the page never scrolls behind it. */
 .g-host.g-fill{width:100%;margin:0;flex:1 1 auto;min-height:0}
-/* The graph's own focus rings (.g-focus, the toggles' strokes) stand for the page's outline. */
-.g-node:focus-visible,.g-pill:focus-visible,.g-ctoggle:focus-visible{outline:none!important}
+/* The graph's own focus ring (.g-focus) stands for the page's outline. */
+.g-node:focus-visible{outline:none!important}
 body.g-full-open{overflow:hidden}
 .g-host.g-full{position:fixed;inset:0;z-index:80;width:auto;margin:0;background:var(--bg);padding:14px 18px 12px;gap:10px}
 .g-host.g-fill .g-canvas,.g-host.g-full .g-canvas{flex:1 1 auto;height:auto;min-height:240px}
@@ -356,15 +309,9 @@ body.g-full-open{overflow:hidden}
 .g-tools button[aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent)}
 .g-legend{row-gap:6px}
 .g-legend details{width:100%} .g-legend details > .g-legend{margin-top:6px}
-.g-legend details summary{width:max-content;border-radius:var(--r-ctl);padding:2px 4px;margin-left:-4px}
+.g-legend details summary{width:max-content;border-radius:var(--r-ctl);padding:2px 4px;margin-inline-start:-4px}
 .g-chip.g-preview-chip{border-color:var(--accent);color:var(--ink);background:var(--accent-soft)}
 .g-edge.e-planned{stroke:var(--skip)}
-.g-edge.k-delegation.e-planned{stroke:var(--skip)}
-.g-node .g-pre rect{stroke-width:1.2} .g-node .g-pre text{font-size:11px;font-weight:700}
-.g-node .g-pre-err rect{fill:var(--st-failed);stroke:var(--st-failed)} .g-node .g-pre-err text{fill:var(--st-on)}
-.g-node .g-pre-warn rect{fill:var(--bg);stroke:var(--st-warning)} .g-node .g-pre-warn text{fill:var(--ink)}
-.g-node.g-cannot .g-card{stroke:var(--st-failed);stroke-width:2}
-.g-panel ul.g-chain{margin:4px 0 0;padding-left:18px} .g-panel ul.g-chain li{margin:2px 0}
 @media (forced-colors:active){
   .g-host{--pend:GrayText;--skip:CanvasText;--round:Highlight;--round-bg:Canvas;--line-soft:Canvas;
     --st-running:Highlight;--st-retrying:Highlight;--st-warning:CanvasText;--st-waiting:CanvasText;
@@ -378,9 +325,8 @@ body.g-full-open{overflow:hidden}
   }
 
   // What execution means on a card: blocked (finished, verdict blocked),
-  // interrupted (started, never finished), a Haskap fault's annotation, the
-  // round selector and the run's fault line. Its own sheet, beside the
-  // layout's, so the two are edited apart.
+  // interrupted (started, never finished), each state's colours, and the
+  // export's key. Its own sheet, beside the layout's, so the two are edited apart.
   function execStyles() {
     if (document.getElementById('graph-exec-style')) return;
     const st = document.createElement('style'); st.id = 'graph-exec-style';
@@ -390,30 +336,12 @@ body.g-full-open{overflow:hidden}
 .g-node.s-interrupted .g-glyph circle,.g-node.s-interrupted .g-bar-l{fill:var(--st-warning)}
 .g-node.s-interrupted .g-card{stroke:var(--st-warning);stroke-width:1.6}
 .g-node.s-skipped .g-glyph circle{fill:none;stroke:var(--skip);stroke-width:1.4}
-.g-node .g-fault rect{fill:var(--st-failed)} .g-node .g-fault text{fill:var(--st-on);font-size:11px;font-weight:700}
-.g-node.g-has-fault .g-card{stroke:var(--st-failed);stroke-width:2;stroke-dasharray:none}
-.g-rounds{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12.5px}
-.g-rounds .g-rlabel{color:var(--dim)}
-.g-rounds button{min-height:28px;padding:0 10px;font-size:12.5px;border-radius:var(--r-pill)}
-.g-rounds button[aria-pressed=true]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);font-weight:650}
-.g-roundnote{font-size:12.5px;color:var(--dim);max-width:100%}
-.g-faultline{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12.5px;color:var(--ink);
-  border-left:3px solid var(--st-failed);padding:2px 8px;background:var(--panel);border-radius:var(--r-box)}
-.g-available{font-size:12.5px;color:var(--dim)}
-.g-available b{color:var(--ink);font-weight:600}
-.g-panel details.g-tech{margin-top:8px} .g-panel details.g-tech pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;margin:6px 0 0}
-.g-panel .g-tools-used{display:flex;flex-wrap:wrap;gap:4px 10px}
 /* Status: each state in its own colour (index.html's --st-*), never the
-   brand's, and always with its glyph and word. Running is teal; a retry or a
-   repetition (a later attempt, a later round) raspberry. */
+   brand's, and always with its glyph and word. */
 .g-node .g-glyph path{stroke:var(--st-on)}
 .g-node.s-working .g-card{stroke:var(--st-running)}
 .g-node.s-working .g-glyph circle,.g-node.s-working .g-bar-l{fill:var(--st-running)}
 .g-node.s-working .g-ring,.g-node.s-working .g-halo{stroke:var(--st-running)} .g-node.s-working .g-meta{fill:var(--st-running)}
-.g-node:is(.s-retrying,.s-repeating) .g-card{stroke:var(--st-retrying);stroke-width:1.8}
-.g-node:is(.s-retrying,.s-repeating) :is(.g-glyph circle,.g-bar-l){fill:var(--st-retrying)}
-.g-node:is(.s-retrying,.s-repeating) :is(.g-ring,.g-halo){stroke:var(--st-retrying)}
-.g-node:is(.s-retrying,.s-repeating) .g-meta,.g-node:is(.s-retrying,.s-repeating) .g-word{fill:var(--st-retrying);font-weight:650}
 .g-node.s-waiting :is(.g-glyph circle,.g-bar-l){fill:var(--st-waiting)} .g-node.s-waiting :is(.g-card,.g-halo){stroke:var(--st-waiting)}
 .g-node:is(.s-paused,.s-stopped) :is(.g-glyph circle,.g-bar-l){fill:var(--st-paused)} .g-node.s-paused .g-card{stroke:var(--st-paused)}
 .g-node.s-completed :is(.g-glyph circle,.g-bar-l){fill:var(--st-completed)}
@@ -433,319 +361,168 @@ body.g-full-open{overflow:hidden}
 .g-node.s-interrupted .g-word{fill:var(--st-interrupted)} .g-node.s-waiting .g-word{fill:var(--st-waiting)}
 .g-node:is(.s-paused,.s-stopped) .g-word{fill:var(--st-paused)}
 .g-node:is(.s-not_reached,.s-skipped){opacity:1}
-.g-node.g-has-fault .g-card{stroke:var(--st-failed)} .g-node .g-fault rect{fill:var(--st-failed)}
-.g-edge.e-active,.g-edge.k-delegation.e-active,.g-flow{stroke:var(--st-running)}
-.g-edge.k-retry{stroke:var(--st-retrying)} .g-elabel.k-retry{fill:var(--st-retrying)}
 .g-edge.k-revision:not(.e-planned){stroke:var(--st-retrying)} .g-elabel.k-revision{fill:var(--st-retrying)}
-.g-edge.k-failure{stroke:var(--st-failed)} .g-elabel.k-failure{fill:var(--st-failed)}
 .g-xkey .g-xkw{font-size:11px;fill:var(--ink)} .g-xkey .g-xkt{font-size:11px;font-weight:700;fill:var(--dim)}`;
     document.head.appendChild(st);
   }
 
-  // One visual language for a workflow, a plan's preview and a run:
-  // a solid line is a move from one step to another (a hand-off or a loop's
-  // transition), with its condition on it; a dashed card is a step that runs
-  // only on a condition (its rule on the card). In a workflow or a preview
-  // nothing is taken yet: every move neutral. In a run the moves taken are
-  // firm (with how many times), those never taken faint, a later run's
-  // resumption in the accent; a step that did not happen is faint with why.
-  // The times a state was entered on a small tab; a workflow of several as a
-  // labelled region that folds into one card. Its own sheet.
+  // One visual language for an entry's graph, a workflow and a live run:
+  // a solid line is a move from one step to another, with its condition on it,
+  // always neutral; a dashed card is a step that runs only on a condition (its
+  // rule on the card); a step that did not happen is faint. An entry of a
+  // workflow as a labelled region that folds into one card. Its own sheet.
   function procStyles() {
     if (document.getElementById('graph-proc-style')) return;
     const st = document.createElement('style'); st.id = 'graph-proc-style';
     st.textContent = `
 .g-edge.k-handoff.e-planned{stroke:var(--skip);stroke-width:1.4}
-.g-edge.k-handoff.e-done,.g-edge.e-taken{stroke:var(--dim);stroke-width:2}
-.g-edge.e-untaken{stroke:var(--pend);stroke-width:1.1}
-.g-elabel.e-untaken{fill:var(--faint)}
-.g-elabel.e-done{fill:var(--ink)}
 .g-node.g-cond .g-card{stroke-dasharray:5 4}
 .g-node.g-cond:is(.s-planned,.s-not_reached,.s-skipped,.s-completed,.s-queued) .g-card{stroke:var(--skip)}
 .g-node:is(.s-not_reached,.s-skipped) .g-card{stroke:var(--line);fill:var(--bg);filter:none}
 .g-node:is(.s-not_reached,.s-skipped) :is(.g-title,.g-model){fill:var(--dim)}
-.g-node:is(.s-not_reached,.s-skipped) .g-conn rect{fill:var(--bg)}
-.g-edge.k-resume{stroke:var(--accent);stroke-width:1.8}
-.g-elabel.k-resume{fill:var(--accent);font-weight:600}
-.g-node .g-tally rect{fill:var(--ink)} .g-node .g-tally text{fill:var(--bg);font-size:11px;font-weight:700}
 .g-node .g-line{font-size:11.5px}
 .g-group .g-gbox{fill:var(--accent-soft);stroke:var(--accent);stroke-opacity:.45;stroke-width:1.2}
 .g-group .g-ghead{font-size:12.5px;font-weight:650;fill:var(--ink)}
 .g-group .g-gfold{cursor:pointer;fill:var(--link);font-weight:700} .g-group .g-gfold:hover{text-decoration:underline}
 .g-group .g-gfold:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.g-gtoggle text{font-size:11.5px;font-weight:650}
 .g-node.k-group .g-card{fill:var(--accent-soft);stroke:var(--accent);stroke-opacity:.7;stroke-dasharray:none;filter:none}
 .g-node.k-group .g-gopen{fill:var(--accent)}
-.g-plines{display:flex;flex-direction:column;gap:3px;flex-basis:100%;font-size:12.5px}
-.g-pline{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;min-width:0}
-.g-pline .g-ptitle{font-weight:650;min-height:24px;padding:0 2px}
-.g-pline .g-psum{color:var(--ink);overflow-wrap:anywhere;min-width:0}
-.g-pline.g-pfinal{border-left:3px solid var(--accent);padding-left:8px}
-.g-pline.g-pnote{color:var(--dim)}
-.g-pearlier{display:block}.g-pearlier summary{cursor:pointer;min-height:24px}.g-pearlier ul{margin:2px 0 4px;padding-left:18px}.g-pearlier li{overflow-wrap:anywhere}
 .g-host.g-process:not(.g-full):not(.g-fill) .g-canvas{height:min(calc(100vh - 110px),980px)}
 @media (max-width:640px){.g-host.g-process:not(.g-full):not(.g-fill) .g-canvas{height:calc(100vh - 150px);min-height:420px}}`;
     document.head.appendChild(st);
   }
 
-  // A long run's context (harness/ui/context_view.py): the small tab
-  // on an agent's card (new sessions, condensations, handoffs), the loop's strip
-  // of states in the header, and the Context section of an agent's details.
-  // Its own sheet: no new node kind, nothing faded (every word at full contrast).
-  function ctxStyles() {
-    if (document.getElementById('graph-ctx-style')) return;
-    const st = document.createElement('style'); st.id = 'graph-ctx-style';
-    st.textContent = `
-.g-node .g-ctxtab rect{fill:var(--raised);stroke:var(--accent);stroke-width:1.2}
-.g-node .g-ctxtab text{fill:var(--ink);font-size:11px;font-weight:650}
-.g-loopstrip{display:flex;flex-wrap:nowrap;align-items:center;gap:4px 6px;flex-basis:100%;font-size:12.5px;min-width:0}
-.g-loopstrip > *{flex:none}
-.g-loopstrip > .g-lstates{flex:0 1 auto;min-width:0;display:flex;flex-direction:row-reverse;flex-wrap:nowrap;align-items:center;gap:4px 6px;
-  overflow-x:auto;scrollbar-width:none;position:relative}
-.g-loopstrip .g-lstates::-webkit-scrollbar{display:none}
-.g-loopstrip .g-lstates[data-before=true]{-webkit-mask-image:linear-gradient(to right,transparent,#000 28px);mask-image:linear-gradient(to right,transparent,#000 28px)}
-.g-loopstrip .g-lstates > *{flex:none}
-.g-loopstrip[data-open=true]{flex-wrap:wrap} .g-loopstrip[data-open=true] > .g-lstates{flex-wrap:wrap-reverse;justify-content:flex-end;overflow-x:visible}
-.g-loopstrip .g-lmore{min-height:22px;padding:0 6px}
-@media (max-width:640px){.g-loopstrip{flex-wrap:wrap} .g-loopstrip > .g-lstates{flex-wrap:wrap-reverse;justify-content:flex-end;overflow-x:visible}}
-.g-loopstrip .g-ltitle{font-weight:650;color:var(--ink);margin-right:2px}
-.g-loopstrip .g-lstate{display:inline-flex;align-items:center;gap:3px;min-height:22px;padding:0 8px;border:1px solid var(--line);
-  border-radius:var(--r-pill);color:var(--ink);background:var(--raised);white-space:nowrap}
-.g-loopstrip .g-lstate[data-visits="0"]{border-style:dashed}
-.g-loopstrip .g-lstate .g-lvis{font-weight:700;color:var(--ink)}
-.g-loopstrip .g-lstate .g-learlier{color:var(--dim);font-size:11.5px}
-.g-loopstrip .g-lstate.g-lcur{border-color:var(--st-running);box-shadow:inset 0 0 0 1px var(--st-running);font-weight:650}
-.g-loopstrip .g-larrow{color:var(--dim)}
-.g-loopstrip .g-lout{font-weight:650}
-.g-chain{display:flex;flex-direction:column;gap:3px;flex-basis:100%;min-width:0;font-size:12.5px}
-.g-chain .g-lhand{color:var(--ink);padding-left:10px}
-.g-chain .g-loopstrip{flex-wrap:wrap}
-.g-chain .g-loopstrip > .g-lstates{flex-wrap:wrap-reverse;justify-content:flex-end;overflow-x:visible;-webkit-mask-image:none;mask-image:none}
-.g-chain .g-loopstrip > :is(.g-ltitle,.g-lout,.g-lnot){flex:0 1 auto;min-width:0;overflow-wrap:anywhere}
-.g-chain .g-lnot,.g-loopstrip .g-lnot{color:var(--ink);font-style:italic}
-.g-loopstrip > .g-lnot{flex:1 1 auto;min-width:0;white-space:normal}
-.g-chain .g-lfinal{font-weight:600;color:var(--ink);border-left:3px solid var(--accent);padding-left:6px;margin-left:10px}
-.g-panel details.g-ctx{margin-top:12px;border-top:1px solid var(--line);padding-top:8px}
-.g-panel details.g-ctx > summary{cursor:pointer;font-weight:650;font-size:14px;min-height:28px;display:flex;align-items:center;gap:6px}
-.g-panel .g-ctx h5{margin:12px 0 4px;font-size:12.5px;color:var(--ink);font-weight:700}
-.g-panel .g-ctx ul{margin:2px 0 0;padding-left:18px;font-size:13px}
-.g-panel .g-ctx li{margin:2px 0;overflow-wrap:anywhere}
-.g-panel .g-ctx .g-ctxsize{font-size:13px;padding:6px 8px;border-left:3px solid var(--accent);background:var(--panel);border-radius:var(--r-box);margin-top:4px}
-.g-panel .g-ctx .g-ctxunseen{font-size:12.5px;color:var(--dim);margin-top:8px}
-.g-panel .g-ctx pre.g-brief{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;max-height:260px;overflow:auto;margin:6px 0 0;
-  background:var(--panel);padding:8px;border-radius:var(--r-box)}`;
-    document.head.appendChild(st);
-  }
-
-  // A run's graph as one round shows it: each node and handoff of the rounds in that round's state
-  // (the records' own, per round: run_graph's `rounds_view`); everything outside the rounds as it is.
-  // Returns: a new graph object with shownRound set, or g itself when r is not given.
-  function roundOf(g, r) {
-    if (!r) return g;
-    const key = String(r);
-    const nodes = g.nodes.map(n => n.rounds_view && n.rounds_view[key]
-      ? Object.assign({}, n, n.rounds_view[key], {round: r}) : n);
-    const edges = g.edges.map(e => e.rounds_view && e.rounds_view[key] ? Object.assign({}, e, {state: e.rounds_view[key]}) : e);
-    return Object.assign({}, g, {nodes, edges, shownRound: r});
-  }
-  // The rounds of the graph's first loop ([] when none).
-  const roundsOf = g => ((g.loops || [])[0] || {}).rounds || [];
-
   // ------------------------------------------------------------------ layout
-  // A Haskap step of a run's process with its few words (process_graph's
-  // `line`: "Done in run ffd481") is a line taller, for them.
-  // A graph of loop workflows (a loop workflow, a plan's preview, a run's
-  // process) draws its cards a little smaller and closer (`small`, set by
-  // layout from the data), and the same size whatever happened: a Haskap
-  // step always has its second line (what it is in a workflow, where its
-  // work was done in a run), so a workflow and its run line up card for card.
-  const SMALL = {agent: [200, 66], helper: [190, 62], attempt: [170, 62], check: [158, 48], human: [158, 48], outcome: [152, 50],
-    io: [240, 56], group: [236, 62]};
+  // A workflow of entries (harness/ui/plan_graph.py: its entries are `groups`) draws its cards a
+  // little smaller and closer (`small`, set by layout from the data), and the same size whatever
+  // happened: a Haskap step always has its second line, so a workflow and its run line up card
+  // for card.
+  const SMALL = {agent: [200, 66], check: [158, 48], human: [158, 48], io: [240, 56], group: [236, 62]};
   let small = false, tight = false;
-  // Whether g is a loop workflow's process (a run's process loop, or a graph with groups). A
-  // workflow view (g.view 'workflow', harness/ui/workflow_view.py) is drawn as Build's is.
-  const isProcess = g => !!(g && ((g.view !== 'workflow' && (((g.run || {}).process) || {}).loop) || (g.groups || []).length));
-  // Whether g is drawn as a graph of loop workflows (a process, or rows with a state machine).
-  // (A workflow view is drawn at Build's size, unless it is a plan of several workflows:
-  // those fold, and are drawn closer, as before.)
-  const isLoops = g => !!g && (g.view !== 'workflow' ? isProcess(g) || (g.rows || []).some(r => r.machine)
-    : !!(g.groups || []).length);
-  // A node's card size [w, h]: by kind (smaller in a loop graph), a check or human card with a line a
-  // line taller outside a loop graph, and an export's widened width (wide) when set.
+  // Whether g is a workflow of entries (it has groups).
+  const isProcess = g => !!(g && (g.groups || []).length);
+  // A node's card size [w, h]: by kind (smaller in a workflow of entries), a check or human card
+  // with a line a line taller outside one, and an export's widened width (wide) when set.
   const sizeOf = n => { const z0 = (small ? SMALL : SIZE)[n.kind] || (small ? SMALL : SIZE).agent;
     const z = (n.kind === 'check' || n.kind === 'human') && n.line && !small ? [172, 52] : z0;
     return wide && wide.has(n.id) ? [wide.get(n.id), z[1]] : z; };
+  // Measures how wide each card of st's graph must be for every word on it to show whole (no
+  // card's words are cut with "…", in any language): each card drawn once at its usual size with
+  // nothing shortened, widened by what did not fit, twice (a wider card can lay its words out
+  // differently). A card's width only grows while the graph is shown (its state and time change
+  // as it runs), so a live graph does not shift back and forth. Kept as st.wide, which sizeOf
+  // reads while st is laid out and drawn (useWidths).
+  // Returns: whether any card's width changed (the graph is then laid out afresh).
+  function measureWidths(st) {
+    const g = st.data;
+    if (!g || !g.nodes) return false;
+    fontFamily = getComputedStyle(document.body).fontFamily || 'sans-serif';
+    const before = st.wide || new Map(), keep = wide, wasSmall = small;
+    wide = new Map(before); small = isProcess(g);
+    const scratch = {data: g, pfx: 'w-' + st.pfx, opts: st.opts || {}, sel: '', _ext: [], layers: {nodes: s('g', {})}};
+    try {
+      for (let pass = 0; pass < 2; pass++) {
+        for (const n of g.nodes) {
+          const [w, hh] = sizeOf(n);
+          fitNeed = 0; fitFull = true;
+          try { drawNode(scratch, n, {x: 0, y: 0, w, h: hh}); } catch (e) { /* drawn at its usual size */ } finally { fitFull = false; }
+          // (Any overflow at all: on screen even a fraction of a pixel would cut the words.)
+          if (fitNeed > 0) wide.set(n.id, Math.ceil(w + fitNeed + 4));
+        }
+      }
+    } finally { fitFull = false; }
+    const out = wide;
+    wide = keep; small = wasSmall;
+    st.wide = out;
+    return out.size !== before.size || [...out].some(([k, v]) => before.get(k) !== v);
+  }
+  // Has sizeOf use st's card widths (measureWidths) for what follows.
+  const useWidths = st => { wide = st.wide || null; };
 
   // The deterministic layout of the whole graph, in sections stacked top to
   // bottom (the steps before the rounds, the rounds, the steps after; a long
   // run of steps wraps every MAXCOL). Inside a section each stage is a column,
-  // left to right; agents working in parallel stand one under the other in
-  // their column (a branch); an agent's earlier attempts sit to its left and
-  // its helpers in a group below it, starting under its card (nested groups
-  // below theirs). A column moves left as far as nothing it holds touches
-  // what is already placed, so a lead's wide helper group does not push the
-  // short stage after it far away: the stage sits above the group instead.
-  const COLGAP = 60, STACK = 22, SECGAP = 54, SECHEAD = 52, MAXCOL = 4, AGAP = 30, KGAP = 16, NEAR = 30, GHEAD = 34, LOOPCOL = 4, LABELW = 124, BLANE = 12;
+  // left to right; steps side by side in one row stand one under the other in
+  // their column. A column moves left as far as nothing it holds touches
+  // what is already placed.
+  const COLGAP = 60, STACK = 22, SECGAP = 54, SECHEAD = 52, MAXCOL = 4, NEAR = 30, GHEAD = 34, LABELW = 124, BLANE = 12;
   // The lanes of a section's moves back when one of them carries words: that far apart (a line of
   // words is 16 units tall), so no two moves' words are stacked on each other; LBLROOM more room
   // over the top lane for its words.
   const WLANE = 20, LBLROOM = 20;
-  // A workflow view's revisions (lay.wv): one lane each, in a band of their own above the stages'
-  // names (VBASE over the cards, VLANE apart), so no revision's words touch a name or another's.
-  const VBASE = 30, VLANE = 20;
   // A step that repeats on its own (a catalog graph's `repeats`: a part at a time, a try again): a
   // loop box round its card, REPAD out from it, with the loop's words in REPH under the card.
   const REPAD = 6, REPH = 24;
-  // A small graph with no rounds (an investigation: its task check, the
-  // application, its specialist, the report and your reading of it) on a
-  // phone-width canvas: one stage under another, so the whole of it opens
-  // fitted and readable, as a run's graph on a desktop does.
+  // A small graph with no rounds on a phone-width canvas: one stage under another, so the whole
+  // of it opens fitted and readable, as it does on a desktop.
   const COMPACT_W = 640, COMPACT_ROWS = 6, COMPACT_CARDS = 8;
   // Whether graph g (default st.data) opens compact on this canvas: a canvas no wider than COMPACT_W,
-  // no rows within others, no loops, and at most COMPACT_ROWS stages and COMPACT_CARDS top-level cards.
+  // no rows within others, no loops, and at most COMPACT_ROWS stages and COMPACT_CARDS cards.
   // A stage's parallel cards stack in its column, so they do not count as extra stages.
   function compact(st, g) {
     g = g || st.data;
     if (!g || box(st).w > COMPACT_W || (g.rows || []).some(r => r.within) || (g.loops || []).length) return false;
-    return (g.rows || []).length <= COMPACT_ROWS
-      && g.nodes.filter(n => !n.parent && n.kind !== 'attempt').length <= COMPACT_CARDS;
+    return (g.rows || []).length <= COMPACT_ROWS && g.nodes.length <= COMPACT_CARDS;
   }
-  // Places every node of graph `g` (see the layout notes above);
-  // `collapsed` holds the leads whose helper groups are folded, `maxcol`
-  // the stage columns per row, `opts.tight` the narrow view.
-  // Returns: {pos, kids, atts, byId, colOf (each node's [section, column]),
-  //   sections (each section's extent, lanes and columns), tight}.
+  // Places every node of graph `g` (see the layout notes above); `maxcol` the stage columns per
+  // row, `opts.tight` the narrow view.
+  // Returns: {pos, byId, colOf (each node's [section, column]), sections (each section's extent,
+  //   lanes and columns), tight}.
   // Side effects: sets the module's `small` and `tight` for the drawing.
-  function layout(g, collapsed, maxcol = MAXCOL, opts) {
-    small = isLoops(g);
-    const wv = !small && g.view === 'workflow';
+  function layout(g, maxcol = MAXCOL, opts) {
+    small = isProcess(g);
     // A narrow view (a phone): one stage under another, close together,
     // without the stage names over each (its cards name them).
     tight = !!(opts && opts.tight);
     const colgap = small ? 40 : COLGAP, secgap = tight ? 32 : small ? 34 : SECGAP, sechead = tight ? 20 : SECHEAD;
     const byId = new Map(g.nodes.map(n => [n.id, n]));
-    const kids = new Map(), atts = new Map();
-    for (const n of g.nodes) {
-      if (n.kind === 'attempt' && n.attached_to) { if (!atts.has(n.attached_to)) atts.set(n.attached_to, []); atts.get(n.attached_to).push(n); continue; }
-      if (n.parent && byId.has(n.parent)) { if (!kids.has(n.parent)) kids.set(n.parent, []); kids.get(n.parent).push(n); }
-    }
-    for (const l of kids.values()) l.sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : 1));
-    for (const l of atts.values()) l.sort((a, b) => a.order - b.order);
-    // Helpers side by side, at most two to a row (three for a group of three
-    // or more small ones would be wider than any stage beside it).
-    const perRow = ks => Math.min(COLS - 1, ks.length) || 1;
-    const memo = new Map();
-    // The size of node `n`'s block: its earlier attempts, its card and its
-    // helper group (memoised per layout).
-    function measure(n) {
-      if (memo.has(n.id)) return memo.get(n.id);
-      const [w, hgt] = sizeOf(n);
-      let cw = 0, ch = 0;
-      const ks = kids.get(n.id) || [];
-      if (ks.length) {
-        if (collapsed.has(n.id)) { cw = PILL[0]; ch = PILL[1]; }
-        else {
-          const per = perRow(ks), rows = [];
-          for (let i = 0; i < ks.length; i += per) rows.push(ks.slice(i, i + per));
-          for (const r of rows) {
-            const m = r.map(measure);
-            cw = Math.max(cw, m.reduce((t, x) => t + x.w, 0) + KGAP * (r.length - 1));
-            ch += Math.max(...m.map(x => x.h));
-          }
-          ch += (rows.length - 1) * LGAP + HEAD + PAD; cw += PAD * 2;
-        }
-      }
-      const as = atts.get(n.id) || [];
-      const aw = as.reduce((t, a) => t + sizeOf(a)[0] + AGAP, 0);
-      // The block, from its left: the attempts, the card, and the helper
-      // group under the card (its box starts at the card's left edge).
-      // (A step that repeats on its own has its loop's words under its card: REPH more.)
-      const out = {w: Math.max(w + aw, aw + cw), h: hgt + (ks.length ? CGAP + ch : 0) + (n.repeats ? REPH : 0), aw, card: [w, hgt],
-        group: ks.length ? {x: aw, y: hgt + CGAP, w: cw, h: ch} : null};
-      memo.set(n.id, out);
-      return out;
-    }
-    let pos = new Map();
-    // Records the positions of node `n`'s card, attempts and helpers.
-    function place(n, x, y) {               // x, y: the block's top left
-      const m = measure(n);
-      const cx0 = x + m.aw;                  // the card's left edge
-      pos.set(n.id, {x: cx0, y, w: m.card[0], h: m.card[1]});
-      let ax = cx0;
-      for (const a of (atts.get(n.id) || []).slice().reverse()) {
-        const [aw2, ah] = sizeOf(a); ax -= aw2 + AGAP;
-        pos.set(a.id, {x: ax, y: y + (m.card[1] - ah) / 2, w: aw2, h: ah});
-      }
-      const ks = kids.get(n.id) || [];
-      if (!ks.length || collapsed.has(n.id)) return;
-      let cy = y + m.card[1] + CGAP + HEAD;
-      const per = perRow(ks);
-      for (let i = 0; i < ks.length; i += per) {
-        const r = ks.slice(i, i + per), ms = r.map(measure);
-        let kx = cx0 + PAD;
-        r.forEach((k, j) => { place(k, kx, cy); kx += ms[j].w + KGAP; });
-        cy += Math.max(...ms.map(q => q.h)) + LGAP;
-      }
-    }
+    // The size of node `n`'s block: its card, and under it the words of a step that repeats on
+    // its own (REPH more).
+    const measure = n => { const [w, hgt] = sizeOf(n); return {w, h: hgt + (n.repeats ? REPH : 0), card: [w, hgt]}; };
+    const pos = new Map();
+    // Records the position of node `n`'s card, its top left at x, y.
+    const place = (n, x, y) => { const m = measure(n); pos.set(n.id, {x, y, w: m.card[0], h: m.card[1]}); };
     // Sections: rows of one loop together; the rest in runs of at most MAXCOL.
-    // A loop workflow's machine (its rows carry `machine`) wraps every
-    // LOOPCOL whatever the view, in a workflow, a plan's preview and a run
-    // alike, so its states stand in the same places in all three; what it
-    // uses (rows `side_of` it: a workflow's inputs, a run's task check and
-    // the workflow that hands it its input) stands in one column to its left.
     const cols = [];
     for (const row of g.rows || []) {
-      const top = g.nodes.filter(n => n.row === row.id && !n.parent && n.kind !== 'attempt')
-        .sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : 1));
-      // A row whose cards run together (a verdict's checks): side by side.
-      if (top.length && row.across && !tight) for (const n of top) cols.push({row, top: [n]});
-      else if (top.length) cols.push({row, top});
+      const top = g.nodes.filter(n => n.row === row.id).sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : 1));
+      if (top.length) cols.push({row, top});
     }
     // A stage whose incoming branches carry words gets the room for them
     // before it (routeEdge puts a branch's words just before the card it
-    // leads to): the words are never under a card. Whole in an export. In a
-    // graph of loops the room is the plan's words and a count (a run's
-    // "verified ×3"), so a run is laid out as its workflow is.
+    // leads to): the words are never under a card. Whole in an export.
     const gapBefore = new Map();
     if (!measureCtx) measureCtx = document.createElement('canvas').getContext('2d');
     measureCtx.font = '400 11px ' + (fontFamily || 'sans-serif');
     // Their width from their letters, not the font as loaded so far: the same
-    // drawing before and after the page's font arrives.
+    // drawing before and after the page's font arrives (a little more room in a workflow of entries).
     const est = x => String(x).length * 6.1;
     const roomFor = small ? est(' ×88') : 0;
     for (const e of g.edges || []) {
       const a = byId.get(e.from), b = byId.get(e.to);
-      if (!e.label || !a || !b || e.kind === 'delegation' || e.kind === 'revision' || a.row === b.row || b.parent) continue;
-      const words = small ? String(e.label).replace(/\s*×\d+$/, '') : e.label;
-      if (small && !words) continue;
-      const w = Math.min(est(words), LABELW) + roomFor;
+      if (!e.label || !a || !b || e.kind === 'revision' || a.row === b.row) continue;
+      const w = Math.min(est(e.label), LABELW) + roomFor;
       gapBefore.set(b.row, Math.max(gapBefore.get(b.row) || 0, w + 26));
     }
     const sections = [];
-    // An open workflow of a plan of several (grouped): its stages in sections
-    // of their own, under its group's header.
+    // An open entry of a workflow (grouped): its stages in sections of their own, under its
+    // group's header.
     const grpOf = row => (g.rowGroup && g.rowGroup.get(row.id)) || '';
-    const drawn = new Set(cols.map(c => c.row.machine || '').filter(Boolean));
-    const side = new Map();
-    // A stage that runs only on a condition right after a single card (a
-    // run's Documentation after its build): under that card, as a loop draws
-    // it, not a column of its own (the graph stays narrow enough to read).
+    // A stage that runs only on a condition right after a single card: under that card, not a
+    // column of its own (the graph stays narrow enough to read).
     const into = new Map();
-    for (const e of g.edges || []) if (e.kind !== 'delegation') { if (!into.has(e.to)) into.set(e.to, []); into.get(e.to).push(e.from); }
+    for (const e of g.edges || []) { if (!into.has(e.to)) into.set(e.to, []); into.get(e.to).push(e.from); }
     const under = new Set();
     for (const c of cols) {
-      const so = c.row.side_of || '';
-      if (so && drawn.has(so) && !tight) { if (!side.has(so)) side.set(so, []); side.get(so).push(c); continue; }
-      const last = sections[sections.length - 1], m = c.row.machine || '';
+      const last = sections[sections.length - 1];
       const prev = last && last.cols[last.cols.length - 1];
-      if (prev && !m && !c.row.across && !prev.row.machine && !prev.row.across && prev.top.length === 1
-          && last.within === (c.row.within || '') && last.group === grpOf(c.row)
+      if (prev && prev.top.length === 1 && last.within === (c.row.within || '') && last.group === grpOf(c.row)
           && c.top.every(n => n.conditional && (into.get(n.id) || []).length && (into.get(n.id) || []).every(f => f === prev.top[0].id))) {
         under.add(c.top[0].id); prev.top.push(...c.top); continue;
       }
-      if (last && last.within === (c.row.within || '') && last.group === grpOf(c.row) && last.machine === m
-          && (c.row.within || last.cols.length < (m && !tight ? LOOPCOL : maxcol))) last.cols.push(c);
-      else sections.push({within: c.row.within || '', group: grpOf(c.row), machine: m, cols: [c]});
+      if (last && last.within === (c.row.within || '') && last.group === grpOf(c.row)
+          && (c.row.within || last.cols.length < maxcol)) last.cols.push(c);
+      else sections.push({within: c.row.within || '', group: grpOf(c.row), cols: [c]});
     }
     const colOf = new Map(), secs = [];
     // The connectors from one section on to a later one run in the gap
@@ -754,160 +531,100 @@ body.g-full-open{overflow:hidden}
     // the rounds' border.
     const secOfRow = new Map(), lanes = sections.map(() => new Set());
     sections.forEach((sec, si) => { for (const c of sec.cols) { secOfRow.set(c.row.id, si); for (const n of c.top) secOfRow.set(n.row, si); } });
-    for (const [m, cs] of side) { const si = sections.findIndex(s => s.machine === m); for (const c of cs) secOfRow.set(c.row.id, si); }
-    // The section index of a node, through its lead or the card it is attached to; -1 when none.
-    const secOfNode = id => { let n = byId.get(id); while (n && !secOfRow.has(n.row) && byId.has(n.attached_to || n.parent)) n = byId.get(n.attached_to || n.parent);
-      return n && secOfRow.has(n.row) ? secOfRow.get(n.row) : -1; };
+    // The section index of a node; -1 when none.
+    const secOfNode = id => { const n = byId.get(id); return n && secOfRow.has(n.row) ? secOfRow.get(n.row) : -1; };
     for (const e of g.edges || []) {
-      if (e.kind === 'delegation') continue;
       const a = secOfNode(e.from), b = secOfNode(e.to);
       if (a >= 0 && b > a) lanes[a].add(e.from);
     }
-    // A process's moves back to an earlier stage run in lanes over the top
-    // of their section (routeEdge, BLANE units apart): room for them above it.
+    // Moves back to an earlier stage run in lanes over the top of their
+    // section (routeEdge, BLANE units apart): room for them above it.
     // A move back to an earlier section leaves by the same lanes.
     // One lane for each card moved back to (moves back into one card share it).
     const backs = sections.map(() => new Set()), worded = sections.map(() => false);
     {
       const colIn = new Map();
-      sections.forEach((sec, si) => sec.cols.forEach((c, ci) => { colIn.set(c.row.id, ci); for (const n of c.top) colIn.set(n.row, ci); }));
-      // The column index of a node within its section, through its lead or attached card; -1 when none.
-      const colOfNode = id => { let n = byId.get(id); while (n && !colIn.has(n.row) && byId.has(n.attached_to || n.parent)) n = byId.get(n.attached_to || n.parent);
-        return n && colIn.has(n.row) ? colIn.get(n.row) : -1; };
-      // (A later run's resumption is not the plan's: it takes a lane above
-      // these, so a run is laid out as its workflow is.)
+      sections.forEach(sec => sec.cols.forEach((c, ci) => { colIn.set(c.row.id, ci); for (const n of c.top) colIn.set(n.row, ci); }));
+      // The column index of a node within its section; -1 when none.
+      const colOfNode = id => { const n = byId.get(id); return n && colIn.has(n.row) ? colIn.get(n.row) : -1; };
       for (const e of g.edges || []) {
-        if (e.kind === 'delegation' || e.kind === 'retry' || e.kind === 'resume') continue;
         const a = secOfNode(e.from), b = secOfNode(e.to);
-        if (a >= 0 && ((a === b && colOfNode(e.to) < colOfNode(e.from) && colOfNode(e.to) >= 0) || ((small || wv) && b >= 0 && b < a))) {
-          backs[a].add(wv ? e.id : e.to);
+        if (a >= 0 && ((a === b && colOfNode(e.to) < colOfNode(e.from) && colOfNode(e.to) >= 0) || (small && b >= 0 && b < a))) {
+          backs[a].add(e.to);
           if (e.label) worded[a] = true;
         }
       }
     }
-    let y = sechead, sideEnd = -Infinity;
-    // Where a machine's sections start across: after the column of what it uses.
-    const x0Of = new Map();
+    let y = sechead;
     sections.forEach((sec, si) => {
       if (sec.group && (!si || sections[si - 1].group !== sec.group)) y += GHEAD;
       const bl = worded[si] ? WLANE : BLANE;
       if (small) y += bl * backs[si].size + (worded[si] ? LBLROOM : 0);
-      else if (wv && backs[si].size) y += VBASE - 14 + VLANE * backs[si].size;
       else if (backs[si].size) y += bl * Math.max(0, backs[si].size - 1) + (worded[si] ? LBLROOM : 0);
-      const firstOf = sec.machine && (!si || sections[si - 1].machine !== sec.machine);
-      if (firstOf && side.has(sec.machine)) {
-        // What the workflow uses: one column, each row under the one before
-        // with room for its name; as wide as the widest input card.
-        let sy = y, sw = SMALL.io[0];
-        side.get(sec.machine).forEach((c, k) => {
-          if (k) sy += sechead - 20;
-          for (const n of c.top) { const m = measure(n); place(n, 0, sy); colOf.set(n.id, [si, -1]); sw = Math.max(sw, m.w); sy += m.h + STACK; }
-        });
-        x0Of.set(sec.machine, sw + Math.max(colgap, 64));
-        sideEnd = sy - STACK;
-      }
-      const x0 = sec.machine ? x0Of.get(sec.machine) || 0 : 0;
       let hgt = 0, prevCards = -Infinity;
       const placed = [];                     // what this section holds so far
       sec.cols.forEach((c, ci) => {
         const ms = c.top.map(measure);
-        const aw = Math.max(...ms.map(m => m.aw));
-        // The column's footprint at x = 0: its cards (with their attempts)
-        // and their helper groups; cards left-aligned.
-        const rects = [], cards = [];
+        // The column's footprint at x = 0: its cards, left-aligned.
+        const cards = [];
         let cy = y;
-        // A loop's many ways to end (four or more): two to a row, so its
-        // last column is not the tallest thing in the graph.
-        const pair = small && !tight && c.top.length > 3 && c.top.every(n => n.kind === 'outcome');
         c.top.forEach((n, i) => {
           const m = ms[i];
-          let bx = aw - m.aw;
-          if (pair) { bx = (i % 2) * (m.card[0] + KGAP); cy = y + Math.floor(i / 2) * (m.h + KGAP); }
           // Room for the stage's name over a stage drawn under another.
           if (under.has(n.id)) cy += 18;
-          cards.push({x: bx, y: cy, w: m.aw + m.card[0], h: m.card[1]});
-          if (m.group) rects.push({x: bx + m.group.x, y: cy + m.group.y, w: m.group.w, h: m.group.h});
-          c.top[i]._by = cy; c.top[i]._bx = bx;
-          cy += m.h + (pair ? KGAP : STACK);
+          cards.push({x: 0, y: cy, w: m.card[0], h: m.card[1]});
+          n._by = cy;
+          cy += m.h + STACK;
         });
-        if (pair) cy = y + Math.ceil(c.top.length / 2) * (ms[0].h + KGAP) - KGAP + STACK;
-        rects.push(...cards);
         // As far left as it goes: after the cards of the stage before it, and
         // clear of anything beside it at the same height.
         const gap = Math.max(colgap, gapBefore.get(c.row.id) || 0);
-        let x = ci ? prevCards + gap : x0;
-        for (const r of rects) for (const p of placed) {
+        let x = ci ? prevCards + gap : 0;
+        for (const r of cards) for (const p of placed) {
           if (r.y < p.y + p.h + NEAR && p.y < r.y + r.h + NEAR) x = Math.max(x, p.x + p.w + gap - r.x);
         }
-        c.top.forEach(n => { place(n, x + n._bx, n._by); colOf.set(n.id, [si, ci]); delete n._bx; delete n._by; });
-        for (const r of rects) placed.push({x: r.x + x, y: r.y, w: r.w, h: r.h});
+        c.top.forEach(n => { place(n, x, n._by); colOf.set(n.id, [si, ci]); delete n._by; });
+        for (const r of cards) placed.push({x: r.x + x, y: r.y, w: r.w, h: r.h});
         prevCards = Math.max(...cards.map(r => r.x + r.w + x));
         hgt = Math.max(hgt, cy - STACK - y);
-        c.x = x;
       });
-      const lastOf = sec.machine && (sections[si + 1] || {}).machine !== sec.machine;
-      // The machine's last section ends below the column of what it uses, too.
-      if (lastOf && sideEnd > y + hgt) hgt = sideEnd - y;
-      secs.push({within: sec.within, group: sec.group, machine: sec.machine, top: y, h: hgt, x0, backs: backs[si].size, cols: sec.cols.map(c => c.row.id),
+      secs.push({within: sec.within, group: sec.group, top: y, h: hgt, backs: backs[si].size, cols: sec.cols.map(c => c.row.id),
         blane: worded[si] ? WLANE : BLANE, worded: worded[si]});
       y += hgt + secgap + sechead - 20 + (sec.within || (sections[si + 1] || {}).within ? 30 : 0) + 7 * Math.max(0, lanes[si].size - 1)
         + (sec.group && (sections[si + 1] || {}).group !== sec.group ? 18 : 0);
     });
-    // Helpers and attempts belong to their lead's column.
-    const owner = n => { let p = n; while (p && (p.attached_to || p.parent) && byId.has(p.attached_to || p.parent)) p = byId.get(p.attached_to || p.parent); return p; };
-    for (const n of g.nodes) if (!colOf.has(n.id)) { const o = owner(n); if (o && colOf.has(o.id)) colOf.set(n.id, colOf.get(o.id)); }
-    for (const n of g.nodes) if (!pos.has(n.id) && !hiddenBy(n, byId, collapsed)) {
+    // A node in no row drawn: under everything.
+    for (const n of g.nodes) if (!pos.has(n.id)) {
       const [w, hgt] = sizeOf(n); pos.set(n.id, {x: 0, y, w, h: hgt}); y += hgt + 18;
     }
-    return {pos, kids, atts, byId, colOf, sections: secs, tight, wv};
-  }
-  // Whether node n is hidden because one of its leads' helper groups is folded (collapsed).
-  function hiddenBy(n, byId, collapsed) {
-    let p = n.kind === 'attempt' ? byId.get(n.attached_to) : n;
-    while (p && p.parent && byId.has(p.parent)) { if (collapsed.has(p.parent)) return true; p = byId.get(p.parent); }
-    return false;
+    return {pos, byId, colOf, sections: secs, tight};
   }
 
   // ------------------------------------------------------------- workflows
-  // A plan of several workflows (harness/ui/loop_graph.py `groups`; a run's
-  // from harness/ui/process_graph.py): each workflow a labelled group that
-  // folds into one card with its one-line summary, the handoffs into and out
-  // of a folded one meeting that card (what was handed still said on them).
-  // For a plan of several workflows, two views and one button between them:
-  // every step of every workflow (the first view, on a desktop and a phone
-  // alike), or every workflow folded into its card; the choice holds for every
-  // graph while the page is open. A nested workflow of catalog entries (a
-  // Haskap plan's, harness.ui.plan_graph: groups of kind "entry") is
-  // different: each entry opens (its folded card pressed) and folds (^ Fold
-  // in its box's header) on its own, and the view refits each time.
+  // A workflow of catalog entries (a Haskap plan's, harness.ui.plan_graph: groups of kind
+  // "entry"): each entry a labelled group of its own steps that folds into one card with its
+  // one-line credit, the moves into and out of a folded one meeting that card. Each entry opens
+  // (its folded card pressed) and folds (^ Fold in its box's header) on its own, and the view
+  // refits each time.
   // Whether graph st is drawn on a real canvas narrower than COMPACT_W (a phone).
   const narrow = st => !!(st.svg && box(st).real && box(st).w < COMPACT_W);
-  // Every workflow folded on a narrow view: its cards one under another, close.
+  // Every entry folded on a narrow view: its cards one under another, close.
   const tightOf = st => narrow(st) && !!((st.data || {}).groups || []).length && !((st.data || {}).rowGroup || new Map()).size;
-  let everyStep = true;
-  // Whether workflow group gr is drawn open. A catalog entry in a nested workflow (a Haskap
-  // plan's: kind "entry") opens and folds on its own (st.openEntries): at first a planned
-  // workflow shows each entry folded, a live one its working entries open (or the ids
-  // mountGraph's opts.open names). Any other group follows the one choice for every group
-  // (everyStep).
+  // Whether entry group gr is drawn open (st.openEntries): at first a planned workflow shows each
+  // entry folded, a live one its working entries open (or the ids mountGraph's opts.open names).
   function groupOpen(st, gr) {
-    if (gr.kind !== 'entry') return everyStep;
     if (!st.openEntries) {
       const given = st.opts && Array.isArray(st.opts.open) ? st.opts.open : null;
       st.openEntries = new Set(given || ((st.base || st.data || {}).groups || [])
-        .filter(x => x.kind === 'entry' && ['working', 'retrying', 'repeating', 'waiting', 'paused'].includes(x.state)).map(x => x.id));
+        .filter(x => ['working', 'waiting', 'paused'].includes(x.state)).map(x => x.id));
     }
     return st.openEntries.has(gr.id);
   }
-  // Whether graph g's groups are all catalog entries (each folds on its own: no Fold workflows).
-  const entriesOnly = g => !!((g || {}).groups || []).length && g.groups.every(gr => gr.kind === 'entry');
-  const EDGE_RANK = {untaken: 0, planned: 1, done: 2, active: 3};
-  // Graph `g` with every folded workflow group replaced by one card, and
-  // its edges merged onto that card. Returns `g` unchanged when it has no
-  // groups; `rowGroup` maps the rows of each open group to it.
+  // Graph `g` with every folded entry group replaced by one card, and its edges merged onto that
+  // card. Returns `g` unchanged when it has no groups; `rowGroup` maps the rows of each open group
+  // to it.
   function grouped(st, g) {
     const groups = (g && g.groups) || [];
-    st.everyStep = everyStep;
     if (!groups.length) return g;
     st.wasNarrow = narrow(st);
     const byId = new Map(g.nodes.map(n => [n.id, n]));
@@ -918,9 +635,6 @@ body.g-full-open{overflow:hidden}
       if (open.has(gr.id)) { for (const r of gr.rows) if (r !== gr.shared) rowGroup.set(r, gr.id); }
       else for (const id of gr.nodes) home.set(id, gr.id);
     }
-    // The node's top-level card (its lead chain followed up to a node with no parent or attachment).
-    const top = n => { let p = n; while (p && byId.has(p.parent || p.attached_to || '')) p = byId.get(p.parent || p.attached_to); return p; };
-    for (const n of g.nodes) { const t = top(n); if (t && home.has(t.id)) home.set(n.id, home.get(t.id)); }
     if (!home.size) return Object.assign({}, g, {rowGroup});
     const nodes = [], placed = new Set();
     for (const n of g.nodes) {
@@ -929,80 +643,53 @@ body.g-full-open{overflow:hidden}
       if (placed.has(gid)) continue;
       placed.add(gid);
       const gr = groups.find(x => x.id === gid);
-      nodes.push({id: gid, kind: 'group', label: gr.label, sub: gr.summary, state: gr.state, row: gr.rows[0], order: 0,
-        parent: null, attached_to: null, planned: gr.state === 'planned', group: gid, members: gr.nodes.length,
-        detail: gr.summary, links: [], history: [], runs: [], model: {}, connection: {}, progress: {}});
+      nodes.push({id: gid, kind: 'group', label: gr.label, sub: gr.summary, state: gr.state, row: gr.rows[0], order: 0, group: gid});
     }
-    const seen = new Map(), edges = [];
+    const seen = new Set(), edges = [];
     for (const e of g.edges) {
       const a = home.get(e.from) || e.from, b = home.get(e.to) || e.to;
       if (a === b || !(placed.has(a) || byId.has(a)) || !(placed.has(b) || byId.has(b))) continue;
       if (a === e.from && b === e.to) { edges.push(e); continue; }
-      const id = e.kind + ':' + a + '->' + b, was = seen.get(id);
-      if (was) {
-        if ((EDGE_RANK[e.state] || 0) > (EDGE_RANK[was.state] || 0)) was.state = e.state;
-        if (e.handed && !was.handed) Object.assign(was, {handed: e.handed, label: e.label || e.handed.label || '', title: e.title});
-        continue;
-      }
-      // What a handoff carried stays on it; a branch's condition inside a folded workflow does not.
-      const x = Object.assign({}, e, {id, from: a, to: b, label: e.handed ? e.label || e.handed.label || '' : '', taken: e.handed ? e.taken : 0, conditional: false});
-      seen.set(id, x); edges.push(x);
+      const id = e.kind + ':' + a + '->' + b;
+      if (seen.has(id)) continue;
+      // A branch's condition inside a folded entry is not said on the card's move.
+      seen.add(id); edges.push(Object.assign({}, e, {id, from: a, to: b, label: ''}));
     }
     const shutRows = new Set();
     for (const gr of groups) if (!open.has(gr.id)) gr.rows.slice(1).forEach(r => shutRows.add(r));
     const rows = g.rows.filter(r => !shutRows.has(r.id)).map(r => {
       const gr = groups.find(x => !open.has(x.id) && x.rows[0] === r.id);
-      // A folded workflow is one card in the flow: no machine, nothing beside it.
-      return gr ? Object.assign({}, r, {label: gr.kind === 'verdict' ? 'Checks' : gr.kind === 'entry' ? (gr.rowLabel || 'Entry') : 'Workflow', machine: '', side_of: '', within: ''}) : r;
+      // A folded entry is one card in the flow, in no rounds.
+      return gr ? Object.assign({}, r, {label: gr.rowLabel || T('Entry'), within: ''}) : r;
     });
     return Object.assign({}, g, {nodes, edges, rows, rowGroup});
   }
-  // The one switch: every step, or every workflow folded. `open` given: that view; else the other one.
-  // A folded workflow's card, pressed, shows every step and brings that workflow's first step into
-  // view (`id`; focused when `keyboard`). The choice (everyStep) holds for every graph on the page.
-  // Side effects: closes the details panel when folding, lays the graph out again and says the view
-  // in the live region.
+  // Opens (`open`) or folds entry `id` of the workflow; from the keyboard (`keyboard`), focus goes
+  // to its first step shown, or to its folded card.
+  // Side effects: closes the details panel when folding, lays the graph out again, fitted, and says
+  // the view in the live region.
   function toggleGroups(st, open, id, keyboard) {
-    const grs = ((st.base || st.data).groups || []); if (!grs.length) return;
-    const one = id && grs.find(x => x.id === id && x.kind === 'entry');
-    if (one) {
-      // One entry of a nested workflow, opened or folded on its own; the view fits the new picture.
-      groupOpen(st, one);
-      const now = open === undefined ? !st.openEntries.has(id) : !!open;
-      if (now) st.openEntries.add(id); else st.openEntries.delete(id);
-      if (!now && st.sel) closePanel(st, false);
-      st.pos = new Map(); st.auto = 'fit';
-      relayout(st);
-      st.live.textContent = one.label + (now ? ': every step shown' : ': folded into one card');
-      if (keyboard) {
-        const at = now ? (one.nodes || []).find(n => st.pos.has(n)) : id;
-        const e = at && document.getElementById(domId(st, at)); if (e) e.focus({preventScroll: true});
-      }
-      return;
-    }
-    everyStep = open === undefined ? !everyStep : !!open;
-    if (!everyStep && st.sel) closePanel(st, false);
-    st.pos = new Map();
-    // The other view is a new picture: shown the way a graph first is.
-    if (st.auto !== 'fit' && st.auto !== 'whole') st.auto = 'initial';
+    const one = ((st.base || st.data).groups || []).find(x => x.id === id); if (!one) return;
+    groupOpen(st, one);
+    if (open) st.openEntries.add(id); else st.openEntries.delete(id);
+    if (!open && st.sel) closePanel(st, false);
+    st.pos = new Map(); st.auto = 'fit';
     relayout(st);
-    st.live.textContent = everyStep ? 'Every step of every workflow shown' : 'Each workflow folded into one card';
-    const gr = id && grs.find(x => x.id === id);
-    if (gr && everyStep) {
-      const first = (gr.nodes || []).find(n => st.pos.has(n));
-      if (first) { const e = document.getElementById(domId(st, first)); if (e && keyboard) e.focus({preventScroll: true}); ensureVisible(st, first); }
-    } else if (keyboard && !everyStep && id) {
-      const e = document.getElementById(domId(st, id)); if (e) e.focus({preventScroll: true});
+    st.live.textContent = open ? T('{name}: every step shown', {name: one.label}) : T('{name}: folded into one card', {name: one.label});
+    if (keyboard) {
+      const at = open ? (one.nodes || []).find(n => st.pos.has(n)) : id;
+      const e = at && document.getElementById(domId(st, at)); if (e) e.focus({preventScroll: true});
     }
   }
 
-  // The columns a section holds, for a run's process: the number that lets Fit show the whole graph
-  // largest in this view (a wide desktop takes long sections, a phone short ones). Tries 1 to 10.
-  // Returns: the count (MAXCOL for a graph that is not a process). Side effects: sets st.maxcol and
+  // The columns a section holds, for a workflow of entries: the number that lets Fit show the whole
+  // graph largest in this view (a wide desktop takes long sections, a phone short ones). Tries 1 to
+  // 10. Returns: the count (MAXCOL for a graph that is not a workflow of entries). Side effects: sets st.maxcol and
   //   clears st.pos when the count changes.
   function columns(st) {
     const g = st.data;
     if (!isProcess(g)) return MAXCOL;
+    useWidths(st);
     // (The canvas's whole width: the overview column beside a large graph never changes its layout.)
     const {h: hh, real} = box(st), w = areaW(st);
     if (!real) return st.maxcol || MAXCOL;
@@ -1010,7 +697,7 @@ body.g-full-open{overflow:hidden}
     // out the lanes and regions, which a taller drawing has more of.
     let best = MAXCOL, bestK = -1, bestH = Infinity;
     for (let m = 1; m <= 10; m++) {
-      const lay = layout(g, st.collapsed, m, {tight: tightOf(st)});
+      const lay = layout(g, m, {tight: tightOf(st)});
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
       for (const p of lay.pos.values()) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x + p.w); y1 = Math.max(y1, p.y + p.h); }
       const k = Math.min((w - 2 * MARGIN) / (x1 - x0 + 90), (hh - 2 * MARGIN) / (y1 - y0 + 110));
@@ -1022,7 +709,7 @@ body.g-full-open{overflow:hidden}
   }
 
   // Keeps what is on screen where it was: a node placed before stays where it is; a new node goes
-  // where the layout puts it relative to its lead (or the node beside it), and only a collision moves
+  // where the layout puts it relative to the node nearest it, and only a collision moves
   // anything, the rows below first, never what is above.
   // Returns: a new Map of positions by node id.
   function stabilise(st, lay) {
@@ -1032,9 +719,8 @@ body.g-full-open{overflow:hidden}
     for (const [k, v] of fresh) if (prev.has(k)) { const p = prev.get(k); out.set(k, {x: p.x, y: p.y, w: v.w, h: v.h}); }
     const added = [...fresh.keys()].filter(k => !prev.has(k));
     for (const k of added) {
-      const n = lay.byId.get(k), v = fresh.get(k);
-      const anchor = [n && n.attached_to, n && n.parent].find(a => a && prev.has(a) && fresh.has(a))
-        || [...fresh.keys()].filter(o => prev.has(o)).sort((a, b) => dist(fresh.get(a), v) - dist(fresh.get(b), v))[0];
+      const v = fresh.get(k);
+      const anchor = [...fresh.keys()].filter(o => prev.has(o)).sort((a, b) => dist(fresh.get(a), v) - dist(fresh.get(b), v))[0];
       let dx = 0, dy = 0;
       if (anchor) { dx = prev.get(anchor).x - fresh.get(anchor).x; dy = prev.get(anchor).y - fresh.get(anchor).y; }
       const p = {x: v.x + dx, y: v.y + dy, w: v.w, h: v.h};
@@ -1067,33 +753,29 @@ body.g-full-open{overflow:hidden}
   // Whether two boxes overlap or come within margin m of each other.
   const overlap = (a, b, m) => a.x < b.x + b.w + m && b.x < a.x + a.w + m && a.y < b.y + b.h + m && b.y < a.y + a.h + m;
 
-  // Graphs mounted without a key or id prefix so far: numbers their keys and prefixes.
+  // Graphs mounted so far: numbers their keys (when none is given) and id prefixes.
   let mounts = 0;
-  // One renderer and one set of controls for every graph: a run's (polled from its records), a
-  //   workflow's and a stacked plan's preview (given once, or fetched again when asked). Mounting a
-  //   key again reuses its state (new options, data or source) instead of building a second graph.
+  // One renderer and one set of controls for every graph: an entry's, a workflow's (given once)
+  //   and a host run's live Workflow graph (polled from its URL). Mounting a key again reuses its
+  //   state (new options, data or source) instead of building a second graph.
   // Inputs: container receives the host (optional); source is a URL (read with GET and
-  //   If-None-Match), an async function returning the graph, or the graph itself; opts is {key (the
-  //   graph's name: its view and selection are kept under it), headers(), openActivity(link), poll
-  //   (default: for a URL; every 2 s while the run runs, at most every 15 s after), remember
-  //   (default: for a run's URL, the view survives a reload in sessionStorage), label (the status
-  //   chip when the data names no run), idPrefix, preview, fill, first ('work': on a wide view
-  //   the first view is the workflow's own steps, readable, as in a card: workView), fit (the
-  //   first view is Fit's, made again by Fit whenever the canvas changes size until a person moves
-  //   it: a pop-up's or a card's graph opens fitted once it has its final size)}.
-  // Returns: a handle {host, key, update(data), refresh(), state(), fit(), refit(), full(on),
-  //   exportPng(), destroy()}.
+  //   If-None-Match) or the graph itself; opts is {key (the graph's name), headers(), poll
+  //   (default: for a URL; every 2 s while the run runs, at most every 15 s after), preview, fill,
+  //   fit (the first view is Fit's, made again by Fit whenever the canvas changes size until a
+  //   person moves it: a pop-up's or a card's graph opens fitted once it has its final size), open
+  //   (the ids of the entries drawn open at first), watchStep(step) and askAbout(step) (a run's
+  //   step's buttons in its details)}.
+  // Returns: a handle {host, key, fit(), destroy()}.
   // Side effects: starts a 2 s poll timer (when polling) and a 1 s clock timer. This module sends
-  //   only GET requests (the URL source, a run's context and brief, the page's fonts for an export).
+  //   only GET requests (the URL source, the page's fonts for an export).
   function mountGraph(container, source, opts) {
-    styles(); execStyles(); ctxStyles(); procStyles();
+    styles(); execStyles(); procStyles();
     opts = Object.assign({}, opts || {});
-    const isRunUrl = typeof source === 'string' && /^\/api\/run\/[^/]+\/graph$/.test(source);
     const key = opts.key || (typeof source === 'string' ? source : 'graph-' + (++mounts));
     let st = graphs.get(key);
     if (st) {
       st.opts = Object.assign(st.opts, opts);
-      if (source && typeof source !== 'string' && typeof source !== 'function') update(st, source);
+      if (source && typeof source === 'object') update(st, source);
       else if (source && source !== st.source) { st.source = source; st.version = ''; fetchGraph(st); }
       if (container && st.host.parentNode !== container) container.append(st.host);
       startTimers(st);
@@ -1102,20 +784,9 @@ body.g-full-open{overflow:hidden}
       if (opts.fit && st.placed) { st.auto = 'fit'; requestAnimationFrame(() => { if (st.data && box(st).real) fitView(st, true); }); }
       return handle(st);
     }
-    st = {key, runId: key, source, opts, data: null, version: '', pos: new Map(), collapsed: new Set(),
+    st = {key, source, opts, data: null, version: '', pos: new Map(),
       sel: '', t: {x: 0, y: 0, k: 1}, placed: false, timer: 0, tick: 0, lastFetch: 0, busy: false, error: '',
-      pfx: opts.idPrefix != null ? opts.idPrefix : isRunUrl ? '' : 'g' + (++mounts) + '-',
-      remember: opts.remember != null ? !!opts.remember : isRunUrl,
-      polls: opts.poll != null ? !!opts.poll : typeof source === 'string'};
-    if (st.remember) {
-      try {
-        const saved = JSON.parse(sessionStorage.getItem('graph:' + key) || 'null');
-        if (saved) { st.t = saved.t || st.t; st.sel = saved.sel || ''; st.collapsed = new Set(saved.collapsed || []); st.placed = !!saved.t; st.restored = true;
-          // A view nobody moved stays one (made again when the graph's shape changed since).
-          st.auto = typeof saved.auto === 'string' ? saved.auto : '';
-        }
-      } catch (e) { /* private window */ }
-    }
+      pfx: 'g' + (++mounts) + '-', polls: opts.poll != null ? !!opts.poll : typeof source === 'string'};
     graphs.set(key, st);
     build(st);
     if (container) container.append(st.host);
@@ -1124,8 +795,8 @@ body.g-full-open{overflow:hidden}
     return handle(st);
   }
   // A graph's 2 s poll (when it polls) and 1 s clock. They stop once the graph has been off the
-  // page for ten seconds (a run page left, a preview closed: the graph is kept for when it is shown again,
-  // without its timers waking the page), and a mount that shows it again starts them again.
+  // page for ten seconds (a panel closed: the graph is kept for when it is shown again, without
+  // its timers waking the page), and a mount that shows it again starts them again.
   function startTimers(st) {
     st.offTicks = 0;
     if (st.polls && !st.timer) st.timer = setInterval(() => poll(st), 2000);
@@ -1136,27 +807,7 @@ body.g-full-open{overflow:hidden}
   }
   // The handle mountGraph returns for graph state st (see mountGraph).
   function handle(st) {
-    return {host: st.host, key: st.key,
-      update: data => update(st, data), refresh: () => fetchGraph(st), state: () => stateOf(st),
-      fit: () => fitView(st, true), refit: () => refit(st), full: on => setFull(st, on !== false),
-      exportPng: o => exportPng(st, o), destroy: () => unmount(st.key)};
-  }
-  // The run page's graph of one run (index.html): GET /api/run/<key>/graph unless opts.source is given
-  // (then neither polled nor remembered). Returns: the graph's host element.
-  // opts.live is whether the run page's own record says the run is running: a graph drawn while
-  // it ran is read again at once when the page says it has ended (stale).
-  function mount(key, opts) {
-    opts = opts || {};
-    const st = graphs.get(key);
-    if (st) {
-      Object.assign(st.opts, opts);
-      if (opts.source && opts.source !== st.source) { st.source = opts.source; st.version = ''; fetchGraph(st); }
-      else if (stale(st)) { markStale(st); fetchGraph(st); }
-      startTimers(st);
-      return st.host;
-    }
-    const source = opts.source || '/api/run/' + encodeURIComponent(key) + '/graph';
-    return mountGraph(null, source, Object.assign({key}, opts, opts.source ? {poll: false, remember: false} : {})).host;
+    return {host: st.host, key: st.key, fit: () => fitView(st, true), destroy: () => unmount(st.key)};
   }
   // Stops the graph's timers and observers, removes it and forgets its state.
   function unmount(key) {
@@ -1166,22 +817,6 @@ body.g-full-open{overflow:hidden}
     if (st.host.parentNode) st.host.remove();
     graphs.delete(key);
     if (!document.querySelector('.g-host.g-full')) document.body.classList.remove('g-full-open');
-  }
-  // Keeps the graph's view, selection and folded groups in sessionStorage when it is remembered.
-  function save(st) {
-    if (!st.remember) return;
-    try { sessionStorage.setItem('graph:' + st.key, JSON.stringify({t: st.t, sel: st.sel, collapsed: [...st.collapsed], auto: st.auto || '',
-      bounds: st.bounds})); } catch (e) { /* private window */ }
-  }
-  // Whether the graph drawn says the run is running while the run page's record says it ended.
-  const stale = st => st.opts.live === false && !!st.data && !!(st.data.run || {}).running;
-  // A stale graph is never shown as the run's state: its drawing is hidden and its status says it
-  // is being read again until the next answer is drawn (update clears it).
-  function markStale(st) {
-    st.host.dataset.stale = '1';
-    st.status.textContent = '';
-    const chip = h('span', 'g-chip'); chip.append(h('span', 'g-dot'), document.createTextNode('Ended'));
-    st.status.append(chip, h('span', 'g-sub', 'Reading the latest records…'));
   }
   // Whether the graph is on screen: connected, displayed, and the page not hidden.
   const visible = st => st.host.isConnected && st.host.offsetParent !== null && !document.hidden;
@@ -1195,30 +830,25 @@ body.g-full-open{overflow:hidden}
     if (!running && Date.now() - st.lastFetch < 15000) return;
     fetchGraph(st);
   }
-  // Reads the graph from its source and draws it. One fetch at a time (a call
+  // Reads the graph from its URL and draws it. One fetch at a time (a call
   // meanwhile fetches once more after it); a 304 keeps what is drawn; an error
   // is drawn in place, never thrown.
   async function fetchGraph(st) {
     const src = st.source;
-    if (!src || (typeof src !== 'string' && typeof src !== 'function')) { if (src) update(st, src); return; }
+    if (typeof src !== 'string') { if (src) update(st, src); return; }
     if (st.busy) { st.again = true; return; }
     st.busy = true; st.lastFetch = Date.now();
     try {
-      if (typeof src === 'function') {
-        const body = await src();
-        if (!body || !Array.isArray(body.nodes)) throw new Error('no graph');
-        st.error = ''; update(st, body); return;
-      }
       const headers = Object.assign({}, (st.opts.headers && st.opts.headers()) || {});
       if (st.version) headers['If-None-Match'] = '"' + st.version + '"';
       const r = await fetch(src, {headers, cache: 'no-store'});
       if (r.status === 304) return;
       const body = await r.json().catch(() => ({}));
-      if (!r.ok) { st.error = body.error || ('The graph could not be read (' + r.status + ').'); drawError(st); return; }
+      if (!r.ok) { st.error = body.error || T('The graph could not be read ({status}).', {status: r.status}); drawError(st); return; }
       st.error = '';
       update(st, body);
     } catch (e) {
-      st.error = typeof src === 'function' ? 'The graph could not be drawn.' : 'Could not reach Haskap to read the graph.'; drawError(st);
+      st.error = T('Could not reach Haskap to read the graph.'); drawError(st);
     } finally {
       st.busy = false;
       if (st.again) { st.again = false; fetchGraph(st); }
@@ -1234,32 +864,28 @@ body.g-full-open{overflow:hidden}
     const tools = h('div', 'g-tools');
     // A toolbar button with its id, accessible name and title, appended to the tools; returns it.
     const btn = (id, text, label, fn, cls) => { const b = h('button', cls || '', text); b.type = 'button'; b.id = st.pfx + id; b.setAttribute('aria-label', label); b.title = label; b.onclick = fn; tools.append(b); return b; };
-    st.toggleAll = btn('graph-helpers', 'Collapse helpers', 'Collapse or expand every helper group', () => toggleAll(st));
-    // A plan of several workflows: every one's steps at once, or each folded to its card.
-    st.groupsBtn = btn('graph-groups', 'Fold workflows', 'Fold each workflow into one card, or show every step of every workflow', () => toggleGroups(st));
-    st.groupsBtn.hidden = true;
-    btn('graph-zoom-out', '−', 'Zoom out', () => zoomBy(st, 1 / 1.25), 'g-icon');
-    btn('graph-zoom-in', '+', 'Zoom in', () => zoomBy(st, 1.25), 'g-icon');
-    btn('graph-fit', 'Fit', 'Fit the graph in view at a readable size (a large one: its current workflow; the overview shows the rest)', () => fitView(st, true));
+    btn('graph-zoom-out', '−', T('Zoom out'), () => zoomBy(st, 1 / 1.25), 'g-icon');
+    btn('graph-zoom-in', '+', T('Zoom in'), () => zoomBy(st, 1.25), 'g-icon');
+    btn('graph-fit', T('Fit'), T('Fit the graph in view at a readable size (a large one: its current workflow; the overview shows the rest)'), () => fitView(st, true));
     // A graph Fit shows as a part, on a wide view: its overview beside it, or not (placeOverview).
-    st.ovBtn = btn('graph-overview', 'Hide side panel', 'Hide the side panel: the map and the steps', () => setOverview(st, !overviewOn));
+    st.ovBtn = btn('graph-overview', T('Hide side panel'), T('Hide the side panel: the map and the steps'), () => setOverview(st, !overviewOn));
     st.ovBtn.hidden = true; st.ovBtn.setAttribute('aria-pressed', 'false');
-    st.exportBtn = btn('graph-export', '', 'Export graph → PNG, 300 DPI: the whole graph, not just what is in view', () => exportPng(st));
-    st.exportBtn.append(h('span', 'g-long', 'Export '), document.createTextNode('PNG'));
+    st.exportBtn = btn('graph-export', '', T('Export graph → PNG, 300 DPI: the whole graph, not just what is in view'), () => exportPng(st));
+    st.exportBtn.append(h('span', 'g-long', T('Export') + ' '), document.createTextNode('PNG'));
     // Full screen: the same graph over the whole window (Escape, or the
     // button again, brings it back); the view is fitted again for the size.
-    st.fullBtn = btn('graph-full', 'Full screen', 'Show the graph over the whole window', () => setFull(st, !st.host.classList.contains('g-full')));
+    st.fullBtn = btn('graph-full', T('Full screen'), T('Show the graph over the whole window'), () => setFull(st, !st.host.classList.contains('g-full')));
     st.fullBtn.setAttribute('aria-pressed', 'false');
     bar.append(status, tools);
     const canvas = h('div', 'g-canvas');
-    const svg = s('svg', {role: 'group', 'aria-label': 'Run graph. Tab or the arrow keys move between agents; Enter opens one; plus and minus zoom; 0 fits.', tabindex: '-1'});
+    const svg = s('svg', {role: 'group', 'aria-label': T('Run graph. Tab or the arrow keys move between agents; Enter opens one; plus and minus zoom; 0 fits.'), tabindex: '-1'});
     const vp = canvasLayers(st, svg);
     const empty = h('div', 'g-empty', ''); empty.hidden = true; empty.dataset.part = 'graph-empty';
-    const panel = h('div', 'g-panel'); panel.hidden = true; panel.setAttribute('role', 'region'); panel.setAttribute('aria-label', 'Agent details'); panel.dataset.part = 'graph-details'; panel.id = st.pfx + 'graph-details';
+    const panel = h('div', 'g-panel'); panel.hidden = true; panel.setAttribute('role', 'region'); panel.setAttribute('aria-label', T('Agent details')); panel.dataset.part = 'graph-details'; panel.id = st.pfx + 'graph-details';
     // More of the graph beyond an edge of the view: said, and one press away.
     st.more = {};
-    for (const [dir, label] of [['right', 'More of the graph to the right: show it'],
-      ['left', 'More of the graph to the left: show it'], ['down', 'More of the graph below: show it']]) {
+    for (const [dir, label] of [['right', T('More of the graph to the right: show it')],
+      ['left', T('More of the graph to the left: show it')], ['down', T('More of the graph below: show it')]]) {
       const b = h('button', 'g-more', MORE_WORDS[dir][0]); b.type = 'button'; b.hidden = true; b.dataset.dir = dir; b.dataset.part = 'graph-more-' + dir;
       b.setAttribute('aria-label', label); b.title = label;
       b.onclick = () => { const {w, h: hh} = box(st), d = dir === 'down' ? hh * 0.7 : w * 0.7;
@@ -1274,12 +900,12 @@ body.g-full-open{overflow:hidden}
     // line above the drawing naming the stage in view, with the stages before
     // and after, which pressed shows the stages as a list in place of the drawing.
     const side = h('div', 'g-side'); side.hidden = true; side.dataset.part = 'graph-overview';
-    side.setAttribute('role', 'region'); side.setAttribute('aria-label', 'Overview of the graph');
+    side.setAttribute('role', 'region'); side.setAttribute('aria-label', T('Overview of the graph'));
     const mini = h('div', 'g-mini'), map = s('svg', {'aria-hidden': 'true'}, mini);
-    s('title', {}, map).textContent = 'The whole graph; the outlined part is in view. Press or drag to move there.';
-    const whole = h('button', 'g-whole', 'Whole graph'); whole.type = 'button'; whole.id = st.pfx + 'graph-whole'; whole.dataset.part = 'graph-whole';
-    whole.onclick = () => { openList(st, false); fitView(st, true, true); st.live.textContent = 'The whole graph, small. Fit shows it at a readable size.'; };
-    const stages = h('ol', 'g-stages'); stages.dataset.part = 'graph-stages'; stages.setAttribute('aria-label', 'Stages of the graph, in order');
+    s('title', {}, map).textContent = T('The whole graph; the outlined part is in view. Press or drag to move there.');
+    const whole = h('button', 'g-whole', T('Whole graph')); whole.type = 'button'; whole.id = st.pfx + 'graph-whole'; whole.dataset.part = 'graph-whole';
+    whole.onclick = () => { openList(st, false); fitView(st, true, true); st.live.textContent = T('The whole graph, small. Fit shows it at a readable size.'); };
+    const stages = h('ol', 'g-stages'); stages.dataset.part = 'graph-stages'; stages.setAttribute('aria-label', T('Stages of the graph, in order'));
     const row = h('div', 'g-side-row'); side.id = st.pfx + 'graph-overview-side';
     row.append(whole);
     side.append(mini, row, stages);
@@ -1319,56 +945,42 @@ body.g-full-open{overflow:hidden}
   // The arrowheads and the layers a graph is drawn in (the page's and an export's).
   function canvasLayers(st, svg) {
     const defs = s('defs', {}, svg);
-    for (const [k, col] of [['def', 'var(--dim)'], ['planned', 'var(--skip)'], ['untaken', 'var(--pend)'], ['active', 'var(--st-running)'],
-      ['err', 'var(--st-failed)'], ['warn', 'var(--st-warning)'], ['acc', 'var(--accent)'], ['retry', 'var(--st-retrying)']]) {
+    for (const [k, col] of [['def', 'var(--dim)'], ['planned', 'var(--skip)']]) {
       const m = s('marker', {id: st.pfx + 'g-arrow-' + k, viewBox: '0 0 10 10', refX: '9', refY: '5', markerWidth: '7', markerHeight: '7', orient: 'auto-start-reverse', markerUnits: 'userSpaceOnUse'}, defs);
       s('path', {d: 'M0 0 L10 5 L0 10 z', style: 'fill:' + col}, m);
     }
     const vp = s('g', {class: 'g-vp'}, svg);
-    st.layers = {regions: s('g', {}, vp), clusters: s('g', {}, vp), edges: s('g', {}, vp), labels: s('g', {}, vp), nodes: s('g', {}, vp)};
+    st.layers = {regions: s('g', {}, vp), edges: s('g', {}, vp), labels: s('g', {}, vp), nodes: s('g', {}, vp)};
     return vp;
   }
 
   // The key: the states its cards are in, in the order a run goes through
   // them, its kinds of line and its marks, each only when the graph draws it
   // (the page's key under the canvas and an export's own alike).
-  const KEY_STATES = ['working', 'retrying', 'waiting', 'queued', 'paused', 'completed', 'blocked', 'failed', 'interrupted', 'stopped', 'refused', 'skipped', 'not_reached', 'planned'];
-  const KEY_WORD = {retrying: 'Retrying or repeating'};
+  const KEY_STATES = ['working', 'waiting', 'queued', 'paused', 'completed', 'blocked', 'failed', 'interrupted', 'stopped', 'refused', 'skipped', 'not_reached', 'planned'];
+  // How many cards are in a state, in the status line ("2 working").
+  const STATE_COUNT = {working: n => T('{n} working', {n}), waiting: n => T('{n} waiting', {n}), queued: n => T('{n} queued', {n}),
+    paused: n => T('{n} paused', {n}), failed: n => T('{n} failed', {n}), refused: n => T('{n} refused', {n})};
   // Lines: [key, words, the class a sample is drawn with].
   const KEY_LINES = [
-    ['move', 'A move from one step to another (its condition on it)', 'g-edge k-handoff e-planned'],
-    ['taken', 'A move taken (×N: that many times)', 'g-edge k-handoff e-done e-taken'],
-    ['active', 'A move under way', 'g-edge k-handoff e-active'],
-    ['untaken', 'A move never taken', 'g-edge k-handoff e-untaken'],
-    ['resume', 'Resumed by a later run', 'g-edge k-resume e-done'],
-    ['delegation', 'Asked a helper', 'g-edge k-delegation'],
-    ['together', 'Steps run at once', 'g-edge k-delegation'],
-    ['revision', 'Revision (a round repeated)', 'g-edge k-revision'],
-    ['retry', 'Retry (another attempt)', 'g-edge k-retry'],
-    ['failure', 'Failure', 'g-edge k-failure']];
-  const KEY_MARKS = [['cond', 'Runs on a condition (its rule on the card)'], ['visits', '×N on a card: entered that many times'],
-    ['repeat', 'A step that repeats (how many times, or until what)']];
-  // The key entry ('move', 'taken', 'active', 'untaken', 'together' or the edge kind) a drawn edge
-  // path stands for: a line from Haskap's "At once" card to its steps (data-steps) asked no helper.
-  const lineKey = p => { const c = p.getAttribute('class') || '', k = (c.match(/\bk-(\w+)/) || [])[1] || 'handoff';
-    if (k === 'delegation' && p.getAttribute('data-steps')) return 'together';
-    if (k !== 'handoff') return k;
-    return c.includes('e-active') ? 'active' : c.includes('e-untaken') ? 'untaken' : c.includes('e-planned') ? 'move' : 'taken'; };
+    ['move', T('A move from one step to another (its condition on it)'), 'g-edge k-handoff e-planned'],
+    ['revision', T('Revision (a round repeated)'), 'g-edge k-revision']];
+  const KEY_MARKS = [['cond', T('Runs on a condition (its rule on the card)')], ['repeat', T('A step that repeats (how many times, or until what)')]];
+  // The key entry ('move' or 'revision') a drawn edge path stands for.
+  const lineKey = p => /\bk-revision\b/.test(p.getAttribute('class') || '') ? 'revision' : 'move';
   // What a drawing (its layers) shows, for its key: {states, lines, marks}, each in the key's order.
   function keyOf(layers) {
-    const shown = new Set([...layers.nodes.querySelectorAll('.g-node:not(.k-group)')].map(e => e.dataset.shown || e.dataset.state));
-    for (const e of layers.nodes.querySelectorAll('.g-node.k-group')) shown.add(e.dataset.state);
+    const shown = new Set([...layers.nodes.querySelectorAll('.g-node')].map(e => e.dataset.state));
     const lines = new Set([...layers.edges.querySelectorAll('path.g-edge')].map(lineKey));
-    return {states: KEY_STATES.filter(k => shown.has(k) || (k === 'retrying' && shown.has('repeating'))),
+    return {states: KEY_STATES.filter(k => shown.has(k)),
       lines: KEY_LINES.filter(([k]) => lines.has(k)),
       marks: KEY_MARKS.filter(([k]) => k === 'cond' ? !!layers.nodes.querySelector('.g-node.g-cond')
-        : k === 'repeat' ? !!(layers.regions && layers.regions.querySelector('.g-repeat'))
-        : !!layers.nodes.querySelector('.g-tally'))};
+        : !!(layers.regions && layers.regions.querySelector('.g-repeat')))};
   }
   // Builds the folded "Key" under the canvas (open on a wide window); fillKey fills it.
   function drawLegend(st) {
     const wrap = h('details'); wrap.open = window.innerWidth > 640;
-    wrap.append(h('summary', null, 'Key'));
+    wrap.append(h('summary', null, T('Key')));
     st.keyRow = h('div', 'g-legend');
     wrap.append(st.keyRow); st.legend.append(wrap);
   }
@@ -1382,7 +994,7 @@ body.g-full-open{overflow:hidden}
       const span = h('span'); const sv = s('svg', {width: 14, height: 14, viewBox: '-7 -7 14 14', 'aria-hidden': 'true'});
       const g = s('g', {class: 'g-node s-' + key}, sv); const gl = s('g', {class: 'g-glyph'}, g);
       s('circle', {r: 6}, gl); if (GLYPH[key]) s('path', {d: GLYPH[key]}, gl);
-      span.dataset.k = key; span.append(sv, h('span', 'g-kw', KEY_WORD[key] || STATE_WORD[key])); row.append(span);
+      span.dataset.k = key; span.append(sv, h('span', 'g-kw', STATE_WORD[key])); row.append(span);
     }
     for (const [key, word, cls] of k.lines) {
       const span = h('span'); const sv = s('svg', {width: 26, height: 8, 'aria-hidden': 'true'});
@@ -1394,10 +1006,8 @@ body.g-full-open{overflow:hidden}
       const span = h('span'); span.dataset.mark = key;
       const sv = s('svg', key === 'cond' ? {width: 22, height: 14, 'aria-hidden': 'true'} : {width: 24, height: 14, 'aria-hidden': 'true'});
       if (key === 'cond') { const g = s('g', {class: 'g-node g-cond s-planned'}, sv); s('rect', {class: 'g-card', x: 1, y: 1, width: 20, height: 12, rx: 3}, g); }
-      else if (key === 'repeat') { s('rect', {class: 'g-loop', x: 1, y: 1, width: 22, height: 12, rx: 5}, sv);
+      else { s('rect', {class: 'g-loop', x: 1, y: 1, width: 22, height: 12, rx: 5}, sv);
         s('path', {class: 'g-repeat-glyph', d: GLYPH.repeating, transform: 'translate(12,7)'}, sv); }
-      else { const g = s('g', {class: 'g-node'}, sv); const t = s('g', {class: 'g-tally'}, g); s('rect', {x: 0, y: 0, width: 24, height: 14, rx: 7}, t);
-        const tt = s('text', {x: 12, y: 10.5, 'text-anchor': 'middle'}, t); tt.textContent = '×N'; }
       span.append(sv, document.createTextNode(word)); row.append(span);
     }
   }
@@ -1410,22 +1020,15 @@ body.g-full-open{overflow:hidden}
   }
 
   // ------------------------------------------------------------------ update
-  // Draws new graph data g into st: picks the round shown (the one a person picked, else the run's
-  //   current or latest), applies round and fold views, lays it out keeping cards where they were,
-  //   renders, fills the status line and key, and sets or keeps the view (a view nobody moved is
+  // Draws new graph data g into st: applies the entries' fold view, lays it out keeping cards where
+  //   they were, renders, fills the status line and key, and sets or keeps the view (a view nobody moved is
   //   made again when the drawing's bounds changed: refit). An open details panel is redrawn in
   //   place with its focus kept.
   function update(st, g) {
-    const first = !st.data, shape = st.bounds || (st.restored && savedBounds(st));
+    const first = !st.data, shape = st.bounds;
     g = Object.assign({nodes: [], edges: [], rows: [], loops: []}, g || {});
-    // The round shown: the one a person picked, else the latest the run reached.
-    const rs = roundsOf(g).map(x => x.number);
-    if (!st.roundPicked || !rs.includes(st.round)) st.round = rs.length ? ((g.run || {}).current_round && rs.includes((g.run || {}).current_round) ? g.run.current_round : rs[rs.length - 1]) : 0;
-    // The switch moved on another graph of the page since this one was drawn.
-    const switched = st.everyStep !== undefined && st.everyStep !== everyStep && (g.groups || []).length;
-    st.raw = g; st.base = rs.length > 1 ? roundOf(g, st.round) : g; st.data = grouped(st, st.base); st.version = g.version || '';
-    delete st.host.dataset.stale;
-    // A whole process: a taller canvas, so Fit shows all of it larger.
+    st.base = g; st.data = grouped(st, g); st.version = g.version || '';
+    // A live workflow of entries: a taller canvas, so Fit shows all of it larger.
     st.host.classList.toggle('g-process', isProcess(g) && !st.opts.preview && !(g.run || {}).preview);
     st.host.dataset.version = st.version;
     st.host.dataset.phase = (g.run || {}).phase || '';
@@ -1433,20 +1036,22 @@ body.g-full-open{overflow:hidden}
     if (st.sel && !ids.has(st.sel)) st.sel = '';
     const was = st.compact;
     st.compact = compact(st, g);
-    if ((was !== undefined && was !== st.compact) || switched) st.pos = new Map();   // laid out afresh
-    const lay = layout(st.data, st.collapsed, st.compact ? 1 : columns(st), {tight: st.compact || tightOf(st)});
+    if (was !== undefined && was !== st.compact) st.pos = new Map();   // laid out afresh
+    // (Cards as wide as their words: one that grew is laid out afresh, never over its neighbour.)
+    if (measureWidths(st) && !first) st.pos = new Map();
+    useWidths(st);
+    const lay = layout(st.data, st.compact ? 1 : columns(st), {tight: st.compact || tightOf(st)});
     st.lay = lay;
     st.pos = stabilise(st, lay);
     render(st);
     drawStatus(st);
     fillKey(st);
     // A view nobody moved (the first view, or Fit) is made again for a graph whose shape
-    // changed (a poll, or a reload of a remembered view): it never keeps a place that cuts
-    // the new drawing at an edge. One a person moved stays where it is, within the limits.
+    // changed (a poll): it never keeps a place that cuts the new drawing at an edge. One a
+    // person moved stays where it is, within the limits. (Not shown now: made again when its
+    // canvas has a size, resized.)
     const reshaped = st.placed && ['initial', 'fit', 'whole'].includes(st.auto) && !sameBounds(shape, st.bounds);
-    // Not shown now (another tab): made again when it is (shown).
-    st.refitDue = reshaped && !(visible(st) && box(st).real);
-    if (reshaped && !st.refitDue) refit(st);
+    if (reshaped && visible(st) && box(st).real) refit(st);
     else if (first) {
       if (!st.placed && visible(st)) firstView(st);
       apply(st);
@@ -1461,27 +1066,9 @@ body.g-full-open{overflow:hidden}
   }
   // Whether two drawing bounds are the same (within one unit); false when either is missing.
   const sameBounds = (a, b) => !!a && !!b && ['minX', 'maxX', 'minY', 'maxY'].every(k => Math.abs((a[k] || 0) - (b[k] || 0)) < 1);
-  // The bounds of the drawing a remembered view was saved over (sessionStorage), or null.
-  function savedBounds(st) {
-    try { return (JSON.parse(sessionStorage.getItem('graph:' + st.key) || 'null') || {}).bounds || null; } catch (e) { return null; }
-  }
-  // Called when the run's Graph tab is shown: lays the graph out again when the fold choice changed on
-  // another graph, sets its first view if it has none (or makes a view nobody moved again when the
-  // graph changed shape while it was hidden; else applies its view within the limits its size now
-  // gives), and fetches it again (GET).
-  function shown(runId) {
-    const st = graphs.get(runId); if (!st) return;
-    if (stale(st)) markStale(st);
-    if (st.data && st.everyStep !== undefined && st.everyStep !== everyStep && ((st.base || st.data).groups || []).length) { st.pos = new Map(); relayout(st); }
-    if (st.data && !st.placed) firstView(st);
-    else if (st.data && st.refitDue) { st.refitDue = false; refit(st); }
-    else if (st.data) apply(st);           // the limits, now that it has a size
-    fetchGraph(st);
-  }
 
-  // Fills the status line above the graph: the run's chip (Preview, Running or
-  // its phase, with its standing), the counts of agents by state and the
-  // loop's account.
+  // Fills the status line above the graph: the chip (Preview, Running or the run's state) and
+  // the counts of agents by state.
   function drawStatus(st) {
     const g = st.data, r = g.run || {};
     st.status.textContent = '';
@@ -1490,364 +1077,39 @@ body.g-full-open{overflow:hidden}
     st.host.classList.toggle('g-preview', preview);
     // A preview says so once, in one word; its title (the dialog's) says what of.
     if (preview) chip.classList.add('g-preview-chip');
-    // The candidate's standing (harness/ui/standing.py) marks a record, or a result that is no pass now, as the run page does.
-    const sd = !r.running && g.standing, own = sd && (r.phase === 'record' || (typeof standingOk === 'function' && !standingOk(sd)));
-    chip.append(h('span', 'g-dot p-' + (r.phase || '') + (own ? ' st-' + sd.icon : '')), document.createTextNode(preview ? 'Preview' : r.running ? 'Running'
-      : r.label || r.status || st.opts.label || ''));
-    // Its title: the assessment, why approval is not offered (when not), and what was recorded.
-    if (own) { chip.dataset.st = sd.icon; chip.title = [sd.assessment.label, sd.approval.state === 'eligible' ? ''
-      : sd.approval.label + (sd.approval.reason ? ' (' + sd.approval.reason + ')' : ''), sd.recorded.label].filter(Boolean).join('. ') + '.'; }
-    if (preview) chip.title = 'A plan: nothing has run.';
+    chip.append(h('span', 'g-dot p-' + (r.phase || '')), document.createTextNode(preview ? T('Preview') : r.running ? T('Running')
+      : r.label || r.status || ''));
+    if (preview) chip.title = T('A plan: nothing has run.');
     st.status.append(chip);
     const counts = {};
-    for (const n of g.nodes) if (n.kind === 'agent' || n.kind === 'helper') counts[n.state] = (counts[n.state] || 0) + 1;
-    const parts = ['working', 'waiting', 'queued', 'paused', 'failed', 'refused'].filter(k => counts[k]).map(k => counts[k] + ' ' + STATE_WORD[k].toLowerCase());
+    for (const n of g.nodes) if (n.kind === 'agent') counts[n.state] = (counts[n.state] || 0) + 1;
+    const parts = ['working', 'waiting', 'queued', 'paused', 'failed', 'refused'].filter(k => counts[k]).map(k => STATE_COUNT[k](counts[k]));
     if (parts.length) st.status.append(h('span', 'g-sub', parts.join(' · ')));
-    for (const l of r.lineage || []) {
-      const a = h('a', null, 'continues run ' + String(l.run_id).replace(/^run-/, '').slice(0, 6));
-      a.href = '#run/' + l.run_id + '/graph'; st.status.append(a); break;
-    }
-    execStatus(st);
-    loopStrip(st);
-    const grs = ((st.base || g).groups || []);
-    // (Entries of a nested workflow fold on their own: no switch for all of them.)
-    st.groupsBtn.hidden = !grs.length || entriesOnly(st.base || st.data);
-    const allOpen = grs.length && everyStep;
-    st.groupsBtn.textContent = allOpen ? 'Fold workflows' : 'Show every step';
-    st.groupsBtn.setAttribute('aria-pressed', String(!!allOpen));
-    const anyKids = st.lay && st.lay.kids.size;
-    st.toggleAll.hidden = !anyKids;
-    // Its groups said as what they hold: steps run at once (under Haskap's own card), helpers, or both.
-    const leads = st.lay ? [...st.lay.kids.keys()] : [], stepGroup = k => (st.lay.byId.get(k) || {}).kind === 'check';
-    const noun = leads.length && leads.every(stepGroup) ? 'steps' : leads.some(stepGroup) ? 'groups' : 'helpers';
-    st.toggleAll.textContent = (leads.length && leads.every(k => st.collapsed.has(k)) ? 'Expand ' : 'Collapse ') + noun;
-    const what = noun === 'steps' ? 'group of steps' : noun === 'groups' ? 'group' : 'helper group';
-    st.toggleAll.setAttribute('aria-label', 'Collapse or expand every ' + what); st.toggleAll.title = 'Collapse or expand every ' + what;
-  }
-
-  // A loop run's states as its approved plan declares them, in plain words
-  // (each state's id in its tooltip), each with the times the loop entered it
-  // (its recorded decisions), the current one marked. One line on a desktop:
-  // the states it entered and the current one, the rest behind "+N more"; a
-  // phone may wrap. A state the plan does not declare is never entered.
-  // A run drawn as its whole process gets processLines instead, a composed
-  // plan of several workflows chainStrip.
-  function loopStrip(st) {
-    const lp = (st.raw || st.data || {}).loop;
-    if ((((st.raw || {}).run || {}).process || {}).loop) return processLines(st, lp || {});
-    if (lp && (lp.phases || []).length > 1) return chainStrip(st, lp);
-    if (!lp || !(lp.states || []).length) return;
-    st.status.append(stripLine(st, lp, ''));
-  }
-  // A composed plan's workflows (harness/ui/composition.py), one
-  // line each in the plan's order: a loop that ran with its own states,
-  // entries and outcome; Plan a change with how it ended; a
-  // workflow that did not start with why. Between two, what was actually
-  // handed (or why the chain stopped there); the final verdict (reviews,
-  // browser checks, dependency check, final checks) on the loop whose
-  // verdict it is. Each line wraps at every width (several lines, each
-  // with its title and outcome): no state is scrolled out of view.
-  function chainStrip(st, lp) {
-    const box = h('div', 'g-chain'); box.dataset.part = 'graph-loop-chain';
-    lp.phases.forEach((p, i) => {
-      if (i) {
-        const prev = lp.phases[i - 1];
-        const ho = (lp.handoffs || []).find(x => x.from === prev.blueprint && x.to === p.blueprint);
-        if (ho || (prev.state !== 'planned' && p.state !== 'planned')) {
-          const line = h('div', 'g-lhand'); line.dataset.part = 'graph-loop-handoff';
-          line.dataset.outcome = ho ? ho.outcome : 'none';
-          line.append(h('span', 'g-larrow', '↓'), document.createTextNode(' ' + (ho && ho.outcome === 'handed'
-            ? 'Handed ' + (ho.label ? ho.label.replace(/^./, c => c.toLowerCase()) : 'its work') + ' to ' + p.name
-              + (ho.taken_up_from ? ' (taken up from run ' + String(ho.taken_up_from).replace(/^run-/, '').slice(0, 6) + ', not made again)' : '')
-            : ho && ho.outcome === 'stopped' ? (ho.defect ? (ho.upstream_outcome && ho.upstream_outcome !== 'completed'
-              ? 'Not handed on: ' + prev.name + ' was blocked by a Haskap defect, not by its work'
-              : 'Not handed on: Haskap could not carry it (a Haskap defect)') : 'Nothing handed on: the chain stopped here')
-            : 'Nothing handed on')));
-          if (ho && ho.words) line.title = ho.words;
-          box.append(line);
-        }
-      }
-      let bar;
-      if (p.kind === 'loop' && (p.states || []).length) {
-        bar = stripLine(st, {workflow_name: p.name, states: p.states, iteration: p.iteration,
-          continues: lp.blueprint === p.blueprint ? lp.continues : [],
-          outcome: p.outcome ? {words: p.outcome.words + (p.state === 'handed_on' ? ', handed on' : '')} : null}, p.blueprint);
-      } else {
-        bar = h('div', 'g-loopstrip'); bar.dataset.part = 'graph-loop-strip';
-        bar.append(h('span', 'g-ltitle', p.name));
-        const said = p.state === 'completed' ? 'Completed' : p.state === 'not_started'
-          ? (p.reason && p.reason !== lp.defect ? (p.reason.startsWith(p.name + ' did not start') ? p.reason : 'Not started: ' + p.reason) : 'Not started')
-          : p.state === 'planned' ? 'Not reached yet' : p.outcome ? p.outcome.words : p.state;
-        const o = h('span', p.state === 'not_started' ? 'g-lnot' : 'g-lout', said);
-        o.dataset.part = p.state === 'not_started' ? 'graph-loop-not-started' : 'graph-loop-outcome';
-        bar.append(o);
-      }
-      bar.dataset.blueprint = p.blueprint; bar.dataset.state = p.state;
-      box.append(bar);
-      if (p.final) {
-        // The shared final verdict: on this loop's final candidate only (its own line, wrapped).
-        const v = h('div', 'g-lfinal', 'Final verdict' + ((p.verdict || []).length ? ': ' + p.verdict.join(', ')
-          : p.state === 'not_started' ? ': not reached' : p.state === 'ended' ? ': none recorded' : ': not reached yet'));
-        v.dataset.part = 'graph-loop-final'; v.dataset.blueprint = p.blueprint;
-        v.title = 'The reviews, browser and visual checks, the dependency check and Haskap’s final checks run inside this loop’s verdict, on the run’s final candidate only.';
-        box.append(v);
-      }
-    });
-    if (lp.defect) { const l = h('div', 'g-lnot', lp.defect); l.dataset.part = 'graph-loop-defect'; box.append(l); }
-    st.status.append(box);
-  }
-  // A run whose graph is its whole process (harness/ui/process_graph.py): the
-  // graph shows every state, entry and handoff, so above it only one short
-  // line per workflow (its name opens or folds it in the graph), the final
-  // verdict on the final candidate, and the runs the process spans.
-  function processLines(st, lp) {
-    const g = st.raw, pr = (g.run || {}).process || {};
-    const box = h('div', 'g-plines'); box.dataset.part = 'graph-process-lines';
-    const groups = (g.groups || []).filter(x => x.kind !== 'verdict');
-    for (const gr of groups) {
-      const line = h('div', 'g-pline'); line.dataset.part = 'graph-process-line';
-      line.dataset.blueprint = gr.blueprint; line.dataset.state = gr.state;
-      line.append(h('span', 'g-ptitle', gr.label), h('span', 'g-psum', gr.summary || STATE_WORD[gr.state] || ''));
-      box.append(line);
-    }
-    if (!groups.length && lp.workflow_name) {
-      const line = h('div', 'g-pline'); line.dataset.part = 'graph-process-line'; line.dataset.blueprint = lp.blueprint || '';
-      line.append(h('span', 'g-ptitle', lp.workflow_name), h('span', 'g-psum', [lp.outcome ? lp.outcome.words : (g.run || {}).running ? 'Running' : '',
-        lp.round ? 'round ' + lp.round[0] + ' of ' + lp.round[1] : lp.iteration ? 'iteration ' + lp.iteration : ''].filter(Boolean).join(' · ')));
-      box.append(line);
-    }
-    const fin = (lp.phases || []).find(p => p.final);
-    if (fin) {
-      const v = h('div', 'g-pline g-pfinal', 'Final verdict' + ((fin.verdict || []).length ? ': ' + fin.verdict.join(', ')
-        : fin.state === 'not_started' ? ': not reached' : fin.state === 'ended' ? ': none recorded' : ': not reached yet'));
-      v.dataset.part = 'graph-loop-final'; v.dataset.blueprint = fin.blueprint;
-      v.title = 'The reviews, browser and visual checks, acceptance criteria, the dependency check and Haskap’s final checks of the final candidate. Earlier verdicts are listed apart, below it.';
-      box.append(v);
-      // Earlier passes through the verdict (an earlier revision, or the same
-      // candidate judged again by a later run): folded, each with its run.
-      const past = fin.earlier_verdicts || [];
-      if (past.length) {
-        const d = h('details', 'g-pline g-pnote g-pearlier'); d.dataset.part = 'graph-earlier-verdicts';
-        d.append(h('summary', null, 'Earlier verdicts (' + past.length + ')'));
-        d.open = !!st.earlierOpen; d.addEventListener('toggle', () => { st.earlierOpen = d.open; });
-        const ul = h('ul');
-        for (const e of past.slice().reverse()) {
-          const li = h('li'), a = h('a', null, 'Run ' + String(e.run).replace(/^run-/, '').slice(0, 6));
-          a.href = '#run/' + e.run + '/review';
-          li.append(a, document.createTextNode([e.round != null ? ' · round ' + e.round : '', e.candidate_id ? ' · ' + e.candidate_id : ''].join('')
-            + ': ' + (e.words || []).join(', ')));
-          ul.append(li);
-        }
-        d.append(ul); box.append(d);
-      }
-    }
-    if ((pr.lineage || []).length > 1) {
-      const l = h('div', 'g-pline g-pnote', 'The whole process, across runs ' + pr.lineage.join(' → ') + '. Work an earlier run did is marked with that run.');
-      l.dataset.part = 'graph-process-lineage'; box.append(l);
-    }
-    if (lp.defect) { const l = h('div', 'g-lnot', lp.defect); l.dataset.part = 'graph-loop-defect'; box.append(l); }
-    if (box.childNodes.length) st.status.append(box);
-  }
-  // The loop's state strip: its states in order with the times each was entered, the current one
-  // scrolled into view; folded to the entered states until opened (kept per `key` in st.stripOpen;
-  // "+N more" or "Fewer" redraws the status line). Returns: the strip element.
-  function stripLine(st, lp, key) {
-    const bar = h('div', 'g-loopstrip'); bar.dataset.part = 'graph-loop-strip';
-    st.stripOpen = st.stripOpen || {};
-    const open = !!st.stripOpen[key]; bar.dataset.open = String(open);
-    // A state's label, else its id.
-    const words = x => x.label || x.id;
-    bar.setAttribute('aria-label', 'Loop states: ' + lp.states.map(x => words(x) + (x.visits ? ', entered ' + x.visits + (x.visits === 1 ? ' time' : ' times') : ', not entered')
-      + (x.current ? ', current' : '')).join('; '));
-    // A resumed run counts the entries of the run it continues too, and says so.
-    const before = (lp.continues || []).map(x => String(x).replace(/^run-/, '').slice(0, 6));
-    bar.append(h('span', 'g-ltitle', (lp.workflow_name || 'Loop') + (lp.iteration ? ' · iteration ' + lp.iteration : '')
-      + (before.length ? ' · with run ' + before.join(', ') + ' before it' : '')));
-    const shown = lp.states.filter(x => open || x.visits || x.current);
-    // The states scroll within their own line; the title, "+N more" and the
-    // outcome stay in view beside them. The line is laid out from its end
-    // (row-reverse, the chips added last first): unscrolled, it shows the latest
-    // states whole, count and all, even when it was drawn while its tab was
-    // hidden or the page moved it since; earlier ones overflow to the left.
-    const list = h('span', 'g-lstates'); bar.append(list);
-    const chips = [];
-    shown.forEach((x, i) => {
-      if (i) chips.push(h('span', 'g-larrow', '›'));
-      const c = h('span', 'g-lstate' + (x.current ? ' g-lcur' : ''));
-      c.dataset.state = x.id; c.dataset.visits = String(x.visits || 0);
-      c.title = x.id + (x.earlier ? ': ' + x.earlier + ' of its ' + x.visits + ' entries in the run this one continues' : '');
-      c.append(document.createTextNode(words(x)));
-      if (x.visits) c.append(h('span', 'g-lvis', '×' + x.visits));
-      if (x.earlier) { const e = h('span', 'g-learlier', '(' + x.earlier + ' before)'); e.dataset.earlier = String(x.earlier); c.append(e); }
-      chips.push(c);
-    });
-    list.append(...chips.reverse());
-    const rest = lp.states.length - shown.length;
-    if (rest > 0 || open) {
-      const more = h('button', 'link small g-lmore', open ? 'Fewer' : '+' + rest + ' more');
-      more.type = 'button'; more.dataset.part = 'graph-loop-more'; more.setAttribute('aria-expanded', String(open));
-      more.title = open ? 'Show only the states the loop entered' : 'Show every state of the approved plan';
-      more.onclick = () => { st.stripOpen[key] = !open; drawStatus(st);
-        const again = st.status.querySelector((key ? '[data-blueprint="' + key + '"] ' : '') + '[data-part=graph-loop-more]'); if (again) again.focus(); };
-      bar.append(more);
-    }
-    if (lp.outcome) { const o = h('span', 'g-lout', lp.outcome.words); o.dataset.part = 'graph-loop-outcome'; bar.append(o); }
-    // A current state further back than the line shows is scrolled into view;
-    // the earlier states out of view fade at the edge (drag, swipe or "+N more").
-    const at = list.querySelector('.g-lcur');
-    // Marks whether earlier states are scrolled out of view to the left (data-before).
-    const edge = () => { list.dataset.before = String(list.scrollWidth - list.clientWidth + list.scrollLeft > 1); };
-    // Scrolls the current state into view (folded strip only), then updates the edge mark.
-    const toAt = () => {
-      if (at && !open && list.clientWidth) {
-        const a = at.getBoundingClientRect(), l = list.getBoundingClientRect();
-        if (a.left < l.left) list.scrollLeft -= l.left - a.left + 2;
-        else if (a.right > l.right) list.scrollLeft += a.right - l.right + 2;
-      }
-      edge();
-    };
-    toAt(); list.addEventListener('scroll', edge, {passive: true});
-    if (window.ResizeObserver) new ResizeObserver(toAt).observe(list);
-    return bar;
-  }
-
-  // The run's own account beside its status: a Haskap fault and where it
-  // happened (or that the records do not say), the round shown with a way
-  // to pick another, and the helpers configured that no lead asked for.
-  function execStatus(st) {
-    const g = st.raw || st.data, r = g.run || {};
-    if (r.fault && !r.running) {
-      const f = r.fault, line = h('div', 'g-faultline'); line.dataset.part = 'graph-fault';
-      line.dataset.exact = String(!!f.exact); line.dataset.placed = String(!!f.placed);
-      line.append(h('b', null, 'Haskap fault'), document.createTextNode(f.where
-        ? (f.exact ? ' during ' : ' during (inferred) ') + f.where + '.'
-        : ': the records do not show which step was running.'));
-      const more = h('button', 'link small', 'Details'); more.type = 'button'; more.dataset.part = 'graph-fault-details';
-      more.onclick = () => { const n = g.nodes.find(x => x.fault); if (n) { if (f.round && f.round !== st.round) selectRound(st, f.round); openPanel(st, n.id, true); } else faultPanel(st, f); };
-      line.append(more);
-      st.status.append(line);
-    }
-    const rounds = roundsOf(g);
-    if (rounds.length > 1) {
-      const box = h('div', 'g-rounds'); box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'Round shown');
-      box.dataset.part = 'graph-rounds';
-      box.append(h('span', 'g-rlabel', 'Showing'));
-      for (const rd of rounds) {
-        const word = rd.state === 'interrupted' ? 'interrupted' : rd.state === 'running' ? 'running' : rd.decision || 'finished';
-        const b = h('button', null, 'Round ' + rd.number); b.type = 'button';
-        b.setAttribute('aria-pressed', String(rd.number === st.round)); b.dataset.round = rd.number;
-        b.title = 'Round ' + rd.number + ': ' + word; b.setAttribute('aria-label', 'Show round ' + rd.number + ', ' + word);
-        b.onclick = () => selectRound(st, rd.number);
-        box.append(b);
-      }
-      const cur = rounds.find(x => x.number === st.round) || rounds[rounds.length - 1];
-      const note = h('div', 'g-roundnote'); note.dataset.part = 'graph-round-note';
-      const parts = [];
-      for (const c of cur.candidates || []) {
-        const prev = c.parent_key ? (roundsOf(g).flatMap(x => x.candidates || []).find(y => y.key === c.parent_key)) : null;
-        parts.push(candWord(c.candidate_id) + ': ' + c.files + ' files, ' + Number(c.lines || 0).toLocaleString() + ' lines'
-          + (prev ? ' (round ' + prev.key.split(':')[0].slice(1) + ': ' + Number(prev.lines || 0).toLocaleString() + ' lines)' : '')
-          + ' · ' + (CAND_WORD[c.state] || c.state));
-      }
-      note.textContent = 'Round ' + cur.number + (cur.revises ? ' revises ' + candWord(cur.revises.candidate_id) + ' of round ' + cur.revises.round
-        + (cur.revises.commit ? ' (' + cur.revises.commit.slice(0, 7) + ')' : '') : '') + ' · '
-        + (cur.state === 'interrupted' ? 'interrupted' : cur.state === 'running' ? 'running' : cur.decision ? 'the coordinator ' + cur.decision : 'finished')
-        + (parts.length ? ' · ' + parts.join('; ') : '') + '.';
-      if (cur.rationale) note.title = cur.rationale;
-      box.append(note);
-      st.status.append(box);
-    }
-    const avail = g.available || [];
-    if (!st.availableEl) { st.availableEl = h('div', 'g-available'); st.availableEl.dataset.part = 'graph-available'; st.legend.after(st.availableEl); }
-    st.availableEl.textContent = '';
-    st.availableEl.hidden = !avail.length;
-    if (avail.length) {
-      st.availableEl.append(h('b', null, 'Configured, not used: '));
-      st.availableEl.append(document.createTextNode(avail.map(a => a.label + (a.lead_label ? ' (helper of ' + a.lead_label + ')' : '') + ': ' + a.why).join(' · ')));
-    }
-  }
-  // A candidate id as "candidate X".
-  const candWord = id => 'candidate ' + String(id || '').replace(/^candidate-/, '').toUpperCase();
-  const CAND_WORD = {selected: 'selected', eligible: 'eligible', blocked: 'blocked by review', failed_check: 'failed a required check',
-    incomplete: 'incomplete', interrupted: 'interrupted before review', checking: 'being checked', in_review: 'being reviewed',
-    no_change: 'no change needed', check_incomplete: 'a required check incomplete', unreviewed: 'saved at a stop, not reviewed'};
-  // Shows round `r` of the run (from st.raw) and lays it out again.
-  function selectRound(st, r) {
-    if (!st.raw || r === st.round) return;
-    st.round = r; st.roundPicked = true;
-    st.base = st.data = roundOf(st.raw, r);
-    relayout(st);              // re-fits a view nobody moved (refit)
-    if (st.sel) openPanel(st, st.sel, false);
-    st.live.textContent = 'Showing round ' + r;
-  }
-  // From Activity: the node an Activity entry belongs to, in that entry's
-  // round, opened (its helper group expanded). False when no node has it.
-  function reveal(st, linkId) {
-    const raw = st.raw || st.data; if (!raw) return false;
-    // Whether node n carries this Activity link (or is the node it names).
-    const has = n => (n.links || []).some(l => l.id === linkId) || (n.runs || []).some(r => r.link === linkId)
-      || n.id === linkId || (n.kind === 'helper' && n.id === 'helper:' + String(linkId).replace(/^helper:/, ''));
-    const node = raw.nodes.find(has); if (!node) return false;
-    const run = (node.runs || []).find(r => r.link === linkId);
-    const cm = /^check:[^:]+:(\d+):/.exec(linkId), am = /^agent:.*:(\d+):\d+$/.exec(linkId);
-    const r = run && run.round ? run.round : cm ? Number(cm[1]) : am ? Number(am[1]) : node.kind === 'helper' ? node.round : 0;
-    if (r && roundsOf(raw).some(x => x.number === r) && r !== st.round) selectRound(st, r);
-    let p = node, opened = false;
-    while (p && p.parent) { if (st.collapsed.has(p.parent)) { st.collapsed.delete(p.parent); opened = true; } p = raw.nodes.find(x => x.id === p.parent); }
-    // A workflow folded into one card opens to show it.
-    const grp = (raw.groups || []).find(x => (x.nodes || []).includes(node.id) || (x.nodes || []).includes(node.parent));
-    if (grp && !groupOpen(st, grp)) { everyStep = true; st.pos = new Map(); opened = true; }
-    if (opened) relayout(st);
-    openPanel(st, node.id, true);
-    return true;
-  }
-  // Shows the Haskap fault `f` in the details panel.
-  function faultPanel(st, f) {
-    const p = st.panel; p.textContent = ''; p.dataset.node = '';
-    const close = h('button', 'g-close', '×'); close.type = 'button'; close.setAttribute('aria-label', 'Close details'); close.onclick = () => closePanel(st, true);
-    p.append(close, h('h3', null, 'Haskap fault'));
-    p.append(h('div', 'g-note t-err', f.where ? 'During ' + f.where + '.' : 'The records do not show which step was running.'));
-    if (f.basis) p.append(h('div', 'g-sub', f.basis));
-    p.append(techDetails(f));
-    p.hidden = false; close.focus({preventScroll: true});
-  }
-  // Builds the fault's folded "Technical details": its detail text and the paths it names.
-  function techDetails(f) {
-    const d = h('details', 'g-tech'); d.dataset.part = 'graph-fault-tech';
-    d.append(h('summary', null, 'Technical details'));
-    d.append(h('pre', null, [f.detail || '', ...(f.paths || []).map(x => 'Path: ' + x)].filter(Boolean).join('\n')));
-    d.append(h('div', 'g-sub', 'The full record is in Troubleshooting.'));
-    return d;
   }
 
   // ------------------------------------------------------------------ render
-  // Draws graph st from st.data and st.pos into its SVG layers: workflow regions, helper clusters,
-  //   section and column boxes, edges with their labels, and the cards; then the overview. Focus
-  //   on a drawn element is given back to the element drawn again with the same id.
+  // Draws graph st from st.data and st.pos into its SVG layers: rounds, open entries' regions,
+  //   stage names, repeats, edges with their labels, and the cards; then the overview. Focus on a
+  //   drawn element is given back to the element drawn again with the same id.
   // Side effects: replaces the contents of every layer.
   function render(st) {
+    useWidths(st);
     const g = st.data, L = st.layers, pos = st.pos, lay = st.lay;
     // What had focus is drawn again with the same id, and given it back.
     const act = document.activeElement;
     const had = act && st.svg.contains(act) && act.id ? act.id
-      : act && st.svg.contains(act) && act.dataset && act.dataset.clusterToggle ? 'ct:' + act.dataset.clusterToggle
-      : act && st.svg.contains(act) && act.dataset && act.dataset.cluster ? 'cp:' + act.dataset.cluster
       : act && st.svg.contains(act) && act.dataset && act.dataset.groupToggle ? 'gt:' + act.dataset.groupToggle : '';
-    st._loopN = 0; st._ext = []; st._eext = new Map(); st._back = {}; st._lane = {}; st._lbl = []; st._cards = []; st._borders = []; st._gboxes = [];
+    st._ext = []; st._back = {}; st._lane = {}; st._lbl = []; st._cards = []; st._borders = []; st._gboxes = [];
     fontFamily = getComputedStyle(document.body).fontFamily || 'sans-serif';
     for (const k in L) L[k].textContent = '';
-    const shownIds = g.nodes.filter(n => pos.has(n.id) && !hiddenBy(n, lay.byId, st.collapsed)).map(n => n.id);
+    const shownIds = g.nodes.filter(n => pos.has(n.id)).map(n => n.id);
     const shownSet = new Set(shownIds);
-    // Clusters first: their extents count in their section's and column's.
-    const boxes = clusters(st, shownSet);
     const secBox = new Map(), colRight = new Map();
     // Extends the bounding box kept under key in map to include rectangle r.
     const grow = (key, map, r) => { const o = map.get(key);
       map.set(key, o ? {x0: Math.min(o.x0, r.x), y0: Math.min(o.y0, r.y), x1: Math.max(o.x1, r.x + r.w), y1: Math.max(o.y1, r.y + r.h)}
         : {x0: r.x, y0: r.y, x1: r.x + r.w, y1: r.y + r.h}); };
-    // What a workflow uses (its column to the left, ci -1) stands outside its region.
-    for (const id of shownIds) { const [si, ci] = lay.colOf.get(id) || [0, 0]; grow(ci < 0 ? 'side:' + si : si, secBox, pos.get(id)); grow(si + ':' + ci, colRight, pos.get(id)); }
-    for (const bx of boxes) { const [si, ci] = lay.colOf.get(bx.lead) || [0, 0]; grow(si, secBox, bx); grow(si + ':' + ci, colRight, bx); }
+    for (const id of shownIds) { const [si, ci] = lay.colOf.get(id) || [0, 0]; grow(si, secBox, pos.get(id)); grow(si + ':' + ci, colRight, pos.get(id)); }
     // A step that repeats on its own: its loop box round its card, its words under the card. The box
     // counts in its section's and column's extents, so lines on pass round it.
     const repBoxes = [];
@@ -1869,9 +1131,8 @@ body.g-full-open{overflow:hidden}
     const backs = new Map((lay.sections || []).map((sec, si) => [si, sec.backs || 0]));
     (lay.sections || []).forEach((sec, si) => {
       const r = secBox.get(si); if (!r || !sec.within) return;
-      const lp = (g.loops || []).find(l => l.id === sec.within) || {label: 'Rounds'};
-      const top = lay.wv && backs.get(si) ? r.y0 - VBASE - VLANE * backs.get(si) - 22
-        : Math.min(r.y0 - 50, r.y0 - 20 - (sec.blane || BLANE) * (backs.get(si) || 0) - 18 - (sec.worded ? LBLROOM : 0));
+      const lp = (g.loops || []).find(l => l.id === sec.within) || {label: T('Rounds')};
+      const top = Math.min(r.y0 - 50, r.y0 - 20 - (sec.blane || BLANE) * (backs.get(si) || 0) - 18 - (sec.worded ? LBLROOM : 0));
       s('rect', {class: 'g-loop', x: r.x0 - 28, y: top, width: r.x1 - r.x0 + 56, height: r.y1 - top + 22, rx: 16}, L.regions);
       st._borders.push({x: r.x0 - 28, y: top, w: r.x1 - r.x0 + 56, h: r.y1 - top + 22});
       // Over the stages' names, clear of the connectors coming in down its left margin.
@@ -1880,8 +1141,7 @@ body.g-full-open{overflow:hidden}
       if (measureCtx) { measureCtx.font = '600 11.5px ' + (fontFamily || 'sans-serif'); st._lbl.push([r.x0, top + 5, r.x0 + measureCtx.measureText(lp.label).width + 6, top + 22]); }
       minY = Math.min(minY, top); minX = Math.min(minX, r.x0 - 28); maxX = Math.max(maxX, r.x1 + 28); maxY = Math.max(maxY, r.y1 + 22);
     });
-    // An open workflow of a plan of several: its region, and its name and how
-    // it went in one line (the toolbar's one switch folds every workflow).
+    // An open entry of a workflow: its region, its name and credit in one line, and its ^ Fold.
     st.regionBox = new Map(); st.groupBox = new Map();
     for (const gr of (g.groups || [])) {
       let r = null, first = -1;
@@ -1892,40 +1152,39 @@ body.g-full-open{overflow:hidden}
       });
       if (!r) continue;
       const fs = (lay.sections || [])[first] || {};
-      const top = r.y0 - 40 - (fs.blane || BLANE) * (backs.get(first) || 0) - 30 - (fs.worded ? LBLROOM : 0), x0 = r.x0 - 22, wd = Math.max(r.x1 - r.x0 + 56, 320);
+      const head0 = gr.label + (gr.summary ? ' · ' + gr.summary : '');
+      if (!measureCtx) measureCtx = document.createElement('canvas').getContext('2d');
+      measureCtx.font = '650 12.5px ' + (fontFamily || 'sans-serif');
+      // (As wide as its name and credit, so they show whole beside its ^ Fold.)
+      const top = r.y0 - 40 - (fs.blane || BLANE) * (backs.get(first) || 0) - 30 - (fs.worded ? LBLROOM : 0), x0 = r.x0 - 22,
+        wd = Math.max(r.x1 - r.x0 + 56, 320, Math.ceil(measureCtx.measureText(head0).width) + 100);
       st.regionBox.set(gr.id, {x: x0, y: top, w: wd, h: 32});
-      // The whole workflow, with what it uses (its column to the left): a large graph's readable Fit (focusOf).
-      const all = {x0, y0: top, x1: x0 + wd, y1: r.y1 + 18};
-      (lay.sections || []).forEach((sec, si) => { const sb = secBox.get('side:' + si); if (sec.group !== gr.id || !sb) return;
-        all.x0 = Math.min(all.x0, sb.x0); all.y0 = Math.min(all.y0, sb.y0); all.x1 = Math.max(all.x1, sb.x1); all.y1 = Math.max(all.y1, sb.y1); });
-      st.groupBox.set(gr.id, all);
+      // The whole entry: a large graph's readable Fit (focusOf).
+      st.groupBox.set(gr.id, {x0, y0: top, x1: x0 + wd, y1: r.y1 + 18});
       const reg = s('g', {class: 'g-group', 'data-group': gr.id, 'data-state': gr.state}, L.regions);
       s('rect', {class: 'g-gbox', x: x0, y: top, width: wd, height: r.y1 - top + 18, rx: 14}, reg);
       st._borders.push({x: x0, y: top, w: wd, h: r.y1 - top + 18});
       st._gboxes.push({x: x0, y: top, w: wd, h: r.y1 - top + 18});
       const t = s('text', {class: 'g-ghead', x: x0 + 14, y: top + 21}, reg);
       const head = gr.label + (gr.summary ? ' · ' + gr.summary : '');
-      // An open entry of a nested workflow: "^ Fold" at the right of its header folds it alone.
-      const folds = gr.kind === 'entry';
-      t.textContent = fit(head, 12.5, 650, wd - (folds ? 96 : 28));
+      // "^ Fold" at the right of its header folds it alone.
+      t.textContent = fit(head, 12.5, 650, wd - 96);
       if (t.textContent !== head) s('title', {}, t).textContent = head;
       // No line's words over the box's name or its ^ Fold.
       st._lbl.push([x0 + 8, top + 6, x0 + wd - 8, top + 27]);
-      if (folds) {
-        const fb = s('text', {class: 'g-ghead g-gfold', x: x0 + wd - 14, y: top + 21, 'text-anchor': 'end', role: 'button', tabindex: '0',
-          'data-group-toggle': gr.id, 'aria-label': 'Fold ' + gr.label + ' into one card'}, reg);
-        fb.textContent = '^ Fold';
-        const go = ev => { ev.stopPropagation(); ev.preventDefault(); toggleGroups(st, false, gr.id, ev.type === 'keydown'); };
-        fb.addEventListener('click', go);
-        fb.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') go(ev); });
-      }
+      const fb = s('text', {class: 'g-ghead g-gfold', x: x0 + wd - 14, y: top + 21, 'text-anchor': 'end', role: 'button', tabindex: '0',
+        'data-group-toggle': gr.id, 'aria-label': T('Fold {name} into one card', {name: gr.label})}, reg);
+      fb.textContent = '^ ' + T('Fold');
+      const go = ev => { ev.stopPropagation(); ev.preventDefault(); toggleGroups(st, false, gr.id, ev.type === 'keydown'); };
+      fb.addEventListener('click', go);
+      fb.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') go(ev); });
       minY = Math.min(minY, top); minX = Math.min(minX, x0); maxX = Math.max(maxX, x0 + wd); maxY = Math.max(maxY, r.y1 + 18);
     }
     // Each stage's name above its column (moved along it, off the lines, once they are routed).
     const rowLabels = [];
     for (const row of g.rows) {
       if (lay.tight) break;
-      const ids = shownIds.filter(id => { const n = lay.byId.get(id); return n.row === row.id && !n.parent && n.kind !== 'attempt'; });
+      const ids = shownIds.filter(id => lay.byId.get(id).row === row.id);
       if (!ids.length) continue;
       const x = Math.min(...ids.map(id => pos.get(id).x)), y = Math.min(...ids.map(id => pos.get(id).y));
       const t = s('text', {class: 'g-row-label', x, y: y - 11}, L.regions); t.textContent = row.label;
@@ -1933,13 +1192,14 @@ body.g-full-open{overflow:hidden}
       if (!measureCtx) measureCtx = document.createElement('canvas').getContext('2d');
       if (measureCtx) {
         measureCtx.font = '700 11px ' + (fontFamily || 'sans-serif');
-        const w = measureCtx.measureText(row.label.toUpperCase()).width * 1.1, b = [x, y - 22, x + w, y - 8];
+        // (As drawn: in capitals, each letter 0.08em = 0.88 units further apart, g-row-label.)
+        const up = row.label.toUpperCase(), w = measureCtx.measureText(up).width + up.length * 0.88 + 2,
+          b = [x, y - 22, x + w, y - 8];
         st._lbl.push(b);
         rowLabels.push({t, b, w, x1: Math.max(...ids.map(id => pos.get(id).x + pos.get(id).w))});
       }
       minY = Math.min(minY, y - 26);
     }
-    st.boxBy = new Map(boxes.map(bx => [bx.lead, bx]));
     for (const r of repBoxes) {
       const rg = s('g', {class: 'g-repeat', 'data-repeats': r.n.id}, L.regions);
       s('rect', {class: 'g-loop', x: r.x, y: r.y, width: r.w, height: r.h, rx: 14}, rg);
@@ -1954,31 +1214,10 @@ body.g-full-open{overflow:hidden}
     }
     // The cards, so an edge's words are never printed under one (edgeLabel).
     st._cards = shownIds.map(id => pos.get(id)).filter(Boolean);
-    // And the tabs on their edges (times entered, context, a fault): words go clear of them too.
-    for (const id of shownIds) {
-      const n = lay.byId.get(id), p = pos.get(id); if (!n || !p) continue;
-      if (n.tally) st._cards.push({x: p.x + p.w - 48, y: p.y - 9, w: 42, h: 18});
-      if (n.context && n.context.tab) st._cards.push({x: p.x + p.w * 0.35, y: p.y + p.h, w: p.w * 0.65, h: 20});
-      if (n.fault) st._cards.push({x: p.x, y: p.y + p.h, w: Math.min(p.w, 180), h: 20});
-    }
-    for (const bx of boxes) drawCluster(st, bx);
     // Edges under the nodes.
     st._in = {}; st._backIn = {};
-    // Into the open final verdict from a state that judges: one line to the
-    // verdict (its checks run together inside it), not one to each check.
-    const inVerdict = new Map();
-    for (const gr of (g.groups || [])) if (gr.kind === 'verdict' && st.regionBox.has(gr.id)) for (const id of gr.nodes) inVerdict.set(id, gr.id);
-    const merged = new Map(), drawnEdges = [];
-    for (const e of g.edges) {
-      if (!shownSet.has(e.from) || !shownSet.has(e.to)) continue;
-      const v = inVerdict.get(e.to);
-      if (!v || inVerdict.get(e.from) === v) { drawnEdges.push(e); continue; }
-      const id = e.kind + ':' + e.from + '->' + v, was = merged.get(id);
-      if (was) { if ((EDGE_RANK[e.state] || 0) > (EDGE_RANK[was.state] || 0)) was.state = e.state; was.taken = Math.max(was.taken || 0, e.taken || 0); continue; }
-      const x = Object.assign({}, e, {id, label: '', title: '', group: v});
-      merged.set(id, x); drawnEdges.push(x);
-    }
-    const routes = drawnEdges.map(e => routeEdge(st, e, pos.get(e.from), e.group ? st.regionBox.get(e.group) : pos.get(e.to), minX));
+    const drawnEdges = g.edges.filter(e => shownSet.has(e.from) && shownSet.has(e.to));
+    const routes = drawnEdges.map(e => routeEdge(st, e, pos.get(e.from), pos.get(e.to), minX));
     for (const r of routes) drawEdge(st, r);
     // Every line's straight stretches, so words are placed off them.
     const segs = [];
@@ -2012,108 +1251,13 @@ body.g-full-open{overflow:hidden}
     drawMini(st);
     if (st.empty) {
       st.empty.hidden = !!shownIds.length;
-      st.empty.textContent = shownIds.length ? '' : st.error || (st.data.run || {}).preview ? 'This plan has no stages to draw.' : 'Nothing to draw yet: no agent or stage is recorded for this run.';
+      st.empty.textContent = shownIds.length ? '' : st.error || (st.data.run || {}).preview ? T('This plan has no stages to draw.') : T('Nothing to draw yet: no agent or stage is recorded for this run.');
     }
     if (had) {
       const back = had.startsWith('gt:') ? L.regions.querySelector(`[data-group-toggle="${CSS.escape(had.slice(3))}"]`)
-        : had.startsWith('ct:') ? L.clusters.querySelector(`[data-cluster-toggle="${CSS.escape(had.slice(3))}"]`)
-        : had.startsWith('cp:') ? L.clusters.querySelector(`[data-cluster="${CSS.escape(had.slice(3))}"]`)
         : document.getElementById(had);
       if (back) back.focus({preventScroll: true});
     }
-  }
-
-  // The boxes of the helper groups to draw (a folded one as a pill under its lead), largest first, so
-  // a nested group is drawn above its parent's.
-  // Returns: [{lead, collapsed, x, y, w, h, ks}].
-  function clusters(st, shownSet) {
-    const out = [], {pos, lay} = st;
-    for (const [lead, ks] of lay.kids) {
-      if (!shownSet.has(lead)) continue;
-      const lp = pos.get(lead);
-      if (st.collapsed.has(lead)) { out.push({lead, collapsed: true, x: lp.x + lp.w / 2 - PILL[0] / 2, y: lp.y + lp.h + CGAP, w: PILL[0], h: PILL[1], ks}); continue; }
-      const all = [];
-      // Collects the positions of a shown helper, its own helpers and their attempts.
-      const walk = k => { if (!shownSet.has(k.id)) return; all.push(pos.get(k.id)); for (const kk of lay.kids.get(k.id) || []) walk(kk); for (const a of lay.atts.get(k.id) || []) if (shownSet.has(a.id)) all.push(pos.get(a.id)); };
-      ks.forEach(walk);
-      if (!all.length) continue;
-      const x0 = Math.min(...all.map(p => p.x)) - PAD, x1 = Math.max(...all.map(p => p.x + p.w)) + PAD;
-      const y0 = Math.min(...all.map(p => p.y)) - HEAD, y1 = Math.max(...all.map(p => p.y + p.h)) + PAD;
-      out.push({lead, collapsed: false, x: x0, y: y0, w: x1 - x0, h: y1 - y0, ks});
-    }
-    // Outer clusters first, so a nested one is drawn above its parent's.
-    return out.sort((a, b) => (b.w * b.h) - (a.w * a.h));
-  }
-  // The helpers a lead asked itself (n, working), and those its helpers
-  // asked in turn (more, moreWorking): a lead under a lead has its own group.
-  // Its own helpers also by how each stands, in Activity's words and order
-  // (index.html helperGroup: the recorded delegation status), so the two agree.
-  const HELPER_COUNT = [['working', 'working'], ['done', 'done'], ['replayed', 'reused'], ['failed', 'failed'],
-    ['refused', 'refused'], ['interrupted', 'interrupted'], ['resumable', 'can resume']];
-  // Counts a lead's helpers: {n, working (its own), more, moreWorking (its helpers' helpers), by (its
-  // own by Activity's status word), parts (those counts in HELPER_COUNT's order and words)}.
-  function helperCounts(st, lead) {
-    const out = {n: 0, working: 0, more: 0, moreWorking: 0, by: {}};
-    // Counts the helpers under id; top marks the lead's own.
-    const walk = (id, top) => { for (const k of st.lay.kids.get(id) || []) {
-      out[top ? 'n' : 'more']++; if (k.state === 'working') out[top ? 'working' : 'moreWorking']++;
-      if (top) { const w = k.state === 'working' ? 'working' : k.helper_status || {completed: 'done', failed: 'failed'}[k.state] || ''; out.by[w] = (out.by[w] || 0) + 1; }
-      walk(k.id, false); } };
-    walk(lead, true);
-    out.parts = HELPER_COUNT.filter(([k]) => out.by[k]).map(([k, w]) => out.by[k] + ' ' + w);
-    return out;
-  }
-  // Draws one helper group box `b`: its header (whose helpers, how many, how
-  // they stand) and its fold toggle.
-  function drawCluster(st, b) {
-    const L = st.layers, c = helperCounts(st, b.lead), lead = st.lay.byId.get(b.lead);
-    // Under Haskap's own card (steps run at once, harness.ui.loop_graph) the group holds steps
-    // that nobody asked for: said as steps, never as helpers.
-    const steps = !!lead && lead.kind === 'check', noun = steps ? ' step' : ' helper';
-    const word = c.n + noun + (c.n === 1 ? '' : 's') + (c.working ? ' · ' + c.working + ' working' : '');
-    // Folded, the group hides its helpers' own helpers too: said, not counted as asked.
-    const folded = c.n + noun + (c.n === 1 ? '' : 's') + (c.more ? ' (+' + c.more + ' below)' : '')
-      + (c.working + c.moreWorking ? ' · ' + (c.working + c.moreWorking) + ' working' : '');
-    // Who asked: the group says whose helpers these are.
-    // In a plan, or before any of them is asked for, nothing has asked yet.
-    const plannedOnly = ((st.data.run || {}).preview || st.opts.preview)
-      || (b.ks || []).every(k => ['planned', 'not_reached', 'skipped'].includes(k.state));
-    // A workflow that requires its lead to delegate says so (harness.ui.blueprint_graph).
-    const required = (b.ks || []).some(k => k.required);
-    // Helpers a workflow's option brings (harness.ui.blueprint_graph._options) are said with it:
-    // required only once the option is on.
-    const option = ((b.ks || []).find(k => k.condition && k.condition.option && k.condition.tag) || {}).condition;
-    // Asked: how each stands, whole, in Activity's words; in a narrow group the
-    // asker's name gives way first (the group hangs from its card).
-    const many = c.n + noun + (c.n === 1 ? '' : 's'), said = c.parts.length ? ': ' + c.parts.join(', ') : '';
-    const tries = steps ? [lead.label + ': ' + many + said, many + said]
-      : [(lead ? lead.label + ' asked ' : '') + many + said, many + said];
-    const planned = many + (steps ? '' : option ? ', with ' + option.tag : required ? ', required' : ' available');
-    const head = plannedOnly ? [(lead ? lead.label + ': ' : '') + planned, planned].find(t => fit(t, 11, 600, b.w - 50) === t) || planned
-      : tries.find(t => fit(t, 11, 600, b.w - 50) === t) || tries[tries.length - 1];
-    if (b.collapsed) {
-      const g = s('g', {class: 'g-pill', tabindex: '0', role: 'button', 'aria-expanded': 'false',
-        'aria-label': 'Show ' + folded, 'data-cluster': b.lead, transform: `translate(${b.x},${b.y})`}, L.clusters);
-      s('rect', {width: b.w, height: b.h, rx: 15}, g);
-      const t = s('text', {x: b.w / 2, y: 19, 'text-anchor': 'middle'}, g); t.textContent = '› ' + folded;
-      const lp = st.pos.get(b.lead);
-      s('path', {class: 'g-edge k-delegation', d: `M${lp.x + lp.w / 2} ${lp.y + lp.h} V${b.y}`, ...(steps ? {'data-steps': '1'} : {})}, L.edges);
-      g.addEventListener('click', ev => { ev.stopPropagation(); toggle(st, b.lead); });
-      g.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ev.stopPropagation(); toggle(st, b.lead, true); } });
-      return;
-    }
-    const g = s('g', {class: 'g-cluster', 'data-cluster': b.lead}, L.clusters);
-    s('rect', {class: 'g-cbox', x: b.x, y: b.y, width: b.w, height: b.h, rx: 12}, g);
-    // Above the connectors that cross it, on its own backing.
-    const t = s('text', {x: b.x + 12, y: b.y + 15, class: 'g-chead'}, L.labels); t.textContent = fit(head, 11, 600, b.w - 50);
-    // A connector's words are never printed over the group's header.
-    st._lbl.push([b.x + 9, b.y + 2, b.x + 15 + measureCtx.measureText(t.textContent).width, b.y + 19]);
-    const tg = s('g', {class: 'g-ctoggle', tabindex: '0', role: 'button', 'aria-expanded': 'true', 'aria-label': 'Hide ' + word,
-      'data-cluster-toggle': b.lead, transform: `translate(${b.x + b.w - 30},${b.y + 4})`}, g);
-    s('rect', {width: 24, height: 18, rx: 5}, tg);
-    const tt = s('text', {x: 12, y: 13.5, 'text-anchor': 'middle'}, tg); tt.textContent = '−';
-    tg.addEventListener('click', ev => { ev.stopPropagation(); toggle(st, b.lead); });
-    tg.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ev.stopPropagation(); toggle(st, b.lead, true); } });
   }
 
   // An orthogonal path through pts with corners rounded to radius r (less on short stretches).
@@ -2215,28 +1359,18 @@ body.g-full-open{overflow:hidden}
   function routeEdge(st, e, a, b, minX) {
     const lay = st.lay;
     const [sa, ca] = lay.colOf.get(e.from) || [0, 0], [sb, cb] = lay.colOf.get(e.to) || [0, 0];
-    // A lead's own handoffs leave below its helpers, not through them.
-    const box = e.kind !== 'delegation' && st.boxBy && st.boxBy.get(e.from);
     const ax = a.x + a.w / 2, bx = b.x + b.w / 2, ay = a.y + a.h / 2, by = b.y + b.h / 2;
     // `slide`: a lane's words may sit anywhere along it (from, to).
     let d, pts, lx, ly, anchor = 'middle', one = false, slide = null;
-    const grp = e.kind === 'delegation' && st.boxBy && st.boxBy.get(e.from);
     const secA = lay.sections[sa] || {}, secB = lay.sections[sb] || {};
     // One lane per card a move leaves from, one way in per card it reaches: moves from one card share
     // their lane, moves into one card their last stretch, so parallel lines are drawn as one.
     // slot() numbers id within bag[key] from 1, the same number for the same id.
     const slot = (bag, key, id) => { const m = bag[key] || (bag[key] = new Map()); if (!m.has(id)) m.set(id, m.size + 1); return m.get(id); };
-    if (grp && !grp.collapsed && b.y > a.y + a.h) {
-      // To a helper: down the group's left edge, along the gap above the
-      // helper's row, and into its top; one trunk for all of a lead's helpers.
-      const tx = a.x + 7, gy = b.y - 7;
-      pts = [[tx, a.y + a.h], [tx, gy], [bx, gy], [bx, b.y - 2]];
-      d = rounded(pts, 6);
-      lx = bx; ly = gy - 4;
-    } else if (e.kind === 'delegation' || (sa === sb && ca === cb && e.kind !== 'retry' && b.y >= a.y + a.h - 1)) {
-      // Down the column: to a helper, or to the next agent below; into the card past its stage's
-      // name when that is over it.
-      const top = box ? box.y + box.h : a.y + a.h, dy = Math.max(18, (b.y - top) * 0.5);
+    if (sa === sb && ca === cb && b.y >= a.y + a.h - 1) {
+      // Down the column, to the next card below; into the card past its stage's name when that is
+      // over it.
+      const top = a.y + a.h, dy = Math.max(18, (b.y - top) * 0.5);
       const bx = clearOfNames(st, b, top, b.x + b.w / 2);
       // (Moved past the name: straight down from there when the card above reaches that far.)
       const ax = bx !== b.x + b.w / 2 && bx > a.x + 4 && bx < a.x + a.w - 4 ? bx : a.x + a.w / 2;
@@ -2245,9 +1379,9 @@ body.g-full-open{overflow:hidden}
       lx = (ax + bx) / 2 + 6; ly = (top + b.y) / 2 + 4; anchor = 'start';
       // Its words in the gap between the two cards: one line.
       one = true;
-    } else if (e.kind === 'retry' || (sa === sb && cb > ca) || (sa === sb && ca === cb)) {
-      // Forward across the section (or an attempt to the attempt that followed it).
-      const left = bx < ax && e.kind !== 'retry';
+    } else if (sa === sb && cb >= ca) {
+      // Forward across the section (or up its column).
+      const left = bx < ax;
       const sx = left ? a.x : a.x + a.w, ex = left ? b.x + b.w + 2 : b.x - 2, mx = (sx + ex) / 2;
       if (Math.abs(ay - by) < 3 || left) {
         d = `M${sx} ${ay} C${mx} ${ay}, ${mx} ${by}, ${ex} ${by}`;
@@ -2263,23 +1397,18 @@ body.g-full-open{overflow:hidden}
         // Its words just before the card it leads to, so they name that branch.
         lx = ex - 6; ly = by - 6; anchor = 'end';
       }
-      // A retry's cause, under the gap between the two attempts.
-      if (e.kind === 'retry') ly = Math.max(a.y + a.h, b.y + b.h) + 13;
     } else if (sa === sb && cb < ca) {
       // Back to an earlier stage of the section: over the top of the section.
       // Numbered per section, so the region above them knows how many there are.
-      const k = slot(st._back, sa, lay.wv ? e.id : e.to), r = st.secBox.get(sa) || {y0: Math.min(a.y, b.y)};
-      const lane = lay.wv ? r.y0 - VBASE - (k - 1) * VLANE : r.y0 - 20 - k * (secA.blane || BLANE);
-      const sx = clearOfNames(st, a, lane, lay.wv ? a.x + a.w - 18 - (k - 1) * 10 : ax + k * 8);
-      // (Each lane further up goes into the card further left, so a lower lane's words, just right of
-      // where it goes in, cross no higher lane's way down.)
-      const ex = clearOfNames(st, b, lane, lay.wv ? b.x + b.w / 2 + 40 - (k - 1) * 12 : bx + 16 + k * 8);
+      const k = slot(st._back, sa, e.to), r = st.secBox.get(sa) || {y0: Math.min(a.y, b.y)};
+      const lane = r.y0 - 20 - k * (secA.blane || BLANE);
+      const sx = clearOfNames(st, a, lane, ax + k * 8);
+      const ex = clearOfNames(st, b, lane, bx + 16 + k * 8);
       const colA = st.colBox.get(sa + ':' + ca) || {x1: a.x + a.w}, colB = st.colBox.get(sb + ':' + cb) || {x0: b.x};
       const up = upFrom(st, a, sx, lane, colA.x1 + 10 + k * 6), down = downInto(st, b, ex, lane, colB.x0 - 12 - k * 6);
       pts = [...up, ...down];
       d = rounded(pts, 12);
       lx = (sx + ex) / 2; ly = lane - 5; slide = [sx, ex];
-      if (lay.wv) { lx = ex + 6; anchor = 'start'; slide = null; }
     } else if (sb > sa) {
       // On to a later section: out through the column gap (inside a
       // region's own margin, never along its border), along the gap below
@@ -2292,28 +1421,20 @@ body.g-full-open{overflow:hidden}
       const out = boxed && lastCol ? col.x1 + 8 + Math.min(k, 4) * 3 : col.x1 + 16 + k * 6;
       const endsGroup = secA.group && secB.group !== secA.group;
       const lane = r.y1 + (secA.within ? 44 : endsGroup ? 28 : 20) + (k - 1) * 7;
-      const inx = cb < 0 || secB.within || secB.group ? b.x - 10 - Math.min(kin, 3) * 3 : b.x - 16 - kin * 5;
+      const inx = secB.within || secB.group ? b.x - 10 - Math.min(kin, 3) * 3 : b.x - 16 - kin * 5;
       const rb = st.secBox.get(sb) || {y0: b.y};
       // Down past the sections between, when a straight way past their cards is
       // free; else round by the margin.
       const clear = (x, y0, y1) => !(st._cards || []).some(q => x > q.x - 8 && x < q.x + q.w + 8 && y1 > q.y - 4 && y0 < q.y + q.h + 4);
-      const between = (lay.sections || []).slice(sa + 1, sb).some((x, i) => st.secBox.has(sa + 1 + i))
-        && !(e.group ? clear(b.x + 26 + (kin - 1) * 14, lane, b.y) : clear(inx, lane, by));
+      const between = (lay.sections || []).slice(sa + 1, sb).some((x, i) => st.secBox.has(sa + 1 + i)) && !clear(inx, lane, by);
       // The margin a long way round takes: the nearer side, past every
       // section between (inside a workflow's region, its own right margin).
       let right = -Infinity;
       for (let i = sa; i <= sb; i++) { const q = st.secBox.get(i); if (q) right = Math.max(right, q.x1); }
-      const to = e.group ? b.x + 26 : inx;
       const mxL = minX - 14 - k * 6, mxR = right + 12 + Math.min(k, 5) * 4;
-      const mx = Math.abs(out - mxR) + Math.abs(mxR - to) < Math.abs(out - mxL) + Math.abs(mxL - to) ? mxR : mxL;
-      if (e.group) {
-        // Into a region (the open final verdict): down onto its top edge.
-        const px = b.x + 26 + (kin - 1) * 14, top = b.y - 12 - (kin - 1) * 5;
-        pts = between ? [[a.x + a.w, ay], [out, ay], [out, lane], [mx, lane], [mx, top], [px, top], [px, b.y - 2]]
-          : [[a.x + a.w, ay], [out, ay], [out, lane], [px, lane], [px, b.y - 2]];
-        lx = (out + px) / 2; ly = lane - 5; slide = [out, between ? mx : px];
-      } else if (between) {
-        const top = Math.min(rb.y0, (st.secBox.get('side:' + sb) || {y0: Infinity}).y0) - 30 - kin * 5;
+      const mx = Math.abs(out - mxR) + Math.abs(mxR - inx) < Math.abs(out - mxL) + Math.abs(mxL - inx) ? mxR : mxL;
+      if (between) {
+        const top = rb.y0 - 30 - kin * 5;
         pts = [[a.x + a.w, ay], [out, ay], [out, lane], [mx, lane], [mx, top], [inx, top], [inx, by], [b.x - 2, by]];
         lx = (out + mx) / 2; ly = lane - 5; slide = [out, mx];
       } else {
@@ -2324,17 +1445,15 @@ body.g-full-open{overflow:hidden}
     } else if (sb < sa && sb >= 0) {
       // Back to an earlier section: up over the top of its own section, along
       // to the gap right of the stage it goes back to, and into it from there.
-      const k = slot(st._back, sa, lay.wv ? e.id : e.to), r = st.secBox.get(sa) || {y0: a.y};
+      const k = slot(st._back, sa, e.to), r = st.secBox.get(sa) || {y0: a.y};
       const kin = slot(st._backIn, sb, e.to);
       const col = st.colBox.get(sb + ':' + cb) || {x1: b.x + b.w};
-      const lane = lay.wv ? r.y0 - VBASE - (k - 1) * VLANE : r.y0 - 20 - k * (secA.blane || BLANE);
-      const sx = clearOfNames(st, a, lane, lay.wv ? a.x + a.w - 18 - (k - 1) * 10 : ax + k * 8), gx = col.x1 + 10 + kin * 6;
+      const lane = r.y0 - 20 - k * (secA.blane || BLANE);
+      const sx = clearOfNames(st, a, lane, ax + k * 8), gx = col.x1 + 10 + kin * 6;
       const colA = st.colBox.get(sa + ':' + ca) || {x1: a.x + a.w};
       pts = [...upFrom(st, a, sx, lane, colA.x1 + 10 + k * 6), [gx, lane], [gx, by], [b.x + b.w + 2, by]];
       d = rounded(pts, 12);
       lx = (sx + gx) / 2; ly = lane - 5; slide = [sx, gx];
-      // A workflow view's revision: its words just past the line going up, clear of both stretches.
-      if (lay.wv) { lx = gx + 8; anchor = 'start'; slide = null; }
     } else {
       const top = a.y, dy = Math.max(30, (top - b.y - b.h) * 0.5);
       d = `M${ax} ${top} C${ax} ${top - dy}, ${bx} ${b.y + b.h + dy}, ${bx} ${b.y + b.h + 2}`;
@@ -2343,7 +1462,7 @@ body.g-full-open{overflow:hidden}
     }
     // A route a card or an open workflow's box stands in: the clear way round instead (its words
     // at the middle of its longest stretch across).
-    if (e.kind !== 'delegation' && !e.group && pts && b && !clearPath(st, pts, a, b)) {
+    if (pts && b && !clearPath(st, pts, a, b)) {
       const way = clearWay(st, e, a, b, pts);
       if (way) {
         pts = way; d = rounded(pts, 10); one = false; slide = null; anchor = 'middle';
@@ -2355,54 +1474,48 @@ body.g-full-open{overflow:hidden}
     }
     return {e, d, pts, lx, ly, anchor, one, slide};
   }
-  // Draws one routed edge r (see routeEdge) with the arrowhead for its kind and state, an animated
-  // flow over an active one (not in an export or with reduced motion), and records its extent for
-  // the bounds (and, by edge id, for workOf).
+  // Draws one routed edge r (see routeEdge) with the arrowhead for its state, and records its
+  // extent for the bounds. Every move is a solid line, neutral; a step's condition is on its card.
   function drawEdge(st, r) {
     const L = st.layers, e = r.e, d = r.d;
-    const marker = e.kind === 'retry' ? 'retry' : e.kind === 'failure' ? 'err' : e.state === 'active' ? 'active'
-      : e.kind === 'resume' ? 'acc' : e.state === 'untaken' ? 'untaken'
-      : e.kind === 'revision' ? (e.state === 'planned' ? 'planned' : 'retry') : e.state === 'planned' ? 'planned'
-      : e.kind === 'delegation' ? 'acc' : 'def';
-    // Every move is a solid line: taken (firm), not taken (faint),
-    // or, in a workflow or a preview, neutral; a step's condition is on its card.
-    const p = s('path', {d, class: `g-edge k-${e.kind} e-${e.state}` + (e.taken && e.state !== 'untaken' ? ' e-taken' : ''), 'marker-end': `url(#${st.pfx}g-arrow-${marker})`,
-      'data-edge': e.id, 'data-from': e.from, 'data-to': e.to, 'data-state': e.state,
-      ...(e.kind === 'delegation' && (st.lay.byId.get(e.from) || {}).kind === 'check' ? {'data-steps': '1'} : {})}, L.edges);
+    const marker = e.state === 'planned' ? 'planned' : 'def';
+    const p = s('path', {d, class: `g-edge k-${e.kind} e-${e.state}`, 'marker-end': `url(#${st.pfx}g-arrow-${marker})`,
+      'data-edge': e.id, 'data-from': e.from, 'data-to': e.to, 'data-state': e.state}, L.edges);
     p.setAttribute('aria-hidden', 'true');
     let ex0 = Infinity, ey0 = Infinity, ex1 = -Infinity, ey1 = -Infinity;
     for (const [x, y] of r.pts) { ex0 = Math.min(ex0, x); ex1 = Math.max(ex1, x); ey0 = Math.min(ey0, y); ey1 = Math.max(ey1, y); }
     st._ext.push([ex0 - 6, ey0 - 6, ex1 + 6, ey1 + 6]);
-    if (st._eext) st._eext.set(e.id, [ex0 - 6, ey0 - 6, ex1 + 6, ey1 + 6]);
-    if (e.state === 'active' && !st.exporting && !reduce()) s('path', {d, class: 'g-flow', 'aria-hidden': 'true'}, L.edges);
   }
   // A line's words: only where the data has them (a move's condition, a
-  // revision, a retry's cause, what was handed), never a generic one; in a
-  // run with how many times the move was taken. Never over other words, a
+  // revision's reason), never a generic one. Never over other words, a
   // card or another line: two branches into one card, or two lanes side by
   // side, put theirs on the next free line.
   function edgeLabel(st, r, segs) {
     const e = r.e, label = e.label || '';
     if (!label) return;
     const anchor = r.anchor;
-    // At most two short lines (a long condition wraps; the whole of it is
-    // its tooltip, and an export prints it whole), so a branch's words take
-    // little room beside the card they lead to.
+    // At most two lines (one in the gap between two cards, r.one), never cut: a long condition
+    // takes the width it needs for that, so a branch's words stay a small block beside the card
+    // they lead to.
     if (!measureCtx) measureCtx = document.createElement('canvas').getContext('2d');
     measureCtx.font = '400 11px ' + (fontFamily || 'sans-serif');
     // wOf: the width of a text in the label font; maxw: the words' widest line for this kind of edge.
     const wOf = x => measureCtx.measureText(x).width, maxw = e.kind === 'revision' ? 340 : r.one ? LABELW + 60 : LABELW;
+    // The words wrapped at width m (a word wider than m stands whole on a line of its own).
+    const wrap = m => { const out = []; let line = '';
+      for (const w of label.split(' ')) { const x = line ? line + ' ' + w : w;
+        if (!line || wOf(x) <= m) line = x; else { out.push(line); line = w; } }
+      if (line) out.push(line); return out; };
     let lines = [label];
-    if (r.one && wOf(label) > maxw) { lines = [fit(label, 11, 400, maxw)]; measureCtx.font = '400 11px ' + (fontFamily || 'sans-serif'); }
-    else if (wOf(label) > maxw) {
-      let first = '';
-      for (const w of label.split(' ')) { const x = first ? first + ' ' + w : w; if (wOf(x) <= maxw) first = x; else break; }
-      const rest = first ? label.slice(first.length).trim() : '';
-      // A count stays with its words ("verified ×3").
-      lines = /^×\d+$/.test(rest) ? [label] : first ? [first, fitFull ? rest : fit(rest, 11, 400, maxw)] : [fit(label, 11, 400, maxw)];
-      measureCtx.font = '400 11px ' + (fontFamily || 'sans-serif');
+    // (A move back's words lie on its lane in one line when the lane is long enough: two lines
+    // there reach across its own turns.)
+    const lane = r.slide ? Math.max(...r.slide) - Math.min(...r.slide) - 12 : 0;
+    if (!r.one && wOf(label) > maxw && !(e.kind === 'revision' && wOf(label) <= lane)) {
+      let m = maxw;
+      lines = wrap(m);
+      while (lines.length > 2) { m += 16; lines = wrap(m); }
     }
-    const tw = Math.max(...lines.map(wOf)), up = (lines.length - 1) * 12;
+    let tw = Math.max(...lines.map(wOf)), up = (lines.length - 1) * 12;
     let lx = r.lx, tx0 = 0;
     // The left edge of the words when their anchor point is at x.
     const at = x => anchor === 'start' ? x : anchor === 'end' ? x - tw : x - tw / 2;
@@ -2425,7 +1538,8 @@ body.g-full-open{overflow:hidden}
     // Never over other words or a card; off other lines when a free place is
     // near: a line or two away, or (on a long lane) further along it. Words
     // far from their own line would name the wrong one.
-    const xs = [r.lx];
+    // The places tried for the words as they are now shaped (tw wide).
+    const xsNow = () => { const xs = [r.lx];
     if (r.slide) {
       const [a0, a1] = [Math.min(...r.slide) + tw / 2 + 6, Math.max(...r.slide) - tw / 2 - 6];
       if (a1 > a0) for (const f of [0.25, 0.75, 0.1, 0.9, 0, 1, 0.4, 0.6, 0.5, 0.2, 0.8, 0.05, 0.95]) xs.push(a0 + (a1 - a0) * f);
@@ -2440,12 +1554,28 @@ body.g-full-open{overflow:hidden}
       if (Math.abs(x1 - x2) > 1 || Math.max(y1, y2) < r.ly - 64 || Math.min(y1, y2) > r.ly + 64) continue;
       for (const left of [x1 + 6, x1 - 6 - tw]) { const x = fromLeft(left); if (Math.abs(x - r.lx) <= tw) xs.push(x); }
     }
+    return xs; };
     const ys = [r.ly, r.ly - 16, r.ly + 16, r.ly - 32, r.ly + 32, r.ly + 48, r.ly - 48];
-    let found = null;
-    for (const test of [hits, hard]) {
-      for (const x of xs) { lx = x; tx0 = at(x); const y = ys.find(v => !test(v)); if (y != null) { found = [x, y]; break; } }
-      if (found) break;
+    // The first place where the words pass test.
+    const search = test => { for (const x of xsNow()) { lx = x; tx0 = at(x); const y = ys.find(v => !test(v)); if (y != null) return [x, y]; } return null; };
+    // A place clear of every other line for the words as shaped, else narrower (two, three or four
+    // lines: never cut), else as shaped somewhere clear of words, cards and borders.
+    const shape = ls => { lines = ls; tw = Math.max(...lines.map(wOf)); up = (lines.length - 1) * 12; };
+    const first = lines, shapes = [first];
+    for (const parts of [2, 3, 4]) {
+      const w = wrap(Math.ceil(wOf(label) / parts) + 8);
+      if (w.length >= 2 && !shapes.some(x => x.join('\n') === w.join('\n'))) shapes.push(w);
     }
+    // A place further from the line, a line at a time (down first, as a loop-back's words read
+    // below it), where the words pass test.
+    const away = test => { lx = r.lx; tx0 = at(lx);
+      for (let i = 1; i <= 10; i++) { const u = r.ly - 16 * i, dn = r.ly + 16 * i;
+        if (!test(dn)) return [lx, dn]; if (!test(u)) return [lx, u]; }
+      return null; };
+    let found = null;
+    for (const ls of shapes) { shape(ls); found = search(hits); if (found) break; }
+    if (!found) for (const ls of shapes) { shape(ls); found = away(hits); if (found) break; }
+    if (!found) { shape(first); found = search(hard) || away(hard); }
     if (!found) {
       lx = r.lx; tx0 = at(lx); let y = r.ly;
       // Step away from the line (down first, as a loop-back's words read below it): to a spot clear
@@ -2468,38 +1598,27 @@ body.g-full-open{overflow:hidden}
     const b = box(ly);
     st._lbl.push(b);
     // The whole condition, when the words on the edge are its short form.
-    if (e.title || lines.join(' ') !== label) s('title', {}, t).textContent = e.title || label;
+    if (lines.join(' ') !== label) s('title', {}, t).textContent = label;
     st._ext.push([b[0] - 1, b[1] - 1, b[2] + 1, b[3] + 1]);
-    // (The line's extent, kept by drawEdge, takes in its words: workOf.)
-    const q = st._eext && st._eext.get(e.id);
-    if (q) st._eext.set(e.id, [Math.min(q[0], b[0] - 1), Math.min(q[1], b[1] - 1), Math.max(q[2], b[2] + 1), Math.max(q[3], b[3] + 1)]);
   }
 
-  // Draws node n's card at position p: its title, its model or line, its state glyph and word, its
-  // visit tally, its fault, preflight and context tabs, and its connection chip, as one focusable
-  // SVG group (role button). A folded workflow is drawn by drawGroupCard.
+  // Draws node n's card at position p: its title, its second line, its state glyph and word, as one
+  // focusable SVG group (role button). A folded entry is drawn by drawGroupCard.
   // Returns: the group element.
   function drawNode(st, n, p) {
     const L = st.layers;
-    // A helper that never started used no model: its card shows none (its details name the planned one).
-    const m = n.not_started ? {} : modelOf(n), c = n.not_started ? {} : connOf(n);
-    // What the card shows: its state, or that it is at work again (shownState).
-    const shown = shownState(st, n), again = shown !== n.state;
-    const word = STATE_WORD[shown] || n.state;
-    const g = s('g', {class: `g-node k-${n.kind} s-${n.state}` + (again ? ` s-${shown}` : '') + (n.state === 'not_applicable' ? ' s-not_reached' : '') + (st.sel === n.id ? ' g-sel' : '')
+    const word = STATE_WORD[n.state] || n.state;
+    const g = s('g', {class: `g-node k-${n.kind} s-${n.state}` + (n.state === 'not_applicable' ? ' s-not_reached' : '') + (st.sel === n.id ? ' g-sel' : '')
       + (n.haskap ? ' g-haskap' : '')
       // A step that runs only on a condition: its card dashed (never a line).
       + (n.conditional && n.kind !== 'io' && n.kind !== 'group' ? ' g-cond' : ''), id: domId(st, n.id),
-      tabindex: '0', role: 'button', 'data-node': n.id, 'data-state': n.state, 'data-shown': shown, 'data-kind': n.kind,
+      tabindex: '0', role: 'button', 'data-node': n.id, 'data-state': n.state, 'data-kind': n.kind,
       transform: `translate(${p.x},${p.y})`}, L.nodes);
-    const moved = n.kind !== 'attempt' && (n.history || []).length > 0;
     // A step that runs on a condition says its rule, in the plan's words.
     const rule = n.condition && n.state === 'planned' ? n.condition.tag || n.condition.short || '' : '';
-    if (n.kind === 'group') return drawGroupCard(st, n, p, g, word, shown);
-    const ranBy = (n.step_agent || n.runs_as) && (n.step_agent || n.runs_as) !== n.label ? 'runs as ' + (n.step_agent || n.runs_as) : '';
-    g.setAttribute('aria-label', [n.label, ranBy, n.profile_name && n.profile_name !== (n.step_agent || n.runs_as) ? n.profile_name + ' profile' : '', word, n.line || '', n.visits > 1 ? 'entered ' + n.visits + ' times' : '', n.condition ? 'runs ' + String(n.condition.rule || '').replace(/^When/, 'when').replace(/\.$/, '') : '',
-      n.fault ? n.fault.summary : '', n.preflight_tab || '', n.context && n.context.tab ? 'context: ' + n.context.tab : '', n.loop || '', n.not_started ? 'not started' : '', m.name ? (n.planned ? 'planned on ' : 'on ') + m.name : '',
-      c.name ? 'via ' + c.name : '', moved ? 'moved to another model' : ''].filter(Boolean).join(', '));
+    if (n.kind === 'group') return drawGroupCard(st, n, p, g, word);
+    g.setAttribute('aria-label', [n.label, word, n.line || '', n.condition ? T('runs {rule}', {rule: String(n.condition.rule || '').replace(/^When/, 'when').replace(/\.$/, '')}) : '']
+      .filter(Boolean).join(', '));
     g.setAttribute('aria-haspopup', 'dialog');
     // A step done by one of the person's saved agents (harness/ui/plan_graph.py): an agent card
     // like any other, naming the agent and "Your agent" ("Your agent · missing" when it is gone).
@@ -2508,60 +1627,14 @@ body.g-full-open{overflow:hidden}
     s('rect', {class: 'g-halo', x: -3, y: -3, width: p.w + 6, height: p.h + 6, rx: round + 2}, g);
     s('rect', {class: 'g-focus', x: -4, y: -4, width: p.w + 8, height: p.h + 8, rx: round + 3}, g);
     s('rect', {class: 'g-card', width: p.w, height: p.h, rx: round}, g);
-    if (n.tally) {
-      // How many times the loop entered this state, over the whole lineage.
-      const tw = (measureCtx ? (measureCtx.font = '700 11px ' + (fontFamily || 'sans-serif'), measureCtx.measureText(n.tally).width) : n.tally.length * 6) + 12;
-      const tg = s('g', {class: 'g-tally', transform: `translate(${p.w - tw - 8},-8)`}, g); tg.dataset.part = 'graph-visits';
-      s('rect', {width: tw, height: 16, rx: 8}, tg);
-      const tt = s('text', {x: tw / 2, y: 11.8, 'text-anchor': 'middle'}, tg); tt.textContent = n.tally;
-      st._ext.push([p.x + p.w - tw - 8, p.y - 8, p.x + p.w - 8, p.y + 8]);
-    }
-    if (n.fault && (!n.fault.round || !st.data.shownRound || n.fault.round === st.data.shownRound)) {
-      // A Haskap fault, on the operation it interrupted: a tab on the card,
-      // its account in the details (the exception behind "Technical details").
-      g.classList.add('g-has-fault');
-      const words = n.fault.summary || 'Haskap fault here';
-      const tw = (measureCtx ? (measureCtx.font = '700 11px ' + (fontFamily || 'sans-serif'), measureCtx.measureText(words).width) : words.length * 6) + 14;
-      // Just under the card, clear of the stage's name above it.
-      const fg = s('g', {class: 'g-fault', transform: `translate(8,${p.h + 2})`}, g); fg.dataset.part = 'graph-fault-tab';
-      s('rect', {width: tw, height: 17, rx: 8.5}, fg);
-      const ft = s('text', {x: 7, y: 12.5}, fg); ft.textContent = words;
-      st._ext.push([p.x, p.y + p.h, p.x + tw + 12, p.y + p.h + 21]);
-    }
-    if (n.preflight_tab && (n.preflight || []).length) {
-      // Before Start (the setup page's planned run, harness.ui.review_graph):
-      // what stops this agent starting, or changes how, as a tab on its card's
-      // top edge; each reason in its details.
-      g.classList.add(n.blocked_start ? 'g-cannot' : 'g-caution');
-      const words = n.preflight_tab;
-      const tw = (measureCtx ? (measureCtx.font = '700 11px ' + (fontFamily || 'sans-serif'), measureCtx.measureText(words).width) : words.length * 6) + 14;
-      const tx = Math.max(8, p.w - tw - 10);
-      const pg = s('g', {class: 'g-pre ' + (n.blocked_start ? 'g-pre-err' : 'g-pre-warn'), transform: `translate(${tx},-8.5)`}, g);
-      pg.dataset.part = 'graph-blocker-tab';
-      s('rect', {width: tw, height: 17, rx: 8.5}, pg);
-      const pt = s('text', {x: 7, y: 12.5}, pg); pt.textContent = words;
-      st._ext.push([p.x + tx, p.y - 9, p.x + tx + tw, p.y + 9]);
-    }
-    if (n.context && n.context.tab) {
-      // Its context over the run (harness/ui/context_view.py): new sessions, condensations
-      // and handoffs, counted from their events; the Context section has each one.
-      const words = n.context.tab;
-      const tw = (measureCtx ? (measureCtx.font = '650 11px ' + (fontFamily || 'sans-serif'), measureCtx.measureText(words).width) : words.length * 6) + 14;
-      const tx = Math.max(8, p.w - tw - 8);
-      const cg = s('g', {class: 'g-ctxtab', transform: `translate(${tx},${p.h + 2})`}, g); cg.dataset.part = 'graph-context-tab';
-      s('rect', {width: tw, height: 17, rx: 8.5}, cg);
-      const ct = s('text', {x: 7, y: 12.5}, cg); ct.textContent = words;
-      st._ext.push([p.x + tx, p.y + p.h, p.x + tx + tw, p.y + p.h + 21]);
-    }
     if (n.kind !== 'check' && n.kind !== 'human') s('rect', {class: 'g-bar-l', x: 0, y: 8, width: 3.5, height: p.h - 16, rx: 1.75}, g);
-    // A Haskap step's second line: where its work was done (a run), or what
-    // it is (a workflow: "Haskap checks"), on a loop graph's card of one size.
-    const line = n.line || (small && (n.kind === 'check' || n.kind === 'human') && n.sub && n.sub !== n.label ? n.sub : '');
+    // A Haskap step's second line (what it is: "Haskap's checks of what the steps made").
+    const line = n.line || '';
     const gy = (n.kind === 'check' || n.kind === 'human') && !line ? p.h / 2 : 19;
     const gl = s('g', {class: 'g-glyph', transform: `translate(18,${gy})`}, g);
     s('circle', {class: 'g-ring', r: 7}, gl);
     s('circle', {r: 7}, gl);
-    if (GLYPH[shown]) s('path', {d: GLYPH[shown]}, gl);
+    if (GLYPH[n.state]) s('path', {d: GLYPH[n.state]}, gl);
     const title = s('text', {class: 'g-title', x: n.kind === 'io' ? 14 : 32, y: gy + 4.5}, g);
     if (n.kind === 'check' || n.kind === 'human') {
       title.textContent = fit(n.label, 12.5, 650, p.w - 44);
@@ -2570,52 +1643,24 @@ body.g-full-open{overflow:hidden}
         if (l2.textContent !== line) s('title', {}, l2).textContent = line; }
       return g;
     }
-    title.textContent = fit(n.label, 13, 650, p.w - 44 - (n.kind === 'attempt' ? 0 : 0));
-    // Who runs this step, after the title and dimmed, whenever it is not already the title:
-    // "Producer · Builder" says Producer is the Builder profile; "Broken access control · Attacker"
-    // says that step is run by the Attacker agent. The agent that runs it is its custom agent's
-    // name (n.step_agent) or, for a built-in role, its Agent profile's name (n.runs_as).
-    const runsOf = n.step_agent || n.runs_as || '';
-    const runsAs = runsOf && runsOf !== n.label ? runsOf : '';
-    if (runsAs) {
-      const tw = measureCtx ? (measureCtx.font = '650 13px ' + (fontFamily || 'sans-serif'), measureCtx.measureText(title.textContent).width) : title.textContent.length * 7;
-      const fitted = fit(runsAs, 11.5, 400, Math.max(24, p.w - 44 - tw - 10));
-      if (fitted) {
-        const ts = s('tspan', {class: 'g-profile', dx: 7}, title); ts.textContent = '· ' + fitted;
-        if (fitted !== runsAs) s('title', {}, title).textContent = n.label + ' · ' + runsAs;
-      }
-    }
-    if (n.kind === 'outcome' || n.kind === 'io') {
+    title.textContent = fit(n.label, 13, 650, p.w - 44);
+    if (n.kind === 'io') {
       const sub = s('text', {class: 'g-model', x: 14, y: 41}, g); sub.textContent = fit(n.line || n.sub || '', 12, 400, p.w - 26);
-      // What a later loop was handed: the hand-off in its words, on hover.
-      if (n.kind === 'io' && n.line && n.detail) s('title', {}, g).textContent = n.detail;
       return g;
     }
+    // Its second line: what it is ("Haskap's own step", "Your agent, version 2").
     const line2 = s('text', {class: 'g-model', x: 14, y: 39}, g);
-    const sub = n.kind === 'attempt' ? 'Earlier attempt · ' : '';
-    // A model it moved to says so: the history in its details names each move.
-    line2.textContent = fit(n.not_started ? 'Not started' : (moved ? '⇄ ' : '') + sub + (m.name || (n.sub || '')), 12, 400, p.w - 26);
-    // Skipped in the round shown, as its record says (run_graph's rounds_view line): the
-    // reason takes the card's two lines; nothing ran there, so no model or connection.
-    if (n.kind === 'agent' && n.state === 'skipped' && /^Skipped: /.test(n.line || '')) {
-      const words = n.line.split(' '), max = p.w - 26; let a = '';
-      while (words.length && fit(a + (a ? ' ' : '') + words[0], 12, 400, max) === a + (a ? ' ' : '') + words[0]) a += (a ? ' ' : '') + words.shift();
-      line2.textContent = a || fit(n.line, 12, 400, max); line2.dataset.part = 'graph-skip-why';
-      const l3 = s('text', {class: 'g-model', x: 14, y: p.h - 9.5}, g); l3.textContent = fit(words.join(' '), 12, 400, max);
-      if (l3.textContent !== words.join(' ')) s('title', {}, l3).textContent = n.line;
-      return g;
-    }
-    if (n.planned && m.name) line2.setAttribute('font-style', 'italic');
-    // Bottom line: the connection as a chip, then where it stands.
+    line2.textContent = fit(n.sub || '', 12, 400, p.w - 26);
+    // Bottom line: where it stands.
     const by = p.h - 21;
     let x = 12;
-    // A card with no model or connection yet (a workflow's view) whose words run past their
-    // line: the rest on the bottom line, before where it stands, never cut short.
-    const said = (moved ? '⇄ ' : '') + sub + (n.sub || '');
-    if (!n.not_started && !m.name && !c.name && n.sub && line2.textContent !== said) {
+    // Words that run past their line: the rest on the bottom line, before where it stands, never
+    // cut short.
+    const said = n.sub || '';
+    if (said && line2.textContent !== said) {
       const words = said.split(' '), max = p.w - 26, room = max - 60; let a = '';
       while (words.length && fit(a + (a ? ' ' : '') + words[0], 12, 400, max) === a + (a ? ' ' : '') + words[0]) a += (a ? ' ' : '') + words.shift();
-      // A condition ("... when Use helpers is on") starts the second line when it fits there.
+      // A condition ("... when ...") starts the second line when it fits there.
       const at = said.indexOf(' when ');
       if (at > 0 && fit(said.slice(0, at), 12, 400, max) === said.slice(0, at)
           && fit(said.slice(at + 1), 12, 400, room) === said.slice(at + 1)) {
@@ -2629,34 +1674,22 @@ body.g-full-open{overflow:hidden}
         x = 14 + (measureCtx ? (measureCtx.font = '400 12px ' + (fontFamily || 'sans-serif'), measureCtx.measureText(l3.textContent).width) : l3.textContent.length * 6) + 8;
       }
     }
-    if (c.name) {
-      const label = fit(shortConn(c), 11, 600, p.w * 0.58);
-      const cg = s('g', {class: 'g-conn c-' + (c.kind || 'unknown'), transform: `translate(12,${by})`}, g);
-      const tw = Math.min(p.w * 0.6, (measureCtx ? measureCtx.measureText(label).width : label.length * 5.6) + 14);
-      s('rect', {width: tw, height: 15, rx: 7.5}, cg);
-      const t = s('text', {x: 7, y: 11}, cg); t.textContent = label;
-      x += tw + 6;
-    }
-    const prog = n.progress || {};
-    const meta = n.state === 'working' && prog.tool_calls ? word + ' · ' + prog.tool_calls + ' tools'
-      : rule ? rule
-      : n.line && n.state !== 'working' ? n.line
-      : n.kind === 'helper' || n.kind === 'agent' || n.kind === 'attempt' ? word : '';
+    const meta = rule ? rule : n.line && n.state !== 'working' ? n.line : n.kind === 'agent' ? word : '';
     const right = s('text', {class: n.state === 'working' ? 'g-meta' : 'g-word', x: p.w - 10, y: by + 11.5, 'text-anchor': 'end'}, g);
-    // The state word first: the tool count and round only when they fit whole.
-    const room = Math.max(30, p.w - x - 14), full = meta + (n.rounds > 1 ? ' · R' + n.round : '');
-    const whole = fit(full, 11, 650, room);
-    right.textContent = whole === full || !n.state ? whole : fit(n.state === 'working' ? word : meta, 11, 650, room);
-    if (right.textContent !== full && full) s('title', {}, right).textContent = full;
+    // The state word, whole when it fits.
+    const room = Math.max(30, p.w - x - 14);
+    const whole = fit(meta, 11, 650, room);
+    right.textContent = whole === meta || !n.state ? whole : fit(n.state === 'working' ? word : meta, 11, 650, room);
+    if (right.textContent !== meta && meta) s('title', {}, right).textContent = meta;
     return g;
   }
 
-  // A workflow folded into one card: its name, how it went, and that it opens ("Show every step").
+  // A folded entry: its name, its credit, and that it opens ("Show every step").
   // Draws into g; returns g.
-  function drawGroupCard(st, n, p, g, word, shown) {
+  function drawGroupCard(st, n, p, g, word) {
     g.classList.add('g-gcard');
     g.setAttribute('aria-expanded', 'false');
-    g.setAttribute('aria-label', [n.label, word, n.sub || '', 'folded: Enter shows every step'].filter(Boolean).join(', '));
+    g.setAttribute('aria-label', [n.label, word, n.sub || '', T('folded: Enter shows every step')].filter(Boolean).join(', '));
     g.removeAttribute('aria-haspopup');
     s('rect', {class: 'g-halo', x: -3, y: -3, width: p.w + 6, height: p.h + 6, rx: 12}, g);
     s('rect', {class: 'g-focus', x: -4, y: -4, width: p.w + 8, height: p.h + 8, rx: 13}, g);
@@ -2664,12 +1697,12 @@ body.g-full-open{overflow:hidden}
     s('rect', {class: 'g-bar-l', x: 0, y: 8, width: 3.5, height: p.h - 16, rx: 1.75}, g);
     const gl = s('g', {class: 'g-glyph', transform: 'translate(18,19)'}, g);
     s('circle', {class: 'g-ring', r: 7}, gl); s('circle', {r: 7}, gl);
-    if (GLYPH[shown]) s('path', {d: GLYPH[shown]}, gl);
+    if (GLYPH[n.state]) s('path', {d: GLYPH[n.state]}, gl);
     const t = s('text', {class: 'g-title', x: 32, y: 23.5}, g); t.textContent = fit(n.label, 13, 650, p.w - 44);
     const sub = s('text', {class: 'g-model', x: 14, y: 41}, g); sub.textContent = fit(n.sub || word, 11.5, 400, p.w - 26);
     if ((n.sub || '') !== sub.textContent) s('title', {}, g).textContent = n.label + ': ' + n.sub;
     const more = s('text', {class: 'g-word g-gopen', x: p.w - 10, y: p.h - 9, 'text-anchor': 'end'}, g);
-    more.textContent = 'Show every step ›';
+    more.textContent = T('Show every step') + ' ›';
     return g;
   }
 
@@ -2680,7 +1713,7 @@ body.g-full-open{overflow:hidden}
   // cards stay readable); zoomed in, never past KMAX; panned, at least half
   // the view (or the whole graph, when it is smaller than that) stays graph.
   // Every way of moving the view goes through clampView: wheel, pinch, drag,
-  // buttons, keys, Fit, a restored view, and a graph that grew or shrank.
+  // buttons, keys, Fit, and a graph that grew or shrank.
   // MARGIN is the screen room Fit leaves around the graph (with the bounds'
   // own 16 units, about 40 px), and a graph smaller than the view is never
   // panned closer than that to an edge.
@@ -2718,7 +1751,7 @@ body.g-full-open{overflow:hidden}
     st.t = c; return true;
   }
   // Applies the current view: clamps it, sets the transform, updates the
-  // controls, edge hints and overview, and saves it.
+  // controls, edge hints and overview.
   function apply(st) {
     clampView(st);
     st.vp.setAttribute('transform', `translate(${st.t.x},${st.t.y}) scale(${st.t.k})`);
@@ -2726,7 +1759,6 @@ body.g-full-open{overflow:hidden}
     controls(st);
     beyond(st);
     viewMini(st);
-    save(st);
   }
   // Which edges of the view the graph runs past (by more than a few pixels):
   // each says so with its "More" button, and host[data-more] lists them.
@@ -2743,7 +1775,7 @@ body.g-full-open{overflow:hidden}
     if (out.length) placeMore(st, out);
   }
   // The words of each "More" button, and its arrow alone where the words have no room.
-  const MORE_WORDS = {right: ['More →', '→'], left: ['← More', '←'], down: ['More ↓', '↓']};
+  const MORE_WORDS = {right: [T('More') + ' →', '→'], left: ['← ' + T('More'), '←'], down: [T('More') + ' ↓', '↓']};
   // Places each shown "More" button where it covers no card and no words: the left and right
   // ones along their edge (a little further in when the edge has no room), the one below along
   // the bottom (higher up, still in the lower half, when the bottom has no room), each at the
@@ -2760,9 +1792,9 @@ body.g-full-open{overflow:hidden}
       .map(b => [b.left - r.left, b.top - r.top, b.right - r.left, b.bottom - r.top]);
     const L = st.layers, placed = [], cards = [];
     for (const p of st.pos.values()) cards.push([p.x * k + st.t.x, p.y * k + st.t.y, (p.x + p.w) * k + st.t.x, (p.y + p.h) * k + st.t.y]);
-    // The words drawn beside the cards (a group's heading, a line's words, a stage's name)
-    // and a folded group's pill; the words on the cards only when they are needed.
-    const words = L ? boxes([...L.labels.querySelectorAll('text'), ...L.regions.querySelectorAll('text'), ...L.clusters.querySelectorAll('.g-pill, text')]) : [];
+    // The words drawn beside the cards (an entry's heading, a line's words, a stage's name); the
+    // words on the cards only when they are needed.
+    const words = L ? boxes([...L.labels.querySelectorAll('text'), ...L.regions.querySelectorAll('text')]) : [];
     let onCards = null;
     const clear = (list, x0, y0, x1, y1) => !list.some(([a, b, c, d]) => x0 - gap < c && x1 + gap > a && y0 - gap < d && y1 + gap > b);
     // free(x0, y0, x1, y1) in tier 0 (clear of cards and words) or 1 (clear of every word).
@@ -2859,14 +1891,14 @@ body.g-full-open{overflow:hidden}
     o.side.hidden = !side; st.canvas.classList.toggle('g-sided', side);
     o.nav.hidden = !nav;
     st.ovBtn.hidden = !(part && wide); st.ovBtn.setAttribute('aria-pressed', String(side));
-    st.ovBtn.textContent = side ? 'Hide side panel' : 'Show side panel';
-    const said = side ? 'Hide the side panel: the map and the steps' : 'Show the side panel: the map and the steps';
+    st.ovBtn.textContent = side ? T('Hide side panel') : T('Show side panel');
+    const said = side ? T('Hide the side panel: the map and the steps') : T('Show the side panel: the map and the steps');
     st.ovBtn.title = said; st.ovBtn.setAttribute('aria-label', said);
     // The stages and "Whole graph": in the column, or in the list a narrow view shows.
     const home = nav ? o.olist : o.side;
     if (o.stages.parentNode !== home) { if (nav) home.append(o.stages, o.whole); else { o.row.prepend(o.whole); home.append(o.stages); } }
-    o.whole.textContent = nav ? 'The whole drawing, small' : 'Whole graph';
-    o.whole.title = 'Show the whole graph, small (Fit shows it at a readable size again)'; o.whole.setAttribute('aria-label', o.whole.title);
+    o.whole.textContent = nav ? T('The whole drawing, small') : T('Whole graph');
+    o.whole.title = T('Show the whole graph, small (Fit shows it at a readable size again)'); o.whole.setAttribute('aria-label', o.whole.title);
     if (!nav) openList(st, false);
     st.host.dataset.overview = side ? 'side' : nav ? 'nav' : '';
   }
@@ -2875,7 +1907,7 @@ body.g-full-open{overflow:hidden}
     overviewOn = !!on;
     try { localStorage.setItem(OVERVIEW_KEY, on ? 'on' : 'off'); } catch (e) { /* private window */ }
     placeOverview(st);
-    st.live.textContent = on ? 'Side panel shown beside the graph.' : 'Side panel hidden.';
+    st.live.textContent = on ? T('Side panel shown beside the graph.') : T('Side panel hidden.');
     refit(st);
   }
   // The stages of the graph as drawn, in the order the work flows: each
@@ -2884,13 +1916,13 @@ body.g-full-open{overflow:hidden}
   // name and theirs). `box`: what it covers (graph units); `from`: its top left.
   // A stage of several cards is completed only when all of them are (or were skipped): one
   // completed beside one not reached is not reached, never a green mark over steps that did not run.
-  const STAGE_RANK = ['working', 'retrying', 'repeating', 'waiting', 'failed', 'blocked', 'interrupted', 'paused', 'stopped', 'warning', 'refused',
+  const STAGE_RANK = ['working', 'waiting', 'failed', 'blocked', 'interrupted', 'paused', 'stopped', 'warning', 'refused',
     'queued', 'planned', 'not_reached', 'completed', 'skipped', 'not_applicable'];
   // Returns: the stages as drawn [{id, label, state, line, box, from}], in row order.
   function stagesOf(st) {
     const g = st.data, out = [], seen = new Set(), groups = (st.base || g).groups || [], rowGroup = g.rowGroup || new Map(), byRow = new Map();
     for (const n of g.nodes) {
-      if (!st.pos.has(n.id) || hiddenBy(n, st.lay.byId, st.collapsed)) continue;
+      if (!st.pos.has(n.id)) continue;
       if (!byRow.has(n.row)) byRow.set(n.row, []);
       byRow.get(n.row).push(n);
     }
@@ -2898,7 +1930,7 @@ body.g-full-open{overflow:hidden}
     const around = ns => { const ps = ns.map(n => st.pos.get(n.id));
       return {x0: Math.min(...ps.map(p => p.x)), y0: Math.min(...ps.map(p => p.y)), x1: Math.max(...ps.map(p => p.x + p.w)), y1: Math.max(...ps.map(p => p.y + p.h))}; };
     for (const r of g.rows || []) {
-      const ns = byRow.get(r.id) || [], top = ns.filter(n => !n.parent && n.kind !== 'attempt');
+      const ns = byRow.get(r.id) || [], top = ns;
       const gid = rowGroup.get(r.id) || (top.find(n => n.kind === 'group') || {}).id;
       if (gid) {
         if (seen.has(gid)) continue;
@@ -2912,9 +1944,9 @@ body.g-full-open{overflow:hidden}
         continue;
       }
       if (!top.length) continue;
-      const one = top.length === 1 ? top[0] : null, states = top.map(n => shownState(st, n));
+      const one = top.length === 1 ? top[0] : null, states = top.map(n => n.state);
       // One agent in several stages (a loop's Builder): each named by its stage, the agent in its line.
-      const twice = one && r.label && r.label !== one.label && (g.nodes || []).some(n => n !== one && !n.parent && n.label === one.label && n.row !== one.row);
+      const twice = one && r.label && r.label !== one.label && (g.nodes || []).some(n => n !== one && n.label === one.label && n.row !== one.row);
       out.push({id: one ? one.id : r.id, label: twice ? r.label : one ? one.label : r.label || top[0].label,
         line: twice ? [one.label, one.line].filter(Boolean).join(' · ') : one ? one.line || '' : top.map(n => n.label).join(' · '),
         state: one ? states[0] : STAGE_RANK.find(x => states.includes(x)) || states[0], box: around(ns), from: null});
@@ -2942,7 +1974,7 @@ body.g-full-open{overflow:hidden}
       // Its state in words when its line does not begin with them.
       const line = x.line && x.line.toLowerCase().startsWith(word.toLowerCase()) ? x.line : [word, x.line].filter(Boolean).join(' · ');
       b.append(gl, h('span', 'g-sname', x.label), h('span', 'g-sline', line));
-      b.title = x.label + ': ' + line; b.setAttribute('aria-label', (i + 1) + ' of ' + o.list.length + ': ' + x.label + ', ' + line);
+      b.title = x.label + ': ' + line; b.setAttribute('aria-label', T('{n} of {total}: {name}, {state}', {n: i + 1, total: o.list.length, name: x.label, state: line}));
       b.onclick = () => { openList(st, false); focusStage(st, x.id); };
       li.append(b); o.stages.append(li);
       if (had === x.id) b.focus({preventScroll: true});
@@ -2957,7 +1989,7 @@ body.g-full-open{overflow:hidden}
     focusView(st, readK(st), x, Math.max(readK(st), 1));
     st.placed = true; st.auto = ''; apply(st);
     st.ov.held = {id, t: {...st.t}}; markStage(st);
-    st.live.textContent = x.label + ' in view.';
+    st.live.textContent = T('{name} in view.', {name: x.label});
   }
   // The stage before or after the one in view (the line above a narrow view).
   function stepStage(st, by) {
@@ -2974,7 +2006,7 @@ body.g-full-open{overflow:hidden}
     if (on) {
       const cur = o.stages.querySelector('[aria-current=true]') || o.stages.querySelector('button');
       if (cur) { cur.scrollIntoView({block: 'nearest'}); cur.focus({preventScroll: true}); }
-      st.live.textContent = 'The stages of the graph, in order. Choose one to show it.';
+      st.live.textContent = T('The stages of the graph, in order. Choose one to show it.');
     }
   }
   // The stage in view: the one a press brought there while the view stays
@@ -2999,13 +2031,14 @@ body.g-full-open{overflow:hidden}
       if (cr.top < sr.top) o.side.scrollTop -= sr.top - cr.top + 4; else if (cr.bottom > sr.bottom) o.side.scrollTop += cr.bottom - sr.bottom + 4; }
     const i = o.list.indexOf(at), word = STATE_WORD[at.state] || at.state;
     o.where.textContent = '';
-    o.where.append(stateIcon(at.state), h('b', '', at.label), h('span', '', (i + 1) + ' of ' + o.list.length));
+    o.where.append(stateIcon(at.state), h('b', '', at.label), h('span', '', T('{n} of {total}', {n: i + 1, total: o.list.length})));
     o.where.dataset.stage = at.id;
-    o.where.setAttribute('aria-label', 'In view: ' + at.label + ', ' + word + ' (' + (i + 1) + ' of ' + o.list.length + '). Show every stage');
-    o.where.title = 'Every stage of the graph, as a list';
+    o.where.setAttribute('aria-label', T('In view: {name}, {state} ({n} of {total}). Show every stage', {name: at.label, state: word, n: i + 1, total: o.list.length}));
+    o.where.title = T('Every stage of the graph, as a list');
     const prev = o.list[i - 1], next = o.list[i + 1];
     o.prev.disabled = !prev; o.next.disabled = !next;
-    for (const [b, x, word2] of [[o.prev, prev, 'Previous'], [o.next, next, 'Next']]) { const t = x ? word2 + ': ' + x.label : 'No ' + word2.toLowerCase() + ' stage'; b.title = t; b.setAttribute('aria-label', t); }
+    for (const [b, x, t] of [[o.prev, prev, prev ? T('Previous: {name}', {name: prev.label}) : T('No previous stage')],
+      [o.next, next, next ? T('Next: {name}', {name: next.label}) : T('No next stage')]]) { b.title = t; b.setAttribute('aria-label', t); }
   }
   // The map: the whole graph drawn small (its workflows' regions and its
   // cards in their states' colours), the part in view outlined. Drawn again
@@ -3016,7 +2049,7 @@ body.g-full-open{overflow:hidden}
   function drawMini(st) {
     const m = st.mini, b = st.bounds; if (!m) return;
     m.svg.textContent = ''; m.view = null;
-    s('title', {}, m.svg).textContent = 'The whole graph; the outlined part is in view. Press or drag to move there.';
+    s('title', {}, m.svg).textContent = T('The whole graph; the outlined part is in view. Press or drag to move there.');
     if (!b) return;
     const bw = b.maxX - b.minX, bh = b.maxY - b.minY;
     const sc = Math.min(MAP_W / bw, MAP_H / bh);
@@ -3025,7 +2058,7 @@ body.g-full-open{overflow:hidden}
     for (const r of (st.groupBox || new Map()).values()) s('rect', {class: 'm-box', x: r.x0, y: r.y0, width: r.x1 - r.x0, height: r.y1 - r.y0, rx: 14}, m.svg);
     for (const e of st.layers.nodes.querySelectorAll('.g-node[data-node]')) {
       const p = st.pos.get(e.dataset.node); if (!p) continue;
-      s('rect', {class: 'm-card s-' + (e.dataset.shown || e.dataset.state || 'planned'), x: p.x, y: p.y, width: p.w, height: p.h, rx: 6}, m.svg);
+      s('rect', {class: 'm-card s-' + (e.dataset.state || 'planned'), x: p.x, y: p.y, width: p.w, height: p.h, rx: 6}, m.svg);
     }
     m.view = s('rect', {class: 'm-view'}, m.svg);
     m.b = b; m.sc = sc;
@@ -3096,25 +2129,24 @@ body.g-full-open{overflow:hidden}
     st.host.dataset.fit = part ? 'readable' : 'whole';
     st.placed = true; st.auto = whole ? 'whole' : 'fit'; apply(st);
   }
-  // What a large graph's readable view shows: {box, at, from}. In a plan of
-  // several workflows shown step by step, the workflow of the work going on
-  // (or paused, failed, waiting: BUSY), else the latest one that ran (the final
-  // verdict's checks only while they run), else the first, with what it
-  // uses (`box`); otherwise (work going on outside every workflow, as your
-  // approval waiting; a graph of no workflows) the whole graph. When the box
+  // What a large graph's readable view shows: {box, at, from}. In a workflow
+  // of entries, the entry of the work going on (or paused, failed, waiting:
+  // BUSY), else the latest one that ran, else the first (`box`: its region
+  // when open); otherwise (work going on outside every entry, as your
+  // approval waiting; a graph of no entries) the whole graph. When the box
   // is larger than the view: `at`, the point shown in the middle (the work
   // going on, or the latest step that ran), or `from`, the point shown at
   // the top left (the workflow's own region, or where the flow starts).
   function focusOf(st) {
     const b = st.bounds, all = {x0: b.minX, y0: b.minY, x1: b.maxX, y1: b.maxY};
-    const shown = (st.data.nodes || []).filter(n => st.pos.has(n.id) && !hiddenBy(n, st.lay.byId, st.collapsed) && n.kind !== 'attempt');
+    const shown = (st.data.nodes || []).filter(n => st.pos.has(n.id));
     // The centre point of a card box.
     const centre = p => ({x: p.x + p.w / 2, y: p.y + p.h / 2});
     const busy = shown.find(n => BUSY.includes(n.state));
     // ran: whether a workflow group has started; inGroup: the group holding a node.
     const groups = (st.data.groups || []), ran = gr => gr.state && !['planned', 'not_reached', 'skipped', 'queued'].includes(gr.state);
     const inGroup = id => groups.find(gr => (gr.nodes || []).includes(id) || gr.id === id);
-    const gr = busy ? inGroup(busy.id) : groups.filter(x => x.kind !== 'verdict' && ran(x)).pop() || groups[0];
+    const gr = busy ? inGroup(busy.id) : groups.filter(ran).pop() || groups[0];
     if (gr) {
       const open = st.groupBox && st.groupBox.get(gr.id), card = st.pos.get(gr.id);
       const at = busy && st.pos.has(busy.id) ? centre(st.pos.get(busy.id)) : !open && card ? centre(card) : null;
@@ -3129,7 +2161,7 @@ body.g-full-open{overflow:hidden}
     if (done.length) return {box: all, at: centre(st.pos.get(done[done.length - 1].id))};
     // Nothing ran (a plan): from its first agent's column, so a narrow view opens on the work
     // itself (focusView starts there only when Haskap's checks before it take much of the view).
-    const lead = shown.filter(n => n.kind === 'agent' && !n.parent).sort((p, q) => { const [a, c] = key(p.id), [d, e] = key(q.id); return a - d || c - e; })[0];
+    const lead = shown.filter(n => n.kind === 'agent').sort((p, q) => { const [a, c] = key(p.id), [d, e] = key(q.id); return a - d || c - e; })[0];
     return {box: all, from: {x: lead ? st.pos.get(lead.id).x : all.x0, y: all.y0}};
   }
   // A readable view (zoom at least `kLow`) of what focusOf names (or
@@ -3157,101 +2189,25 @@ body.g-full-open{overflow:hidden}
   // larger on a desktop.
   function initialView(st) {
     if (!st.bounds) return;
-    // A graph shown inside a card (opts.first 'work'): on a wide view, the workflow's own steps
-    // (workView); on a phone it opens as any graph does (readable, from its first step).
-    if (st.opts.first === 'work') {
-      if (!narrow(st) && workView(st)) { st.placed = true; st.auto = 'initial'; apply(st); return; }
-      st.host.style.removeProperty('--g-first-h'); delete st.host.dataset.fit;
-    }
-    if (entriesOnly(st.base || st.data) && (st.data.run || {}).preview) {
+    // A workflow of entries not yet run: the whole of it, however small.
+    if (isProcess(st.base || st.data) && (st.data.run || {}).preview) {
       fitView(st, true, true); st.placed = true; st.auto = 'whole'; apply(st); return;
     }
     fitView(st, false);
     const kLow = Math.max(READ_FIRST, readK(st));
     if (!st.compact && fitK(st) < kLow - 1e-6) { focusView(st, kLow); clearEdges(st, kLow); }
-    if (st.opts.first === 'work' && narrow(st)) {
-      // A card on a phone: readable from the workflow's first step (what it uses is above it).
-      const aim = workOf(st, true);
-      if (aim) focusView(st, kLow, aim, 1);
-    }
     st.placed = true; st.auto = 'initial'; apply(st);
   }
-  // A card's first view (mountGraph opts.first 'work'): what the person approves, the workflow's
-  // own agent steps and the moves between them (workOf), at their own size (WORK_K) or smaller
-  // where that puts them all in view, never below READ_WORK (a step's name READ_WORK * 13 px, its
-  // smallest words at least readable). Steps wider than the view at that zoom are shown from the
-  // first, with More to the right; their rows from the top, what follows them below. The canvas
-  // asks for the height of their rows (--g-first-h on the host, which the card's style uses), at
-  // most FIRST_H of the window. Within the room the view leaves around the steps, and a little
-  // less zoom, no card is cut at an edge where a place nearest the middle (across) and the top
-  // (down) avoids it. Haskap's checks and your approval are around them: a move or Full screen away.
-  // Sets st.t (not applied) and returns true; false when the graph has no such steps.
-  const WORK_K = 1, READ_WORK = 11 / 13, FIRST_H = 0.7;
-  function workView(st) {
-    const aim = workOf(st); if (!aim || !limits(st)) return false;
-    placeOverview(st);
-    const t = aim.box, tw = t.x1 - t.x0, th = t.y1 - t.y0, kLow = Math.max(READ_WORK, readK(st));
-    const kTop = Math.min(WORK_K, Math.max(kLow, (box(st).w - 2 * MARGIN) / Math.max(1, tw)));
-    st.host.style.setProperty('--g-first-h', Math.round(Math.min(th * kTop + 2 * MARGIN, window.innerHeight * FIRST_H)) + 'px');
-    const {w, h: hh} = box(st), cards = shownCards(st);
-    // The offset across (down: from the top) in [lo, hi] at view u that cuts the fewest cards (down:
-    // at any edge), nearest `at` among those: tried `at` and each card's sides just inside an edge or
-    // just past it. Returns [offset, the cards it cuts].
-    const best = (u, lo, hi, at, down) => {
-      const vs = [at], len = down ? hh : w;
-      for (const p of cards) { const a = (down ? p.y : p.x) * u.k, b = a + (down ? p.h : p.w) * u.k; vs.push(CUT_PAD - a, len - CUT_PAD - b, -b, len - a); }
-      // The cards cut with offset v.
-      const n = v => { const c = down ? {...u, y: v} : {...u, x: v}; return cut(cards, c, w, hh) + (down ? cut(cards, c, w, hh, true) : 0); };
-      return vs.filter(v => v >= lo - 0.5 && v <= hi + 0.5).map(v => [v, n(v)])
-        .sort((p, q) => p[1] - q[1] || Math.abs(p[0] - at) - Math.abs(q[0] - at))[0] || [at, 0];
-    };
-    // The offsets along one axis at zoom k that keep the steps' box [a0, a1] in view: [lo, hi]
-    // (all of it; else from its start).
-    const room = (k, a0, a1, len) => { const s = MARGIN - a0 * k; return (a1 - a0) * k <= len - 2 * MARGIN ? [s, len - MARGIN - a1 * k] : [s - MARGIN + CUT_PAD, s]; };
-    let x = null, k = kTop;
-    for (let i = 0; i <= 4 && !(x && !x[1]); i++) {
-      focusView(st, kLow, aim, kTop - (kTop - kLow) * i / 4);
-      k = st.t.k; st.t.y = MARGIN - t.y0 * k;
-      x = best(st.t, ...room(k, t.x0, t.x1, w), st.t.x, false);
-    }
-    if (x[1]) { focusView(st, kLow, aim, kTop); k = st.t.k; st.t.y = MARGIN - t.y0 * k; x = best(st.t, ...room(k, t.x0, t.x1, w), st.t.x, false); }
-    st.t.x = x[0];
-    const [lo, hi] = room(k, t.y0, t.y1, hh);
-    st.t.y = best(st.t, lo, hi, (t.y1 - t.y0) * k <= hh - 2 * MARGIN ? lo : hi, true)[0];
-    st.host.dataset.fit = 'work';
-    return true;
-  }
-  // The workflow's own agent steps (top-level agent cards in a workflow's stages or marked `own`
-  // in a workflow view; not Haskap's checks, the reviewers or your approval) and the lines between them with
-  // their words (render's st._eext): {box} as focusView takes it, or null when there are none.
-  // `first`: the first of them only (the one placed first: top, then left).
-  function workOf(st, first) {
-    const lay = st.lay || {}, secs = lay.sections || [];
-    let ids = new Set((st.data.nodes || []).filter(n => n.kind === 'agent' && !n.parent && !n.haskap && st.pos.has(n.id)
-      && !hiddenBy(n, lay.byId, st.collapsed) && (n.own || (secs[(lay.colOf.get(n.id) || [-1])[0]] || {}).machine)).map(n => n.id));
-    if (!ids.size) return null;
-    if (first) ids = new Set([[...ids].sort((a, b) => st.pos.get(a).y - st.pos.get(b).y || st.pos.get(a).x - st.pos.get(b).x)[0]]);
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    // Extends the box to take in rectangle [a, b, c, d].
-    const add = (a, b, c, d) => { x0 = Math.min(x0, a); y0 = Math.min(y0, b); x1 = Math.max(x1, c); y1 = Math.max(y1, d); };
-    for (const id of ids) { const p = st.pos.get(id); add(p.x, p.y, p.x + p.w, p.y + p.h); }
-    for (const e of st.data.edges || []) if (ids.has(e.from) && ids.has(e.to) && st._eext && st._eext.has(e.id)) add(...st._eext.get(e.id));
-    return {box: {x0: x0 - 16, y0: y0 - 16, x1: x1 + 16, y1: y1 + 16}, at: null, from: null};
-  }
-  // The boxes of the cards drawn (none folded away in a helper group).
-  const shownCards = st => (st.data.nodes || []).filter(n => st.pos.has(n.id) && !hiddenBy(n, st.lay.byId, st.collapsed)).map(n => st.pos.get(n.id));
   // A card is whole in view when clear of an edge by CUT_PAD px (its outline and shadow are drawn past its box).
   const CUT_PAD = 6;
   // The least room a view moved for whole cards or words leaves between the drawing and the
   // canvas's left border.
   const LEFT_GAP = 12;
-  // How many cards of `cards` in view at transform t (a view w x hh px) its left or right edge cuts
-  // (down: its top or bottom edge).
-  const cut = (cards, t, w, hh, down) => cards.filter(p => {
-    const x0 = p.x * t.k + t.x, x1 = (p.x + p.w) * t.k + t.x, y0 = p.y * t.k + t.y, y1 = (p.y + p.h) * t.k + t.y;
-    const [a, e, len, c, f, across] = down ? [y0, y1, hh, x0, x1, w] : [x0, x1, w, y0, y1, hh];
-    if (c >= across || f <= 0) return false;
-    return !(e <= 0 || a >= len || (a >= CUT_PAD && e <= len - CUT_PAD) || (a < CUT_PAD && e > len - CUT_PAD));
+  // How many cards of `cards` in view at transform t (a view w x hh px) its left or right edge cuts.
+  const cut = (cards, t, w, hh) => cards.filter(p => {
+    const a = p.x * t.k + t.x, e = (p.x + p.w) * t.k + t.x, y0 = p.y * t.k + t.y, y1 = (p.y + p.h) * t.k + t.y;
+    if (y0 >= hh || y1 <= 0) return false;
+    return !(e <= 0 || a >= w || (a >= CUT_PAD && e <= w - CUT_PAD) || (a < CUT_PAD && e > w - CUT_PAD));
   }).length;
   // A large graph's readable view cuts no card at the drawing's left or
   // right edge where a little less zoom, or a move left into the drawing's
@@ -3269,7 +2225,7 @@ body.g-full-open{overflow:hidden}
   function clearCards(st, kHigh) {
     const L = limits(st); if (!L || !st.data) return;
     const {w, h: hh} = box(st), was = {...st.t}, read = readK(st);
-    const shown = (st.data.nodes || []).filter(n => st.pos.has(n.id) && !hiddenBy(n, st.lay.byId, st.collapsed));
+    const shown = (st.data.nodes || []).filter(n => st.pos.has(n.id));
     if (shown.some(n => ['working', 'waiting'].includes(n.state))) return;
     const cards = shown.map(n => st.pos.get(n.id)), PAD = CUT_PAD;
     // Whether no card in view at transform t is cut by the left or right edge.
@@ -3311,7 +2267,7 @@ body.g-full-open{overflow:hidden}
   function clearWords(st) {
     if (!st.data || !st.bounds) return;
     const {w, h: hh} = box(st), t = st.t, PAD = CUT_PAD;
-    const shown = (st.data.nodes || []).filter(n => st.pos.has(n.id) && !hiddenBy(n, st.lay.byId, st.collapsed));
+    const shown = (st.data.nodes || []).filter(n => st.pos.has(n.id));
     if (shown.some(n => ['working', 'waiting'].includes(n.state))) return;
     const words = (st._lbl || []).map(([x0, y0, x1, y1]) => ({x: x0, y: y0, w: x1 - x0, h: y1 - y0}));
     const all = shown.map(n => st.pos.get(n.id)).concat(words);
@@ -3363,13 +2319,17 @@ body.g-full-open{overflow:hidden}
     const p = st.pos.get(id); if (!p) return;
     const {w, h: hh0, r} = box(st), k = st.t.k;
     const open = !st.panel.hidden, sheet = open && window.innerWidth <= 640;
-    // The details beside: what of the drawing they cover (the overview column under them).
-    const panelW = open && !sheet ? Math.max(0, r.right - st.panel.getBoundingClientRect().left + 10) : 0;
+    // The details beside: what of the drawing they cover (the overview column under them), at its
+    // right edge, or at its left on a right-to-left page (the panel is at the inline end).
+    const pr = open && !sheet ? st.panel.getBoundingClientRect() : null;
+    const onLeft = pr && pr.left + pr.width / 2 < r.left + r.width / 2;
+    const panelW = pr && !onLeft ? Math.max(0, r.right - pr.left + 10) : 0;
+    const panelL = pr && onLeft ? Math.max(0, pr.right - r.left + 10) : 0;
     // On a phone the details are a sheet over the bottom of the screen: the node stays above it.
     const hh = sheet ? Math.max(120, Math.min(hh0, st.panel.getBoundingClientRect().top - r.top)) : hh0;
     const x0 = p.x * k + st.t.x, y0 = p.y * k + st.t.y, x1 = x0 + p.w * k, y1 = y0 + p.h * k;
     let dx = 0, dy = 0;
-    if (x0 < 16) dx = 16 - x0; else if (x1 > w - panelW - 16) dx = (w - panelW - 16) - x1;
+    if (x0 < panelL + 16) dx = panelL + 16 - x0; else if (x1 > w - panelW - 16) dx = (w - panelW - 16) - x1;
     if (y0 < 16) dy = 16 - y0; else if (y1 > hh - 16) dy = (hh - 16) - y1;
     if (dx || dy) { st.t = {k, x: st.t.x + dx, y: st.t.y + dy}; st.auto = ''; apply(st); }
   }
@@ -3385,7 +2345,7 @@ body.g-full-open{overflow:hidden}
     svg.addEventListener('pointerdown', ev => {
       if (ev.button !== undefined && ev.button !== 0 && ev.pointerType === 'mouse') return;
       // What the press began on: the click is for it, whatever has captured the pointer since.
-      downOn = ev.target.closest ? ev.target.closest('.g-node, .g-pill, .g-ctoggle, .g-gfold') : null;
+      downOn = ev.target.closest ? ev.target.closest('.g-node, .g-gfold') : null;
       if (ptrs.size && ev.pointerType === 'mouse') { ptrs.clear(); pinch = null; }
       ptrs.set(ev.pointerId, {x: ev.clientX, y: ev.clientY});
       // Captured from the press, so a drag that leaves the canvas still ends
@@ -3426,9 +2386,9 @@ body.g-full-open{overflow:hidden}
     svg.addEventListener('click', ev => {
       if (moved) { moved = false; return; }
       const node = (ev.target.closest && ev.target.closest('.g-node')) || (downOn && downOn.matches('.g-node') ? downOn : null);
-      if (!node && downOn && !(ev.target.closest && ev.target.closest('.g-pill, .g-ctoggle'))) { downOn.dispatchEvent(new MouseEvent('click', {bubbles: false})); return; }
+      if (!node && downOn) { downOn.dispatchEvent(new MouseEvent('click', {bubbles: false})); return; }
       if (node && node.dataset.kind === 'group') { toggleGroups(st, true, node.dataset.node, ev.detail === 0); return; }
-      if (node && node.dataset.node) { st.focus = node.dataset.node; openPanel(st, node.dataset.node, true); }
+      if (node && node.dataset.node) openPanel(st, node.dataset.node, true);
     });
     svg.addEventListener('wheel', ev => {
       ev.preventDefault();
@@ -3437,7 +2397,7 @@ body.g-full-open{overflow:hidden}
     }, {passive: false});
     svg.addEventListener('focusin', ev => {
       const node = ev.target.closest && ev.target.closest('.g-node');
-      if (node) { st.focus = node.dataset.node; ensureVisible(st, node.dataset.node); }
+      if (node) ensureVisible(st, node.dataset.node);
     });
     st.host.addEventListener('keydown', ev => {
       if (ev.target.closest('input, textarea, select')) return;
@@ -3483,16 +2443,6 @@ body.g-full-open{overflow:hidden}
     }
     return best;
   }
-  // Folds or opens `lead`'s helper group; from the keyboard, focus moves to
-  // the group's control.
-  function toggle(st, lead, keyboard) {
-    if (st.collapsed.has(lead)) st.collapsed.delete(lead); else st.collapsed.add(lead);
-    relayout(st);
-    if (keyboard) {
-      const sel = st.collapsed.has(lead) ? `[data-cluster="${CSS.escape(lead)}"]` : `[data-cluster-toggle="${CSS.escape(lead)}"]`;
-      const e = st.layers.clusters.querySelector(sel); if (e) e.focus();
-    }
-  }
   // Full screen on or off. Entering, the graph fitted to the window as Fit does (a large one at a
   // readable size); leaving, the view as it was. Focus goes to the full-screen button; the live
   // region says the change.
@@ -3503,35 +2453,29 @@ body.g-full-open{overflow:hidden}
     document.body.classList.toggle('g-full-open', on && document.querySelectorAll('.g-host.g-full').length > 0);
     if (st.fullBtn) {
       st.fullBtn.setAttribute('aria-pressed', String(on));
-      st.fullBtn.textContent = on ? 'Exit full screen' : 'Full screen';
-      st.fullBtn.title = on ? 'Back to the normal size (Escape)' : 'Show the graph over the whole window';
+      st.fullBtn.textContent = on ? T('Exit full screen') : T('Full screen');
+      st.fullBtn.title = on ? T('Back to the normal size (Escape)') : T('Show the graph over the whole window');
       st.fullBtn.setAttribute('aria-label', st.fullBtn.title);
       st.fullBtn.focus({preventScroll: true});
     }
-    st.live.textContent = on ? 'Full screen. Escape returns.' : 'Normal size.';
+    st.live.textContent = on ? T('Full screen. Escape returns.') : T('Normal size.');
     if (on) fitView(st, true);
     else if (pre) { st._preFull = null; st.t = pre.t; st.auto = pre.auto; st.placed = pre.placed; resized(st); }
     else resized(st);
   }
-  // Opens every helper group when all are folded, else folds them all.
-  function toggleAll(st) {
-    const leads = [...st.lay.kids.keys()];
-    const allShut = leads.every(k => st.collapsed.has(k));
-    for (const k of leads) { if (allShut) st.collapsed.delete(k); else st.collapsed.add(k); }
-    relayout(st);
-  }
-  // Lays the graph out again (folds, groups, columns) and redraws it, keeping
+  // Lays the graph out again (folded entries, columns) and redraws it, keeping
   // positions stable where it can.
   function relayout(st) {
     st.compact = compact(st);
     st.data = grouped(st, st.base || st.data);
-    st.lay = layout(st.data, st.collapsed, st.compact ? 1 : columns(st), {tight: st.compact || tightOf(st)});
+    if (measureWidths(st)) st.pos = new Map();
+    useWidths(st);
+    st.lay = layout(st.data, st.compact ? 1 : columns(st), {tight: st.compact || tightOf(st)});
     st.pos = stabilise(st, st.lay);
-    if (st.sel && hiddenBy(st.lay.byId.get(st.sel) || {}, st.lay.byId, st.collapsed)) closePanel(st, false);
     render(st); drawStatus(st); fillKey(st);
-    refit(st);                 // the bounds and limits of the graph as it now is (saves the view)
+    refit(st);                 // the bounds and limits of the graph as it now is
   }
-  // The graph changed shape (helpers shown or hidden, another round chosen):
+  // The graph changed shape (an entry opened or folded, the side panel shown or hidden):
   // a view nobody moved is made again the same way (Fit, or the first view)
   // for the new bounds; one a person moved stays where it is, within them.
   function refit(st) {
@@ -3543,8 +2487,8 @@ body.g-full-open{overflow:hidden}
 
   // ---------------------------------------------------------------- details
   // A run's step state as its details say it now.
-  const NOW_WORD = {working: 'Running', planned: 'Not started yet', completed: 'Finished', waiting: 'Waiting',
-    not_reached: 'Not reached', failed: 'Failed', stopped: 'Stopped', paused: 'Paused'};
+  const NOW_WORD = {working: T('Running'), planned: T('Not started yet'), completed: T('Finished'), waiting: T('Waiting'),
+    not_reached: T('Not reached'), failed: T('Failed'), stopped: T('Stopped'), paused: T('Paused')};
   // A usage window's name as the limit it is ("5-hour window" -> "5-hour limit", "Weekly window" ->
   // "weekly limit").
   const limitWords = w => { const t = String(w || 'usage').replace(/\bwindow\b/i, 'limit'); return /^[A-Z][a-z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t; };
@@ -3562,186 +2506,99 @@ body.g-full-open{overflow:hidden}
     const running = !!s.start && !s.end;
     if (running && !isNaN(Date.parse(s.start))) {
       const t = h('span', null, durWords((Date.now() - Date.parse(s.start)) / 1000)); t.dataset.sinceWords = s.start;
-      now.append(' · ', t, ' so far');
-    } else if (s.end && s.elapsed_s != null) now.append(' · took ' + durWords(s.elapsed_s));
+      // (The time stands where {time} is in the words.)
+      const [before, after] = T('{time} so far').split('{time}');
+      now.append(' · ', ...[before, t, after].filter(x => x));
+    } else if (s.end && s.elapsed_s != null) now.append(' · ' + T('took {time}', {time: durWords(s.elapsed_s)}));
     if (s.usual && s.usual.seconds) {
-      const u = h('span', null, ' · ' + (s.usual.seconds < 60 ? 'usually under a minute' : 'usually about ' + Math.max(1, Math.round(s.usual.seconds / 60)) + ' min'));
-      u.title = s.usual.basis === 'your runs' ? 'From your ' + s.usual.runs + ' earlier run' + (s.usual.runs === 1 ? '' : 's') + ' of it' : 'From Haskap’s own tests of it';
+      const u = h('span', null, ' · ' + (s.usual.seconds < 60 ? T('usually under a minute') : T('usually about {n} min', {n: Math.max(1, Math.round(s.usual.seconds / 60))})));
+      u.title = s.usual.basis === 'your runs' ? plural(s.usual.runs, T('From your {n} earlier run of it', {n: s.usual.runs}), T('From your {n} earlier runs of it', {n: s.usual.runs}))
+        : T('From Haskap’s own tests of it');
       u.dataset.part = 'graph-step-usual'; now.append(u);
     }
-    fact('Now', now, 'graph-step-now');
-    const on = h('span', null, (s.machine || {}).name || 'This computer');
+    fact(T('Now'), now, 'graph-step-now');
+    const on = h('span', null, (s.machine || {}).name || T('This computer'));
     const asked = askedWords(s.asked);
     if (asked) { const r = quiet(' · ' + asked, 'graph-step-asked'); r.title = (s.asked || []).map(a => '“' + a.text + '”').join('; '); on.append(r); }
-    fact('Runs on', on, 'graph-step-machine');
-    fact('Agent', s.agent || runsWho, 'graph-step-agent');
+    fact(T('Runs on'), on, 'graph-step-machine');
+    fact(T('Agent'), s.agent || runsWho, 'graph-step-agent');
     if (s.model && s.model.ref) {
-      const md = h('span', null, s.model.name + (s.connection && s.connection.name ? ' on ' + s.connection.name : ''));
+      const md = h('span', null, s.connection && s.connection.name ? T('{model} on {name}', {model: s.model.name, name: s.connection.name}) : s.model.name);
       if (s.spread && s.model_why) md.append(quiet(' · ' + s.model_why, 'graph-step-spread'));
       // Its agent's own Spread models pill (Agents and workflows) is off.
-      else if (s.spread_off) md.append(quiet(' · ' + (s.model_why || 'Spread off for this agent'), 'graph-step-spread-off'));
-      fact('Model', md, 'graph-model').dataset.ref = s.model.ref;
+      else if (s.spread_off) md.append(quiet(' · ' + (s.model_why || T('Spread off for this agent')), 'graph-step-spread-off'));
+      fact(T('Model'), md, 'graph-model').dataset.ref = s.model.ref;
     }
     const plan = s.billing === 'plan';
     let spent;
-    if (!s.calls_model) spent = 'Nothing: it calls no model';
-    else if (s.requests == null) spent = 'Nothing yet';
-    else spent = [plan ? '$0.00 billed' : s.usd != null ? '$' + Number(s.usd).toFixed(2) + ' billed' : '',
-      s.requests + ' request' + (s.requests === 1 ? '' : 's') + (plan ? ' on your plan' : ''),
-      s.limit ? 'plan at ' + s.limit.percent + '% of its ' + limitWords(s.limit.window) : ''].filter(Boolean).join(' · ');
-    fact('Spent', spent, 'graph-step-spent');
-    if (s.using) fact('Using', [s.using.name + (s.using.version ? ' ' + s.using.version : '') + ' (pinned)', s.using.progress, s.using.now].filter(Boolean).join(' · '), 'graph-step-using');
-    if ((n.takes || []).length) fact('Takes', n.takes.join('; '), 'graph-takes');
+    if (!s.calls_model) spent = T('Nothing: it calls no model');
+    else if (s.requests == null) spent = T('Nothing yet');
+    else spent = [plan ? T('{usd} billed', {usd: '$0.00'}) : s.usd != null ? T('{usd} billed', {usd: '$' + Number(s.usd).toFixed(2)}) : '',
+      plan ? plural(s.requests, T('{n} request on your plan', {n: s.requests}), T('{n} requests on your plan', {n: s.requests}))
+        : plural(s.requests, T('{n} request', {n: s.requests}), T('{n} requests', {n: s.requests})),
+      s.limit ? T('plan at {percent}% of its {limit}', {percent: s.limit.percent, limit: limitWords(s.limit.window)}) : ''].filter(Boolean).join(' · ');
+    fact(T('Spent'), spent, 'graph-step-spent');
+    if (s.using) fact(T('Using'), [s.using.name + (s.using.version ? ' ' + s.using.version : '') + ' ' + T('(pinned)'), s.using.progress, s.using.now].filter(Boolean).join(' · '), 'graph-step-using');
+    if ((n.takes || []).length) fact(T('Takes'), n.takes.join('; '), 'graph-takes');
     if ((s.makes || []).length) {
       const mk = h('span');
       s.makes.forEach((d, i) => {
         if (i) mk.append('; ');
         mk.append(d.name);
-        if (!d.made) mk.append(quiet(d.in_progress && d.count ? ' (being made: ' + d.count + (d.expected ? ' of ' + d.expected : '') + ' so far)' : ' (not made yet)'));
+        if (!d.made) mk.append(quiet(' ' + (d.in_progress && d.count ? (d.expected ? T('(being made: {n} of {total} so far)', {n: d.count, total: d.expected}) : T('(being made: {n} so far)', {n: d.count}))
+          : T('(not made yet)'))));
       });
-      fact('Makes', mk, 'graph-makes');
-    } else if ((n.makes || []).length) fact('Makes', n.makes.join('; '), 'graph-makes');
+      fact(T('Makes'), mk, 'graph-makes');
+    }
   }
-  // Opens (or redraws) the details panel for node id: its state, note, facts (assignment, model,
-  //   progress, timing, result, standing, lineage, visits, outcome, rule), preflight reasons, model
-  //   chain, web search, fault, unused helpers, test rules' send-back, connection moves, each run,
-  //   the Context section and links into Activity. Closes the panel when the node is gone.
+  // Opens (or redraws) the details panel for node id: its state, note, facts (a run's step's own,
+  //   or its agent; assignment, takes, result, outcome, repeats, rule) and a run's step's buttons.
+  //   Closes the panel when the node is gone.
   // Inputs: user is true when a person opened it: the card is brought into view, the close button
   //   focused and the live region says it.
-  // Side effects: selects the card, saves the view (sessionStorage when remembered).
+  // Side effects: selects the card.
   function openPanel(st, id, user) {
     const n = st.lay && st.lay.byId.get(id);
     if (!n) { closePanel(st, false); return; }
-    const was = st.sel; st.sel = id; save(st);
+    const was = st.sel; st.sel = id;
     for (const e of st.layers.nodes.querySelectorAll('.g-sel')) e.classList.remove('g-sel');
     const ne = document.getElementById(domId(st, id)); if (ne) ne.classList.add('g-sel');
     const p = st.panel, scroll = was === id ? p.scrollTop : 0;
     p.textContent = '';
     p.dataset.node = id;
-    const close = h('button', 'g-close', '×'); close.type = 'button'; close.setAttribute('aria-label', 'Close details'); close.id = st.pfx + 'graph-details-close';
+    const close = h('button', 'g-close', '×'); close.type = 'button'; close.setAttribute('aria-label', T('Close details')); close.id = st.pfx + 'graph-details-close';
     close.onclick = () => closePanel(st, true);
-    const h3 = h('h3'); const dot = h('span', 'g-dot p-' + n.state + (n.state === 'refused' ? ' st-blocked' : '')); h3.append(dot, document.createTextNode(n.step_label || n.label));   // a workflow view's step: its name (the card names its agent)
+    const h3 = h('h3'); const dot = h('span', 'g-dot p-' + n.state + (n.state === 'refused' ? ' st-blocked' : '')); h3.append(dot, document.createTextNode(n.label));
     p.append(close, h3);
     const word = STATE_WORD[n.state] || n.state;
-    const inRound = n.rounds_view || n.rounds > 1 || (n.kind === 'helper' && n.round);
-    p.append(h('div', 'g-sub', [word, n.kind === 'attempt' ? 'an earlier attempt' : n.sub, inRound && n.round ? 'round ' + n.round : '',
-      (n.candidates || []).map(candWord).join(', '),
+    p.append(h('div', 'g-sub', [word, n.sub,
       // One of a run's step's own cards: whose step its details are.
-      n.details && id.includes('/') && n.details.name ? 'part of the ' + n.details.name + ' step' : ''].filter(Boolean).join(' · ')));
+      n.details && id.includes('/') && n.details.name ? T('part of the {name} step', {name: n.details.name}) : ''].filter(Boolean).join(' · ')));
     if (n.detail && n.detail !== n.assignment) { const tone = ['failed', 'blocked'].includes(n.state) ? 't-err' : ['paused', 'waiting', 'stopped', 'queued', 'interrupted', 'refused'].includes(n.state) ? 't-warn' : '';
       const d = h('div', 'g-note ' + tone, n.detail); d.dataset.part = 'graph-detail-note'; p.append(d); }
     const dl = h('dl');
     // Appends a dt/dd pair (text or a node) unless v is empty; returns the dd, or null.
     const fact = (k, v, part) => { if (v == null || v === '') return null; const dd = h('dd'); if (v instanceof Node) dd.append(v); else dd.textContent = v;
       if (part) dd.dataset.part = part; dl.append(h('dt', null, k), dd); return dd; };
-    // Who runs this step, on every agent step so the details are consistent: its custom agent's
-    // name (step_agent) or, for a built-in role, its Agent profile (runs_as); as a last resort the
-    // card's own name when it already is the agent (a run graph's agent card).
-    const runsWho = n.step_agent || n.runs_as ||
-      (['agent', 'lead', 'helper', 'doc'].includes(n.kind) ? n.label : '');
+    // Who runs this step: an agent card's own name, when its details name none.
+    const runsWho = n.kind === 'agent' ? n.label : '';
     // A run's step (harness/ui/step_details.py): Now, Runs on, Agent, Model, Spent, Using, Takes and
     // Makes first, read again on every poll; the facts below that would repeat one are left out.
     const s = n.details;
     if (s) stepFacts(s, n, runsWho, fact);
-    else if (runsWho) fact('Agent', runsWho, 'graph-step-agent');
-    // The Agent profile a custom agent is built on ("Attacker" runs as "Research"), under its name:
-    // an explicit profile_name, or the profile its role resolves to (runs_as) when a distinct custom
-    // agent name is the Agent. Shown only when it adds something beyond the agent named above (a
-    // built-in role's agent already is its profile).
-    const baseProfile = n.profile_name ||
-      (n.step_agent && n.runs_as && n.runs_as !== n.step_agent ? n.runs_as : '');
-    if (baseProfile && baseProfile !== runsWho) fact('Agent profile', baseProfile, 'graph-profile');
-    if (n.assignment) fact('Assignment', n.assignment, 'graph-assignment');
-    if (!s && (n.takes || []).length) fact('Takes', n.takes.join('; '), 'graph-takes');
-    if (!s && (n.makes || []).length) fact('Makes', n.makes.join('; '), 'graph-makes');
-    // A loop helper's own question, as its brief gave it.
-    if (n.question) fact('Question', n.question, 'graph-question');
-    const m = modelOf(n), c = connOf(n);
-    if (!s && (m.name || c.name)) {
-      const recorded = !n.planned && n.model && n.model.name;
-      fact(recorded ? 'Model' : n.not_started ? (n.state === 'refused' ? 'Planned model (not used: it never started)' : 'Planned model (not used yet)') : 'Planned model',
-        [m.name, c.name].filter(Boolean).join(' · '), 'graph-model').dataset.ref = m.ref || '';
-    }
-    // The model requests one call of it may make (a browser role's own bound: one per page action).
-    if (n.requests_per_call) fact('Requests per call', 'At most ' + n.requests_per_call
-      + (n.requests_per_call_browser ? ' (a browser role: each page action is one request)' : ''), 'graph-requests-per-call');
-    if (n.progress && (n.progress.requests != null || n.progress.tool_calls)) {
-      // The call's own figure, as its runtime reported it; the run's count is its request ledger's (Usage details).
-      fact('Progress', [n.progress.requests != null ? n.progress.requests + ' request' + (n.progress.requests === 1 ? '' : 's') + ' as its runtime reported' : '',
-        n.progress.tool_calls + ' tool call' + (n.progress.tool_calls === 1 ? '' : 's')].filter(Boolean).join(' · '), 'graph-progress');
-    }
-    if (n.start) {
-      const el = fact(n.end ? 'Took' : 'Elapsed', n.end ? dur(n.elapsed_s) : dur((Date.now() - Date.parse(n.start)) / 1000), 'graph-elapsed');
-      if (el && !n.end && (st.data.run || {}).running) el.dataset.since = n.start;
-      fact('Started', clock(n.start));
-    } else if (n.not_started && n.asked) fact('Asked', clock(n.asked) + (n.state === 'refused' ? '; it never started' : '; not started yet'), 'graph-asked');
-    if (n.result) fact('Result', n.result, 'graph-result');
-    // A catalog entry did this work: the open-source project, credited with a link to its
-    // repository, the exact version Haskap pinned and its licence, with its area ("CC BY-NC 4.0 ·
-    // non-free": harness/entries/areas.py).
-    if (n.credit) {
-      const c = n.credit, span = h('span');
-      if (c.repo) { const a = h('a', null, c.name); a.href = c.repo; a.target = '_blank'; a.rel = 'noopener noreferrer'; span.append(a); }
-      else span.append(document.createTextNode(c.name));
-      span.append(document.createTextNode(' ' + c.version + ((c.licence_line || c.licence) ? ' · ' + (c.licence_line || c.licence) : '')
-        + ' · pinned; Haskap never updates it on its own'));
-      fact('Made by', span, 'graph-credit');
-    }
-    // A browser check's failures replayed on the original code: information beside its result,
-    // never the result, and only here, not on the card (harness/specialists/baseline.py).
-    if (n.baseline) fact('Original code', n.baseline.replace(/^On the original code: /, ''), 'graph-baseline');
-    // Read again under the current rules, with what was recorded (harness/ui/reassessed_view.py).
-    // (Your approval says it in its standing's three facts, below, and its note above.)
-    if (n.reassessed && !n.standing) fact('Re-assessed', typeof n.reassessed === 'string' ? n.reassessed : n.reassessed.words || '', 'graph-reassessed');
-    // Your approval: where the candidate stands, in three short facts (harness/ui/standing.py).
-    if (n.standing) { fact('Recorded', n.standing.recorded.replace(/^Recorded at the time: /, ''), 'graph-standing-recorded');
-      fact('Now', n.standing.assessment, 'graph-standing-assessment'); fact('Approval', n.standing.approval, 'graph-standing-approval'); }
-    if (n.in_run) {
-      const a = h('a', null, 'run ' + n.in_run.short); a.href = '#run/' + n.in_run.id + '/graph';
-      const span = h('span'); span.append(a, document.createTextNode(', an earlier run of this one’s lineage'));
-      fact('Done in', span, 'graph-in-run');
-    }
-    if (n.taken_up && n.taken_up.continued) {
-      // Taken up, then continued in this run's own thread: this run's work.
-      const t = n.taken_up, plural = (k, w) => k + ' ' + w + (k === 1 ? '' : (w === 'search' ? 'es' : 's'));
-      fact('Continued', 'In this run, from run ' + t.from + ': '
-        + [plural(t.requests, 'request') + ' as its runtime reported', t.searches ? plural(t.searches, 'search') : ''].filter(Boolean).join(', ')
-        + '. ' + (t.detail || 'Taken up, then continued in its own thread.'), 'graph-taken-up');
-    } else if (n.taken_up) fact(n.taken_up.kind === 'check' ? 'Kept' : 'Taken up', 'From run ' + n.taken_up.from + ', not made again'
-      + (n.taken_up.detail ? ': ' + n.taken_up.detail : '.'), 'graph-taken-up');
-    if (n.earlier) {
-      // Skipped in this run's round; an earlier run of the lineage did it in its own rounds.
-      const a = h('a', null, 'run ' + n.earlier.short); a.href = '#run/' + n.earlier.id + '/graph';
-      const r = n.earlier.rounds || [];
-      const span = h('span'); span.append(document.createTextNode('Ran in '), a,
-        document.createTextNode((r.length ? (r.length === 1 ? ' (its round ' : ' (its rounds ') + r.join(', ') + ')' : '')
-          + ', an earlier run of this one’s lineage; not this run’s work'));
-      fact('Earlier', span, 'graph-earlier');
-    }
-    if (n.visits) fact('Entered', n.visits + (n.visits === 1 ? ' time' : ' times')
-      + ((n.visit_runs || []).length > 1 ? ', in runs ' + n.visit_runs.join(', ') : (n.visit_runs || []).length ? ', in run ' + n.visit_runs[0] : ''), 'graph-visits');
-    // Completion apart from outcome: a reviewer that finished and blocked.
-    if (n.state === 'blocked') fact('Outcome', 'Finished; its verdict blocked the candidate', 'graph-outcome');
-    else if (n.state === 'warning') fact('Outcome', 'Finished; its result is not a pass', 'graph-outcome');
-    else if (n.state === 'failed' && n.end && n.result) fact('Outcome', 'Finished; its result is a failure', 'graph-outcome');
-    if (n.blocker) fact('Blocker', n.blocker, 'graph-blocker');
-    // The loop it runs: iteration, state, what is verified and the blocker (never a percentage).
-    if (n.loop) fact('Loop', n.loop, 'graph-loop-fact');
+    else if (runsWho) fact(T('Agent'), runsWho, 'graph-step-agent');
+    if (n.assignment) fact(T('Assignment'), n.assignment, 'graph-assignment');
+    if (!s && (n.takes || []).length) fact(T('Takes'), n.takes.join('; '), 'graph-takes');
+    if (n.result) fact(T('Result'), n.result, 'graph-result');
+    // Completion apart from outcome: a step that finished and blocked, or whose result is no pass.
+    if (n.state === 'blocked') fact(T('Outcome'), T('Finished; its verdict blocked the candidate'), 'graph-outcome');
+    else if (n.state === 'warning') fact(T('Outcome'), T('Finished; its result is not a pass'), 'graph-outcome');
     // A step that repeats on its own: how many times, or until what.
-    if (n.repeats) fact('Repeats', n.repeats, 'graph-repeats');
-    if (n.kind === 'helper' && n.parent) {
-      const lead = st.lay && st.lay.byId.get(n.parent);
-      fact('Asked by', (lead ? lead.label : n.parent) + (n.returned ? '; its result was returned' + (n.integrated ? ' and merged' : '') : ''), 'graph-asked-by');
-    }
-    if ((n.tools || []).length) fact('Tools used', n.tools.map(t => t.tool + ' × ' + t.count).join(' · '), 'graph-tools');
-    // A failed Documentation card's rule (its note says the call's own error).
-    if (n.rule) fact('Runs', n.rule, 'graph-rule');
+    if (n.repeats) fact(T('Repeats'), n.repeats, 'graph-repeats');
     if (n.condition) {
-      const rs = Object.entries(n.condition.rounds || {}).filter(([k]) => k !== '0');
       const zero = (n.condition.rounds || {})['0'];
-      const said = rs.map(([k, v]) => 'Round ' + k + ': ' + (v.occurred === true ? v.reason || 'it ran' : v.occurred === false ? 'did not apply (' + v.reason + ')' : v.reason) + '.').join(' ');
-      fact('Runs', String(n.condition.rule || '') + (n.condition.required ? ' A required stage of this plan.' : '')
-        + (said ? ' ' + said : zero ? ' In this run: ' + (zero.occurred === true ? (zero.reason || 'it ran') + '.' : zero.occurred === false ? 'it did not apply (' + zero.reason + ').' : zero.reason) : ''), 'graph-condition');
+      fact(T('Runs'), String(n.condition.rule || '') + (n.condition.required ? ' ' + T('A required stage of this plan.') : '')
+        + (zero && zero.reason ? ' ' + T('In this run: {what}', {what: zero.reason}) : ''), 'graph-condition');
     }
     p.append(dl);
     // A run's step: watch what it does in Activity, or ask Haskap about it (the page's own
@@ -3749,276 +2606,37 @@ body.g-full-open{overflow:hidden}
     if (s && (st.opts.watchStep || st.opts.askAbout)) {
       const acts = h('div', 'g-step-acts'); acts.dataset.part = 'graph-step-actions';
       const about = {node: s.node, name: s.name, card: id};
-      for (const [k, words, fn] of [['watch', 'Watch its output', st.opts.watchStep],
-        ['ask', 'Ask Haskap about it', st.opts.askAbout]]) {
+      for (const [k, words, fn] of [['watch', T('Watch its output'), st.opts.watchStep],
+        ['ask', T('Ask Haskap about it'), st.opts.askAbout]]) {
         if (typeof fn !== 'function') continue;
         const b = h('button', 'ghost small', words); b.type = 'button'; b.id = st.pfx + 'graph-step-' + k; b.dataset.part = 'graph-step-' + k;
-        b.onclick = () => fn(k === 'ask' ? Object.assign({text: 'Tell me about the ' + s.name + ' step'}, about) : about);
+        b.onclick = () => fn(k === 'ask' ? Object.assign({text: T('Tell me about the {name} step', {name: s.name})}, about) : about);
         acts.append(b);
       }
       p.append(acts);
-    }
-    if (typeof workflowAgentSettings === 'function') {
-      const settings = workflowAgentSettings(n, n.profile_settings || (typeof n.profile === 'object' ? n.profile : n),
-        {source: 'profile', recorded: !!st.data.run, part: 'graph-agent-settings',
-          setting_choices: st.data.setting_choices});
-      if (settings.childNodes.length) { p.append(h('h4', null, 'Agent settings')); p.append(settings); }
-    }
-    if ((n.preflight || []).length) {
-      // A planned run (the setup page): what stops this agent starting, or changes how.
-      p.append(h('h4', null, n.blocked_start ? 'Cannot start' : 'Before Start'));
-      const ul = h('ul', 'g-chain'); ul.dataset.part = 'graph-preflight';
-      for (const x of n.preflight) { const li = h('li', x.tone === 'err' ? 't-err' : 't-warn', x.message); li.dataset.kind = x.kind || ''; ul.append(li); }
-      p.append(ul);
-    }
-    if ((n.chain || []).length) {
-      // Its models in order, as resolved for this run: the one it begins on marked.
-      p.append(h('h4', null, 'Models, in order'));
-      const ul = h('ul', 'g-chain'); ul.dataset.part = 'graph-chain';
-      for (const c of n.chain) {
-        const li = h('li', null, c.position + ': ' + [c.model.name, c.connection.name].filter(Boolean).join(' · ')
-          + (c.begins ? ' (begins here)' : '') + (c.available ? '' : ' · Unavailable' + (c.reason ? ': ' + c.reason : '')));
-        li.dataset.available = String(!!c.available); if (c.begins) li.dataset.begins = 'true';
-        ul.append(li);
-      }
-      p.append(ul);
-    }
-    if (n.web_search) {
-      // Whether it may search the web in this run, and why (harness.research.search_policy).
-      p.append(h('h4', null, 'Web search'));
-      const ws = h('div', 'g-sub', n.web_search.line); ws.dataset.part = 'graph-web-search'; ws.dataset.search = String(!!n.web_search.search);
-      p.append(ws);
-    }
-    if (n.fault) {
-      p.append(h('h4', null, 'Haskap fault'));
-      const fn = h('div', 'g-note t-err', 'Haskap stopped the run during ' + (n.fault.where || 'this step') + (n.fault.exact ? '.' : ' (inferred from the records).'));
-      fn.dataset.part = 'graph-fault-note'; p.append(fn);
-      if (n.fault.basis) p.append(h('div', 'g-sub', n.fault.basis));
-      p.append(techDetails(n.fault));
-    }
-    if ((n.available || []).length) {
-      p.append(h('h4', null, 'Configured helpers it did not use'));
-      const ul = h('ul'); ul.dataset.part = 'graph-node-available';
-      for (const a of n.available) ul.append(h('li', null, a.label + ((a.model || {}).name ? ' (' + a.model.name + ')' : '') + ': ' + a.why));
-      p.append(ul);
-    }
-    if (n.sent_back && ((n.sent_back.criteria || []).length || (n.sent_back.problems || []).length)) {
-      // Why its tests were sent back once (Haskap's fixed rules, harness.decide.test_first), by criterion.
-      p.append(h('h4', null, 'Sent back by Haskap’s test rules' + (n.sent_back.ts ? ' at ' + clock(n.sent_back.ts) : '')));
-      const ul = h('ul'); ul.dataset.part = 'graph-sent-back';
-      for (const c of n.sent_back.criteria || []) ul.append(h('li', null, c.id + ': ' + (c.note || String(c.status || '').replace(/_/g, ' '))));
-      for (const g of n.sent_back.general || []) ul.append(h('li', null, g));
-      if (!ul.childNodes.length) for (const g of n.sent_back.problems || []) ul.append(h('li', null, g));
-      p.append(ul);
-    }
-    if ((n.history || []).length) {
-      p.append(h('h4', null, 'Connections it moved through'));
-      const ul = h('ul'); ul.dataset.part = 'graph-history';
-      for (const x of n.history) {
-        const li = h('li', null, (x.ts ? clock(x.ts) + ': ' : '') + (x.from_model.name || '') + ' on ' + (x.from_connection.name || '')
-          + ' → ' + (x.to_model.name || '') + ' on ' + (x.to_connection.name || '') + (x.cause ? ' (' + x.cause + ')' : '')
-          + (x.paid ? '; a paid route' : '') + '.');
-        ul.append(li);
-      }
-      p.append(ul);
-    }
-    const runs = (n.runs || []).filter(r => r.round || r.candidate_id || (n.runs || []).length > 1);
-    if (runs.length > 1) {
-      p.append(h('h4', null, 'Each time it ran'));
-      const ul = h('ul');
-      for (const r of runs) ul.append(h('li', null, [r.round ? 'Round ' + r.round : '', r.candidate_id ? 'change ' + r.candidate_id.replace(/^candidate-/, '').toUpperCase() : '',
-        (r.model || {}).name, STATE_WORD[r.state] || r.state, r.elapsed_s != null ? dur(r.elapsed_s) : ''].filter(Boolean).join(' · ')));
-      p.append(ul);
-    }
-    for (const [title, list, part] of [['Each time it moved on', n.visits_list, 'graph-visits-list'], [n.calls_title || 'Calls in this state', n.calls_list, 'graph-calls-list']]) {
-      if (!(list || []).length) continue;
-      p.append(h('h4', null, title));
-      const ul = h('ul'); ul.dataset.part = part;
-      for (const x of list) ul.append(h('li', null, x));
-      p.append(ul);
-    }
-    contextSection(st, n, p);
-    const links = n.links || [];
-    if (links.length && st.opts.openActivity) {
-      p.append(h('h4', null, 'In Activity'));
-      const box2 = h('div', 'g-links');
-      links.slice(-6).forEach((l, i) => {
-        const b = h('button', 'link small', 'Show in Activity' + (links.length > 1 ? ': ' + l.label : '')); b.type = 'button';
-        b.id = st.pfx + 'graph-link-' + i; b.dataset.link = l.kind + ':' + l.id;
-        b.onclick = () => st.opts.openActivity(l);
-        box2.append(b);
-      });
-      p.append(box2);
     }
     p.hidden = false;
     p.scrollTop = scroll;
     if (user) { ensureVisible(st, id); close.focus({preventScroll: true}); st.live.textContent = n.label + ': ' + word; }
   }
-  // The Context section of an agent's details: what Haskap supplied it and what the run has
-  // established, read from GET /api/run/<id>/context when opened (harness/ui/context_view.py; files
-  // only, never a model request). Progress is verified items and the current blocker; a context size
-  // is the runtime's report, an estimate or "not reported", never request counts or quota.
-  // CTX_URL: the context URL for a run graph's source, '' for any other graph.
-  const CTX_URL = st => { const m = typeof st.source === 'string' && /^\/api\/run\/([^/]+)\/graph$/.exec(st.source); return m ? '/api/run/' + m[1] + '/context' : ''; };
-  // Appends the folded Context section to panel p for an agent, helper or attempt card of a run;
-  // each opening (kept open across redraws) reads the context again, drawing a cached answer first.
-  function contextSection(st, n, p) {
-    const url = CTX_URL(st);
-    if (!url || !['agent', 'helper', 'attempt'].includes(n.kind) || !(n.context || (st.raw || {}).loop)) return;
-    st.ctx = st.ctx || {open: false, data: null};
-    const d = h('details', 'g-ctx'); d.dataset.part = 'graph-context';
-    const sum = h('summary', null, 'Context'); sum.id = st.pfx + 'graph-context-toggle'; d.append(sum);
-    const body = h('div'); body.dataset.part = 'ctx-body'; d.append(body);
-    const agentKey = (n.context && n.context.agent) || n.agent || '';
-    // Draws the cached context, then sends GET <context URL> (the graph's headers) and draws the answer
-    // or why it could not be read.
-    const load = async () => {
-      if (st.ctx.data) drawContext(st, body, st.ctx.data, agentKey);
-      else body.textContent = 'Reading the run’s records…';
-      try {
-        const r = await fetch(url, {headers: Object.assign({}, (st.opts.headers && st.opts.headers()) || {}), cache: 'no-store'});
-        const got = await r.json().catch(() => ({}));
-        if (!r.ok) { body.textContent = got.error || 'The context could not be read (' + r.status + ').'; return; }
-        st.ctx.data = got;
-        if (body.isConnected) drawContext(st, body, got, agentKey);
-      } catch (e) { body.textContent = 'Could not reach Haskap to read the context.'; }
-    };
-    d.addEventListener('toggle', () => { st.ctx.open = d.open; if (d.open) load(); });
-    p.append(d);
-    if (st.ctx.open) d.open = true;
-  }
-  // Fills a node's Context section from the GET /api/run/<id>/context answer:
-  // the goal, the workflow and its bounds, progress (verified, unresolved,
-  // blocker, outcome), what Haskap supplied, the last checkpoint or handoff,
-  // sessions and condensing, and the context size.
-  function drawContext(st, body, data, agentKey) {
-    body.textContent = '';
-    const run = data.run || {}, agents = data.agents || {};
-    const a = agents[agentKey] || Object.values(agents).find(x => x.agent === agentKey) || null;
-    const dl = h('dl');
-    // Appends a dt/dd pair (text or a node) unless v is empty; returns the dd, or null.
-    const fact = (k, v, part) => { if (v == null || v === '') return null; const dd = h('dd'); if (v instanceof Node) dd.append(v); else dd.textContent = v;
-      dd.dataset.part = part; dl.append(h('dt', null, k), dd); return dd; };
-    fact('Goal', run.goal, 'ctx-goal');
-    // A composed plan's loop: which workflow it is, what it was
-    // handed, its own bounds and the whole run's (harness/ui/context_view.py).
-    const wf = run.workflow;
-    if (wf) {
-      fact('Workflow', wf.name + (wf.position ? ' (' + wf.position + ' of ' + wf.of + ': ' + (wf.chain || []).join(' › ') + ')' : '')
-        + (wf.final ? '; its verdict is the run’s final one (reviews, browser checks, final checks)' : '; its verdicts are its own (no shared reviews or final checks)'), 'ctx-workflow');
-      const ho = wf.handed;
-      if (ho) {
-        const box = h('div');
-        box.append(h('div', null, (ho.label || 'Its work') + ' from ' + ho.from
-          + (ho.candidate ? ', adopted as this loop’s first version (the same build, not rebuilt)' + (ho.candidate.lineage ? '; it ' + ho.candidate.lineage : '') : '') + '.'));
-        if ((ho.requirements || []).length) {
-          const ul = h('ul'); ul.dataset.part = 'ctx-carried';
-          for (const r of ho.requirements) {
-            // Carried open to this loop's final verdict: why, and what that verdict showed.
-            const now = r.now || {};
-            const li = h('li', null, r.due
-              ? r.id + ': carried open to this loop’s final verdict (' + r.due + ')'
-                + (now.status === 'verified' ? '; verified there' + (now.on ? ' on ' + now.on.slice(0, 12) : '') + (now.by_words ? ' (' + now.by_words + ')' : '')
-                  : now.status && now.status !== 'open' ? '; ' + now.status + ' there' : '; not yet shown')
-              : r.id + ': ' + (r.status || 'open') + (r.verified_on ? ' on ' + r.verified_on.slice(0, 12) : '')
-              + (r.by_words ? ' (' + r.by_words + ')' : '') + (r.status === 'verified' ? '; verified again on each new version' : ''));
-            li.dataset.id = r.id; ul.append(li); }
-          box.append(h('div', 'dim', 'Requirements carried with it:'), ul);
-        }
-        if ((ho.constraints || []).length) box.append(h('div', null, 'Constraints carried: ' + ho.constraints.map(c => c.id + (c.text ? ' (' + c.text + ')' : '')).join('; ')));
-        fact('Handed', box, 'ctx-handed');
-      }
-      const b = wf.bounds || {}, lim = b.limits || {}, used = b.used || {}, rb = wf.run_bounds;
-      // "v words" with a plural s, '' when v is not known.
-      const n = (v, w) => v == null ? '' : v + ' ' + w + (v === 1 ? '' : 's');
-      fact('Bounds', 'This loop: up to ' + [n(lim.iterations, 'iteration'), n(lim.requests, 'request')].filter(Boolean).join(' and ')
-        + ' (used ' + [n(used.iterations || 0, 'iteration'), n(used.requests || 0, 'request')].join(', ') + ').'
-        + (rb ? ' The whole run: up to ' + [n((rb.limits || {}).iterations, 'iteration'), n((rb.limits || {}).requests, 'request')].filter(Boolean).join(' and ')
-          + '; ' + [n((rb.used_before || {}).iterations || 0, 'iteration'), n((rb.used_before || {}).requests || 0, 'request')].join(' and ') + ' used before this loop.' : ''), 'ctx-bounds');
-    }
-    fact('Now', [run.milestone ? 'Milestone ' + run.milestone : '', run.state_label || run.state, run.iteration ? 'iteration ' + run.iteration : ''].filter(Boolean).join(' · '), 'ctx-now');
-    // A list of items, each line(x); `none` when there are no items.
-    const list = (items, line, part, none) => { if (!items.length) return none; const ul = h('ul'); ul.dataset.part = part;
-      for (const x of items) { const li = h('li', null, line(x)); li.dataset.id = x.id || ''; ul.append(li); } return ul; };
-    fact('Verified', list(run.verified || [], x => x.id + ' (' + (x.by_words || x.by) + ')', 'ctx-verified', 'Nothing verified yet'), 'ctx-verified-box');
-    // A later milestone's item is not yet due (harness.ui.context_view._standing), never this one's failure.
-    fact('Unresolved', list(run.unresolved || [], x => x.id + (x.not_yet_due ? ' (not yet due: ' + x.not_yet_due + ')' : '') + (x.finding ? ': ' + x.finding : x.text ? ': ' + x.text : ''), 'ctx-unresolved', 'None'), 'ctx-unresolved-box');
-    fact('Blocker', run.blocker ? run.blocker.detail || run.blocker.cause : 'None', 'ctx-blocker');
-    if (run.outcome) fact('Outcome', run.outcome.words + (run.outcome.detail ? ': ' + run.outcome.detail : ''), 'ctx-outcome');
-    body.append(dl);
-    // What Haskap supplied: the last brief, with its references and a way to read it as sent.
-    const sup = (a && a.supplied) || [];
-    if (sup.length) {
-      const last = sup[sup.length - 1];
-      body.append(h('h5', null, 'Supplied by Haskap'));
-      const line = h('div', null, ({brief: 'Working brief', handoff: 'Handoff brief', resume: 'Brief after a resume', reanchor: 'Constraints and assignment again', helper: 'Helper brief'})[last.kind]
-        + ' at ' + clock(last.at) + ' · state version ' + last.state_version + ' · ' + Number(last.chars).toLocaleString('en-US') + ' characters'
-        + ((last.refs || []).length ? ' · ' + last.refs.length + ' record reference' + (last.refs.length === 1 ? '' : 's') : '')
-        + (sup.length > 1 ? ' (' + sup.length + ' supplied in all)' : ''));
-      line.dataset.part = 'ctx-supplied'; line.dataset.sha = last.brief_sha256; body.append(line);
-      if ((last.refs || []).length) { const ul = h('ul'); ul.dataset.part = 'ctx-refs'; for (const r of last.refs.slice(0, 8)) ul.append(h('li', null, r)); body.append(ul); }
-      const show = h('button', 'link small', 'Show brief'); show.type = 'button'; show.id = st.pfx + 'ctx-show-brief'; show.dataset.part = 'ctx-show-brief';
-      // Show brief: GET <context URL>/brief/<sha256> and puts the brief's text (or the error) in place of
-      // the button.
-      show.onclick = async () => {
-        show.disabled = true;
-        const url = CTX_URL(st) + '/brief/' + encodeURIComponent(last.brief_sha256);
-        try {
-          const r = await fetch(url, {headers: Object.assign({}, (st.opts.headers && st.opts.headers()) || {}), cache: 'no-store'});
-          const got = await r.json().catch(() => ({}));
-          const pre = h('pre', 'g-brief', r.ok ? got.text + (got.cut ? '\n… (cut; the run keeps the whole brief)' : '') : got.error || 'The brief could not be read.');
-          pre.dataset.part = 'ctx-brief-text'; show.replaceWith(pre);
-        } catch (e) { show.disabled = false; }
-      };
-      body.append(show);
-    }
-    // The last checkpoint or handoff, a restore after restart, sessions and condensations.
-    const cp = run.last_checkpoint, ho = (a && (a.handoffs || []).slice(-1)[0]) || null;
-    if (cp || ho || run.restored) {
-      body.append(h('h5', null, 'Last checkpoint or handoff'));
-      const ul = h('ul'); ul.dataset.part = 'ctx-checkpoints';
-      if (cp) ul.append(h('li', null, 'Checkpoint version ' + cp.version + ' at ' + clock(cp.at) + ', ' + cp.why));
-      if (ho) ul.append(h('li', null, 'Handoff to ' + ho.to_model + (ho.to_connection ? ' (' + ho.to_connection + ')' : '') + ' from ' + ho.from_model + ' at ' + clock(ho.at)
-        + (ho.validated ? '' : '; Haskap could not confirm ' + (ho.failed_checks || []).join(', '))));
-      if (run.restored) ul.append(h('li', null, 'Restored after restart from checkpoint ' + run.restored.state_version + ' at ' + clock(run.restored.at)
-        + (run.restored.validated ? '; goal, constraints, pending work and candidate confirmed' : '; not confirmed: ' + (run.restored.failed_checks || []).join(', '))));
-      body.append(ul);
-    }
-    const ses = (a && a.sessions) || [], con = (a && a.condensed) || [];
-    if (ses.length || con.length) {
-      body.append(h('h5', null, 'Sessions and condensing'));
-      const ul = h('ul'); ul.dataset.part = 'ctx-sessions';
-      for (const x of ses) { const li = h('li', null, clock(x.at) + ': new session ' + x.why + ', from checkpoint ' + x.checkpoint_version
-        + (x.validated ? '' : '; not confirmed: ' + (x.failed_checks || []).join(', '))); li.dataset.reason = x.reason; ul.append(li); }
-      for (const x of con) { const li = h('li', null, clock(x.at) + ': condensed by ' + (x.source === 'haskap' ? 'Haskap' : x.runtime)
-        + ' (' + ({auto: 'automatic', manual: 'asked for', haskap_masking: 'Haskap’s trimming'}[x.trigger] || x.trigger)
-        + (x.pre_tokens ? ', ' + Number(x.pre_tokens).toLocaleString('en-US') + ' tokens before' : '') + ')'); li.dataset.kind = 'condensed'; ul.append(li); }
-      body.append(ul);
-    }
-    body.append(h('h5', null, 'Context size'));
-    const size = h('div', 'g-ctxsize', a ? a.size : 'Haskap recorded no context for this agent'); size.dataset.part = 'ctx-size'; body.append(size);
-    const un = h('div', 'g-ctxunseen', data.unseen || ''); un.dataset.part = 'ctx-unseen'; body.append(un);
-  }
   // Hides the details panel; closed by the person (`user`), focus goes back
   // to the node.
   function closePanel(st, user) {
     const id = st.sel;
-    st.panel.hidden = true; st.sel = ''; save(st);
+    st.panel.hidden = true; st.sel = '';
     for (const e of st.layers.nodes.querySelectorAll('.g-sel')) e.classList.remove('g-sel');
     if (user && id) { const e = document.getElementById(domId(st, id)); if (e) e.focus({preventScroll: true}); }
   }
-  // Every second while the graph is visible: the details panel's elapsed times, counted on.
+  // Every second while the graph is visible: the details panel's running times, counted on.
   function ticks(st) {
     if (!st.host.isConnected) { if (++st.offTicks > 10) stopTimers(st); return; }
     st.offTicks = 0;
     if (!visible(st)) return;
-    for (const e of st.panel.querySelectorAll('[data-since]')) e.textContent = dur((Date.now() - Date.parse(e.dataset.since)) / 1000);
     for (const e of st.panel.querySelectorAll('[data-since-words]')) e.textContent = durWords((Date.now() - Date.parse(e.dataset.sinceWords)) / 1000);
   }
 
   // ------------------------------------------------------------------ export
-  // Export graph → PNG, 300 DPI: the complete graph (every helper group open,
-  // whatever is in view), drawn by the browser from the same SVG at print
+  // Export graph → PNG, 300 DPI: the complete graph (whatever is in view), drawn by the browser from the same SVG at print
   // size, so a card's smallest text (11 units) prints at 8.8 pt: 0.8 pt per
   // unit, 3.33 pixels per unit at 300 DPI. The PNG carries a pHYs chunk of
   // 11811 pixels per metre (300 DPI). Made here and downloaded: the file is
@@ -4067,20 +2685,18 @@ body.g-full-open{overflow:hidden}
     probe.remove();
     return out;
   }
-  // The stylesheet an export carries: the graph's layout, execution, process
-  // and context sheets, the fonts and the light theme's colour values; with
+  // The stylesheet an export carries: the graph's layout, execution and
+  // process sheets, the fonts and the light theme's colour values; with
   // o.page, the page's own colours (its theme, light or dark) and only the
   // font its words are drawn in (a picture for the voice call's slides).
   async function exportCss(st, o) {
     o = o || {};
-    // The layout's sheet, the execution sheet (states, the fault tab), the
-    // process sheet (moves, conditions, tallies, groups) and the context
-    // sheet (an agent's context tab, which the export draws too): the export
-    // keeps every marking the page shows on a card.
+    // The layout's sheet, the execution sheet (states) and the process sheet
+    // (moves, conditions, groups): the export keeps every marking the page
+    // shows on a card.
     const own = ((document.getElementById('graph-style') || {}).textContent || '') + '\n'
       + ((document.getElementById('graph-exec-style') || {}).textContent || '') + '\n'
-      + ((document.getElementById('graph-proc-style') || {}).textContent || '') + '\n'
-      + ((document.getElementById('graph-ctx-style') || {}).textContent || '');
+      + ((document.getElementById('graph-proc-style') || {}).textContent || '');
     const cs = getComputedStyle(st.host);
     const vars = new Set([...own.matchAll(/var\((--[\w-]+)\)/g)].map(m => m[1]).concat(['--faint', '--pend', '--st-running', '--st-failed', '--st-warning', '--accent', '--bg']));
     const page = getComputedStyle(document.documentElement);
@@ -4089,7 +2705,7 @@ body.g-full-open{overflow:hidden}
     const family = fontFamily || cs.fontFamily;
     const fonts = await embeddedFonts(o.page ? family.split(',')[0].replace(/["']/g, '').trim() || '-' : '');
     return fonts + '\nsvg{' + decl + ';color-scheme:' + (o.page && o.dark ? 'dark' : 'light') + ';font-family:' + family + '}\n' + own
-      + '\n*{animation:none!important;transition:none!important}.g-flow,.g-focus,.g-ring{display:none}'
+      + '\n*{animation:none!important;transition:none!important}.g-focus,.g-ring{display:none}'
       + '.g-node.s-working .g-halo{opacity:.3}.g-node,.g-node.s-not_reached,.g-node.s-skipped{opacity:1}';
   }
   // The CRC-32 table (polynomial 0xEDB88320) and checksum, for the pHYs chunk written into the PNG.
@@ -4124,12 +2740,12 @@ body.g-full-open{overflow:hidden}
     measureCtx.font = '400 11px ' + (fontFamily || 'sans-serif');
     const g = s('g', {class: 'g-xkey'}, ex.vp), x0 = b.minX, inset = 40, room = Math.max(b.maxX - b.minX, 560);
     let x = x0 + inset, y = b.maxY + 34, right = b.maxX;
-    s('text', {class: 'g-xkt', x: x0, y: y + 4}, g).textContent = 'Key';
+    s('text', {class: 'g-xkt', x: x0, y: y + 4}, g).textContent = T('Key');
     // Places a key entry w wide on the current line (wrapping to the next) and returns its x.
     const place = w => { if (x + w > x0 + room && x > x0 + inset) { x = x0 + inset; y += 22; }
       const at = x; x += w + 18; right = Math.max(right, at + w); return at; };
     for (const key of states) {
-      const word = KEY_WORD[key] || STATE_WORD[key], at = place(18 + measureCtx.measureText(word).width);
+      const word = STATE_WORD[key], at = place(18 + measureCtx.measureText(word).width);
       const gg = s('g', {class: 'g-node s-' + key, transform: `translate(${at + 7},${y})`}, g); gg.dataset.k = key;
       const gl = s('g', {class: 'g-glyph'}, gg); s('circle', {r: 6}, gl); if (GLYPH[key]) s('path', {d: GLYPH[key]}, gl);
       s('text', {class: 'g-xkw', x: at + 18, y: y + 4}, g).textContent = word;
@@ -4142,15 +2758,14 @@ body.g-full-open{overflow:hidden}
     for (const [key, word] of marks) {
       const at = place(32 + measureCtx.measureText(word).width);
       if (key === 'cond') { const gg = s('g', {class: 'g-node g-cond s-planned'}, g); s('rect', {class: 'g-card', x: at, y: y - 6, width: 24, height: 12, rx: 3}, gg); }
-      else { const gg = s('g', {class: 'g-node'}, g), tg = s('g', {class: 'g-tally', transform: `translate(${at},${y - 7})`}, gg);
-        s('rect', {width: 26, height: 14, rx: 7}, tg); s('text', {x: 13, y: 10.5, 'text-anchor': 'middle'}, tg).textContent = '×N'; }
+      else { s('rect', {class: 'g-loop', x: at, y: y - 6, width: 24, height: 12, rx: 5}, g);
+        s('path', {class: 'g-repeat-glyph', d: GLYPH.repeating, transform: `translate(${at + 12},${y})`}, g); }
       s('text', {class: 'g-xkw', x: at + 32, y: y + 4}, g).textContent = word;
     }
     b.maxY = y + 12; b.maxX = Math.max(b.maxX, right);
-    return {states, words: states.map(x => KEY_WORD[x] || STATE_WORD[x]), edges: edges.map(e => e[0]), marks: marks.map(m => m[0])};
+    return {states, words: states.map(x => STATE_WORD[x]), edges: edges.map(e => e[0]), marks: marks.map(m => m[0])};
   }
-  // Draws the complete graph for an export into a new SVG element: every helper
-  // group open, and every word whole (a card whose words the screen shortens is
+  // Draws the complete graph for an export into a new SVG element: every word whole (a card whose words the screen shortens is
   // drawn as wide as they need, measured by drawing it once with nothing
   // shortened; the connectors' and groups' words are not shortened either);
   // with withKey, the file's own key under it (the page's is outside the
@@ -4158,13 +2773,13 @@ body.g-full-open{overflow:hidden}
   // view's, by default).
   // Returns: {svg, ex (the drawing's state), b (its bounds), key, uw, uh, x0, y0}.
   function exportDrawing(st, withKey, maxcol) {
-    const ex = {data: st.data, pfx: 'x-' + st.pfx, collapsed: new Set(), sel: '', opts: {}, exporting: true, pos: new Map()};
+    const ex = {data: st.data, pfx: 'x-' + st.pfx, sel: '', opts: {}, pos: new Map()};
     const svg = document.createElementNS(SVG, 'svg');
     svg.setAttribute('xmlns', SVG);
     ex.svg = svg; ex.vp = canvasLayers(ex, svg);
     try {
-      wide = new Map(); small = isLoops(st.data); tight = false;
-      const scratch = {data: st.data, pfx: 'w-' + st.pfx, opts: {}, sel: '', exporting: true, _ext: [], layers: {nodes: s('g', {})}};
+      wide = new Map(); small = isProcess(st.data); tight = false;
+      const scratch = {data: st.data, pfx: 'w-' + st.pfx, opts: {}, sel: '', _ext: [], layers: {nodes: s('g', {})}};
       for (let pass = 0; pass < 2; pass++) {
         for (const n of st.data.nodes) {
           const [w, hh] = sizeOf(n);
@@ -4173,8 +2788,8 @@ body.g-full-open{overflow:hidden}
           if (fitNeed > 0.5) wide.set(n.id, Math.ceil(w + fitNeed + 4));
         }
       }
-      ex.lay = layout(st.data, ex.collapsed, maxcol || st.maxcol || MAXCOL);
-      small = isLoops(st.data);
+      ex.lay = layout(st.data, maxcol || st.maxcol || MAXCOL);
+      small = isProcess(st.data);
       ex.pos = new Map([...ex.lay.pos].map(([k, v]) => [k, {...v}]));
       fitFull = true;
       render(ex);
@@ -4186,7 +2801,7 @@ body.g-full-open{overflow:hidden}
     return {svg, ex, b, key, uw, uh, x0, y0};
   }
   // The whole graph as an SVG picture for the voice call's slides (page/voice_call.js): drawn as
-  // the export draws it (every group open, every word whole, no key), in the page's own colours
+  // the export draws it (every word whole, no key), in the page's own colours
   // (its theme, o.dark saying which) and font, on no ground (the slide's), a unit a pixel; with
   // o.box ([w, h]), its sections as long as lets it show largest in a box of that shape. Its
   // nodes' and open groups' boxes are measured as drawn, so ink can be laid out on them.
@@ -4199,7 +2814,7 @@ body.g-full-open{overflow:hidden}
     if (Array.isArray(o.box) && isProcess(st.data)) {
       let bestK = -1;
       for (let m = 1; m <= 10; m++) {
-        const lay = layout(st.data, new Set(), m);
+        const lay = layout(st.data, m);
         let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
         for (const p of lay.pos.values()) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x + p.w); y1 = Math.max(y1, p.y + p.h); }
         const k = Math.min(o.box[0] / (x1 - x0 + 90), o.box[1] / (y1 - y0 + 110));
@@ -4262,10 +2877,8 @@ body.g-full-open{overflow:hidden}
         texts: Object.fromEntries([...ex.layers.nodes.querySelectorAll('.g-node')].map(e => [e.dataset.node,
           [...e.querySelectorAll('text')].map(t => t.textContent)])),
         edgeLabels: [...ex.layers.labels.querySelectorAll('text')].map(t => t.textContent),
-        // Each node's state as drawn, and the nodes carrying a fault tab (the round shown).
+        // Each node's state as drawn.
         states: Object.fromEntries([...ex.layers.nodes.querySelectorAll('.g-node')].map(e => [e.dataset.node, e.dataset.state])),
-        faults: [...ex.layers.nodes.querySelectorAll('.g-node')].filter(e => e.querySelector('.g-fault')).map(e => e.dataset.node),
-        round: st.round || 0,
         // The key drawn under the graph: its states (each a glyph and a word) and connectors.
         key: key || {states: [], edges: []},
         // The drawing's own geometry (graph units): its cards are as wide as their words.
@@ -4278,41 +2891,36 @@ body.g-full-open{overflow:hidden}
         setTimeout(() => URL.revokeObjectURL(a.href), 60000);
       }
       st.host.dataset.exported = JSON.stringify(meta);
-      const said = 'Exported ' + W.toLocaleString() + ' × ' + H.toLocaleString() + ' px: ' + meta.widthIn + ' × ' + meta.heightIn
-        + ' in at 300 DPI' + (shrink < 1 ? ', text at ' + meta.minTextPt + ' pt (the largest the browser can draw)' : '') + '.';
+      const size = {w: W.toLocaleString(viewerLocale()), h: H.toLocaleString(viewerLocale()), win: meta.widthIn, hin: meta.heightIn, pt: meta.minTextPt};
+      const said = shrink < 1 ? T('Exported {w} × {h} px: {win} × {hin} in at 300 DPI, text at {pt} pt (the largest the browser can draw).', size)
+        : T('Exported {w} × {h} px: {win} × {hin} in at 300 DPI.', size);
       if (!st.exportNote) { st.exportNote = h('div', 'g-exported'); st.exportNote.dataset.part = 'graph-exported'; st.legend.after(st.exportNote); }
       st.exportNote.textContent = said; st.live.textContent = said;
       return Object.assign({blob: file}, meta);
     } catch (e) {
-      const said = 'The graph could not be exported here.';
+      const said = T('The graph could not be exported here.');
       if (!st.exportNote) { st.exportNote = h('div', 'g-exported'); st.legend.after(st.exportNote); }
       st.exportNote.textContent = said; st.live.textContent = said;
       return null;
     } finally { st.exportBusy = false; controls(st); }
   }
 
-  // What is drawn (view, selection, folds, limits, positions), for tests and
-  // Troubleshooting.
+  // What is drawn (view, selection, limits, positions), for tests, Troubleshooting and the voice
+  // call (its bounds: drawn).
   function stateOf(st) {
     const L = limits(st);
-    return {t: {...st.t}, sel: st.sel, collapsed: [...st.collapsed], version: st.version,
+    return {t: {...st.t}, sel: st.sel, version: st.version,
       limits: L ? {kMin: L.kMin, kMax: L.kMax, kFit: L.kFit, kFill: L.kFill, margin: MARGIN} : null, bounds: st.bounds ? {...st.bounds} : null,
       view: (() => { const r = box(st); return [r.w, r.h]; })(), fit: st.host.dataset.fit || '', read: readK(st),
       pos: Object.fromEntries([...st.pos].map(([k, v]) => [k, [Math.round(v.x), Math.round(v.y)]])),
       size: Object.fromEntries([...st.pos].map(([k, v]) => [k, [v.w, v.h]]))};
   }
-  // The public API (see the file header): mount, mountGraph, unmount, shown, refresh, refit,
-  // exportPng, state, reveal and round, each by graph key; glyphs and words, the shared tables.
-  window.HaskapGraph = {mount, mountGraph, unmount, shown, askedWords, refresh: id => { const st = graphs.get(id); if (st) fetchGraph(st); },
-    refit: id => { const st = graphs.get(id); if (st) refit(st); },
-    exportPng: (id, o) => { const st = graphs.get(id); return st ? exportPng(st, o) : Promise.resolve(null); },
+  // The public API (see the file header): mountGraph and unmount; exportSvg and state, by graph
+  // key; askedWords; glyphs and words, the shared tables.
+  window.HaskapGraph = {mountGraph, unmount, askedWords,
     exportSvg: (id, o) => { const st = graphs.get(id); return st ? exportSvg(st, o) : Promise.resolve(null); },
-    // For tests and Troubleshooting: what is drawn, by node id.
-    state: id => { const st = graphs.get(id); return st ? Object.assign(stateOf(st), {round: st.round || 0}) : null; },
-    // Activity -> Graph: open the node of an Activity entry.
-    reveal: (id, link) => { const st = graphs.get(id); return st ? reveal(st, link) : false; },
-    round: (id, r) => { const st = graphs.get(id); if (st) selectRound(st, r); },
+    // What is drawn, by graph key (see stateOf).
+    state: id => { const st = graphs.get(id); return st ? stateOf(st) : null; },
     // Each state's glyph and word, for the page's other status marks (page/status.js).
     glyphs: GLYPH, words: STATE_WORD};
-  window.mountGraph = mountGraph;
 })();

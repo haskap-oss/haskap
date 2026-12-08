@@ -29,11 +29,13 @@ from __future__ import annotations
 
 import re
 
+from harness.ui.words import tr
+
 _PATH = re.compile(r"^/api/agents/c/(planner-[0-9a-f]{16})/workspace(/file|/delete|/diff)?$")
 
 
 def _trashed(handler, cid: str) -> bool:
-    from harness.decide import conversations
+    from harness.record import conversations
 
     try:
         return bool(conversations.get(handler.state.tickets_root, cid).get("trashed_at"))
@@ -97,7 +99,7 @@ def get(handler, path: str, query: dict) -> bool:
     if what == "/delete":
         return False
     if not _exists(cid):
-        handler._json(404, {"error": "There is no such conversation."})
+        handler._json(404, {"error": tr("There is no such conversation.")})
         return True
     if not what:
         handler._json(200, view(handler, cid))
@@ -107,7 +109,7 @@ def get(handler, path: str, query: dict) -> bool:
 
         got = activity.diff_of(cid, (query.get("action") or [""])[0])
         if got is None:
-            handler._json(404, {"error": "That change is no longer kept."})
+            handler._json(404, {"error": tr("That change is no longer kept.")})
         else:
             handler._json(200, {"diff": got})
         return True
@@ -124,11 +126,11 @@ def get(handler, path: str, query: dict) -> bool:
         handler._json(404, {"error": str(exc)})
         return True
     except OSError:
-        handler._json(404, {"error": "That file could not be read."})
+        handler._json(404, {"error": tr("That file could not be read.")})
         return True
     if len(data) > result_view.MAX_BYTES:
-        handler._json(413, {"error": "This file is larger than Haskap shows on the page; "
-                                     "Haskap can read it in parts."})
+        handler._json(413, {"error": tr("This file is larger than Haskap shows on the page; "
+                                        "Haskap can read it in parts.")})
         return True
     from pathlib import Path
 
@@ -147,11 +149,11 @@ def post(handler, path: str, body: dict) -> bool:
         return False
     cid = m.group(1)
     if not _exists(cid):
-        handler._json(404, {"error": "There is no such conversation."})
+        handler._json(404, {"error": tr("There is no such conversation.")})
         return True
     if _trashed(handler, cid):
-        handler._json(409, {"error": "This conversation is in Trash. Restore it to change its "
-                                     "workspace.", "kind": "trashed"})
+        handler._json(409, {"error": tr("This conversation is in Trash. Restore it to change "
+                                        "its workspace."), "kind": "trashed"})
         return True
     from harness.haskap_agents import workspace
 

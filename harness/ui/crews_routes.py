@@ -23,6 +23,8 @@
 # POST /api/crews/match {adding}        "They match"
 # POST /api/crews/different {adding}    "They're different" (or Cancel)
 # POST /api/crews/remove {person}       remove one of your people
+# POST /api/crews/ask-first {on}        "Ask before joining a crew"
+# POST /api/crews/translate {on}        "Translate teammates' messages" (harness.crews.translate)
 # POST /api/crews/defaults {changes}    the rules new crews start with
 # POST /api/crews/start {conversation, name}   make a conversation of yours a crew
 # POST /api/crews/c/<crew id>/bring {person}
@@ -78,7 +80,11 @@ def state_view(node) -> dict:
     me = node.place.me()
     d = rules.defaults(node.place.root)
     return {"available": ok, "why": why, "running": node.running(),
-            "me": {"on": me["on"], "name": me["name"], "id": me["id"]},
+            "me": {"on": me["on"], "name": me["name"], "id": me["id"],
+                   "ask_first": me["ask_first"], "translate": me["translate"]},
+            # The crews you were asked to join, waiting for Join or Decline.
+            "invites": [{"crew": r["crew"], "name": r["name"], "host_name": r["host_name"],
+                         "at": r["at"], "joining": r["joining"]} for r in node.place.invites()],
             "people": [{"id": p["id"], "name": p["name"], "added": p["added"],
                         "how": p["how"]} for p in node.place.people()],
             "addings": node.addings.views(),
@@ -95,6 +101,7 @@ def get(handler, path: str, query: dict) -> bool:
     if path != "/api/crews" and not path.startswith("/api/crews/"):
         return False
     from harness.crews import store
+    from harness.ui.words import tr
 
     node = _node(handler)
     if path == "/api/crews":
@@ -105,7 +112,7 @@ def get(handler, path: str, query: dict) -> bool:
         try:
             handler._json(200, node.crew_view(m.group(1)))
         except store.CrewsError as exc:
-            handler._json(404, {"error": str(exc)})
+            handler._json(404, {"error": store.shown(exc)})
         return True
     m = re.match(r"^/api/crews/of/([^/]+)$", path)
     if m and _CONV.match(m.group(1)):
@@ -113,7 +120,7 @@ def get(handler, path: str, query: dict) -> bool:
         handler._json(200, {"crew": node.crew_view(doc["id"]) if doc else None,
                             "on": node.place.me()["on"]})
         return True
-    handler._json(404, {"error": "no such crews path"})
+    handler._json(404, {"error": tr("no such crews path")})
     return True
 
 
@@ -121,25 +128,27 @@ def post(handler, path: str, body: dict) -> bool:
     if not path.startswith("/api/crews/"):
         return False
     from harness.crews import store
+    from harness.ui.words import tr
 
     node = _node(handler)
     action = path[len("/api/crews/"):]
     try:
         out = _post(handler, node, action, body if isinstance(body, dict) else {})
     except store.CrewsError as exc:
+        # (Its status by its English, str(); its words in the person's language.)
         status = 409 if "Turn Crews on" in str(exc) or "Crews is off" in str(exc) else (
             404 if str(exc) == NOT_IN else 400)
-        handler._json(status, {"error": str(exc)})
+        handler._json(status, {"error": store.shown(exc)})
         return True
     except (PermissionError, ValueError) as exc:
         # (A host's action asked of a member's copy, say.)
-        text = str(exc).rstrip(".")
+        text = store.shown(exc).rstrip(".")
         handler._json(400, {"error": text[:1].upper() + text[1:] + "."})
         return True
     except Exception:  # noqa: BLE001 - every request is answered
         _log.exception("crews: %s failed", action[:80])
-        handler._json(500, {"error": "That could not be done: something went wrong on this "
-                                     "Haskap. Its log says what."})
+        handler._json(500, {"error": tr("That could not be done: something went wrong on this "
+                                        "Haskap. Its log says what.")})
         return True
     if out is not None:
         handler._json(*out)
@@ -148,6 +157,7 @@ def post(handler, path: str, body: dict) -> bool:
 
 def _post(handler, node, action: str, body: dict):
     from harness.crews import rules, store, transport
+    from harness.ui.words import tr
 
     if action in ("turn-on", "turn-on/verify", "turn-on/resend"):
         ok, why = store.available()
@@ -189,10 +199,23 @@ def _post(handler, node, action: str, body: dict):
     if action == "remove":
         node.place.remove_person(_text(body, "person", 64))
         return 200, {"ok": True, **state_view(node)}
+    if action == "ask-first":
+        node.place.set_ask_first(body.get("on") is True)
+        return 200, {"ok": True, **state_view(node)}
+    if action == "translate":
+        node.place.set_translate(body.get("on") is True)
+        return 200, {"ok": True, **state_view(node)}
     if not node.running():
-        raise store.CrewsError("Turn Crews on first (Settings, Crews).")
+        # (409, as post answers a refusal that Crews is off.)
+        return 409, {"error": tr("Turn Crews on first (Settings, Crews).")}
     if action == "link":
         return 200, {"ok": True, **node.make_link()}
+    if action in ("invites/join", "invites/decline"):
+        cid = _text(body, "crew", 40)
+        if not _CREW.match(cid):
+            return 400, {"error": tr("Choose one of the invites listed.")}
+        (node.join_invite if action == "invites/join" else node.decline_invite)(cid)
+        return 200, {"ok": True, **state_view(node)}
     if action == "open":
         return 200, {"ok": True, "adding": node.open_link(_text(body, "link", 4000))}
     if action == "match":
@@ -202,7 +225,7 @@ def _post(handler, node, action: str, body: dict):
     if action == "start":
         conv = _text(body, "conversation", 40)
         if not _CONV.match(conv):
-            return 400, {"error": "Choose a conversation with Haskap."}
+            return 400, {"error": tr("Choose a conversation with Haskap.")}
         return 200, {"ok": True, "crew": node.start_crew(conv, _text(body, "name", 200))}
     m = re.match(r"^c/(crew-[0-9a-f]{16})/offers/([0-9a-f]{16})/install$", action)
     if m:
@@ -210,7 +233,7 @@ def _post(handler, node, action: str, body: dict):
         node._crew(cid)
         off = node.runs._read_offer(step)
         if off is None or off.get("crew") != cid:
-            return 404, {"error": "There is no such step offered to you."}
+            return 404, {"error": tr("There is no such step offered to you.")}
         node.runs.install(step)
         return 200, {"ok": True, "crew": node.crew_view(cid)}
     m = re.match(r"^c/(crew-[0-9a-f]{16})/steps/([0-9a-f]{16})/(here|give)$", action)
@@ -226,7 +249,7 @@ def _post(handler, node, action: str, body: dict):
         version, n = body.get("version"), body.get("n")
         if not all(isinstance(x, int) and not isinstance(x, bool) and x >= 1
                    for x in (version, n)):
-            return 400, {"error": "Say which version of the plan, and which step."}
+            return 400, {"error": tr("Say which version of the plan, and which step.")}
         return 200, {"ok": True, "crew": planning.reown(node, m.group(1), version, n,
                                                        _text(body, "to", 64))}
     m = re.match(r"^c/(crew-[0-9a-f]{16})/offers/([0-9a-f]{16})/(accept|decline)$", action)
@@ -235,12 +258,13 @@ def _post(handler, node, action: str, body: dict):
         node._crew(cid)
         off = node.runs._read_offer(step)
         if off is None or off.get("crew") != cid:
-            return 404, {"error": "There is no such step offered to you."}
+            return 404, {"error": tr("There is no such step offered to you.")}
         if what == "accept":
             entry_confirm = node.runs.offers_view(cid)
             need = next((o["confirm"] for o in entry_confirm if o["step"] == step), "")
             if need and body.get("confirmed") is not True:
-                return 409, {"error": f"It starts only once you confirm: {need}"}
+                return 409, {"error": tr("It starts only once you confirm: {confirm}",
+                                         confirm=need)}
             from harness.crews import runs as runs_mod
 
             try:
@@ -257,19 +281,19 @@ def _post(handler, node, action: str, body: dict):
     m = re.match(r"^c/(crew-[0-9a-f]{16})/(bring|rules|lead|pause|leave|vote|mode|auto-install"
                  r"|remove|end|go-ahead)$", action)
     if not m:
-        return 404, {"error": "no such crews path"}
+        return 404, {"error": tr("no such crews path")}
     cid, what = m.groups()
     if what == "go-ahead":
         version = body.get("version")
         if not isinstance(version, int) or isinstance(version, bool) or version < 1:
-            return 400, {"error": "Say which version of the plan."}
+            return 400, {"error": tr("Say which version of the plan.")}
         return 200, {"ok": True, "crew": node.runs.go_ahead(cid, version)}
     if what == "vote":
         version = body.get("version")
         if not isinstance(version, int) or isinstance(version, bool) or version < 1:
-            return 400, {"error": "Say which version of the plan."}
+            return 400, {"error": tr("Say which version of the plan.")}
         if not isinstance(body.get("yes"), bool):
-            return 400, {"error": "Say yes, or take your yes back."}
+            return 400, {"error": tr("Say yes, or take your yes back.")}
         return 200, {"ok": True, "crew": node.runs.vote(cid, version, body["yes"])}
     if what == "mode":
         return 200, {"ok": True, "crew": node.runs.set_mode(cid, _text(body, "mode", 20))}
@@ -284,13 +308,13 @@ def _post(handler, node, action: str, body: dict):
     elif what == "rules":
         changes = body.get("changes")
         if not isinstance(changes, dict):
-            return 400, {"error": "Choose a rule to change."}
+            return 400, {"error": tr("Choose a rule to change.")}
         crew = node.set_rules(cid, changes)
     elif what == "lead":
         crew = node.hand_over(cid, _text(body, "to", 64))
     elif what == "pause":
         if not isinstance(body.get("on"), bool):
-            return 400, {"error": "Say whether to pause or to go on."}
+            return 400, {"error": tr("Say whether to pause or to go on.")}
         crew = node.pause(cid, _text(body, "scope", 10), body["on"])
     else:
         crew = node.leave(cid)
@@ -303,18 +327,19 @@ def _post(handler, node, action: str, body: dict):
 #   no model chain, no authorization).
 def save_agent(node, cid: str, guest: str) -> tuple[int, dict]:
     from harness.crews import chat
+    from harness.ui.words import tr
 
     doc = node._crew(cid)
     if doc.get("role") != "member":
-        return 400, {"error": "Your own agents are already yours."}
+        return 400, {"error": tr("Your own agents are already yours.")}
     try:
         conv = chat._read(node.conversations, doc["conversation"])
     except (OSError, ValueError):
-        return 404, {"error": "This crew's conversation is not on this Haskap."}
+        return 404, {"error": tr("This crew's conversation is not on this Haskap.")}
     row = next((g for g in conv.get("guests") or [] if isinstance(g, dict)
                 and g.get("id") == guest), None)
     if row is None or not isinstance(row.get("agent_def"), dict):
-        return 404, {"error": "That agent cannot be copied."}
+        return 404, {"error": tr("That agent cannot be copied.")}
     import copy
 
     from harness.catalog import custom
@@ -331,8 +356,8 @@ def save_agent(node, cid: str, guest: str) -> tuple[int, dict]:
     try:
         agent = custom.import_agent(given)
     except custom.AgentRefused as exc:
-        return 400, {"error": "It could not be saved: " + "; ".join(
-            str(p.get("message") or "") for p in exc.problems)[:500]}
+        return 400, {"error": tr("It could not be saved: {problems}", problems="; ".join(
+            str(p.get("message") or "") for p in exc.problems)[:500])}
     return 200, {"ok": True, "agent": {"id": agent.id, "name": agent.name}}
 
 
@@ -368,18 +393,27 @@ def say_in_mirror(crew_doc: dict, text: str) -> tuple[int, dict]:
             node.bring(crew_doc["id"], p["id"])
             brought.append(p["name"])
         except store.CrewsError as exc:
-            problems.append(f"{p['name']}: {exc}")
+            problems.append(f"{p['name']}: {store.shown(exc)}")
     try:
         row = node.say(crew_doc["id"], text)
     except store.CrewsError as exc:
-        return 400, {"error": str(exc), "kind": "crew"}
+        return 400, {"error": store.shown(exc), "kind": "crew"}
     return 202, {"accepted": True, "crew": True, "mid": row["mid"], "brought": brought,
                  "problems": problems}
 
 
-# What a member's mirror refuses (only the host's Haskap plans, asks and runs).
+# What a member's mirror refuses (only the host's Haskap plans, asks and runs), in English
+# (mirror_refusal says it in the language in force).
 MIRROR_REFUSAL = ("{name} is hosted on {host}'s Haskap: Haskap plans and runs there. Say it in "
                   "the chat and it goes to the crew.")
+
+
+# Returns: MIRROR_REFUSAL for crew ``name`` hosted by ``host``, in the language in force.
+def mirror_refusal(name: str, host: str) -> str:
+    from harness.ui.words import tr
+
+    return tr("{name} is hosted on {host}'s Haskap: Haskap plans and runs there. Say it in the "
+              "chat and it goes to the crew.", name=name, host=host)
 
 
 # What a message of yours in your own conversation ``cid`` does for Crews, before it is said:
@@ -422,7 +456,7 @@ def host_say(cid: str, text: str) -> dict | None:
             node.bring(doc["id"], p["id"])
             brought.append(p["name"])
         except store.CrewsError as exc:
-            problems.append(f"{p['name']}: {exc}")
+            problems.append(f"{p['name']}: {store.shown(exc)}")
     doc = node.place.crew_doc(doc["id"]) or doc
     me = node.place.my_id()
     names = [m["name"] for m in doc.get("members") or [] if m["id"] != me]

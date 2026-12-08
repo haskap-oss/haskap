@@ -1,7 +1,7 @@
 # harness/paths.py
 # Purpose: Resolves where Haskap keeps its settings, state, caches and data.
-# Used by: harness.cli, harness.ui.server, harness.github.publish, harness.access.config,
-#   harness.runtime.sandbox and 69 other modules; #   scripts.live_check, scripts.plan_check, scripts.plan_probe.
+# Used by: adapters.copilot_cli_adapter.plugins, adapters.opengrep_adapter.runner,
+#   harness.access.files, harness.access.mailer, harness.catalog, harness.cli and 126 other modules.
 #
 # Where Haskap keeps everything it owns: settings and credentials, state
 # (runtime homes, logs), caches, and its data (projects, working copies, runs,
@@ -13,7 +13,6 @@
 #         state/     runtime homes, provider status, logs, publications 0700
 #         cache/     what can be fetched again
 #         projects/ copies/ runs/ runs-archive/ tickets/ worktrees/ clones/ toolchains/
-#         run-envs/  each run's own Python environment (harness.runtime.run_python)
 #         .haskap-root.json   where this folder was last used (relocation)
 #
 # The checkout is the directory this package is installed from (harness_root(),
@@ -181,7 +180,6 @@ DATA_KINDS = {
     "worktrees": "worktrees",        # worktrees of a run made without a working copy
     "clones": "clones",              # managed GitHub clones
     "toolchains": "toolchains",      # pinned runtimes (harness.runtime.toolchains)
-    "envs": "run-envs",              # each run's own Python environment (harness.runtime.run_python)
 }
 
 # The value a configuration setting has when it is left at its default. These
@@ -858,17 +856,8 @@ def clones_root() -> Path:
     return data_dir() / DATA_KINDS["clones"]
 
 
-# Returns: The folder of publication records and locks, by run id, under the
-#   state folder.
-def publications_root() -> Path:
-    return state_dir() / "publications"
-
-
 # Returns: The repository this harness is installed from: the parent of the
 #   nearest ancestor directory named "harness" (falls back to two levels up).
-# harness.runtime.pathguard keeps its own copy of this walk, because it runs
-# before harness is importable; tests/execution/test_run_history.py checks the
-# two agree.
 def harness_root() -> Path:
     return _harness_root(__file__)
 

@@ -1,6 +1,6 @@
 # tests/support/standin_responses.py
 # Purpose: A local stand-in for the OpenAI Responses API, for the pinned Codex runtime.
-# Used by: scripts/plan_check.py, scripts/plan_probe.py, tests/support/plan_standin.py,
+# Used by: tests/support/plan_standin.py,
 #   tests/support/planner_world.py, tests/subscriptions/test_subscription_codex.py and 32 other test
 #   modules.
 # Codex speaks only the Responses API, streamed as server-sent events. This answers

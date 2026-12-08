@@ -1,20 +1,19 @@
 # tests/journeys/test_recommendation_journey.py
-# Purpose: Journey E: refresh availability, inspect and apply the recommendation, a turned-off connection stays unavailable and a run sends it nothing.
+# Purpose: Journey E: refresh availability, inspect and apply the recommendation, and a turned-off
+#   connection stays unavailable.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # The person has the Claude subscription, the Anthropic API and the OpenAI API connected, and chose
 # Research's models themselves: the OpenAI API first, the Anthropic API behind it. They turn the
 # OpenAI API off in Model providers, then on Agents and workflows they open the recommended setup, press
-# Refresh availability, look at it and apply it. Then a run calls Research. What must hold:
+# Refresh availability, look at it and apply it. What must hold:
 # - the refresh reads only the model lists (one GET /v1/models with the Anthropic key, none with
 #   the OpenAI key) and sends no model request; it says one line per connection;
 # - the OpenAI API is Unavailable, in no recommended chain, and Research, the person's own
-#   choice, is listed as kept and is not changed by Apply; the switch stays off;
-# - the run's Research call passes over the OpenAI API (turned off) and runs on the Anthropic API
-#   within the run's approved spending: the OpenAI stand-in receives no request at all.
+#   choice, is listed as kept and is not changed by Apply; the switch stays off.
 # Nothing reaches a provider: the APIs are the loopback stand-in (tests/support/provider_standin.py)
-# behind the egress proxy, the Claude subscription a recorded sign-in (tests/support/limit_world.py),
-# and the run's call goes through the production chain path (tests/support/chain_world.py).
+# (tests/support/chain_world.py's Apis) and the Claude subscription a recorded sign-in
+# (tests/support/limit_world.py).
 # HASKAP_TEST_SHOTS names a directory for screenshots.
 
 from __future__ import annotations
@@ -32,7 +31,6 @@ from tests.support import chain_world as cw
 from tests.support import limit_world as lw
 from tests.support import provider_standin, signin
 from tests.support.browser import CHROME
-from tests.support.chain_world import agent, definition
 from tests.support.shots import shots_folder
 from tests.ui.test_profile_defaults_ui import _menu
 
@@ -97,12 +95,10 @@ def _shot(page, name, selector=None):
     page.shot(SHOTS / name)
 
 
-# Journey E, end to end: turn the OpenAI API off, refresh availability, inspect, apply, and a run
-# that never sends a request to the turned-off connection.
+# Journey E, end to end: turn the OpenAI API off, refresh availability, inspect and apply; the
+# turned-off connection gets no model request.
 def test_refresh_inspect_apply_and_a_turned_off_connection_gets_no_request(world, tmp_path,
                                                                           monkeypatch):
-    from harness.config import BuilderSpec, ModelSpec, PipelineConfig
-    from harness.models import Role
     from tests.support.browser import Page
 
     apis = world["apis"]
@@ -164,23 +160,3 @@ def test_refresh_inspect_apply_and_a_turned_off_connection_gets_no_request(world
         if got and p.id != "research":
             assert all(e["route"] != "openai" for e in got.chain()), p.id
     assert len(pd.backups()) == 1
-    # 5. A run calls Research from its saved chain, its spending approved: the OpenAI API is
-    # passed over (turned off) and the Anthropic API answers. The OpenAI stand-in gets nothing.
-    # (The run's repository is its own folder: Haskap's data sits beside it, never inside.)
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    spec = ModelSpec(model=SONNET["model"], api_key_env="ANTHROPIC_API_KEY")
-    config = PipelineConfig(repo_path=repo, test_command="pytest -q", roles={r: spec for r in (
-        Role.PLANNER, Role.RND_COMPARE, Role.SYNTHESIZER, Role.ESCALATION, Role.DEPENDENCY_CHECK)},
-                            builders=(BuilderSpec(id="builder-a", llm=spec),),
-                            security_reviewers=(spec,), architecture_reviewers=(spec,))
-    w = cw.ChainWorld(repo, config, definition(
-        {"research": agent("research", *ap.get("research").chain())}, allowance=True), monkeypatch)
-    w.call("research")
-    assert apis.posts("openai") == [], "no request on the turned-off connection"
-    assert len(apis.posts("anthropic")) >= 1
-    assert ("openai", "/v1/models") not in reads(apis)
-    [hop] = w.transitions()
-    assert (hop["from_route"], hop["to_route"], hop["outcome"]) == ("openai", "anthropic", "switched")
-    assert hop["cause"]["code"] == "permitted"
-    assert [r for r, _m in w.route_calls()] == ["anthropic"]

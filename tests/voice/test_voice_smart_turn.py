@@ -56,13 +56,21 @@ def _numpy():
         pass
     engine = _engine_dir()
     if engine is not None:
-        sys.path.insert(0, str(engine))
+        _use_engine(engine)
         try:
             import numpy
             return numpy
         except ImportError:
             return None
     return None
+
+
+# Puts the voice engine's folder on the import path. It may be in the person's own Haskap data,
+#   which a test never writes to, so Python writes no bytecode caches (__pycache__) from here on.
+def _use_engine(engine: Path) -> None:
+    sys.dont_write_bytecode = True
+    if str(engine) not in sys.path:
+        sys.path.insert(0, str(engine))
 
 
 def _pcm(samples) -> bytes:
@@ -107,7 +115,7 @@ def test_frontend_sanity_against_the_model():
     engine, model = _engine_dir(), _model_path()
     if np is None or engine is None or model is None:
         pytest.skip("Smart Turn model/runtime not installed")
-    sys.path.insert(0, str(engine))
+    _use_engine(engine)
     import onnxruntime as ort
 
     from harness.voice import melspec

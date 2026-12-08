@@ -31,11 +31,10 @@ import subprocess
 import pytest
 
 from harness import providers
-from harness.catalog.enforcement import known_models, model_info
+from harness.catalog.enforcement import known_models
 from harness.providers import accounts, availability, connections, last_used
 from harness.runtime import agent_profiles
 from harness.runtime import provider_keys as pk
-from harness.workflow import agents as wf_agents
 from tests.support import kimi_standin, provider_standin, zai_standin
 from tests.support.claude_fixture import needs_claude, real_claude
 from tests.support.kimi_fixture import needs_real_cli, real_cli
@@ -59,28 +58,6 @@ def here(tmp_path, monkeypatch):
 # ------------------------------------------------------------------ the catalogue
 
 
-# The new documented models (and GPT-6 Astra) are in the catalogue with tool
-# calls and vision from the provider's documentation, the GPT-5.6 models stay
-# available on the API and the ChatGPT plan, and an image role can use GPT-6
-# Astra.
-def test_documented_models_are_offered_with_documented_capabilities_on_both_routes():
-    rts = wf_agents.static_routes()
-    for ref in NEW + ("openai/gpt-6-astra",):
-        assert ref in known_models(), ref
-        assert {"tool_calls", "vision"} <= set(model_info(ref)["caps"]), ref
-        assert model_info(ref)["source"] != "litellm", "read from the provider's documentation"
-    # The GPT-5.6 models are still served on the API and on a ChatGPT plan.
-    for ref in ("openai/gpt-5.6-sol", "openai/gpt-5.6-terra"):
-        for route in ("openai", "chatgpt"):
-            a = availability.of({"route": route, "model": ref}, ("tool_calls", "vision"), rts=rts)
-            assert a["available"], (route, ref, a)
-    # An image role can use GPT-6 Astra now (its page: image input, function calling).
-    a = availability.of({"route": "openai", "model": "openai/gpt-6-astra"},
-                        agent_profiles.BY_ID["visual-inspector"].needs,
-                        profile="visual-inspector", rts=rts)
-    assert a["available"], a
-
-
 # Every model an API route can run has a configured price (so none falls back
 # to litellm's table), an unlisted model is unpriced, and Haiku 5.5's
 # long-prompt tier charges the higher rate above 100,000 prompt tokens.
@@ -92,48 +69,10 @@ def test_every_model_an_api_route_can_run_has_a_configured_price():
            if (a := providers.adapter(providers.split(m)[0])) is not None and a.route == providers.API]
     assert api and all(m in table.models for m in api), [m for m in api if m not in table.models]
     assert prices.price_of("openai/gpt-6-nova") is None
-    assert prices.snapshot_for(["openai/gpt-6-nova"]).unpriced == ("openai/gpt-6-nova",)
     # Haiku 5.5's long-prompt tier: a prompt above 100,000 tokens pays the higher rates.
     haiku = table.models["anthropic/claude-haiku-5-5"]
     assert haiku.cost(prices.Usage(prompt=100_001, output=0)) == pytest.approx(100_001 * 0.50 / 1e6)
     assert haiku.cost(prices.Usage(prompt=100_000, output=0)) == pytest.approx(100_000 * 0.10 / 1e6)
-
-
-# With Claude Code pinned at 2.1.285 (older than Haiku 5.5's 2.1.293), Haiku
-# 5.5 is Unavailable on the subscription for "runtime_version" naming both
-# versions, usable on the API, incompatible in the pickers and refused when
-# saved; with the real pins every recorded minimum is met.
-def test_a_model_newer_than_the_pinned_runtime_is_unavailable_there_and_usable_on_the_api(
-        monkeypatch):
-    from harness.runtime import toolchains
-
-    real = toolchains.declared()
-    # The earlier pin, older than Claude Haiku 5.5 needs.
-    monkeypatch.setattr(toolchains, "declared", lambda: {
-        **real, "claude_code": {**real["claude_code"], "version": "2.1.285"}})
-    availability._PINNED.clear()
-    try:
-        rts = wf_agents.static_routes()
-        sel = {"route": "claude-code", "model": "anthropic/claude-haiku-5-5"}
-        a = availability.of(sel, ("tool_calls",), rts=rts)
-        pinned = availability.pinned_runtime("claude-code")
-        assert pinned == "2.1.285" and (a["available"], a["kind"]) == (False, "runtime_version")
-        assert "2.1.293" in a["reason"] and pinned in a["reason"]
-        assert availability.of({"route": "anthropic", "model": "anthropic/claude-haiku-5-5"},
-                               ("tool_calls",), rts=rts)["available"]
-        # Not offered as a choice that can be saved on the subscription.
-        opts = {(o["route"], o["model"]): o for o in availability.options("builder", rts)}
-        assert opts[("claude-code", "anthropic/claude-haiku-5-5")]["incompatible"]
-        with pytest.raises(agent_profiles.SelectionRefused):
-            agent_profiles.save("builder", sel, [], rts=rts)
-        assert agent_profiles.get("builder") is None
-    finally:
-        availability._PINNED.clear()
-    # The real pins: every runtime minimum the catalogue records is met.
-    monkeypatch.setattr(toolchains, "declared", lambda: real)
-    for ref in known_models():
-        for route in (model_info(ref).get("runtime_min") or {}):
-            assert availability.catalogue_refusal(route, ref) is None, (route, ref)
 
 
 # A newer pinned Claude Code (2.1.293) makes Haiku 5.5 usable on the
@@ -266,40 +205,6 @@ def test_the_update_changes_no_saved_profile_fills_none_and_moves_no_backup(jour
         (e["route"], e["model"]) for e in [SAVED["builder"]["primary"], *SAVED["builder"]["backups"]]]
 
 
-# A model retired on the OpenAI API (a stand-in date) stays saved as the
-# primary, Unavailable with the reason, and the person's first backup is used;
-# saving the profile again keeps it, a new choice of it is refused, the ChatGPT
-# plan still serves it, and before that date it is not retired.
-def test_a_retired_model_stays_saved_says_why_and_is_never_swapped(here, monkeypatch):
-    agent_profiles._write(json.loads(json.dumps(SAVED)))
-    before = agent_profiles._path().read_bytes()
-    ref = "openai/gpt-5.6-sol"
-    monkeypatch.setitem(__import__("harness.catalog.enforcement", fromlist=["_INFO"])._INFO, ref,
-                        {**model_info(ref), "retired": {"openai": "2026-01-01"}})
-    rts = wf_agents.static_routes()
-
-    view = agent_profiles.view("builder", rts=rts)
-    primary = view["chain"][0]
-    assert (primary["model"], primary["available"], primary["kind"]) == (ref, False, "retired")
-    assert "retired" in primary["reason"] and "2026" in primary["reason"]
-    assert view["effective"]["index"] == 1 and view["effective"]["model"] == "anthropic/claude-sonnet-5"
-    assert agent_profiles._path().read_bytes() == before, "reading it changed nothing"
-
-    # Saved again as it is: kept. A new profile choosing it: refused, with the reason.
-    cfg = SAVED["builder"]
-    agent_profiles.save("builder", cfg["primary"], cfg["backups"], rts=rts)
-    assert agent_profiles.get("builder").primary == cfg["primary"]
-    with pytest.raises(agent_profiles.SelectionRefused) as err:
-        agent_profiles.save("research", {"route": "openai", "model": ref}, [], rts=rts)
-    assert "retired" in err.value.problems[0]["message"]
-    assert agent_profiles.get("research") is None
-    assert availability.of({"route": "chatgpt", "model": ref}, ("tool_calls",), rts=rts)["available"]
-    # Before the day it is not retired.
-    import datetime
-
-    assert availability.catalogue_refusal("openai", ref, today=datetime.date(2025, 12, 31)) is None
-
-
 # ------------------------------------------------------------------ discovery
 
 
@@ -354,50 +259,6 @@ def test_saving_a_key_sends_nothing_and_refresh_reads_only_the_documented_list(s
     assert (not_listed["available"], not_listed["kind"]) == (False, "not_offered")
 
 
-# Only a completed request reported by the run records "last used", for the
-# key it used: a proxied answer alone records nothing, another key or a
-# Disconnect starts again, and the card shows the model and time.
-def test_only_a_completed_request_is_last_used_and_it_is_the_keys_own(sites, tmp_path):
-    from harness.agents import chain
-    from harness.runtime.proxy import Proxy
-    from tests.providers.test_api_credentials import RESPONSES, _post
-
-    apis, _kimi, _zai = sites
-    key = provider_standin.GOOD["openai"]
-    pk.save("openai", key)
-    chain._LAST_TOLD.clear()
-    # A real request through a run's egress proxy, answered by the stand-in.
-    from harness.runtime import proxy as proxy_mod
-
-    old = proxy_mod.UPSTREAM.get("openai")
-    proxy_mod.UPSTREAM["openai"] = apis.base + "/v1"
-    p = Proxy({"OPENAI_API_KEY": key}, log_path=tmp_path / "proxy.jsonl", run_id="run-lu").start()
-    try:
-        token, _ = p.state.mint(role="builder", adapter="openai", call_id="call-1")
-        status, _ = _post(p.base_url, RESPONSES[0], token, RESPONSES[1])
-    finally:
-        p.stop()
-        proxy_mod.UPSTREAM["openai"] = old
-    assert status == 200 and len(apis.posts) == 1
-    assert last_used.of("openai") is None, "the proxy's answer alone records nothing"
-    # The run's own report that the call completed (sdk_stages / spec).
-    chain.remember_api_outcome("openai", "openai/gpt-5.6-terra")
-    rec = last_used.of("openai")
-    assert rec is not None and rec["model"] == "openai/gpt-5.6-terra"
-    rts = accounts.routes()
-    shown = connections.route_entry(rts["openai"], rts)["last_used"]
-    assert shown["name"] == "GPT-5.6 Terra" and shown["at"] == rec["at"]
-    # A failed call records nothing; another key, or a Disconnect, starts again.
-    assert last_used.of("anthropic") is None
-    pk.save("openai", "sk-standin-another-key-0000000009")
-    assert last_used.of("openai") is None
-    pk.save("openai", key)
-    assert last_used.of("openai") is not None
-    accounts.disconnect("openai")
-    pk.save("openai", key)
-    assert last_used.of("openai") is None, "a Disconnect ends what the old connection showed"
-
-
 # The ChatGPT sign-in and its model list, and Refresh model list, record no
 # successful request; only a turn the runtime completed does.
 def test_a_sign_in_and_its_model_list_never_record_a_successful_request(tmp_path, monkeypatch):
@@ -433,19 +294,6 @@ def test_a_sign_in_and_its_model_list_never_record_a_successful_request(tmp_path
         assert rec is not None and rec["model"] == "openai/gpt-5.6-terra"
     finally:
         auth.close()
-
-
-# The last-used record holds no key and is written 0600.
-def test_no_key_or_sign_in_value_is_written_with_last_used(sites, tmp_path):
-    from harness.agents import chain
-
-    key = provider_standin.GOOD["anthropic"]
-    pk.save("anthropic", key)
-    chain._LAST_TOLD.clear()
-    accounts.api_outcome("anthropic", "anthropic/claude-sonnet-5", completed=True)
-    raw = last_used._path().read_text()
-    assert key not in raw and oct(os.stat(last_used._path()).st_mode & 0o777) == "0o600"
-    assert last_used.of("anthropic")["model"] == "anthropic/claude-sonnet-5"
 
 
 # The providers page's data never claims "verified", "working" or "tested"

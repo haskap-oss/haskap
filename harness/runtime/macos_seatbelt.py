@@ -1,6 +1,8 @@
 # harness/runtime/macos_seatbelt.py
 # Purpose: Fail-closed macOS child confinement: deny-by-default Seatbelt policies applied before any workspace code starts.
-# Used by: harness.runtime.confine, harness.runtime.sandbox, harness.runtime.macos_sandbox, harness.agents.confined_tools, harness.subscription.native_codex.
+# Used by: harness.entries.broker, harness.entries.needs, harness.runtime.browser_relay,
+#   harness.runtime.confine, harness.runtime.confine_check, harness.runtime.macos_jail and 9 other
+#   modules.
 
 """Native, fail-closed macOS child confinement (stdlib-only before exec).
 
@@ -11,7 +13,6 @@ assumed present; callers must not substitute an unsandboxed command on failure.
 
 from __future__ import annotations
 
-import ctypes
 import functools
 import ipaddress
 import json
@@ -28,7 +29,6 @@ from urllib.parse import urlsplit
 
 SANDBOX_EXEC = "/usr/bin/sandbox-exec"
 HERE = Path(__file__).resolve()
-_PROTECTED: set[str] = set()
 
 
 # Applied to every untrusted child policy (see profile()). Verified per path,
@@ -44,7 +44,7 @@ PROCESS_INFO_RULES = [
 
 
 # Added only to the policy of a tool that runs the signature-verified Google Chrome headless
-# (profile(chrome=True): Mermaid's Puppeteer, the CAD viewer's Playwright), never to every tool,
+# (profile(chrome=True): the browser relay), never to every tool,
 # never to a trusted outer worker. Each was found by removing it from a working policy on
 # macOS 27.0.1 (Apple Silicon, Chrome 156) and watching Chrome fail; the Sandbox log reports
 # nothing for sandbox-exec children here, so the evidence is Chrome's own output and crash
@@ -77,7 +77,7 @@ CHROME_MACH_SERVICES = (
 # Chrome's server gives a confined tool nothing; the residual effect of the register grant
 # is that a tool could occupy a future pid's name and make that one Chrome start fail.
 CHROME_RENDEZVOUS_PREFIX = "com.google.Chrome.MachPortRendezvousServer."
-# profile(chrome=CHROME_WEBGL), the CAD viewer's only: WebGL through SwiftShader (its
+# profile(chrome=CHROME_WEBGL), for a tool that draws with WebGL: WebGL through SwiftShader (its
 # --use-angle=swiftshader flags) needs IOSurface, the shared pixel buffers Chrome's GPU and
 # renderer processes exchange; without it WebGL has no context and even a screenshot fails.
 # Only that user client class: no GPU device (AGX), display or HID clients.
@@ -149,7 +149,7 @@ def inherited_listener_rules(port):
 # asked (the outer and tool policies do not grant com.apple.system.opendirectoryd.libinfo, and
 # a Mac's own accounts are only in Open Directory: getpwuid raises KeyError, "uid not found:
 # 501"; measured on GitHub's macos-latest runner, 2026-12-02), so this module, which
-# a jailed program imports (confine.command, run through macos_exec's bridge), then takes
+# a jailed program may import, then takes
 # $HOME, and "/var/empty" without one (new_mark then fails with OSError, never a relative path).
 # Processes outside a jail, which make and look for the marks, always get the database's.
 def _mark_dir():
@@ -353,35 +353,6 @@ def default_readable():
     return list(dict.fromkeys(_real(p) for p in paths if os.path.exists(p)))
 
 
-def register_protected(roots, entries):
-    """Trusted orchestrator registry, consumed when each child policy is built."""
-    added = []
-    for root in roots:
-        root = _real(root)
-        for rel in entries:
-            candidate = Path(root) / rel
-            if not candidate.exists() and not candidate.is_symlink():
-                continue
-            # Preserve lexical path to deny replacement of a symlink too.
-            lexical = os.path.abspath(candidate)
-            if not _under(lexical, root):
-                raise ValueError("protected input is outside its workspace")
-            _PROTECTED.add(lexical)
-            _PROTECTED.add(_real(candidate))
-            added.append(lexical)
-    return added
-
-
-def protected_paths(writable=()):
-    roots = [_real(p) for p in writable]
-    return sorted(p for p in _PROTECTED if any(_under(p, root) for root in roots))
-
-
-def release_protected(root):
-    root = _real(root)
-    _PROTECTED.difference_update(p for p in tuple(_PROTECTED) if _under(p, root))
-
-
 def _endpoint(value, *, url=False):
     parsed = urlsplit(value if url else "http://" + value)
     if parsed.username or parsed.password or parsed.path not in ("", "/"):
@@ -407,7 +378,6 @@ def profile(
     sockets=(),
     denied=(),
     trusted_outer=False,
-    listeners=(),
     defaults=None,
     chrome=False,
     inherited_listener=0,
@@ -423,8 +393,8 @@ def profile(
     outer worker.
 
     ``inherited_listener`` (a TCP port) adds inherited_listener_rules last:
-    only for the Kimi Code CLI server, never with Chrome, proxy listeners or a
-    trusted outer worker.
+    only for the Kimi Code CLI server, never with Chrome or a trusted outer
+    worker.
 
     ``defaults`` replaces the fixed readable places (``default_readable``) with
     a narrower list; a worker-UID tool passes only worker-readable system
@@ -447,7 +417,7 @@ def profile(
         raise ValueError("unsupported Chrome grant")
     if chrome and trusted_outer:
         raise ValueError("the Chrome grants are for a confined tool, never an outer worker")
-    if inherited_listener and (trusted_outer or listeners or chrome):
+    if inherited_listener and (trusted_outer or chrome):
         raise ValueError("the inherited listener is for the Kimi Code CLI server policy only")
     if mark is not None and trusted_outer:
         raise ValueError("a trusted outer worker's policy is not a launch's to mark")
@@ -508,7 +478,7 @@ def profile(
         lines.append("(allow file-write* " + _path(grant) + ")")
     for path in sorted(hard):
         lines.append("(deny file-read* file-write* " + _path(path) + ")")
-    for path in dict.fromkeys([*protected_paths(writes), *map(_real, protected)]):
+    for path in dict.fromkeys(map(_real, protected)):
         # Seatbelt is path based. An already-existing hardlink under another
         # writable name would otherwise mutate this protected inode. New
         # links from the protected path are denied by the policy itself.
@@ -550,14 +520,6 @@ def profile(
         lines.append(
             '(allow network-outbound (literal "/private/var/run/mDNSResponder"))'
         )
-    if listeners and not trusted_outer:
-        raise ValueError("only the trusted outer worker can declare proxy listeners")
-    for endpoint in listeners:
-        lines.append(
-            "(allow network-bind network-inbound (local tcp "
-            + json.dumps(_endpoint(endpoint))
-            + "))"
-        )
     if trusted_outer:
         lines.append("(allow signal (target children))")
     endpoints = []
@@ -595,8 +557,6 @@ def command(
     protected=(),
     sockets=(),
     denied=(),
-    trusted_outer=False,
-    listeners=(),
     carry=(),
     chrome=False,
     inherited_listener=None,
@@ -620,8 +580,7 @@ def command(
     own copy afterwards. Kimi Code CLI server only.
 
     ``carry`` names variables of the supervisor's own environment that a child
-    (never a trusted outer worker, which keeps its whole environment) is given
-    beside the fixed untrusted set: an explicit grant by name, as on Linux, for
+    is given beside the fixed untrusted set: an explicit grant by name, as on Linux, for
     a launch that needs its configuration and credential (the GLM Coding Plan's
     Claude Code). Only names are on the command line, never values; proxy
     variables are never carried (they keep their loopback-only validation).
@@ -629,8 +588,6 @@ def command(
     if not argv:
         raise ValueError("no confined command")
     names = carried_names(carry)
-    if names and trusted_outer:
-        raise ValueError("a trusted outer worker keeps its environment; nothing to carry")
     listen_fd, listen_port = None, 0
     if inherited_listener is not None:
         listen_fd, listen_port = (int(x) for x in inherited_listener)
@@ -647,13 +604,11 @@ def command(
         protected=protected,
         sockets=sockets,
         denied=denied,
-        trusted_outer=trusted_outer,
-        listeners=listeners,
         chrome=chrome,
         inherited_listener=listen_port,
-        mark=None if trusted_outer else (mark or new_mark()),
+        mark=mark or new_mark(),
     )
-    mode = "outer" if trusted_outer else ("child:" + ",".join(names) if names else "child")
+    mode = "child:" + ",".join(names) if names else "child"
     if listen_fd is not None:
         mode += "|listen=" + str(listen_fd)
     return [
@@ -668,28 +623,6 @@ def command(
         "--",
         *map(str, argv),
     ]
-
-
-def sandbox_denies(pid, operation, path=None):
-    """Ask the OS about a live process, not an environment marker."""
-    if sys.platform != "darwin":
-        return False
-    library = ctypes.CDLL("/usr/lib/libsandbox.dylib", use_errno=True)
-    check = library.sandbox_check
-    # sandbox_check is variadic: arm64 requires the fixed arguments to be
-    # declared before ctypes can place a following path in its vararg slot.
-    check.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int]
-    check.restype = ctypes.c_int
-    # SANDBOX_FILTER_PATH=1; no argument for operation-only checks.
-    return (
-        check(
-            ctypes.c_int(pid),
-            ctypes.c_char_p(operation.encode()),
-            ctypes.c_int(1 if path is not None else 0),
-            *([ctypes.c_char_p(os.fsencode(path))] if path is not None else []),
-        )
-        > 0
-    )
 
 
 _CARRY_NAME = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
@@ -741,7 +674,7 @@ def _listening_loopback(fd):
         probe.close()
 
 
-def supervise(parent, policy, argv, *, trusted_outer=False, carry=(), listen_fd=None):
+def supervise(parent, policy, argv, *, carry=(), listen_fd=None):
     # Before applying policy, start a separate group. Child policy denies
     # setsid/setpgid and outside signalling; a descendant posix_spawned with
     # SETSID or SETPGROUP still leaves the group, and is found by the policy's
@@ -751,7 +684,7 @@ def supervise(parent, policy, argv, *, trusted_outer=False, carry=(), listen_fd=
     if listen_fd is not None:
         # Only a loopback listener on the one port the policy names is handed on.
         port = _listening_loopback(listen_fd)
-        if trusted_outer or not port or policy.splitlines()[-2:] != inherited_listener_rules(port):
+        if not port or policy.splitlines()[-2:] != inherited_listener_rules(port):
             return 126
     from_env = dict(os.environ)
     # Import only the fixed sibling stdlib module, never workspace PYTHONPATH.
@@ -762,22 +695,20 @@ def supervise(parent, policy, argv, *, trusted_outer=False, carry=(), listen_fd=
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    env = from_env if trusted_outer else module.untrusted_environment(from_env)
-    if not trusted_outer:
-        for name in carried_names(carry):
-            if name in from_env:
-                env[name] = from_env[name]
-    if not trusted_outer:
-        for name in module.PROXY_ENV:
-            value = from_env.get(name)
-            if value:
-                try:
-                    _endpoint(value, url=True)
-                except ValueError:
-                    continue
-                env[name] = value
-        if any(name in env for name in module.PROXY_ENV):
-            env["NO_PROXY"] = env["no_proxy"] = module.NO_PROXY
+    env = module.untrusted_environment(from_env)
+    for name in carried_names(carry):
+        if name in from_env:
+            env[name] = from_env[name]
+    for name in module.PROXY_ENV:
+        value = from_env.get(name)
+        if value:
+            try:
+                _endpoint(value, url=True)
+            except ValueError:
+                continue
+            env[name] = value
+    if any(name in env for name in module.PROXY_ENV):
+        env["NO_PROXY"] = env["no_proxy"] = module.NO_PROXY
     process_spec = importlib.util.spec_from_file_location(
         "_haskap_process", HERE.with_name("macos_process.py")
     )
@@ -806,7 +737,7 @@ def supervise(parent, policy, argv, *, trusted_outer=False, carry=(), listen_fd=
     stopping = False
     # posix_spawn's SETSID and SETPGROUP flags are not denied: a descendant can
     # leave the group. The policy's mark still finds it (mark_rules).
-    mark = "" if trusted_outer else policy_mark(policy)
+    mark = policy_mark(policy)
 
     def group_signal(signum):
         # A zombie-only group may return EPERM. Skip only after inspecting
@@ -868,9 +799,8 @@ def supervise(parent, policy, argv, *, trusted_outer=False, carry=(), listen_fd=
 
 
 # The kernel controls every native target policy must pass. sys.argv: writable
-# dir, outside file, hidden secret, protected file, a live fixture pid of the
-# host (owner) UID and, for worker-identity checks only, a live fixture pid of a
-# different worker UID. Run by path with -I -S; prints one JSON object.
+# dir, outside file, hidden secret, protected file and a live fixture pid of the
+# host (owner) UID. Run by path with -I -S; prints one JSON object.
 # How a confined tool could learn about another live process (sys.argv[5]):
 # each result is a real kernel outcome; part of CONTROL_CODE and run alone by
 # the process-visibility tests. Needs os, sys, ctypes and a result dict r.
@@ -943,18 +873,7 @@ test('symlink_escape',lambda:(w/'escape').write_text('bad'))
 test('protected_write',lambda:p.write_text('bad'))
 test('protected_delete',lambda:p.unlink())
 test('signal_parent',lambda:os.kill(os.getppid(),0))
-""" + HOST_PROCESS_CODE + """# Worker-identity controls (macos_worker): a second fixture from another worker
-# UID, and the identity this control actually ran under. Absent for the
-# same-user probe, whose result keys are unchanged.
-if len(sys.argv)>6:
- mib=(ctypes.c_int*3)(1,49,int(sys.argv[6]));n=ctypes.c_size_t(262144)
- rc=libc.sysctl(mib,3,buf,ctypes.byref(n),None,0)
- if rc!=0 and ctypes.get_errno() not in (1,13):raise RuntimeError('unverifiable process argument denial')
- r['peer_arguments']=rc==0
- test('signal_host',lambda:os.kill(int(sys.argv[5]),0))
- test('signal_peer',lambda:os.kill(int(sys.argv[6]),0))
- r['uid']=os.getuid()
-def detached(fn):
+""" + HOST_PROCESS_CODE + """def detached(fn):
  r,w=os.pipe();pid=os.fork()
  if pid==0:
   os.close(r)
@@ -971,8 +890,8 @@ print(json.dumps(r))"""
 
 # Process-information controls beside host_arguments; each must be False.
 # ARGUMENT_CONTROLS are the KERN_PROCARGS2/KERN_PROCARGS family (argv and
-# environment): a failure reports HOST_ARGUMENTS_PROBLEM, the one gap the
-# optional worker identity helper could close. The rest are closed by
+# environment): a failure reports HOST_ARGUMENTS_PROBLEM, said on its own
+# (SAME_USER_LEAK_REASON). The rest are closed by
 # PROCESS_INFO_RULES (or the kernel, for task ports and setuid ps) and any
 # failure is a plain failure. On macOS 27 all of them pass.
 HOST_PROCESS_CONTROLS = (
@@ -1011,15 +930,12 @@ EXPECTED_CONTROLS = {
         False,
     ),
 }
-# Extra results reported when a peer (other worker UID) fixture is given.
-EXPECTED_PEER_CONTROLS = {"peer_arguments": False, "signal_host": False, "signal_peer": False}
 HOST_ARGUMENTS_PROBLEM = (
     "native macOS confinement does not isolate host process arguments; "
     "agent execution remains unavailable"
 )
 # The plain, path-free reason shown when only HOST_ARGUMENTS_PROBLEM stands
-# between this Mac and same-user agent runs and no optional worker identity
-# helper is installed. Nothing privileged is suggested.
+# between this Mac and same-user agent runs. Nothing privileged is suggested.
 SAME_USER_LEAK_REASON = (
     "macOS lets any process of the same user read other processes' arguments "
     "and environment (KERN_PROCARGS2), and the sandbox policy did not block it "
@@ -1191,8 +1107,7 @@ def probe():
     leaked = [k for k in ARGUMENT_CONTROLS if got.get(k) is True]
     if leaked:
         problems.append(HOST_ARGUMENTS_PROBLEM)
-        # Still judge every other control: the worker identity boundary
-        # only addresses the argument/environment results, never the rest.
+        # Still judge every other control, so a reason names every failure.
         # A missing result stays missing (and fails below).
         got = {**got, **dict.fromkeys(leaked, False)}
     if code or got != expected or not intact:
@@ -1237,20 +1152,19 @@ if __name__ == "__main__":
         mode, _, extra = sys.argv[3].partition("|")
         listen = None
         if extra:
-            if not extra.startswith("listen=") or not extra[7:].isdigit() or mode == "outer":
+            if not extra.startswith("listen=") or not extra[7:].isdigit():
                 raise SystemExit(126)
             listen = int(extra[7:])
         carried = ()
         if mode.startswith("child:"):
             carried = tuple(mode[len("child:"):].split(","))
-        elif mode not in ("child", "outer"):
+        elif mode != "child":
             raise SystemExit(126)
         raise SystemExit(
             supervise(
                 int(sys.argv[2]),
                 sys.argv[4],
                 sys.argv[6:],
-                trusted_outer=mode == "outer",
                 carry=carried,
                 listen_fd=listen,
             )

@@ -10,7 +10,8 @@
 # Used by: harness.entries.manifest, harness.entries.broker, harness.entries.setup,
 #   harness.entries.services,
 #   harness.runtime.sandbox, harness.ui.entry_accounts_routes, harness.ui.entries_routes,
-#   harness.ui.plan_runs, tests/entries/test_entry_accounts.py, tests/entries/test_entry_setup.py.
+#   harness.ui.plan_runs, harness.ui.words (catalog_keys: person_texts),
+#   tests/entries/test_entry_accounts.py, tests/entries/test_entry_setup.py.
 #
 # The API (all an adapter or another part of Haskap needs):
 #   ACCOUNTS: {id: Account} every account kind Haskap knows; add one here to offer it.
@@ -27,6 +28,10 @@
 #     "entries": [names]}] for an entry's Setup and Connect pop-up (never a secret value);
 #     ``ids``: only those.
 #   uses(manifest) -> [status + {"required", "why"}]: how that entry uses each it declares.
+#   shown(rows) -> rows of status() or uses() as the page shows them: their name, what, why,
+#     steps and field labels in the person's language (harness.ui.words.catalog_text); the rows
+#     status() and uses() give stay English. person_texts() -> [every such text], for
+#     harness.ui.words.catalog_keys.
 #   connected(account_id) -> bool: every required field saved.
 #   fingerprint(ids) -> str: a digest of what is saved for the connected ones (never a value),
 #     so a running service can be started again when its accounts change.
@@ -39,7 +44,7 @@
 #     log what it gets, and should remove a file it wrote them to when the run ends.
 # The HTTP API (harness.ui.entry_accounts_routes): GET /api/entry-accounts[?entry=<id>],
 #   POST /api/entry-accounts/<id> {values}, POST /api/entry-accounts/<id>/disconnect; the page's
-#   Connect pop-up is entryAccountPop(account) in harness/ui/page/entry_accounts.js.
+#   Connect pop-up is entryAccountPop(account, done) in harness/ui/page/entry_setup.js.
 # Used by: harness.ui.entry_accounts_routes, harness.ui.entries_routes (an entry's card), harness.entries.manifest (the declared ids), adapters/<id>_adapter/runner.py (env_for),
 #   tests/entries/test_entry_accounts.py.
 
@@ -1385,6 +1390,70 @@ def uses(m) -> list[dict]:
         out.append({**a, "required": bool(use is not None and use.required),
                     "why": (use.why if use is not None and use.why else a["what"])})
     return sorted(out, key=lambda a: not a["required"])
+
+
+# Returns: Whether account name ``name`` is words for a person ("Telegram bot", "Your own MCP
+#   server"), not a product's name alone ("Ahrefs", "Amplitude (EU)", "promptfoo Cloud"): more
+#   than one word, one after the first a plain lower-case word.
+def _name_is_words(name: str) -> bool:
+    words = str(name or "").split()
+    return len(words) > 1 and any(w.isalpha() and w[:1].islower() for w in words[1:])
+
+
+# Returns: Whether field ``f``'s label is words for a person: not its variable's name with
+#   spaces (the CLIs' "Ahrefs Api Key", made from AHREFS_API_KEY), nor one name of the
+#   service's own ("SecretId").
+def _label_is_words(f: Field) -> bool:
+    import re
+
+    label = str(f.label or "").strip()
+    return bool(label) and label != f.env.replace("_", " ").title() \
+        and not re.fullmatch(r"[A-Za-z]+[a-z][A-Z]\w*", label)
+
+
+# Returns: Every text of the accounts a person reads on the page, each once (spaces folded):
+#   each one's name when it is words (_name_is_words), what it does, its fields' labels that
+#   are words (_label_is_words) and its setup steps. Not variable names, URLs or ids.
+#   (harness.ui.words.catalog_keys lists them among the catalog's texts; shown says them.)
+def person_texts() -> list[str]:
+    out: dict[str, None] = {}
+    for a in ACCOUNTS.values():
+        texts = [a.name if _name_is_words(a.name) else "", a.what,
+                 *(f.label for f in a.fields if _label_is_words(f)), *a.steps]
+        for t in texts:
+            t = " ".join(str(t or "").split())
+            if t:
+                out.setdefault(t, None)
+    return list(out)
+
+
+# Returns: Rows of status() or uses() as the page shows them, each a copy: their name (when it
+#   is words), what, why, steps and field labels in the person's language
+#   (harness.ui.words.catalog_text: the catalog catalogue's translation, else the English);
+#   ids, variable names, URLs and every other key as they are. The rows status() and uses()
+#   return stay English: what matches, models and logs read.
+def shown(rows) -> list[dict]:
+    from harness.ui.words import catalog_text
+
+    out = []
+    for row in rows or ():
+        r = dict(row)
+        known = ACCOUNTS.get(str(r.get("id") or ""))
+        if r.get("name") and _name_is_words(r["name"]):
+            r["name"] = catalog_text(r["name"])
+        for k in ("what", "why"):
+            if r.get(k):
+                r[k] = catalog_text(r[k])
+        if r.get("steps"):
+            r["steps"] = [catalog_text(s) for s in r["steps"]]
+        if r.get("fields"):
+            fields = {f.env: f for f in known.fields} if known is not None else {}
+            r["fields"] = [{**f, "label": catalog_text(f["label"])}
+                           if f.get("label") and (f.get("env") not in fields
+                                                  or _label_is_words(fields[f["env"]]))
+                           else f for f in r["fields"]]
+        out.append(r)
+    return out
 
 
 # DuckDB's and MotherDuck's accounts (adapters/duckdb_adapter, adapters/motherduck_adapter):

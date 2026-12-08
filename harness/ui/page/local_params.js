@@ -35,17 +35,17 @@ const LOCAL_PARAMS_CSS = `
 (() => { const s = document.createElement('style'); s.id = 'local-params-css'; s.textContent = LOCAL_PARAMS_CSS; document.head.append(s); })();
 
 // Human labels for the sampling field ids and the input step for each.
-const LP_LABELS = {temperature: 'Temperature', top_p: 'Top-p', top_k: 'Top-k', min_p: 'Min-p',
-  max_output_tokens: 'Max output tokens'};
+const LP_LABELS = {temperature: T('Temperature'), top_p: 'Top-p', top_k: 'Top-k', min_p: 'Min-p',
+  max_output_tokens: T('Max output tokens')};
 const LP_STEP = {temperature: '0.1', top_p: '0.05', top_k: '1', min_p: '0.01', max_output_tokens: '1'};
 
 // Returns: a short summary of a model's saved settings ("Temperature 0.7 · Thinking off", or
 // "All Auto" when nothing is set).
 function lpSummary(vals){
   const v = vals || {}, parts = [];
-  if ('thinking' in v) parts.push('Thinking ' + (v.thinking === 'off' ? 'off' : v.thinking));
+  if ('thinking' in v) parts.push(v.thinking === 'off' ? T('Thinking off') : T('Thinking {n}', {n: v.thinking}));
   for (const id of Object.keys(LP_LABELS)) if (id in v) parts.push(LP_LABELS[id] + ' ' + v[id]);
-  return parts.length ? parts.join(' · ') : 'All Auto';
+  return parts.length ? parts.join(' · ') : T('All Auto');
 }
 
 // Draws the advanced generation settings for every model of the connection into box.
@@ -54,7 +54,7 @@ function lpSummary(vals){
 function localParamsSection(box, adv, redraw, msg){
   if (!adv || !adv.ready || !(adv.models || []).length) return;
   box.classList.add('lp-wrap'); box.dataset.part = 'local-advanced';
-  box.append(el('h4', null, 'Advanced generation settings'));
+  box.append(el('h4', null, T('Advanced generation settings')));
   const fields = adv.fields || [], think = adv.thinking || {supported: false};
   const params = adv.params || {};
 
@@ -66,7 +66,7 @@ function localParamsSection(box, adv, redraw, msg){
     const running = (adv.running || '') === name;
     const label = [el('span', 'lm-name', name)];
     if (adv.running) label.push(el('span', 'lp-pill' + (running ? ' run' : ''),
-      running ? 'Running' : 'Downloaded'));
+      running ? T('Running') : T('Downloaded')));
     const sum = el('span', 'set-d'); sum.id = 'lp-sum-' + name; sum.textContent = lpSummary(vals);
     const {fold, body} = setFold(label, [sum],
       {id: 'lp-' + name, tag: 'div'});
@@ -76,11 +76,11 @@ function localParamsSection(box, adv, redraw, msg){
 
     // Thinking budget: Auto / Off / a number of tokens (the number field shows for "Set a budget").
     const tWrap = el('div', 'lp-field lp-off'); tWrap.dataset.off = String(!think.supported);
-    const tLabel = el('label', null, 'Thinking budget'); tLabel.htmlFor = 'lp-think-mode-' + name;
+    const tLabel = el('label', null, T('Thinking budget')); tLabel.htmlFor = 'lp-think-mode-' + name;
     const mode = el('select'); mode.id = 'lp-think-mode-' + name;
-    for (const [v, w] of [['auto', 'Auto'], ['set', 'Set a budget'], ['off', 'Off']]) mode.append(new Option(w, v));
+    for (const [v, w] of [['auto', T('Auto')], ['set', T('Set a budget')], ['off', T('Off')]]) mode.append(new Option(w, v));
     const tNum = el('input'); tNum.type = 'number'; tNum.id = 'lp-think-num-' + name; tNum.min = '1';
-    tNum.max = String(think.max || 1000000); tNum.step = '1'; tNum.placeholder = 'tokens';
+    tNum.max = String(think.max || 1000000); tNum.step = '1'; tNum.placeholder = T('tokens');
     const cur = vals.thinking;
     mode.value = cur === 'off' ? 'off' : (typeof cur === 'number' ? 'set' : 'auto');
     tNum.value = typeof cur === 'number' ? String(cur) : '';
@@ -89,7 +89,7 @@ function localParamsSection(box, adv, redraw, msg){
     const tSays = think.supported ? setSays(think.says || {}, mode.value) : null;
     mode.onchange = () => { tNum.hidden = mode.value !== 'set'; if (tSays) tSays.say(mode.value); if (mode.value === 'set') tNum.focus(); };
     const tIn = el('div', 'lp-in'); tIn.append(mode, tNum);
-    const tEff = el('p', 'lp-eff'); tEff.append(tSays || 'This runtime does not read a thinking control on its OpenAI endpoint, so it stays on Auto.');
+    const tEff = el('p', 'lp-eff'); tEff.append(tSays || T('This runtime does not read a thinking control on its OpenAI endpoint, so it stays on Auto.'));
     tWrap.append(tLabel, tIn, tEff);
     body.append(tWrap);
     inputs.thinking = () => mode.value === 'auto' ? null : mode.value === 'off' ? 'off' : tNum.value.trim();
@@ -99,13 +99,13 @@ function localParamsSection(box, adv, redraw, msg){
       const wrap = el('div', 'lp-field lp-off'); wrap.dataset.off = String(!f.supported);
       const inp = el('input'); inp.type = 'number'; inp.id = 'lp-' + f.id + '-' + name;
       inp.min = String(f.min); inp.max = String(f.max); inp.step = LP_STEP[f.id] || '1';
-      inp.placeholder = 'Auto'; inp.disabled = !f.supported;
+      inp.placeholder = T('Auto'); inp.disabled = !f.supported;
       if (f.id in vals) inp.value = String(vals[f.id]);
       const lab = el('label', null, LP_LABELS[f.id] || f.id); lab.htmlFor = inp.id;
       const row = el('div', 'lp-in'); row.append(inp, el('span', 'lp-range', f.min + ' – ' + f.max));
       const eff = f.supported
-        ? (f.effect + (f.unsure ? ' Sent only if your server reads it (llama.cpp and vLLM do; Ollama ignores it).' : ''))
-        : 'This runtime does not read this field on its OpenAI endpoint.';
+        ? (f.effect + (f.unsure ? ' ' + T('Sent only if your server reads it (llama.cpp and vLLM do; Ollama ignores it).') : ''))
+        : T('This runtime does not read this field on its OpenAI endpoint.');
       wrap.append(lab, row, el('p', 'lp-eff', eff));
       body.append(wrap);
       inputs[f.id] = () => inp.value.trim();
@@ -118,7 +118,7 @@ function localParamsSection(box, adv, redraw, msg){
       const t = inputs.thinking();
       if (t === 'off') out.thinking = 'off';
       else if (t !== null) { const n = Number(t); if (!Number.isInteger(n) || n < 1 || n > (think.max || 1000000)) {
-        err.hidden = false; err.textContent = 'Thinking budget must be a whole number of tokens, or Off.'; return null; }
+        err.hidden = false; err.textContent = T('Thinking budget must be a whole number of tokens, or Off.'); return null; }
         out.thinking = n; }
       for (const f of fields) {
         if (!f.supported) continue;
@@ -126,34 +126,35 @@ function localParamsSection(box, adv, redraw, msg){
         const n = Number(raw);
         const bad = Number.isNaN(n) || n < f.min || n > f.max || (f.type === 'int' && !Number.isInteger(n));
         if (bad) { err.hidden = false;
-          err.textContent = (LP_LABELS[f.id] || f.id) + ' must be '
-            + (f.type === 'int' ? 'a whole number ' : '') + 'between ' + f.min + ' and ' + f.max + '.';
+          const range = {setting: LP_LABELS[f.id] || f.id, min: f.min, max: f.max};
+          err.textContent = f.type === 'int' ? T('{setting} must be a whole number between {min} and {max}.', range)
+            : T('{setting} must be between {min} and {max}.', range);
           return null; }
         out[f.id] = n;
       }
       return out;
     };
 
-    const save = el('button', 'primary', 'Save'); save.type = 'button'; save.id = 'lp-save-' + name;
+    const save = el('button', 'primary', T('Save')); save.type = 'button'; save.id = 'lp-save-' + name;
     save.onclick = async () => {
       const values = collect(); if (values === null) return;
-      save.disabled = true; msg.textContent = 'Saving ' + name + '’s settings…';
+      save.disabled = true; msg.textContent = T('Saving {name}’s settings…', {name});
       const res = await post('/api/providers/local/params', {model: name, values})
         .catch(e => ({ok: false, error: String(e)}));
       save.disabled = false;
-      if (!res.ok) { err.hidden = false; err.textContent = sentence(res.error || 'Not saved.'); return; }
-      announce('Saved generation settings for ' + name + '.');
-      await redraw('Saved ' + name + '’s generation settings. ' + lpSummary(res.saved));
+      if (!res.ok) { err.hidden = false; err.textContent = sentence(res.error || T('Not saved.')); return; }
+      announce(T('Saved generation settings for {name}.', {name}));
+      await redraw(T('Saved {name}’s generation settings.', {name}) + ' ' + lpSummary(res.saved));
     };
-    const reset = setLink('Reset to Auto'); reset.id = 'lp-reset-' + name;
+    const reset = setLink(T('Reset to Auto')); reset.id = 'lp-reset-' + name;
     reset.hidden = !Object.keys(vals).length;
     reset.onclick = async () => {
-      reset.disabled = true; msg.textContent = 'Clearing ' + name + '’s settings…';
+      reset.disabled = true; msg.textContent = T('Clearing {name}’s settings…', {name});
       const res = await post('/api/providers/local/params', {model: name, values: {}})
         .catch(e => ({ok: false, error: String(e)}));
-      if (!res.ok) { reset.disabled = false; err.hidden = false; err.textContent = sentence(res.error || 'Not cleared.'); return; }
-      announce('Cleared generation settings for ' + name + '.');
-      await redraw(name + ' is back to Auto on every field.');
+      if (!res.ok) { reset.disabled = false; err.hidden = false; err.textContent = sentence(res.error || T('Not cleared.')); return; }
+      announce(T('Cleared generation settings for {name}.', {name}));
+      await redraw(T('{name} is back to Auto on every field.', {name}));
     };
     const foot = el('div', 'lp-foot'); foot.append(save, reset, err);
     body.append(foot);

@@ -25,8 +25,8 @@ from typing import ClassVar
 import pytest
 
 from harness.entries import manifest, search_service
-from harness.research import helper_search, routes
-from harness.research.search import Hit, SearchResult
+from harness.providers.search import helper_search, routes
+from harness.providers.search.search import Hit, SearchResult
 from harness.runtime import proxy
 
 

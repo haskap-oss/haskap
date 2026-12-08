@@ -1,11 +1,8 @@
 # tests/host/test_host_convert.py
-# Purpose: Checks the host workflow format's checks and conversions (harness.host.workflow):
-#   graph problems are refused with why; a custom workflow of agent and person steps
-#   (harness.workflow.custom_workflows) converts with its semantics kept (a failed step ends
-#   blocked, a review's revisions are a bounded edge back to its work, a repeat is a bounded
-#   self-loop, a step's `when` is the condition it is entered on, a change ends with
-#   Haskap's check and the person's approval); and Open Agent Spec export and import
-#   (harness.host.agentspec) round-trip a host workflow and read a spec made elsewhere.
+# Purpose: Checks the host workflow format's checks (harness.host.workflow): graph problems are
+#   refused with why; Open Agent Spec export and import (harness.host.agentspec) round-trip a
+#   host workflow and read a spec made elsewhere; and an older custom workflow or a run's
+#   workflow.json is refused with what to do (harness.host.cli.load_any).
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -41,51 +38,6 @@ def test_graph_problems_are_refused_with_why(change, why):
     change(data)
     with pytest.raises(hw.HostWorkflowError, match=why):
         hw.parse(data)
-
-
-CUSTOM = {"name": "Plan, build, review", "description": "d", "stages": [
-    {"type": "agent", "id": "plan", "agent": "builder", "assignment": "Plan the change.",
-     "outputs": [{"kind": "document"}]},
-    {"type": "agent", "id": "build", "agent": "builder", "assignment": "Make the change."},
-    {"type": "agent", "id": "review", "agent": "builder", "do": "review", "of": "build",
-     "revisions": 2},
-    {"type": "agent", "id": "docs", "agent": "builder", "assignment": "Document it.",
-     "when": "review_accepted"},
-    {"type": "human", "id": "ok", "of": "build", "revisions": 1},
-]}
-
-
-def test_a_custom_workflow_converts_with_its_semantics():
-    data, notes = hw.from_custom(CUSTOM, host_agent="codex")
-    wf = hw.parse(data)
-    kinds = {n.id: n.type for n in wf.nodes}
-    assert kinds["plan"] == kinds["build"] == kinds["review"] == "agent"
-    assert kinds["ok"] == "person" and kinds["final-check"] == "check"
-    assert wf.node("build").agent == "codex" and wf.node("build").workspace == "shared"
-    assert wf.node("review").verdict_file == hw.VERDICT_FILE
-    # A failed step ends blocked; work goes on to the next step.
-    assert _edges(data, "build") == [("end-blocked", ("failed", "stopped"), None),
-                                     ("review", (), None)]
-    # A review: back to its work at most its revisions; on to `docs` (entered when the review
-    # accepts) and otherwise ended.
-    assert _edges(data, "review") == [
-        ("end-blocked", ("failed", "stopped"), None), ("build", ("revise",), 2),
-        ("docs", ("accept",), None), ("ok", ("accept",), None),
-        ("end-unmet", ("revise",), None), ("end-unverified", (), None)]
-    # A change ends with Haskap's check of it and the person's approval.
-    assert _edges(data, "final-check")[0] == ("approve", ("passed",), None)
-    assert ("end", ("accept",), None) in _edges(data, "approve")
-    assert not notes
-
-
-def test_a_repeat_is_a_bounded_loop_and_whole_workflows_are_refused():
-    steps = [{"id": "try", "mode": "write", "assignment": "Try.",
-              "repeat": {"until": "step_done", "max": 3}}]
-    data, _ = hw.from_steps(steps, name="r")
-    back = [e for e in data["edges"] if e["from"] == "try" and e["to"] == "try"]
-    assert back and back[0]["max"] == 3 and "completed" not in back[0]["when"]
-    with pytest.raises(hw.HostWorkflowError, match="loop engine"):
-        hw.from_custom({"name": "x", "stages": [{"type": "workflow", "workflow": "coding"}]})
 
 
 def _sample() -> dict:
@@ -202,14 +154,12 @@ def test_a_single_agent_imports_as_one_host_agent_turn():
     assert wf.node("helper").task == "Tidy the README."
 
 
-def test_a_runs_saved_definition_converts_from_its_agent_steps():
-    steps = [{"id": "look", "mode": "read", "assignment": "Look around."},
-             {"id": "fix", "mode": "write", "entry": "mini-swe-agent", "entry_point": "solve",
-              "assignment": "Fix it.", "inputs": [{"kind": "document", "from": "look"}]}]
-    data, _ = hw.from_definition({"parameters": {"steps": steps}})
-    wf = hw.parse(data)
-    assert wf.node("look").workspace == "own"
-    assert wf.node("fix").type == "entry" and wf.node("fix").inputs == ["look"]
-    assert wf.node("final-check").of == ["fix"]
-    with pytest.raises(hw.HostWorkflowError, match="no agent steps"):
-        hw.from_definition({"parameters": {}})
+# A file that is neither a host workflow nor an Agent Spec document is refused with what to do.
+@pytest.mark.parametrize("doc", ['{"name": "x", "stages": []}', '{"parameters": {"steps": []}}'])
+def test_another_workflow_file_is_refused_with_what_to_do(tmp_path, doc):
+    from harness.host import cli
+
+    f = tmp_path / "w.json"
+    f.write_text(doc, encoding="utf-8")
+    with pytest.raises(hw.HostWorkflowError, match="make one with New workflow"):
+        cli.load_any(f)

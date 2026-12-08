@@ -1,7 +1,7 @@
 # harness/ui/library_view.py
 # Purpose: Builds Library items, storage summaries (with Haskap's workspaces as their own line),
 #   deletion and storage-limit retry responses.
-# Used by: harness.ui.server.
+# Used by: harness.ui.server, harness.ui.uploads, harness.voice.call_tools (roots).
 
 from __future__ import annotations
 
@@ -11,8 +11,12 @@ from pathlib import Path
 from harness.record import library, storage
 
 
-def _roots(state) -> list[Path]:
-    return [Path(directory) for _kind, directory in state.roots]
+# Returns: The run folders the Library reads for UI state ``state``: its host runs folder
+#   (harness.ui.host_runs.root_of), whose runs' outputs are Library files.
+def roots(state) -> list[Path]:
+    from harness.ui import host_runs
+
+    return [Path(host_runs.root_of(state))]
 
 
 def _other_bytes(used: int) -> int:
@@ -38,7 +42,7 @@ def _other_bytes(used: int) -> int:
 def summary(state) -> dict:
     from harness.haskap_agents import workspace
 
-    used = sum(row["size"] for row in library.index(_roots(state), state.tickets_root))
+    used = sum(row["size"] for row in library.index(roots(state), state.tickets_root))
     try:
         spaces = workspace.total_bytes()
     except Exception:  # noqa: BLE001 - a figure, never a reason the page fails
@@ -49,7 +53,7 @@ def summary(state) -> dict:
 
 
 def answer(state, *, search: str = "", sort: str = "recent") -> dict:
-    rows = library.index(_roots(state), state.tickets_root)
+    rows = library.index(roots(state), state.tickets_root)
     needle = " ".join(search.lower().split())
     if needle:
         rows = [row for row in rows if needle in " ".join([
@@ -66,7 +70,7 @@ def answer(state, *, search: str = "", sort: str = "recent") -> dict:
     from harness.record import library_inputs
 
     for row in rows:
-        row["active_run"] = library.active_uses(_roots(state), row)
+        row["active_run"] = library.active_uses(roots(state), row)
         row["deleted"] = bool(library.tombstone(row["sha256"]))
         # What its file is for a run (the Library picker's kind filter, and the matching of a
         # plan's steps): its kind id ("" for none) and its short name.
@@ -79,7 +83,7 @@ def delete(state, body: dict) -> dict:
     ids = body.get("ids") if isinstance(body, dict) else None
     if not isinstance(ids, list) or not all(isinstance(value, str) for value in ids):
         raise ValueError("Choose Library items to delete")
-    return library.delete(_roots(state), ids)
+    return library.delete(roots(state), ids)
 
 
 def save_limit(body: dict) -> dict:

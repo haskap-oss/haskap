@@ -24,8 +24,7 @@ import time
 
 import pytest
 
-from harness.agents import chain as chain_mod
-from harness.providers import accounts, availability, connections
+from harness.providers import accounts, availability
 from harness.runtime import agent_profiles as ap
 from harness.subscription import (
     broker,
@@ -35,15 +34,12 @@ from harness.subscription import (
     kimi_signin,
 )
 from harness.subscription.codex_runtime import TurnResult
-from harness.subscription.policy import RunBilling
-from harness.workflow import agents as wa
 from tests.subscriptions.test_kimi_runtime import _turn
 from tests.support.kimi_world import reply_text
 from tests.support.limit_world import connect
 
 HS = "kimi-code/kimi-for-coding-highspeed"
 KFC = "kimi-code/kimi-for-coding"
-K3 = "kimi-code/k3"
 ALL = ("k3", "k3-256k", "kimi-for-coding", "kimi-for-coding-highspeed")
 # Kimi's answer in the live run, with the trailer its text carried there.
 REFUSED = ("Your current subscription does not have access to kimi-for-coding-highspeed. "
@@ -60,77 +56,7 @@ def _signed_in(monkeypatch, level: str, models=ALL) -> None:
                                "connected_at": time.time() - 60, "models": list(models)})
 
 
-# Returns, for one route and model choice, whether each place finds it usable from the
-# same records: the card, the picker, run setup, a run's own checks and a sandboxed
-# run's checks from its supervisor's snapshot.
-def _everywhere(sel: dict, profile: str = "test-engineer") -> dict:
-    rts = accounts.routes()
-    card = connections.route_entry(rts[sel["route"]], rts)
-    [m] = [x for x in card["models"] if x["ref"] == sel["model"]]
-    [o] = [x for x in availability.options(profile)
-           if (x["route"], x["model"]) == (sel["route"], sel["model"])]
-    problems = wa.availability({"agents": {"t": {"profile": profile, "chain": [sel]}}},
-                               rts)["problems"]
-    c = chain_mod.AgentChain("t", profile, profile, (chain_mod.Entry(sel["route"], sel["model"]),))
-    out = {"card": m["available"], "picker": o["available"] and not o["incompatible"],
-           "setup": not problems}
-    snap = chain_mod._from_snapshot(json.loads(json.dumps(chain_mod.snapshot())))
-    for name, table in (("run", rts), ("sandboxed run", snap)):
-        checks = chain_mod.evaluate(c, 0, billing=RunBilling(allowance_usd=0.0), routes=table,
-                                    role=profile)
-        out[name] = not chain_mod.failed(checks)
-    return out
-
-
 # --------------------------------------------------------------- the documented tiers
-
-# Checks per tier and model that every place agrees on available, not_in_plan or
-# tier_unknown, that the reason names the tier, and that the connection stays ready.
-@pytest.mark.parametrize("level,model,included", [
-    ("Andante", HS, False), ("Allegretto", HS, True), ("Vivace", HS, True),
-    ("Plus", HS, False), ("Pro", HS, True),
-    ("Andante", KFC, True), ("Go", KFC, False), ("Plus", KFC, True),
-    ("Andante", K3, False), ("Moderato", K3, True),
-    # No tier reported: the tier is unknown, and a model documented for some
-    # tiers only is never assumed entitled (tier_unknown); one documented for
-    # every tier stays available.
-    ("", HS, None), ("", KFC, True),
-    # A name the catalogue's ladders do not know is still the plan, exactly as
-    # Kimi names it (quota.tier): what it includes is what the account lists
-    # (here every model, HighSpeed too). One the account does not list is
-    # checked below.
-    ("Adagio", HS, True), ("中板", HS, True), ("Plus Pro", HS, True), ("Adagio", KFC, True),
-])
-def test_a_model_above_the_accounts_documented_tier_is_unavailable_everywhere(
-        monkeypatch, level, model, included):
-    _signed_in(monkeypatch, level)
-    sel = {"route": "kimi-code", "model": model}
-    seen = _everywhere(sel)
-    assert seen == dict.fromkeys(seen, bool(included)), seen
-    a = availability.of(sel, ())
-    assert a["kind"] == ("available" if included else
-                         "tier_unknown" if included is None else "not_in_plan")
-    if included is None:
-        assert "Choose it on the connection's card" in a["reason"]
-        assert accounts.routes()["kimi-code"].state == "ready"
-    elif not included:
-        assert f"({level})" in a["reason"], "the reason names the account's tier"
-        # Only that model: the connection is ready, and so is a model the tier includes.
-        assert accounts.routes()["kimi-code"].state == "ready"
-
-
-# A tier name the ladders do not know never makes a model available that the account does
-# not list: HighSpeed, not in the account's list, is Unavailable in every place alike, and
-# the connection stays ready.
-@pytest.mark.parametrize("level", ["Adagio", "中板", "Plus Pro"])
-def test_an_unknown_tier_name_includes_only_what_the_account_lists(monkeypatch, level):
-    _signed_in(monkeypatch, level, models=[m for m in ALL if m != "kimi-for-coding-highspeed"])
-    seen = _everywhere({"route": "kimi-code", "model": HS})
-    assert seen == dict.fromkeys(seen, False), seen
-    assert not availability.of({"route": "kimi-code", "model": HS}, ())["available"]
-    assert accounts.plan_tier("kimi-code")["name"] == level
-    assert accounts.routes()["kimi-code"].state == "ready"
-    assert all(_everywhere({"route": "kimi-code", "model": KFC}).values())
 
 
 # Checks that a saved choice above a lowered tier stays saved but the backup is used,
@@ -189,52 +115,6 @@ def _call(model: str) -> dict:
         return _turn(s)
     finally:
         s.close()
-
-
-# Checks that a refused model becomes not_in_plan everywhere with Kimi's first sentence
-# as the reason, the connection and other models stay usable, Try again lets one call
-# through without sending anything itself, and a completed call ends the record.
-def test_kimis_refusal_of_a_model_is_kept_for_that_model_until_try_again_lets_one_call_through(kimi):
-    state = _refusing_world(kimi, "Pro")     # Kimi documents HighSpeed for Pro: refused anyway
-    kimi.sign_in()
-    sel = {"route": "kimi-code", "model": HS}
-    assert all(_everywhere(sel).values()), "Available before Kimi said otherwise"
-    out = _call(HS)
-    assert (out["failure"]["kind"], out["failure"]["code"]) == (classify.UNSUPPORTED,
-                                                                "kimi_plan_access")
-    sent = len(kimi.world.chat_requests())
-    seen = _everywhere(sel)
-    assert seen == dict.fromkeys(seen, False), seen
-    a = availability.of(sel, ())
-    assert a["kind"] == "not_in_plan" and "(Pro)" in a["reason"]
-    assert "does not have access to kimi-for-coding-highspeed" in a["reason"]
-    assert "Upgrade:" not in a["reason"], "Kimi's first sentence, not its repeated trailer"
-    # Nothing else about the connection: it is ready, its other models usable,
-    # and its card offers Try again for the refused model.
-    rts = accounts.routes()
-    assert rts["kimi-code"].state == "ready" and rts["kimi-code"].limit is None
-    assert availability.of({"route": "kimi-code", "model": KFC}, ())["available"]
-    card = connections.route_entry(rts["kimi-code"], rts)
-    assert card["limit"]["can_retry"] and card["limit"]["persistent"]
-    # A run's chain passes over it before sending anything.
-    st = availability.agent_status("test-engineer", [sel, {"route": "kimi-code", "model": KFC}])
-    assert st["index"] == 1
-    assert len(kimi.world.chat_requests()) == sent
-
-    # Try again: one attempt, nothing sent; the model is usable for it.
-    got = accounts.grant_retry("kimi-code")
-    assert got["granted"] and len(kimi.world.chat_requests()) == sent
-    assert availability.of(sel, ())["available"]
-    # Refused again: kept again, and Try again is offered again (no pause: the
-    # plan, not a rate, is what changes it).
-    _call(HS)
-    assert availability.of(sel, ())["kind"] == "not_in_plan"
-    assert accounts.grant_retry("kimi-code", model=HS)["granted"]
-    # The plan now includes it: the call completes and the record is over.
-    state["refuse"] = False
-    assert _call(HS)["status"] == "completed"
-    assert accounts.limit_record("kimi-code", model="kimi-for-coding-highspeed") is None
-    assert all(_everywhere(sel).values())
 
 
 # Checks that a kept refusal ends when a model refresh reads a new tier and when the

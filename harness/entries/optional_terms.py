@@ -24,6 +24,7 @@ from pathlib import Path
 
 from harness import paths
 from harness.entries import licence_accept
+from harness.entries.refusals import EntryRefused
 
 ANSWERS = ("on", "off", "asked")
 
@@ -72,8 +73,8 @@ def decide(entry, name: str, ans: str, *, where: str = "setup", who: str = "",
            more: dict | None = None) -> dict:
     sets = entry.manifest.install.optional_data
     if name not in sets or ans not in ANSWERS:
-        raise ValueError(f"{entry.manifest.name} has no optional download {name!r} to answer "
-                         f"{ans!r} for")
+        raise EntryRefused("{name} has no optional download “{set}” to answer “{answer}” for",
+                           name=entry.manifest.name, set=name, answer=ans)
     doc = {"entry": entry.id, "set": name, "answer": ans, "sha256": text_sha(sets[name]),
            "where": where, "by": who or licence_accept._account_name(),
            "at": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"), **(more or {})}

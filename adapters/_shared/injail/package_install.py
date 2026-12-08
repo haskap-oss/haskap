@@ -63,7 +63,10 @@ def environment(spec: dict, root: Path) -> dict:
            **{f"GIT_CONFIG_KEY_{i}": k for i, (k, _v) in enumerate(GIT_ONLY_HTTPS)},
            **{f"GIT_CONFIG_VALUE_{i}": v for i, (_k, v) in enumerate(GIT_ONLY_HTTPS)}}
     if spec.get("proxy"):
-        env.update({k: spec["proxy"] for k in ("HTTPS_PROXY", "https_proxy")})
+        # (Plain http too, for a tarball by an http:// address: the way out relays it only to
+        # the hosts the run was given for that, on port 80.)
+        env.update({k: spec["proxy"] for k in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY",
+                                                "http_proxy")})
         env.update({k: "127.0.0.1,localhost" for k in ("NO_PROXY", "no_proxy")})
     return env
 

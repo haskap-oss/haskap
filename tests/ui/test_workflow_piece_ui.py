@@ -133,7 +133,8 @@ def test_the_workflow_piece_draws_the_plans_graph_and_saves(here, tmp_path, size
             s.scrollIntoView({block: 'center'}); return s.innerText.trim()""")
         _shot(page, f"plan-saved-{size}.png")
         page.js("""document.querySelector('[data-part=np-workflow] [data-part=workflow-saved-open]').click();
-            await until(() => document.querySelector('.modal.aw-graph [data-part=workflow-graph] svg'), 30000); return 1""")
+            await until(() => document.querySelector('.modal.aw-graph [data-part=workflow-graph] svg')
+              && document.getElementById('aw-tab-workflows'), 30000); return 1""")
         opened = page.js("""return {tab: document.getElementById('aw-tab-workflows').getAttribute('aria-selected'),
             title: document.querySelector('.modal.aw-graph').innerText.split('\\n')[0],
             cards: [...document.querySelectorAll('#aw-workflows [data-part=workflow-card] h3')].map(h => h.innerText),
@@ -206,7 +207,8 @@ def test_the_workflows_tab_lists_saved_ones_and_a_plan_says_where_it_came_from(h
                     wide: document.documentElement.scrollWidth, win: innerWidth}""")
         _shot(page, f"workflows-tab-{size}.png")
         page.js("""document.querySelector('#workflow-card-""" + rec["id"] + """ .aw-does').click();
-            await until(() => document.querySelector('.modal.aw-graph [data-part=workflow-graph] svg'), 30000); return 1""")
+            await until(() => document.querySelector('.modal.aw-graph [data-part=workflow-graph] svg')
+              && document.getElementById('aw-tab-workflows'), 30000); return 1""")
         graph = page.js("""const m = document.querySelector('.modal.aw-graph'), t = m.innerText.split('\\n')[0];
             [...m.querySelectorAll('button')].find(b => b.innerText.trim() === 'Close').click();
             await until(() => !document.querySelector('.modal.aw-graph'), 10000); return t""")

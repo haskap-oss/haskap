@@ -106,7 +106,9 @@ class RouteGuards(unittest.TestCase):
     def setUpClass(cls):
         tree = ast.parse((ROOT / 'harness/ui/server.py').read_text())
         methods = [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name in ('do_GET', '_do_post')]
-        namespace = {'urlparse':urlparse, 'parse_qs':parse_qs}
+        # (server.py's own: its person-facing words.)
+        from harness.ui.words import tr, tr_n
+        namespace = {'urlparse':urlparse, 'parse_qs':parse_qs, 'tr':tr, 'tr_n':tr_n}
         exec(compile(ast.Module(body=methods, type_ignores=[]), '<actual server routes>', 'exec'), namespace)
         cls.methods = namespace
 

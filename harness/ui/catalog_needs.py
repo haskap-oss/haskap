@@ -34,6 +34,8 @@
 
 from __future__ import annotations
 
+from harness.ui.words import tr, tr_n
+
 # The endings an account's or sign-in's name already has; any other is "<name> account".
 _THING_ENDINGS = (" account", " bot", " app", " licence", " license", " folder")
 
@@ -42,20 +44,33 @@ _THING_ENDINGS = (" account", " bot", " app", " licence", " license", " folder")
 _A_BEFORE = ("uni", "use", "usa", "eu", "one")
 
 
+# Returns: Whether ``name`` takes "an" in English rather than "a" ("an itch.io account").
+def _an(name: str) -> bool:
+    low = name.lower()
+    return bool(low[:1] and low[:1] in "aeiou" and not low.startswith(_A_BEFORE))
+
+
 # Returns: ``name`` with "a" or "an" before it ("a Unity account", "an itch.io account").
 def _a(name: str) -> str:
+    return tr("an {thing}", thing=name) if _an(name) else tr("a {thing}", thing=name)
+
+
+# Returns: Whether an account's or sign-in's name is said as "<name> account" (_thing), or
+#   already ends in one ("Pexels account").
+def _is_account(name: str) -> bool:
     low = name.lower()
-    return ("an " if low[:1] and low[:1] in "aeiou" and not low.startswith(_A_BEFORE) else "a ") + name
+    return low.endswith(" account") or not low.endswith(_THING_ENDINGS)
 
 
 # Returns: An account's name as a thing a person has: "Telegram bot", "Pexels account".
 def _thing(name: str) -> str:
-    return name if name.lower().endswith(_THING_ENDINGS) else f"{name} account"
+    return name if name.lower().endswith(_THING_ENDINGS) else tr("{name} account", name=name)
 
 
 # Returns: "A", "A or B", "A, B or C".
 def _or(xs: list[str]) -> str:
-    return xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + " or " + xs[-1]
+    return xs[0] if len(xs) == 1 else tr("{list} or {last}", list=", ".join(xs[:-1]),
+                                         last=xs[-1])
 
 
 # Returns: ``s`` with its first letter in capitals ("A Steam account").
@@ -81,46 +96,52 @@ def needs_of(m, *, signin: dict | None = None, licence: dict | None = None,
              accounts=(), cannot_give=(), gpu_here: bool = False) -> list[dict]:
     from harness.entries import needs
 
-    plan = f"Haskap won't start a plan that uses {m.name} until this is done."
+    plan = tr("Haskap won't start a plan that uses {name} until this is done.", name=m.name)
     out = []
     if signin and signin.get("required"):
         name = str(signin.get("name") or "")
         vendor = str(signin.get("vendor") or name)
         thing = _a(_thing(name))
-        out.append({"kind": "signin", "from_you": True, "text": f"Needs from you: {thing}",
+        out.append({"kind": "signin", "from_you": True,
+                    "text": tr("Needs from you: {thing}", thing=thing),
                     "thing": _cap(thing), "met": bool(signin.get("signed_in")),
-                    "done": (f"✓ {_thing(name)} connected"
-                             if _thing(name).lower().endswith(" account")
-                             else f"✓ Signed in to {vendor}"),
+                    "done": (tr("✓ {thing} connected", thing=_thing(name))
+                             if _is_account(name)
+                             else tr("✓ Signed in to {vendor}", vendor=vendor)),
                     "until": plan})
     for a in accounts or ():
         if not a.get("required"):
             continue
         thing = _thing(str(a.get("name") or a.get("id") or ""))
-        out.append({"kind": "account", "from_you": True, "text": f"Needs from you: {_a(thing)}",
+        out.append({"kind": "account", "from_you": True,
+                    "text": tr("Needs from you: {thing}", thing=_a(thing)),
                     "thing": _cap(_a(thing)), "met": bool(a.get("connected")),
-                    "done": f"✓ {thing} connected", "until": plan,
+                    "done": tr("✓ {thing} connected", thing=thing), "until": plan,
                     "account": str(a.get("id") or "")})
     if licence is not None:
         # Its own, or the vendor program's it needs (Android Skills': Google's Android SDK's).
         whose = str(licence.get("name") or m.name)
         out.append({"kind": "licence", "from_you": True,
-                    "text": f"Needs from you: accept the {whose} licence",
-                    "thing": f"Accept the {whose} licence",
+                    "text": tr("Needs from you: accept the {name} licence", name=whose),
+                    "thing": tr("Accept the {name} licence", name=whose),
                     "met": bool(licence.get("accepted")),
-                    "done": f"✓ {whose} licence accepted",
-                    "until": (f"Haskap won't install {m.name} until its licence is accepted."
-                              if whose == m.name else f"Haskap won't install {m.name} until "
-                              f"the {whose} licence is accepted.")})
+                    "done": tr("✓ {name} licence accepted", name=whose),
+                    "until": (tr("Haskap won't install {name} until its licence is accepted.",
+                                 name=m.name)
+                              if whose == m.name else
+                              tr("Haskap won't install {name} until the {licence} licence is "
+                                 "accepted.", name=m.name, licence=whose))})
     if needs.gpu_mode(m) == "required":
-        out.append({"kind": "gpu", "from_you": False, "text": "This computer needs a GPU",
-                    "thing": "A GPU on this computer", "met": bool(gpu_here),
-                    "done": "✓ GPU found on this computer",
-                    "until": f"Haskap runs {m.name} only where there is a GPU."})
+        out.append({"kind": "gpu", "from_you": False, "text": tr("This computer needs a GPU"),
+                    "thing": tr("A GPU on this computer"), "met": bool(gpu_here),
+                    "done": tr("✓ GPU found on this computer"),
+                    "until": tr("Haskap runs {name} only where there is a GPU.", name=m.name)})
     for what in cannot_give or ():
-        out.append({"kind": "computer", "from_you": False, "text": f"This computer needs {what}",
-                    "thing": f"{_cap(what)} on this computer", "met": False, "done": "",
-                    "until": "Install stays off on this computer until it can give this."})
+        out.append({"kind": "computer", "from_you": False,
+                    "text": tr("This computer needs {what}", what=what),
+                    "thing": tr("{what} on this computer", what=_cap(what)), "met": False,
+                    "done": "",
+                    "until": tr("Install stays off on this computer until it can give this.")})
     return out
 
 
@@ -165,27 +186,34 @@ def feature_needs_of(m, accounts=(), *, installed: bool = False, on: dict | None
             elif a.get("needs_who"):
                 waiting.append(name)
         does = (getattr(ep, "service_does", "") or "").strip() \
-            or f"Its {getattr(ep, 'service_name', '') or ep.id}"
+            or tr("Its {name}", name=getattr(ep, "service_name", "") or ep.id)
         off = installed and (on or {}).get(ep.id) is False
         if connected:
-            state = (f"It runs once {short} is installed." if not installed
-                     else "It is turned off in its Setup, so it isn't running." if off
-                     else "Haskap starts it on its own; its Setup says whether it is answering.")
+            state = (tr("It runs once {name} is installed.", name=short) if not installed
+                     else tr("It is turned off in its Setup, so it isn't running.") if off
+                     else tr("Haskap starts it on its own; its Setup says whether it is "
+                             "answering."))
         elif waiting:
-            state = (f"{_cap(_or(waiting))} {'is' if len(waiting) == 1 else 'are'} set up, but "
-                     "nobody is allowed to use it yet; it starts once you choose who may.")
+            state = tr_n(len(waiting),
+                         "{names} is set up, but nobody is allowed to use it yet; it starts "
+                         "once you choose who may.",
+                         "{names} are set up, but nobody is allowed to use it yet; it starts "
+                         "once you choose who may.", names=_cap(_or(waiting)))
         else:
             state = ""
         # (Past four, the first three and how many more: "a Telegram bot, Discord bot, Slack
         # app or one of 23 more".)
         listed = (_or(names) if len(names) <= 4
-                  else f"{', '.join(names[:3])} or one of {len(names) - 3} more")
-        out.append({"kind": "feature", "text": f"{does} needs {_a(listed)}",
-                    "without": f"{short} works without it", "accounts": ids,
+                  else tr("{names} or one of {n} more", names=", ".join(names[:3]),
+                          n=len(names) - 3))
+        out.append({"kind": "feature",
+                    "text": tr("{what} needs {thing}", what=does, thing=_a(listed)),
+                    "without": tr("{name} works without it", name=short), "accounts": ids,
                     "met": bool(connected), "state": state,
                     "setup": ("turn_on" if off else "") if connected
                     else "choose" if waiting else "connect",
-                    "done": f"✓ {does}: {', '.join(connected)} connected" if connected else ""})
+                    "done": tr("✓ {what}: {names} connected", what=does,
+                               names=", ".join(connected)) if connected else ""})
     if search and m.network.search == "haskap":
         out.append(search_need(short, search, required=m.network.search_required, paid=paid))
     return out
@@ -210,23 +238,30 @@ def search_need(name: str, plans, *, required: bool = False, paid: dict | None =
     paid = paid or {}
     key = paid.get("using") if not connected else None
     could = paid.get("could") if not connected and not paid.get("on") else None
-    text = f"Web search needs {_a(_or([p['name'] for p in plans]))} plan"
+    which = _or([p["name"] for p in plans])
+    plan = tr("an {plans} plan", plans=which) if _an(which) else tr("a {plans} plan", plans=which)
+    text = tr("Web search needs {plan}", plan=plan)
     setup = "" if connected else "plan"
     if key:
-        text = f"Web search bills your {key['name']} key: {key['words']}"
+        text = tr("Web search bills your {name} key: {words}", name=key["name"],
+                  words=key["words"])
         setup = "paid"
     elif could:
-        text += (f", or paid web search turned on (your {could['name']} key: {could['words']})")
+        text = tr("Web search needs {plan}, or paid web search turned on (your {name} key: "
+                  "{words})", plan=plan, name=could["name"], words=could["words"])
         setup = "paid"
     elif paid.get("supported"):
-        names = [n.removesuffix(" API") for n in paid["supported"]]
-        text += f", or paid web search on {_a(_or(names))} key"
+        names = _or([n.removesuffix(" API") for n in paid["supported"]])
+        keys = tr("an {names} key", names=names) if _an(names) else \
+            tr("a {names} key", names=names)
+        text = tr("Web search needs {plan}, or paid web search on {keys}", plan=plan, keys=keys)
     return {"kind": "feature", "text": text,
-            "without": f"{name} can't answer without it" if required
-            else f"{name} works without it",
+            "without": tr("{name} can't answer without it", name=name) if required
+            else tr("{name} works without it", name=name),
             "accounts": [], "met": bool(connected), "state": "", "setup": setup,
             "bills": bool(key),
-            "done": f"✓ Web search: {_or(connected)} plan connected" if connected else "",
+            "done": tr("✓ Web search: {plans} plan connected", plans=_or(connected))
+            if connected else "",
             **({"optional": False} if required else {})}
 
 

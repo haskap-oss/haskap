@@ -1,7 +1,6 @@
 # harness/runtime/isolation.py
 # Purpose: Isolates a process (demo, development, tests) from the person's credentials, sign-ins and providers.
-# Used by: scripts.dev_ui, scripts.live_check, scripts.plan_check,
-#   scripts.plan_probe; tests.support.standin, tests.conftest (npm_registry_host),
+# Used by: scripts.dev_ui; tests.support.standin, tests.conftest (npm_registry_host),
 #   tests.infra.test_rename_compat.
 # isolate_process(root) changes this process's environment, and so what it starts:
 # credential variables are removed; configuration, state, data and cache are under
@@ -91,8 +90,8 @@ def isolate_process(root: Path) -> dict[str, str]:
         "HASKAP_ROOTS_HOME": str(root / "home"),
         "LITELLM_LOCAL_MODEL_COST_MAP": "True",
         "OPENHANDS_SUPPRESS_BANNER": "1",
-        # The one named host still reachable: the npm registry the web-app
-        # checks' package cache fetches from. Not a provider; no credential.
+        # The one named host still reachable: the npm registry (NPM_UPSTREAM) a check's
+        # package install fetches from. Not a provider; no credential.
         "HASKAP_NETWORK_ALLOW": npm_registry_host(),
     }
     os.environ.update(values)
@@ -100,14 +99,14 @@ def isolate_process(root: Path) -> dict[str, str]:
     return values
 
 
-# Returns the host name of harness.specialists.deps.UPSTREAM (the npm registry the
-# web-app checks install from), or "" when the URL has none.
+# Returns the host name of the npm registry packages are installed from (NPM_UPSTREAM, else
+# registry.npmjs.org), or "" when the URL has none.
 def npm_registry_host() -> str:
     from urllib.parse import urlsplit
 
-    from harness.specialists.deps import UPSTREAM
+    from harness.paths import env
 
-    return urlsplit(UPSTREAM).hostname or ""
+    return urlsplit(env("NPM_UPSTREAM", "https://registry.npmjs.org")).hostname or ""
 
 
 # Writes a copy of the pipeline configuration whose roots (runs_root, copy_root,
@@ -116,7 +115,7 @@ def npm_registry_host() -> str:
 # Inputs: source defaults to <harness root>/config/pipeline.yaml.
 # Returns: The path of the written <root>/config/pipeline.yaml.
 # Errors: OSError through the file operations (for example a missing source).
-# Side effects: Creates <root>/config; copies agents.yaml and the modes folder from
+# Side effects: Creates <root>/config; copies the modes folder from
 #   beside source when present. Text edit, not YAML parsing: every line whose key is
 #   one of the roots is dropped (at any indentation), and the roots are appended.
 def isolated_config(root: Path, source: Path | None = None) -> Path:
@@ -127,9 +126,6 @@ def isolated_config(root: Path, source: Path | None = None) -> Path:
     src = Path(source) if source else harness_root() / "config" / "pipeline.yaml"
     cfg = Path(root) / "config"
     cfg.mkdir(parents=True, exist_ok=True)
-    for name in ("agents.yaml",):
-        if (src.parent / name).exists():
-            shutil.copyfile(src.parent / name, cfg / name)
     if (src.parent / "modes").is_dir():
         shutil.copytree(src.parent / "modes", cfg / "modes", dirs_exist_ok=True)
     roots = {"runs_root": "runs", "copy_root": "copies", "archive_root": "archive",

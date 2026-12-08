@@ -1,11 +1,6 @@
 # harness/checks/deps.py
 # Purpose: Extracts which dependencies a unified diff adds or removes, and the dependency files it leaves unreadable or contradictory.
-# Used by: harness.decide.checks (re-exports extract_dependency_changes),
-#   harness.decide.execution_evidence, harness.loop.judge, harness.pipeline (dependency_view,
-#   reader_of).
-#   Also harness.checks.candidate (dependency_view, reader_of).
-#   Moved from harness.decide.checks.deps, kept there as a re-export of this module for the old
-#   system until it is deleted.
+# Used by: harness.checks.candidate.
 # Whether a dependency is unmaintained, a typosquat or vulnerable is the dependency-check
 # agent's judgement; which dependencies changed is not, so it is decided here in code and a
 # builder cannot hide a new dependency by not mentioning it. Most manifests and lockfiles
@@ -661,11 +656,6 @@ def dependency_view(patch: str, read=None) -> DependencyView:
         while len(_VIEWS) > 64:
             _VIEWS.pop(next(iter(_VIEWS)))
     return view
-
-
-# Returns: dependency_view(patch, read).changes as a list.
-def extract_dependency_changes(patch: str, read=None) -> list[DependencyChange]:
-    return list(dependency_view(patch, read).changes)
 
 
 # Returns: A read(path) function over a candidate's committed tree

@@ -2,7 +2,7 @@
 # Purpose: `harness host`: runs a host workflow on this computer through the LangGraph host
 #   (harness.host.graph) with the services a run's supervisor gives its entries (Haskap's
 #   model proxy with the run's budget ledger, the entry broker that starts each entry in
-#   its own jail), and pauses, resumes, checks, converts, imports and exports workflows.
+#   its own jail), and pauses, resumes, checks, imports and exports workflows.
 # Used by: harness.cli (the `host` subcommand), tests/host.
 #
 #   harness host run <workflow> --repo PATH --model ROUTE/MODEL [--second-model ROUTE/MODEL]
@@ -14,25 +14,24 @@
 #   harness host explain <run id> [--level short|detailed|beginner]
 #   harness host pause <run id>          harness host status <run id>
 #   harness host list                    harness host machines
-#   harness host check <workflow>        harness host convert <custom workflow or workflow.json>
+#   harness host check <workflow>
 #   harness host import <spec> [-o out]  harness host export <workflow> [-o out] [--json]
 #   harness host publish <run id> status|push|open_pr|mark_ready|merge [--branch B] [--ready]
 #       [--title T --body-file F] [--method M] [--accept-stale-base SHA]
 #       [--acknowledge-unknown WHAT]... [--delete-branch]
 #
-# <workflow> is a host workflow (JSON), an Agent Spec document (YAML or JSON), a custom
-# workflow made of agent and person steps, or a run's saved definition (workflow.json); the
-# last three are converted first (harness.host.agentspec, harness.host.workflow). A run is
+# <workflow> is a host workflow (JSON) or an Agent Spec document (YAML or JSON, converted
+# first by harness.host.agentspec). A run is
 # kept in its own folder under the host runs folder (beside the runs folder): audit.jsonl,
 # proxy.jsonl and host/ (the workflow as run, the checkpoint, the journal, the working copy,
 # each node's folders, status.json; harness.host.runs lists them). The person's repository
 # is read (cloned) and written only by an approved change's branch (harness.host.apply);
 # publishing that branch to GitHub is each step the person's own (harness.host.publish).
 # A run whose steps use a subscription plan is refused before anything starts when that
-# plan cannot run now (plan_refusals: the checks the plan broker's supervisor makes for a
-# sandboxed run); its plan sessions then run in this process, which is the supervisor (the
-# credentials never leave it), with the switch, policy and disconnection checks every plan
-# session makes (harness.subscription.broker.Session). A machine a run names (--machine,
+# plan cannot run now (plan_refusals: the checks a plan session makes when it opens); its
+# plan sessions then run in this process (the credentials never leave it), with the switch,
+# policy and disconnection checks every plan session makes
+# (harness.subscription.broker.Session). A machine a run names (--machine,
 # a node's "machine", or --machine on resume, which moves the steps still to run) must be one
 # that can take entries now (machine_refusal), or nothing starts.
 
@@ -56,20 +55,17 @@ import yaml
 from harness.host import workflow as hw
 
 RUN_FILE = "run.json"
-# What a host run records as its in-run behaviours (run_start's features): its own marker,
-# never the loop engine's (harness.record.run_build.FEATURES), whose record policy it is not
-# held to.
+# What a host run records as its in-run behaviours (run_start's features): its own marker.
 HOST_FEATURES = ("host/1",)
 
 
 # Adds the `host` subcommand to the harness parser's subparsers.
 def add_parser(sub) -> None:
-    h = sub.add_parser("host", help="run a workflow on the LangGraph host, or convert, "
-                                    "import and export host workflows")
+    h = sub.add_parser("host", help="run a workflow on the LangGraph host, or import and "
+                                    "export host workflows")
     a = h.add_subparsers(dest="host_action", required=True)
     r = a.add_parser("run", help="run a host workflow on this computer")
-    r.add_argument("workflow", help="a host workflow, an Agent Spec, a custom workflow or a "
-                                    "run's workflow.json")
+    r.add_argument("workflow", help="a host workflow or an Agent Spec")
     r.add_argument("--repo", default="", help="the repository the run works on (cloned; "
                                               "never written)")
     r.add_argument("--model", required=True, help="route/model the entries' requests use")
@@ -103,7 +99,7 @@ def add_parser(sub) -> None:
     r.add_argument("--run-id", default="")
     r.add_argument("--runs-root", default="", help="where host runs are kept")
     r.add_argument("--host-agent", default=hw.DEFAULT_HOST_AGENT,
-                   help="the host agent converted agent steps run as")
+                   help="the host agent an Agent Spec's agent steps run as")
     r.add_argument("--test-command", default="",
                    help="the test command Haskap's checks run on a code change")
     r.add_argument("--fail-to-pass", action="append", default=[], metavar="TEST_ID",
@@ -213,10 +209,6 @@ def add_parser(sub) -> None:
     c = a.add_parser("check", help="check a workflow; print it as a host workflow")
     c.add_argument("workflow")
     c.add_argument("--host-agent", default=hw.DEFAULT_HOST_AGENT)
-    v = a.add_parser("convert", help="convert a custom workflow or workflow.json")
-    v.add_argument("workflow")
-    v.add_argument("--host-agent", default=hw.DEFAULT_HOST_AGENT)
-    v.add_argument("-o", "--output", default="")
     i = a.add_parser("import", help="import an Open Agent Spec document")
     i.add_argument("spec")
     i.add_argument("--host-agent", default=hw.DEFAULT_HOST_AGENT)
@@ -249,13 +241,10 @@ def load_any(path: Path, host_agent: str = hw.DEFAULT_HOST_AGENT
         data, notes = agentspec.import_text(text, host_agent=host_agent)
     elif doc.get("format") == hw.FORMAT:
         data, notes = doc, []
-    elif "stages" in doc:
-        data, notes = hw.from_custom(doc, host_agent=host_agent)
-    elif "parameters" in doc:
-        data, notes = hw.from_definition(doc, host_agent=host_agent)
     else:
-        raise hw.HostWorkflowError([(f"{path} is not a host workflow, an Agent Spec, a custom "
-                                     "workflow or a run's workflow.json")])
+        raise hw.HostWorkflowError([(f"{path} is not a host workflow or an Agent Spec document: "
+                                     "make one with New workflow, or export a saved workflow "
+                                     "with `harness host export`")])
     return hw.parse(data), notes
 
 
@@ -270,8 +259,14 @@ def runs_root(given: str = "") -> Path:
 
 
 # Makes the run's working copy of repo at dest: a clone of a Git repository (its
-# committed state), else a copy of the folder. The repository itself is only read.
-def working_copy(repo: Path, dest: Path) -> None:
+# committed state), else a copy of the folder without what every step of the run could
+# otherwise read of a person's secrets: the files that look like secrets (the gate's
+# secret_paths: dotenv files, keys, certificates, credentials, .ssh and .aws), the credential
+# paths Haskap keeps out of every jail (sandbox.secret_paths: the GitHub token, saved keys and
+# sign-ins, SSH, gh, keyrings), and Haskap's own data, settings, state and cache folders when
+# they sit inside the folder. The repository itself is only read.
+# Returns: The relative paths left out of a folder's copy, sorted ([] for a clone).
+def working_copy(repo: Path, dest: Path) -> list[str]:
     repo = Path(repo).resolve()
     if not repo.is_dir():
         raise ValueError(f"{repo} is not a folder")
@@ -282,12 +277,41 @@ def working_copy(repo: Path, dest: Path) -> None:
                         "--no-hardlinks", "--", str(repo), str(dest)],
                        check=True, capture_output=True, text=True,
                        env=subprocess_env(harness_tools=False))
-    else:
-        shutil.copytree(repo, dest, symlinks=True)
+        return []
+    from harness import paths
+    from harness.checks.gate import denylisted_paths
+    from harness.host.checks import gate_config
+    from harness.runtime import sandbox
+
+    patterns = gate_config().secret_paths
+    places = [paths.data_dir(), paths.config_dir(), paths.state_dir(), paths.cache_dir(),
+              *([paths.default_home()] if paths.default_home() is not None else []),
+              *sandbox.secret_paths()]
+    kept_out = {os.path.realpath(p) for p in places} | {os.path.abspath(p) for p in places}
+    left: list[str] = []
+
+    # Names in folder that are one of Haskap's places or a credential path (a folder left out
+    # whole), or a file or link whose path matches a secret pattern (a link is judged by its
+    # own name; what is beneath a folder is judged file by file).
+    def secret_like(folder: str, names: list[str]) -> set[str]:
+        rel = Path(folder).relative_to(repo)
+        out = set()
+        for n in names:
+            full = os.path.join(folder, n)
+            own = full in kept_out or (not os.path.islink(full)
+                                       and os.path.realpath(full) in kept_out)
+            if own or ((os.path.islink(full) or not os.path.isdir(full))
+                       and denylisted_paths([(rel / n).as_posix()], patterns)):
+                out.add(n)
+                left.append((rel / n).as_posix())
+        return out
+
+    shutil.copytree(repo, dest, symlinks=True, ignore=secret_like)
+    return sorted(left)
 
 
 # Returns: Why each subscription plan the workflow's steps, its reviewers or the run's
-#   model use cannot run now, as the plan broker's supervisor finds it for a sandboxed run
+#   model use cannot run now, as a plan session would find it
 #   (harness.subscription.broker._route_refusal: a provider rule, the plan's runtime not
 #   installed, its sign-in) and as the connections stand (not connected, turned off,
 #   restricted); [] when every one can.
@@ -373,7 +397,7 @@ def machine_refusals(wf: hw.HostWorkflow, machine: str) -> list[str]:
 
 
 # Returns: The subscription accounts the run starts with, by plan route (non-secret
-#   identifiers, as the plan broker's supervisor records them for a run's checks).
+#   identifiers, recorded for the run's checks).
 def plan_accounts(wf: hw.HostWorkflow, settings: dict) -> dict:
     out = {}
     models = {settings["model"], *(settings.get("reviewers") or ()),
@@ -565,10 +589,14 @@ def _run(args) -> int:
     if args.repo:
         workspace = host_dir / "workspace"
         try:
-            working_copy(Path(args.repo), workspace)
+            left = working_copy(Path(args.repo), workspace)
         except (OSError, ValueError, subprocess.CalledProcessError) as exc:
             print(f"not running: the working copy cannot be made: {exc}", file=sys.stderr)
             return 2
+        if left:
+            print(f"note: left out of the run's copy, as files that look like secrets: "
+                  f"{', '.join(left[:20])}{f' and {len(left) - 20} more' if len(left) > 20 else ''}",
+                  file=sys.stderr)
     base = ""
     start_ref = str(getattr(args, "start_ref", "") or "")
     if start_ref:

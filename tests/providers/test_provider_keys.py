@@ -27,7 +27,7 @@ from harness.runtime import provider_keys as pk
 from tests.support import provider_standin
 
 # The dormant path the provider rules keep Haskap from using, exercised
-# against stand-ins only (docs/providers-policy.md).
+# against stand-ins only (docs/models/providers-policy.md).
 from tests.support.policy_lift import lift_kimi_key  # noqa: F401
 
 WRONG = "sk-ant-standin-wrong-key-00000009"
@@ -67,7 +67,7 @@ def test_a_saved_key_is_private_masked_and_never_returned(here):
     assert st["state"] == "unchecked" and st["source"] == "saved"
     assert st["masked"] == GOOD[:7] + "…" + GOOD[-4:]
     _no_secret(st, GOOD)
-    _no_secret(pk.statuses(), GOOD)
+    _no_secret([pk.status(p) for p in pk.PROVIDERS], GOOD)
     f = provider_keys_path()
     assert stat.S_IMODE(f.stat().st_mode) == 0o600
     assert stat.S_IMODE(f.parent.stat().st_mode) == 0o700
@@ -110,7 +110,6 @@ def test_a_new_process_resolves_exported_then_saved(here, monkeypatch):
         return credentials.secret_for("ANTHROPIC_API_KEY")
 
     assert start(None) == GOOD
-    assert credentials.source_of("ANTHROPIC_API_KEY") == "saved"
     assert start("sk-ant-exported-in-the-shell-0001") == "sk-ant-exported-in-the-shell-0001"
     pk.delete("anthropic")
     # An exported key does not revive a disconnected route.
@@ -149,7 +148,7 @@ def test_status_says_which_key_each_kind_of_work_uses_and_shows_neither(here, mo
     _no_secret(st, GOOD, other)
     monkeypatch.setenv("ANTHROPIC_API_KEY", GOOD)
     assert pk.status("anthropic")["exported_same"] is True
-    _no_secret(pk.statuses(), GOOD)
+    _no_secret([pk.status(p) for p in pk.PROVIDERS], GOOD)
 
 
 # Saving a key sends nothing; refreshing models makes one GET of the model list

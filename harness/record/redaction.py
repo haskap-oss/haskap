@@ -1,12 +1,12 @@
 # harness/record/redaction.py
 # Purpose: Removes secrets from what a person is shown or asked to hand over.
-# Used by: harness.cli (`harness audit`), harness.context.records_tool,
-#   harness.record.rerun_logs, harness.research.{query_guard,refusals},
-#   harness.runtime.credentials, harness.ui.{reader,server,troubleshooting}.
+# Used by: harness.context.project_sources, harness.haskap_agents.activity,
+#   harness.providers.search.{query_guard,refusals}, harness.runtime.credentials,
+#   harness.ui.server.
 # One module for every place that makes a record readable outside the run directory:
 # the troubleshooting report, the raw records the page opens on request, a tool call's
-# output, the evidence re-run log and the `harness audit` command. Beyond the secret
-# scan's own patterns (harness.decide.checks.secrets), applied to strings, it finds: a
+# output. Beyond the secret
+# scan's own patterns (harness.checks.secrets), applied to strings, it finds: a
 # Z.ai key (<hex id>.<secret>), short `sk-` keys, an `hx-` grant token the egress proxy
 # gives a run, Authorization, cookie and session headers (under the current and the
 # earlier product name), `NAME=value` environment assignments with unquoted values, a
@@ -147,8 +147,8 @@ _RULES: tuple[tuple[str, re.Pattern, Any], ...] = (
 
 
 # Returns: The secret scan's compiled (name, pattern) list from
-#   harness.decide.checks.secrets, imported lazily so this module does not import
-#   harness.decide at import time.
+#   harness.checks.secrets, imported lazily so this module does not import
+#   harness.checks at import time.
 def _shape_rules() -> tuple[tuple[str, re.Pattern], ...]:
     from harness.checks.secrets import _COMPILED
 
@@ -224,7 +224,7 @@ _MAIL_CUE = re.compile(
 # What makes a record line about a sign-in code: a sign-in word, a mail's code
 # phrasing, or a value named as a code ("code": "482913", otp=482913). The
 # bare word "code" ("experiment code", "a code change") does not.
-# Used by: harness.context.records_tool, harness.context.project_sources.
+# Used by: harness.context.project_sources.
 SIGN_IN_LINE = re.compile(
     r"(?i)\b(?:otp|pass-?codes?|verification|verify|verifying|sign[ -]?in|log[ -]?in|login|"
     r"one[ -]?time|2fa|mfa)\b"

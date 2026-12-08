@@ -21,7 +21,9 @@
 
 from __future__ import annotations
 
+import contextvars
 import json
+import re
 import time
 from pathlib import Path
 
@@ -48,6 +50,36 @@ MAX_ANSWER_TOKENS = 700
 TIMEOUT = 300.0
 ROLE = "explainer"
 STAGE = "review"
+# While set, the card is written in English (tr gives the English): the explainer's packet is
+#   given to a model, which reads Haskap's English.
+_ENGLISH = contextvars.ContextVar("needs_you_english", default=False)
+
+
+# Returns: The English text (no closing {#hint}) with its {placeholders} filled from values.
+def _english(text: str, **values) -> str:
+    text = re.sub(r"\{#[^}]*\}$", "", text)
+    return re.sub(r"\{(\w+)\}", lambda m: str(values[m.group(1)])
+                  if m.group(1) in values else m.group(0), text)
+
+
+# Returns: text in the language in force (harness.ui.words.tr), or the English (_english) while
+#   _ENGLISH is set.
+def tr(text: str, **values) -> str:
+    if _ENGLISH.get():
+        return _english(text, **values)
+    from harness.ui import words
+
+    return words.tr(text, **values)
+
+
+# Returns: tr(one) when n is one in the language in force, else tr(other) (harness.ui.words.tr_n);
+#   in English while _ENGLISH is set.
+def tr_n(n: int, one: str, other: str, **values) -> str:
+    if _ENGLISH.get():
+        return _english(one if abs(int(n)) == 1 else other, n=n, **values)
+    from harness.ui import words
+
+    return words.tr_n(n, one, other, **values)
 
 
 def _json(path: Path):
@@ -98,11 +130,14 @@ def _tests(record: dict) -> str:
     bad = int(counts.get("failed") or 0) + int(counts.get("errors") or 0) or len(failing)
     total = bad + int(counts.get("passed") or 0)
     if t.get("runner_error"):
-        return f"the tests could not run: {_first(t['runner_error'])}"
-    head = (f"{bad} of {total} tests fail after the change" if total and bad
-            else "the tests fail after the change")
-    return head + (f" ({', '.join(failing[:6])}{', …' if len(failing) > 6 else ''})"
-                   if failing else "")
+        return tr("the tests could not run: {error}", error=_first(t["runner_error"]))
+    if not failing:
+        return (tr("{bad} of {total} tests fail after the change", bad=bad, total=total)
+                if total and bad else tr("the tests fail after the change"))
+    names = ", ".join(failing[:6]) + (", …" if len(failing) > 6 else "")
+    return (tr("{bad} of {total} tests fail after the change ({tests})", bad=bad, total=total,
+               tests=names) if total and bad
+            else tr("the tests fail after the change ({tests})", tests=names))
 
 
 # Returns: The reviewers' verdicts when they disagree ("security reviewer passed it,
@@ -116,9 +151,13 @@ def _disagree(record: dict) -> str:
     for f in record.get("findings") or ():
         if isinstance(f, dict) and f.get("check") == "reviewer_consensus":
             finding = _first(f.get("detail"))
-    return ("the reviewers disagree: " + ", ".join(
-        f"{r.replace('_', ' ')} {'passed' if v == 'pass' else 'blocked'} it"
-        for r, v in sorted(said.items()) if v) + (f" ({finding})" if finding else ""))
+    verdicts = ", ".join(
+        tr("{reviewer} passed it", reviewer=r.replace("_", " ")) if v == "pass"
+        else tr("{reviewer} blocked it", reviewer=r.replace("_", " "))
+        for r, v in sorted(said.items()) if v)
+    return (tr("the reviewers disagree: {verdicts} ({finding})", verdicts=verdicts,
+               finding=finding) if finding
+            else tr("the reviewers disagree: {verdicts}", verdicts=verdicts))
 
 
 # Returns: The reasons in the records, plain, most telling first: each failed check (the
@@ -156,14 +195,20 @@ def reasons(folder: Path) -> list[str]:
     refused = [r for r in _rows(folder / "risk-checks.jsonl") if r.get("decision") == "block"]
     if refused:
         cmd = str(((refused[0].get("action") or {}).get("command")) or "")
-        out.append(f"Haskap refused {len(refused)} command{'s' if len(refused) != 1 else ''} "
-                   f"it judged risky" + (f" (first: {_first(cmd, 100)})" if cmd else ""))
+        out.append(tr_n(len(refused), "Haskap refused {n} command it judged risky (first: "
+                        "{command})", "Haskap refused {n} commands it judged risky (first: "
+                        "{command})", command=_first(cmd, 100)) if cmd
+                   else tr_n(len(refused), "Haskap refused {n} command it judged risky",
+                             "Haskap refused {n} commands it judged risky"))
     steps = [r for r in audit if r.get("event") == "host_step"
              and r.get("node_type") in ("entry", "agent", "extracted")]
     if steps and steps[-1].get("outcome") in ("failed", "stopped") \
             and steps[-1].get("node") not in checked_steps:
         s = steps[-1]
-        out.append(f"step {s.get('node')} {s.get('outcome')}: {_first(s.get('detail'), 200)}")
+        detail = _first(s.get("detail"), 200)
+        out.append(tr("step {node} failed: {detail}", node=s.get("node"), detail=detail)
+                   if s.get("outcome") == "failed"
+                   else tr("step {node} stopped: {detail}", node=s.get("node"), detail=detail))
     return list(dict.fromkeys(out))
 
 
@@ -173,26 +218,33 @@ def _check_reason(r: dict) -> list[str]:
     items = [i for i in r.get("items") or () if isinstance(i, dict)]
     check, status = str(r.get("check") or ""), str(r.get("status") or "")
     if status == "not_reviewed":
-        return ["it was not reviewed by a model of another family: none was connected"]
+        return [tr("it was not reviewed by a model of another family: none was connected")]
     if status not in ("failed", "blocked"):
         return []
     if check == "review":
         found = next((str(i["finding"]) for i in items if i.get("finding")), "")
         who = str(r.get("model") or "").split("/", 1)[-1]
         if status == "blocked":
-            return [f"the reviewer ({who}) did not pass it" + (f": {_first(found, 160)}"
-                                                              if found else "")]
-        return [f"the review could not be made: {_first(r.get('detail'), 160)}"]
+            return [tr("the reviewer ({who}) did not pass it: {finding}", who=who,
+                       finding=_first(found, 160)) if found
+                    else tr("the reviewer ({who}) did not pass it", who=who)]
+        return [tr("the review could not be made: {error}", error=_first(r.get("detail"), 160))]
     if check == "quotes":
         q = next((i for i in items if i.get("quote")), {})
-        return [f"{len(items)} quotation{'s are' if len(items) != 1 else ' is'} not in the "
-                "source cited" + (f" (\"{_first(q.get('quote'), 80)}\", cited: "
-                                  f"{q.get('source')})" if q else "")]
+        if q:
+            return [tr_n(len(items), "{n} quotation is not in the source cited (\"{quote}\", "
+                         "cited: {source})", "{n} quotations are not in the source cited "
+                         "(\"{quote}\", cited: {source})", quote=_first(q.get("quote"), 80),
+                         source=q.get("source"))]
+        return [tr_n(len(items), "{n} quotation is not in the source cited",
+                     "{n} quotations are not in the source cited")]
     if check == "findings":
-        top = ", ".join(f"{i.get('rule')}" + (f" at {i.get('where')}" if i.get("where") else "")
-                        for i in items[:3])
+        top = ", ".join(tr("{rule} at {where}", rule=i.get("rule"), where=i.get("where"))
+                        if i.get("where") else f"{i.get('rule')}" for i in items[:3])
         head = _first(r.get("detail"), 200).split(";")[0]
-        return [f"the check step {r.get('node')}: {head}" + (f" ({top})" if top else "")]
+        return [tr("the check step {node}: {detail} ({rules})", node=r.get("node"),
+                   detail=head, rules=top) if top
+                else tr("the check step {node}: {detail}", node=r.get("node"), detail=head)]
     if check == "measure":
         return [_first(r.get("detail"), 200).rstrip(".")]
     return []
@@ -214,41 +266,43 @@ def card(folder: Path) -> dict | None:
     st, reason = str(status.get("status") or ""), str(status.get("reason") or "")
     why = reasons(folder)
     not_rev = str(status.get("not_reviewed") or "")
-    if not_rev and not any("not reviewed" in w for w in why):
-        why.append("it was not reviewed by a model of another family: none was connected")
+    unreviewed = tr("it was not reviewed by a model of another family: none was connected")
+    if not_rev and not any("not reviewed" in w for w in why) and unreviewed not in why:
+        why.append(unreviewed)
     if st == "waiting":
-        return {"kind": "waiting", "title": "Waiting for you",
-                "what": _first(status.get("question") or "Approve this work?", 300),
-                "why": why or [("every one of Haskap's checks passed; your approval mode "
-                                "asks you")],
-                "options": [{"id": "approve", "words": "Approve"},
-                            {"id": "revise", "words": "Ask for changes"},
-                            {"id": "reject", "words": "Reject"}]}
+        return {"kind": "waiting", "title": tr("Waiting for you"),
+                "what": _first(status.get("question") or tr("Approve this work?"), 300),
+                "why": why or [tr("every one of Haskap's checks passed; your approval mode "
+                                  "asks you")],
+                "options": [{"id": "approve", "words": tr("Approve")},
+                            {"id": "revise", "words": tr("Ask for changes")},
+                            {"id": "reject", "words": tr("Reject")}]}
     if st == "paused" and reason == "machine":
-        return {"kind": "machine", "title": "Paused: its machine cannot take the next step",
+        return {"kind": "machine", "title": tr("Paused: its machine cannot take the next step"),
                 "what": _first(status.get("detail"), 400), "why": why,
-                "options": [{"id": "resume", "words": "Choose where it runs and resume"},
-                            {"id": "stop", "words": "Leave it stopped"}]}
+                "options": [{"id": "resume", "words": tr("Choose where it runs and resume")},
+                            {"id": "stop", "words": tr("Leave it stopped")}]}
     if st == "paused" and reason == "budget":
-        return {"kind": "limit", "title": "Paused at its spending limit",
+        return {"kind": "limit", "title": tr("Paused at its spending limit"),
                 "what": _first(status.get("detail"), 300), "why": why,
-                "options": [{"id": "raise", "words": "Raise the limit and resume"},
-                            {"id": "stop", "words": "Leave it stopped"}]}
+                "options": [{"id": "raise", "words": tr("Raise the limit and resume")},
+                            {"id": "stop", "words": tr("Leave it stopped")}]}
     if st == "ended" and status.get("outcome") == "completed":
         return None
     if st == "ended":
         what = str(status.get("detail") or "")
-        what = ("It ended before your approval." if not what or what.startswith(_GENERIC_END)
-                else _first(what, 300))
-        return {"kind": "ended", "title": "Stopped" + (f": {why[0]}" if why else ""),
+        what = (tr("It ended before your approval.") if not what
+                or what.startswith(_GENERIC_END) else _first(what, 300))
+        return {"kind": "ended",
+                "title": tr("Stopped: {reason}", reason=why[0]) if why else tr("Stopped"),
                 "what": what, "why": why,
-                "options": [{"id": "restart", "words": "Start it again with changes"},
-                            {"id": "results", "words": "Look at what it made"}]}
+                "options": [{"id": "restart", "words": tr("Start it again with changes")},
+                            {"id": "results", "words": tr("Look at what it made")}]}
     if st in ("paused", "interrupted", "stopped"):
-        return {"kind": "stopped", "title": "Stopped before it finished",
-                "what": _first(status.get("detail") or "it stopped between steps", 300),
-                "why": why, "options": [{"id": "resume", "words": "Resume"},
-                                        {"id": "stop", "words": "Leave it stopped"}]}
+        return {"kind": "stopped", "title": tr("Stopped before it finished"),
+                "what": _first(status.get("detail") or tr("it stopped between steps"), 300),
+                "why": why, "options": [{"id": "resume", "words": tr("Resume")},
+                                        {"id": "stop", "words": tr("Leave it stopped")}]}
     return None
 
 
@@ -372,7 +426,12 @@ def explain(folder: Path, level: str, *, proxy, model: str, record, run_id: str,
     from harness.record.jsonl import append
 
     folder = Path(folder)
-    c = card(folder)
+    # (In English: the card is given to the explainer, a model.)
+    english = _ENGLISH.set(True)
+    try:
+        c = card(folder)
+    finally:
+        _ENGLISH.reset(english)
     if level not in LEVELS:
         got = {"status": "failed", "model": "", "why": f"there is no level {level!r}"}
     elif c is None:

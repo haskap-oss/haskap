@@ -155,7 +155,6 @@ class _State:
 def _scan(monkeypatch, planner=None, runs=None, notices=()):
     monkeypatch.setattr(watch, "_planner", lambda: planner)
     monkeypatch.setattr(watch, "_runs", lambda state: runs)
-    monkeypatch.setattr(watch, "_sessions", lambda state: None)
     monkeypatch.setattr(watch, "_services", lambda after: ([n for n in notices if n["at"] > after], 100.0))
     return watch.scan(_State(), force=True)
 
@@ -212,6 +211,19 @@ def test_services_notices_and_a_question_said_once(monkeypatch):
                                                       ("A question for you", "service-toast")]
     assert got[1]["open"] == {"kind": "entryrun", "id": "r9"} and got[1]["where"] == "Catalog · Hermes Agent"
     assert _scan(monkeypatch, {}, {"r9": _run("running", purpose="service", question="Which chat?")}, notices) == []
+
+
+def test_a_crew_invite_needs_the_person_until_join_or_decline(monkeypatch):
+    invites = {"crew-" + "a" * 16: {"name": "Hack-26", "host_name": "Sam Rivera"}}
+    monkeypatch.setattr(watch, "_crew_invites", lambda: invites)
+    got = _scan(monkeypatch, {}, {})
+    assert [(i["title"], i["words"], i["event"], i["action"]) for i in got] == [
+        ("Asked to join a crew", "Sam Rivera asked you to join Hack-26.", "question", "Answer")]
+    assert got[0]["open"] == {"kind": "settings", "id": "crews"} and got[0]["where"] == "Crews"
+    assert _scan(monkeypatch, {}, {}) == []
+    invites.clear()                               # Join or Decline was chosen
+    assert _scan(monkeypatch, {}, {}) == []
+    assert next(i for i in store.view()["items"] if i["title"] == "Asked to join a crew")["done"]
 
 
 def test_the_api_reads_the_sources_when_asked(ui, monkeypatch):  # noqa: F811

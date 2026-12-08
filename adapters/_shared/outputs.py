@@ -2,7 +2,7 @@
 # Purpose: Collects an entry's declared outputs after it exits and checks each the same
 #   way for every entry: found where its manifest says (its glob, under the outputs
 #   folder, or the workspace for a code change), inside that folder (no link leading
-#   out), valid for its artifact kind (harness.workflow.artifacts.check_file), hashed.
+#   out), valid for its artifact kind (harness.entries.kinds.check_file), hashed.
 # Used by: harness.entries.run.
 
 from __future__ import annotations

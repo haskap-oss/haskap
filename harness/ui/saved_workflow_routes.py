@@ -26,6 +26,8 @@ from __future__ import annotations
 
 import re
 
+from harness.ui.words import tr
+
 _PIECE = re.compile(r"^/api/agents/c/(planner-[0-9a-f]{16})/"
                     r"(workflow-piece|save-workflow|save-plan-workflow)$")
 _MANAGE = re.compile(r"^/api/agents/workflows/(w[si]-[0-9a-f]{10})/(rename|trash|restore|purge)$")
@@ -50,7 +52,7 @@ def piece(cid: str) -> tuple[int, dict]:
         return _refused(exc)
     r = v.get("recipe") if isinstance(v.get("recipe"), dict) else None
     if not r or not isinstance(r.get("workflow"), dict):
-        return 404, {"error": "Haskap has not proposed a workflow here."}
+        return 404, {"error": tr("Haskap has not proposed a workflow here.")}
     try:
         graph = plan_graph.of_workflow(r["workflow"])
     except Exception:  # noqa: BLE001 - the words below the graph still say the workflow
@@ -71,13 +73,13 @@ def save_plan(state, cid: str, body: dict) -> tuple[int, dict]:
         return status, form
     version = body.get("task_version")
     if version != form["task_version"]:
-        return 409, {"error": "The plan changed since you read it. Read the new plan, then save "
-                              "it.", "kind": "stale"}
+        return 409, {"error": tr("The plan changed since you read it. Read the new plan, then "
+                                 "save it."), "kind": "stale"}
     which = str(body.get("workflow") or "plan")
     chosen = next((w for w in form["workflows"] if w["id"] == which), None)
     if chosen is None or not chosen["current"]:
-        return 409, {"error": (chosen or {}).get("text") or "Choose the workflow the plan shows.",
-                     "kind": "stale"}
+        return 409, {"error": (chosen or {}).get("text")
+                     or tr("Choose the workflow the plan shows."), "kind": "stale"}
     works = any(s.get("workspace") not in (None, "none") for s in form["steps"])
     try:
         rec = workflow_recipes.save_plan(
@@ -100,7 +102,7 @@ def manage(action: str, wid: str, body: dict) -> tuple[int, dict]:
     from harness.record.saved_workflows import rename as rename_workflow
 
     if action == "purge" and body.get("confirm") is not True:
-        return 400, {"ok": False, "error": "Deleting permanently needs your confirmation."}
+        return 400, {"ok": False, "error": tr("Deleting permanently needs your confirmation.")}
     try:
         if action == "rename":
             rec = rename_workflow(wid, str(body.get("name") or ""))
@@ -144,7 +146,7 @@ def post(handler, path: str, body: dict) -> bool:
         return True
     version = body.get("version")
     if not isinstance(version, int) or isinstance(version, bool):
-        handler._json(400, {"error": "Say which version of the workflow you read."})
+        handler._json(400, {"error": tr("Say which version of the workflow you read.")})
         return True
     try:
         handler._json(200, workflow_recipes.save(cid, version))

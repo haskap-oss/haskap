@@ -1,7 +1,6 @@
 # tests/research_vision/test_search_backend_usage.py
 # Purpose: Checks how Haskap's searches and the provider backend searches behind them
-#   are recorded, summed into the run's one line, worded on cards and Settings, and
-#   where an absolute cap is required.
+#   are recorded, worded on cards and Settings, and where an absolute cap is required.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # One of Haskap's searches is one call of a search tool; Claude Code's one
@@ -16,8 +15,8 @@ from pathlib import Path
 
 import pytest
 
-from harness.research import routes, search_usage
-from harness.research.helper_search import SearchCounter
+from harness.providers.search import routes, search_usage
+from harness.providers.search.helper_search import SearchCounter
 from harness.subscription import search_cap
 
 
@@ -28,11 +27,6 @@ def _rec(conn: str, item: dict | None = None, *, searches: int = 1, sent: bool =
             "at": "2026-10-16T10:00:00+00:00", "query": "q", "result_count": 1,
             "usage": {"searches": searches, "confirmed": True,
                       **search_usage.backend_of(item or {}, conn, sent=sent)}}
-
-
-# Asserts that line holds each of facts.
-def _says(line: str, *facts: str) -> None:
-    assert all(f in line for f in facts), (facts, line)
 
 
 # Returns: A Claude Code search record whose item reports n backend searches, or none
@@ -87,64 +81,10 @@ def test_the_route_table_says_which_routes_cannot_cap_backend_searches():
 
 # ------------------------------------------------------------------ the run's one line
 
-# The run's line gives Haskap's count and Claude's reported backend total.
-def test_the_runs_line_gives_haskaps_count_and_what_claude_reported():
-    line = search_usage.line(search_usage.totals([_claude(3), _claude(4),
-                                                   _rec(routes.KIMI_CODE)]))
-    assert line == "3 searches by Haskap's count; Claude ran 7 backend searches (reported)."
-
-
-# With counts missing, the line says Claude did not report and gives the most each may
-# run; an older record without backend fields is read by its route's facts.
-def test_with_nothing_reported_the_line_says_so_and_the_most_each_may_run():
-    line = search_usage.line(search_usage.totals([_claude(None), _claude(None), _claude(None)]))
-    _says(line, "3 searches by Haskap's count", "did not report its backend searches",
-          "(up to 8 each)")
-    mixed = search_usage.line(search_usage.totals([_claude(2), _claude(None)]))
-    _says(mixed, "2 searches by Haskap's count", "reported 2 backend searches for 1 of its 2",
-          "1 not reported", "(up to 8 each)")
-    # A record an earlier build wrote (no backend fields): its route's facts.
-    old = [{"kind": "search", "connection": routes.CLAUDE, "usage": {"searches": 1}},
-           {"kind": "search", "connection": routes.KIMI_CODE, "usage": {"searches": 1}}]
-    t = search_usage.totals(old)
-    assert t["backend"]["kimi-code"]["reported"] == 1 and not t["backend"]["kimi-code"]["unknown"]
-    line = search_usage.line(t)
-    _says(line, "2 searches by Haskap's count", "Claude did not report", "(up to 8 each)")
-    assert "Kimi" not in line, line
-
-
-# Where each search is one backend search the line gives Haskap's count only, and no
-# searches give an empty line.
-def test_where_each_search_is_one_backend_search_the_line_adds_nothing():
-    rows = [_rec(routes.KIMI_CODE), _rec(routes.GLM_CODING),
-            _rec(routes.CHATGPT, {"action": {"type": "search", "queries": ["a", "b"]}},
-                 searches=2)]
-    assert search_usage.line(search_usage.totals(rows)) == "4 searches by Haskap's count."
-    assert search_usage.line(search_usage.totals([])) == ""
-
 
 # Words that would state a backend maximum, or a cap, as Haskap's.
 _CAP_CLAIM = re.compile(r"\b(at most|no more than|capped at|limited to|maximum of)\b",
                         re.IGNORECASE)
-
-
-# No route note, card or run line for an uncapped route words a backend maximum as a cap
-# Haskap keeps.
-def test_no_wording_states_a_backend_maximum_haskap_cannot_keep():
-    for e in routes.ENFORCEMENT:
-        if e.backend_capped:
-            continue
-        # The route table says it cannot cap them.
-        assert re.search(r"cannot (lower|cap)|not (capped|bounded)", e.residual), e
-    claude_card = routes.LIMIT_NOTES[routes.CLAUDE]
-    assert "up to 8 backend searches" in claude_card and "Haskap cannot cap" in claude_card
-    assert not _CAP_CLAIM.search(claude_card)
-    # Every line the run can say for an uncapped route.
-    for rows in ([_claude(3)], [_claude(None)], [_claude(1), _claude(None)],
-                 [_rec(routes.CHATGPT, {}, searches=1)]):
-        line = search_usage.line(search_usage.totals(rows))
-        assert line and not _CAP_CLAIM.search(line), line
-        assert "report" in line, line
 
 
 # The search settings say nothing of strict limits now (retired with the search limits), and
@@ -207,68 +147,12 @@ def test_a_call_listing_several_queries_takes_them_all_or_none():
     assert search_cap.refused_note(0) == search_cap.REFUSED_NOTE
 
 
-# A Codex search call not counted at its start is counted as its three queries when
-# noted, on the record and the run's counter.
-def test_a_codex_call_counted_as_its_queries_is_recorded_so(tmp_path):
-    from harness.research import tools
-    from harness.research.records import ResearchLog
-    from harness.research.run import policy_for
-    from harness.research.search import UnavailableSearch
-
-    policy = policy_for({"parameters": {"search_limit": 6}}, UnavailableSearch())
-    setup = tools.ResearchSetup(log=ResearchLog(tmp_path, agent="research"),
-                                charge=lambda u, d: None, permit=lambda t, u: None,
-                                web=frozenset({"fetch_url"}), policy=policy,
-                                connection=routes.CHATGPT)
-    handle = tools.install(setup)
-    try:
-        item = {"type": "webSearch", "id": "call_1", "status": "completed",
-                "action": {"type": "search", "queries": ["a", "b", "c"]},
-                "results": [{"title": "t", "url": "https://example.org/"}], "searches": 3}
-        # Not taken from this counter as it started (no budget stamp): counted now.
-        rec = tools.note_native(handle, item, routes.CHATGPT)
-    finally:
-        tools.uninstall(handle)
-    assert rec["usage"]["searches"] == 3 and rec["usage"]["backend_searches"] == 3
-    assert policy.counter.used == 3
-    assert search_usage.of_run(tmp_path)["used"] == 3
-
-
-# A Claude helper search records one Haskap search, Claude Code's reported three backend
-# searches and Anthropic's usage count of two, and the line says all three.
-def test_a_claude_helper_search_keeps_claude_codes_count_and_anthropics(monkeypatch):
-    from tests.research_vision.test_search_routes import (
-        ITEM,
-        rts_of,
-        session_factory,
-    )
-
-    item = {**ITEM, "structured": {"searchCount": 3}}
-    session, _ = session_factory(items=[item], result={
-        "status": "completed", "text": "", "usage": {}, "requests": 2,
-        "runtime": {"web_search_requests": 2}})
-    route = routes.route_for(routes.CLAUDE, rts_of(monkeypatch), with_refusal=False)
-    from harness.research import helper_search as hs
-
-    search = hs.RuntimeSearch(route, model="anthropic/claude-sonnet-5",
-                              counter=SearchCounter(limit=5), session=session,
-                              status=lambda: route)
-    search.search("haskap", 2)
-    u = search.last["usage"]
-    assert (u["searches"], u["backend_searches"], u["backend_basis"], u["backend_max"],
-            u["backend_reported"]) == (1, 3, search_usage.REPORTED, 8, 2)
-    line = search_usage.line(search_usage.totals([{"kind": "search",
-                                                   "connection": routes.CLAUDE, "usage": u}]))
-    _says(line, "1 search by Haskap's count", "Claude ran 3 backend searches (reported)",
-          "Anthropic's usage counted 2 searches")
-
-
 # ------------------------------------------------------------------ the run's pages
 
 
-# docs/research.md says backend searches are not capped and quotes the run line's
+# docs/guides/research.md says backend searches are not capped and quotes the run line's
 # wording.
-@pytest.mark.parametrize("path", ["docs/research.md"])
+@pytest.mark.parametrize("path", ["docs/guides/research.md"])
 def test_the_docs_say_the_backend_searches_are_not_capped(path):
     text = " ".join((Path(__file__).resolve().parents[2] / path).read_text().split())
     assert "backend searches are not capped" in text

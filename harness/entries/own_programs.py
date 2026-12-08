@@ -11,7 +11,7 @@
 #   system folders, home, Haskap folder and secret folders: harness.entries.remote_agent
 #   _own_programs) and bound read-only in the machine's jail at its own path (for_machine).
 # Used by: harness.entries.broker (the pack's own and its companions'), harness.entries.manifest
-#   (PackOwnProgram), harness.entries.remote, tests/entries/test_own_programs.py.
+#   (PackOwnProgram), harness.entries.remote, tests/entries.
 
 from __future__ import annotations
 

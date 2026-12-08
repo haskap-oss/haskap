@@ -1,9 +1,8 @@
 # harness/subscription/codex_runtime.py
 # Purpose: Drives the pinned Codex app-server (JSON-RPC on stdio, in its own sandbox) for ChatGPT plan turns.
-# Used by: harness.subscription.broker (``AppServer`` sessions), harness.subscription.claude_runtime and kimi_runtime
-#   (``TurnResult``, ``RpcError``, ``RuntimeUnavailable``, ``BRIDGE``; their runtimes offer the same calls
-#   as ``AppServer``), harness.subscription.plan_role, harness.subscription.policy and harness.ui.server
-#   (``known_models``).
+# Used by: adapters.codex_adapter.runner, harness.haskap_agents.gateway,
+#   harness.providers.availability, harness.providers.client_models, harness.subscription.broker,
+#   harness.subscription.claude_runtime and 4 other modules.
 # OpenAI's documented setup for ChatGPT plan usage in a locally hosted app
 # (developers.openai.com/siwc/token-sharing-open-source/codex-app-server): the
 # app-server is started with a model provider whose ``base_url`` is the Responses API
@@ -13,7 +12,7 @@
 # image viewing, code mode, sub-agents, skills, plugins, apps, browser and computer
 # use off; web search only in a session granted it; sub-agents off three ways:
 # ``agents.enabled``, the features, and the model catalog, ``model_catalog``); Haskap's
-# tools served over MCP (``tool_server``) and pre-approved; approval policy ``never``
+# tools served over MCP (``mcp_bridge``) and pre-approved; approval policy ``never``
 # with a read-only sandbox, and any approval request declined (``_answer``); an empty
 # working directory per session; no retries of its own (``request_max_retries=0``),
 # so Haskap decides what follows a 429 (``classify``). The app-server runs in a
@@ -52,7 +51,7 @@ CLIENT_TITLE = "Haskap OSS"
 # key), "cli_daybreak" (Daybreak's automatic access-program choice), "browser_annotation_api"
 # and "in_app_voice" (desktop surfaces), and "incremental_tools" (writes tool lists into the
 # model's context: with no tool of Haskap's given, the pinned 0.171.0 sent the role's
-# instructions twice, tests/subscriptions/test_subscription_roles.py).
+# instructions twice).
 FEATURES_OFF = (
     "api_key_cyber_access_programs", "api_key_model_discovery", "incremental_tools",
     "apps", "auth_elicitation", "browser_annotation_api", "browser_use", "browser_use_external",
@@ -317,14 +316,14 @@ def _toml(value) -> str:
     return json.dumps(value)
 
 
-# Web search, only for a session it was granted to (harness.research.routes):
+# Web search, only for a session it was granted to (harness.providers.search.routes):
 # Codex's own search on the ChatGPT plan, run by Codex with the plan's sign-in.
 # Its catalogue's lighter models search through the provider's standalone
 # endpoint, which a custom provider advertises with
 # ``supports_standalone_web_search`` (POST {base_url}/alpha/search); the others
 # get the hosted ``web_search`` tool. ``cached`` keeps it to OpenAI's index;
 # ``live`` lets it reach pages as they are now (``external_web_access``), for
-# a run whose research must have current evidence (``routes.codex_mode``).
+# a run whose research must have current evidence (``routes.CODEX_LIVE``).
 # Without a grant it is ``disabled`` and the provider advertises nothing.
 SEARCH_MODE = "cached"
 SEARCH_MODES = ("cached", "live")
@@ -397,7 +396,7 @@ def config_args(*, base_url: str, catalog: Path, mcp: dict | None,
             f'web_search="{mode if search else "disabled"}"',
             f"{p}.supports_standalone_web_search={'true' if search else 'false'}",
             # Codex's own sub-agents, whatever a feature or the model's
-            # catalog entry says (tests/delegation/test_delegation_routes.py).
+            # catalog entry says.
             "agents.enabled=false",
             "include_apps_instructions=false", "include_collaboration_mode_instructions=false",
             "include_permissions_instructions=false", "include_environment_context=false",
@@ -502,7 +501,7 @@ class AppServer:
 
         self.allowance = _cap.Allowance(search_cap if search else None,
                                         search_budget if search else None)
-        # Strict search limits (``harness.research.routes.strict_of``):
+        # Strict search limits (the grant's ``search_strict``):
         # search only once the hook answered a check
         # (``search_gate_check``), and only that hook trusted; not on a model
         # whose search is OpenAI's hosted tool; and turned off for the rest
@@ -595,8 +594,8 @@ class AppServer:
         from harness.subscription import native_codex
         if native_codex.enabled():
             # Before anything is written or started: a native workflow session
-            # runs only while its tools would run in leased worker slots
-            # (native_codex.readiness); NOT READY refuses, never same-user.
+            # runs only while the Mac's sandbox passes every control
+            # (native_codex.readiness); NOT READY refuses, with nothing weaker instead.
             native_codex.require_ready()
         if native_codex.enabled() and self.search:
             self.withdrawn = "Native Codex provider search is unavailable until its hook boundary is verified."

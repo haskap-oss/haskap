@@ -55,6 +55,8 @@ ENV_ROOT = "HASKAP_TEST_ROOT"          # a run's root, set for its workers
 ENV_BASE = "HASKAP_TEST_TMP"           # where roots are made (default: the temp dir)
 ENV_MIN_FREE = "HASKAP_TEST_MIN_FREE_GB"
 DEFAULT_MIN_FREE_GB = 6.0
+LOW_FREE_GB = 2.0                      # during a run: said once when the free space falls below
+STOP_FREE_GB = 0.5                     # during a run: the run stops, before the disk fills
 KEEP_FAILED = 2                        # failed runs' roots kept, newest first
 QUARANTINE_SECONDS = 3600.0
 MAX_TRIES = 200                        # ports offered before a quarantined one is accepted
@@ -1034,6 +1036,28 @@ def min_free_bytes(override: float | None = None) -> int:
     except ValueError:
         gb = DEFAULT_MIN_FREE_GB
     return int(gb * 1024 ** 3)
+
+
+# Checks the free space under `base` while a run goes (the temp directory is shared with other
+#   tools, and a full one fails every worker at once with ENOSPC). ``said``: the levels already
+#   said in this run (filled in here, so each is said once).
+# Returns: (what to say, or "", and whether to stop the run now).
+def space_check(base: Path | str, said: set, *, free: int | None = None) -> tuple[str, bool]:
+    gb = 1024 ** 3
+    if free is None:
+        try:
+            free = shutil.disk_usage(base).free
+        except OSError:
+            return "", False
+    if free < STOP_FREE_GB * gb:
+        return (f"stopping: only {free / gb:.2f} GB free under {base}, and a full disk fails "
+                f"every test at once. Free some space (or set {ENV_BASE} to another disk) and "
+                "run again."), True
+    if free < LOW_FREE_GB * gb and "low" not in said:
+        said.add("low")
+        return (f"only {free / gb:.1f} GB free under {base}; the run stops below "
+                f"{STOP_FREE_GB:g} GB."), False
+    return "", False
 
 
 # Checks that `base` has the free space a run needs.

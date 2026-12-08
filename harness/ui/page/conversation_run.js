@@ -36,34 +36,34 @@ const CONV_RUN_CSS = `
 .cr-live-row code{font-size:13px;overflow-wrap:anywhere;padding:1px 6px;border-radius:min(6px,var(--r-cap));background:var(--panel);border:1px solid var(--line-soft)}
 .cr-live-row .dim{font-size:12.5px;flex-basis:100%}
 .cr-live-acts{display:flex;flex-wrap:wrap;gap:6px}
-.cr-note{margin:0 0 0 40px;color:var(--dim);font-size:13px;line-height:1.45;overflow-wrap:anywhere}
+.cr-note{margin-block:0;margin-inline:40px 0;color:var(--dim);font-size:13px;line-height:1.45;overflow-wrap:anywhere}
 .cr-note[data-tone=bad]{color:var(--st-failed)}.cr-note[data-tone=live]{color:var(--link)}
-.cr-divider{display:flex;align-items:center;gap:10px;margin:4px 0 4px 40px;color:var(--dim);font-size:13px}
+.cr-divider{display:flex;align-items:center;gap:10px;margin-block:4px;margin-inline:40px 0;color:var(--dim);font-size:13px}
 .cr-divider::before,.cr-divider::after{content:'';flex:1;height:1px;background:var(--line)}
 .cr-card{border:1px solid var(--line);border-radius:min(10px,var(--r-cap));background:var(--raised);overflow:hidden;margin-top:8px;min-width:0}
 .cr-card-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;padding:8px 12px;border-bottom:1px solid var(--line-soft);background:var(--panel)}
-.cr-card-head .dim{font-size:12.5px}.cr-card-head .cr-open{margin-left:auto;font-size:13px}
+.cr-card-head .dim{font-size:12.5px}.cr-card-head .cr-open{margin-inline-start:auto;font-size:13px}
 .cr-card-body{padding:10px 12px;max-height:440px;overflow:auto;min-width:0}
 .cr-card-body .res-card{border:0;padding:0;background:none}.cr-card-body .res-card > .res-head{display:none}
 .cr-prop{border:1px solid var(--line);border-radius:min(10px,var(--r-cap));background:var(--raised);padding:10px 12px;display:grid;gap:6px;margin-top:8px}
 .cr-prop .cr-prop-acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .cr-prop[data-status=approved]{border-color:var(--st-completed)}
-.main.cr-open{padding-right:var(--cr-w)}
-.cr-side{--cr-pad:14px;position:absolute;top:0;right:0;bottom:0;width:var(--cr-w);box-sizing:border-box;display:flex;flex-direction:column;
-  background:var(--bg);border-left:1px solid var(--line);z-index:30;min-width:0}
+.main.cr-open{padding-inline-end:var(--cr-w)}
+.cr-side{--cr-pad:14px;position:absolute;top:0;inset-inline-end:0;bottom:0;width:var(--cr-w);box-sizing:border-box;display:flex;flex-direction:column;
+  background:var(--bg);border-inline-start:1px solid var(--line);z-index:30;min-width:0}
 .cr-side[hidden]{display:none}
 .cr-side-head{display:flex;align-items:center;gap:8px;padding:10px var(--cr-pad);border-bottom:1px solid var(--line-soft)}
 .cr-side-head .er-tabs{flex:1;min-width:0}
 .cr-side-body{flex:1;min-height:0;overflow:auto;padding:12px var(--cr-pad) 18px;display:grid;align-content:start;gap:12px}
 .cr-side-body > section{display:grid;gap:10px;min-width:0}
 .cr-side-body .er-graph{height:min(calc(100dvh - 190px),760px);min-height:320px}
-.cr-side-body .er-dv{grid-template-columns:1fr}.cr-side-body .er-dv-list{border-right:0;padding-right:0;max-height:260px}
+.cr-side-body .er-dv{grid-template-columns:1fr}.cr-side-body .er-dv-list{border-inline-end:0;padding-inline-end:0;max-height:260px}
 .cr-side-body .er-feed li{grid-template-columns:62px minmax(0,1fr)}.cr-side-body .er-feed-who,.cr-side-body .er-feed-kind{grid-column:2}
 :root{--cr-w:clamp(360px,40vw,620px)}
-@media (max-width:860px){.main.cr-open{padding-right:0}
-  .cr-side{position:fixed;inset:0;width:auto;z-index:80;border-left:0}
+@media (max-width:860px){.main.cr-open{padding-inline-end:0}
+  .cr-side{position:fixed;inset:0;width:auto;z-index:80;border-inline-start:0}
   .cr-side-body .er-graph{height:min(calc(100dvh - 140px),680px)}}
-@media (max-width:560px){.cr-note,.cr-divider{margin-left:0}.cr-strip{padding:8px 10px}.cr-strip .cr-acts{width:100%}}
+@media (max-width:560px){.cr-note,.cr-divider{margin-inline-start:0}.cr-strip{padding:8px 10px}.cr-strip .cr-acts{width:100%}}
 `;
 (() => { const s = document.createElement('style'); s.id = 'conversation-run-css'; s.textContent = CONV_RUN_CSS; document.head.append(s); })();
 
@@ -72,7 +72,7 @@ const CONV_RUN_CSS = `
 const CR_POLL = 2000, CR_POLL_PR = 4000;
 const CR_WATCHED = ['approving', 'opening', 'open', 'draft', 'review', 'ready', 'failed', 'changes', 'conflict', 'fixing'];
 // The panels beside the chat, in order.
-const CR_PANELS = [['workflow', 'Workflow'], ['deliverables', 'Deliverables'], ['activity', 'Activity']];
+const CR_PANELS = [['workflow', T('Workflow')], ['deliverables', T('Deliverables')], ['activity', T('Activity')]];
 // Each conversation's run parts, by conversation id: {cid, live (the latest run's crRun), past
 // (rid -> {v, events, proposals}), page, msgs, strip, state (holders), want (a panel to open)}.
 const crConvs = new Map();
@@ -86,9 +86,9 @@ function crSecs(t){
 // Returns: A duration of s seconds in words: "40 s", "4 min", "1 h 5 min".
 function crDur(s){
   s = Math.max(0, Math.round(s));
-  if (s < 60) return s + ' s';
-  const m = Math.round(s / 60); if (m < 60) return m + ' min';
-  return Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : '');
+  if (s < 60) return T('{n} s', {n: s});
+  const m = Math.round(s / 60); if (m < 60) return T('{n} min', {n: m});
+  return m % 60 ? T('{h} h {m} min', {h: Math.floor(m / 60), m: m % 60}) : T('{h} h', {h: Math.floor(m / 60)});
 }
 
 // Returns: A model reference as it is said ("claude-code/claude-opus-5-5" -> "claude-opus-5-5").
@@ -98,17 +98,17 @@ function crModel(ref){ return String(ref || '').split('/').pop(); }
 // what it is.
 function crStepName(v, node){
   const f = (v.flow || []).find(s => s.id === node) || (v.steps || []).find(s => s.id === node);
-  if (f) return f.type === 'person' ? 'Your decision' : (f.entry || f.name || f.label || node);
-  if (/^check-/.test(node || '')) return 'Haskap’s ' + node.slice(6).replace(/-\d+$/, '').replace(/-/g, ' ');
-  if (node === 'check') return 'Haskap’s checks';
-  return node || 'A step';
+  if (f) return f.type === 'person' ? T('Your decision') : (f.entry || f.name || f.label || node);
+  if (/^check-/.test(node || '')) return T('Haskap’s {name}', {name: node.slice(6).replace(/-\d+$/, '').replace(/-/g, ' ')});
+  if (node === 'check') return T('Haskap’s checks');
+  return node || T('A step');
 }
 
 // A proposal in one line, as its card's title says it (harness.ui.run_changes.title).
 function crPropTitle(p){
-  if ((p.kind || 'agent') === 'agent') return 'Add ' + p.name + ' after ' + p.after_name;
-  if (p.kind === 'machine') return 'Run “' + p.step_name + '” on ' + p.machine_name;
-  return 'Run “' + p.step_name + '” on ' + crModel(p.model);
+  if ((p.kind || 'agent') === 'agent') return T('Add {name} after {after}', {name: p.name, after: p.after_name});
+  if (p.kind === 'machine') return T('Run “{step}” on {machine}', {step: p.step_name, machine: p.machine_name});
+  return T('Run “{step}” on {model}', {step: p.step_name, model: crModel(p.model)});
 }
 
 // Returns: The run's quiet notes, [{at (epoch seconds), el}]: each step's end ("✓ gitleaks
@@ -124,19 +124,22 @@ function crNotes(v, events, proposals, live){
     if (e.kind === 'step') {
       const took = began[e.node] ? ' · ' + crDur(crSecs(e.at) - crSecs(began[e.node])) : '';
       const ok = e.state === 'completed';
-      note(e.at, (ok ? '✓ ' : '✗ ') + crStepName(v, e.node) + (ok ? ' finished' : ' ended ' + (e.state || 'early')) + took, ok ? '' : 'bad');
+      const step = crStepName(v, e.node);
+      note(e.at, (ok ? '✓ ' + T('{step} finished', {step}) : '✗ ' + (e.state ? T('{step} ended {state}', {step, state: e.state})
+        : T('{step} ended early', {step}))) + took, ok ? '' : 'bad');
       delete began[e.node];
     } else if (e.kind === 'check' && e.check === 'checks') {
-      note(e.at, e.verdict === 'passed' ? '✓ Haskap’s checks passed' : '✗ Haskap’s checks did not pass', e.verdict === 'passed' ? '' : 'bad');
+      note(e.at, e.verdict === 'passed' ? '✓ ' + T('Haskap’s checks passed') : '✗ ' + T('Haskap’s checks did not pass'), e.verdict === 'passed' ? '' : 'bad');
     } else if (e.kind === 'control') {
-      const said = {pause: 'Paused before its next step', resume: 'Resumed', stop: 'Stopped',
-        spending_cap: 'Reached its limit'}[e.control];
+      const said = {pause: T('Paused before its next step'), resume: T('Resumed'), stop: T('Stopped'),
+        spending_cap: T('Reached its limit')}[e.control];
       if (said) note(e.at, '· ' + said);
       else if (e.control === 'model_moved') note(e.at, '· ' + sentence(e.text));
-      else if (e.control === 'question' && e.status === 'answered') note(e.at, '✓ You answered ' + crStepName(v, e.node) + ': “' + (e.answer || '') + '”');
-      else if (e.control === 'question' && e.status === 'unanswered') note(e.at, '· No answer came to ' + crStepName(v, e.node) + '’s question, so it went on without one');
+      else if (e.control === 'question' && e.status === 'answered') note(e.at, '✓ ' + T('You answered {step}: “{answer}”', {step: crStepName(v, e.node), answer: e.answer || ''}));
+      else if (e.control === 'question' && e.status === 'unanswered') note(e.at, '· ' + T('No answer came to {step}’s question, so it went on without one', {step: crStepName(v, e.node)}));
     } else if (e.kind === 'note') {
-      note(e.at, '✓ Your note reached ' + crStepName(v, e.node) + (e.via === 'proxy' ? ' in its next model request' : ''));
+      const step = crStepName(v, e.node);
+      note(e.at, '✓ ' + (e.via === 'proxy' ? T('Your note reached {step} in its next model request', {step}) : T('Your note reached {step}', {step})));
     }
   }
   // A step sent back by a check and fixed ("✗ 1 of 6 tests failed · sent back to Claude Code
@@ -144,19 +147,20 @@ function crNotes(v, events, proposals, live){
   for (const r of v.retries || []) note(r.at, r.text, r.tone || '');
   for (const p of proposals || []) {
     if (!p.decided_at || p.status === 'not_now') continue;
-    if (p.status === 'approved') note(p.decided_at, '✓ ' + ((p.kind || 'agent') === 'agent' ? 'You added ' + p.name + ' after ' + p.after_name
-      : p.kind === 'machine' ? 'You moved “' + p.step_name + '” to ' + p.machine_name + ' · the Workflow shows it there'
-      : '“' + p.step_name + '” now runs on ' + crModel(p.model)));
-    else if (p.status === 'refused') note(p.decided_at, '✗ Not changed: ' + sentence(p.why), 'bad');
+    if (p.status === 'approved') note(p.decided_at, '✓ ' + ((p.kind || 'agent') === 'agent' ? T('You added {name} after {after}', {name: p.name, after: p.after_name})
+      : p.kind === 'machine' ? T('You moved “{step}” to {machine} · the Workflow shows it there', {step: p.step_name, machine: p.machine_name})
+      : T('“{step}” now runs on {model}', {step: p.step_name, model: crModel(p.model)})));
+    else if (p.status === 'refused') note(p.decided_at, '✗ ' + T('Not changed: {why}', {why: sentence(p.why)}), 'bad');
   }
   if (live && ['running', 'starting'].includes(v.state)) {
     const now = Date.now() / 1000 + 1;
     const asking = v.asking || [];
     if (asking.length) {
       const who = [...new Set(asking.map(q => q.asker))];
-      note(now, '● ' + (who.length === 1 ? who[0] + (asking.length === 1 ? ' has a question' : ' has questions')
-        : who.slice(0, -1).join(', ') + ' and ' + who[who.length - 1] + ' each have a question') + ' · the run waits for your answers', 'live');
-    } else for (const [node] of Object.entries(began)) note(now, '● ' + crStepName(v, node) + ' is working…', 'live');
+      note(now, '● ' + (who.length === 1 ? plural(asking.length, T('{who} has a question', {who: who[0]}), T('{who} has questions', {who: who[0]}))
+        : T('{who} and {last} each have a question', {who: who.slice(0, -1).join(', '), last: who[who.length - 1]})) + ' · '
+        + T('the run waits for your answers'), 'live');
+    } else for (const [node] of Object.entries(began)) note(now, '● ' + T('{step} is working…', {step: crStepName(v, node)}), 'live');
   }
   return out;
 }
@@ -167,7 +171,7 @@ function crNotes(v, events, proposals, live){
 function crRounds(starts, revises){
   const all = [...starts.map(s => ({at: crSecs(s.at), run: true})), ...revises.map(r => ({at: crSecs(r.at)}))]
     .sort((a, b) => a.at - b.at);
-  return all.map((r, i) => { const d = el('div', 'cr-divider', i === 0 ? 'Run started' : 'Round ' + (i + 1));
+  return all.map((r, i) => { const d = el('div', 'cr-divider', i === 0 ? T('Run started') : T('Round {n}', {n: i + 1}));
     d.dataset.part = 'run-divider'; d.setAttribute('role', 'separator'); return {at: r.at, el: d}; });
 }
 
@@ -197,9 +201,9 @@ function crStrip(box, v, activity, ctl){
   dot.dataset.state = waits ? 'waiting' : v.state === 'running' || v.state === 'starting' ? 'working'
     : v.state === 'ended' && v.outcome === 'completed' ? 'completed' : v.state === 'ended' ? 'failed' : 'planned';
   const pr = v.progress || {}, flow = v.flow || [];
-  const words = (v.asking || []).length ? 'Waiting for your answer' : entryRunStateWords(v.state, v.outcome);
+  const words = (v.asking || []).length ? T('Waiting for your answer') : entryRunStateWords(v.state, v.outcome);
   const live = ['running', 'starting', 'waiting', 'paused'].includes(v.state);
-  const b = el('b', null, words + (live && pr.n && pr.of ? ' · step ' + pr.n + ' of ' + pr.of : ''));
+  const b = el('b', null, words + (live && pr.n && pr.of ? ' · ' + T('step {n} of {of}', {n: pr.n, of: pr.of}) : ''));
   b.dataset.part = 'run-strip-state';
   what.append(dot, b);
   const step = live && pr.n ? flow[pr.n - 1] : null;
@@ -208,10 +212,10 @@ function crStrip(box, v, activity, ctl){
   const last = v.state === 'running' ? new Date().toISOString() : ((evs[evs.length - 1] || {}).at || first);
   const mins = first ? Math.max(0, Math.round((new Date(last) - new Date(first)) / 60000)) : null;
   const model = v.calls_model === false ? '' : crModel((step && step.model) || v.model);
-  const who = step && step.type !== 'person' ? (step.entry || step.label) + (model ? ' on ' + model : '') : '';
-  const facts = [who, mins != null ? mins + ' min' : '',
-    v.spent_usd != null ? money(v.spent_usd) + (v.max_usd != null ? ' of ' + money(v.max_usd) : '')
-      : v.max_usd != null ? 'up to ' + money(v.max_usd) : ''].filter(Boolean);
+  const who = step && step.type !== 'person' ? (model ? T('{name} on {model}', {name: step.entry || step.label, model}) : (step.entry || step.label)) : '';
+  const facts = [who, mins != null ? T('{n} min', {n: mins}) : '',
+    v.spent_usd != null ? (v.max_usd != null ? T('{spent} of {max}', {spent: money(v.spent_usd), max: money(v.max_usd)}) : money(v.spent_usd))
+      : v.max_usd != null ? T('up to {max}', {max: money(v.max_usd)}) : ''].filter(Boolean);
   if (facts.length) { const f = el('span', 'cr-facts', facts.join(' · ')); f.dataset.part = 'run-strip-facts'; what.append(f); }
   const acts = el('div', 'cr-acts'); acts.dataset.part = 'run-strip-acts';
   for (const [k, label] of CR_PANELS) {
@@ -222,10 +226,10 @@ function crStrip(box, v, activity, ctl){
     acts.append(p);
   }
   const say = ctl.said;
-  if (v.can && v.can.pause) { const x = el('button', 'ghost small', 'Pause'); x.type = 'button'; x.dataset.control = 'pause';
-    x.title = v.pause_asked ? 'It pauses when the step running now ends.' : 'Pauses it when the step running now ends.';
+  if (v.can && v.can.pause) { const x = el('button', 'ghost small', T('Pause')); x.type = 'button'; x.dataset.control = 'pause';
+    x.title = v.pause_asked ? T('It pauses when the step running now ends.') : T('Pauses it when the step running now ends.');
     x.disabled = !!v.pause_asked; x.onclick = () => { x.disabled = true; entryRunAct(v, 'pause', {}, say, ctl.again); }; acts.append(x); }
-  if (v.can && v.can.resume) { const x = el('button', 'ghost small', 'Resume'); x.type = 'button'; x.dataset.control = 'resume';
+  if (v.can && v.can.resume) { const x = el('button', 'ghost small', T('Resume')); x.type = 'button'; x.dataset.control = 'resume';
     x.onclick = () => {
       // A new spending limit, or where the rest runs, is chosen on Haskap's card: its Resume
       // takes them.
@@ -235,9 +239,9 @@ function crStrip(box, v, activity, ctl){
       if (there) { there.click(); return; }
       x.disabled = true; entryRunAct(v, 'resume', {}, say, ctl.again); };
     acts.append(x); }
-  if (v.can && v.can.stop) { const x = el('button', 'ghost small danger', 'Stop'); x.type = 'button'; x.dataset.control = 'stop';
-    x.title = 'Ends it now, with its whole sandbox. Its records stay.';
-    x.onclick = () => { if (!confirm('Stop this run now? Any question it asked is withdrawn. What it recorded stays, and you can resume it later.')) return;
+  if (v.can && v.can.stop) { const x = el('button', 'ghost small danger', T('Stop')); x.type = 'button'; x.dataset.control = 'stop';
+    x.title = T('Ends it now, with its whole sandbox. Its records stay.');
+    x.onclick = () => { if (!confirm(T('Stop this run now? Any question it asked is withdrawn. What it recorded stays, and you can resume it later.'))) return;
       x.disabled = true; entryRunAct(v, 'stop', {}, say, ctl.again); }; acts.append(x); }
   const liveRow = crLive(v, say);
   box.append(what, acts, ...(liveRow ? [liveRow] : []), say);
@@ -254,16 +258,16 @@ function crLive(v, say){
   const box = el('div', 'cr-live'); box.dataset.part = 'run-live';
   for (const x of shown) {
     const row = el('div', 'cr-live-row'); row.dataset.part = 'run-exposed'; row.dataset.address = x.address;
-    row.append(el('span', null, (x.what || 'It') + ' is at'), el('code', null, x.address), copyBtn(x.address, 'Copy address'),
-      el('span', 'dim', 'On this computer only, while this run lasts: point your own program at it (your browser’s proxy setting, for a proxy).'));
+    row.append(el('span', null, x.what ? T('{what} is at', {what: x.what}) : T('It is at')), el('code', null, x.address), copyBtn(x.address, T('Copy address')),
+      el('span', 'dim', T('On this computer only, while this run lasts: point your own program at it (your browser’s proxy setting, for a proxy).')));
     box.append(row);
   }
   if (pages.length) {
     const row = el('div', 'cr-live-acts');
     for (const pv of pages) {
-      const b = el('button', 'ghost small', 'Open live preview (port ' + pv.port + ')'); b.type = 'button';
+      const b = el('button', 'ghost small', T('Open live preview (port {port})', {port: pv.port})); b.type = 'button';
       b.dataset.control = 'preview'; b.dataset.port = String(pv.port);
-      b.title = 'Opens what it serves on port ' + pv.port + ' in its sandbox, in a new tab, while it runs.';
+      b.title = T('Opens what it serves on port {port} in its sandbox, in a new tab, while it runs.', {port: pv.port});
       b.onclick = async () => {
         const tab = window.nativeOpen('', '_blank');
         const out = await post('/api/run/' + encodeURIComponent(v.run_id) + '/preview', {step: pv.step, port: pv.port}).catch(err => reachError(err));
@@ -289,9 +293,9 @@ function crRun(rid, hooks){
   me.said.setAttribute('role', 'status'); me.said.dataset.part = 'run-strip-said';
   // The panels, built off the page: their parts are entry_run.js's own.
   const side = el('aside', 'cr-side'); side.dataset.part = 'run-side'; side.hidden = true;
-  side.setAttribute('aria-label', 'Run'); side.dataset.run = rid;
-  const head = el('div', 'cr-side-head'), tabs = el('div', 'er-tabs'); tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'Run');
-  const close = el('button', 'ghost small', 'Close'); close.type = 'button'; close.dataset.part = 'run-side-close';
+  side.setAttribute('aria-label', T('Run')); side.dataset.run = rid;
+  const head = el('div', 'cr-side-head'), tabs = el('div', 'er-tabs'); tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', T('Run'));
+  const close = el('button', 'ghost small', T('Close')); close.type = 'button'; close.dataset.part = 'run-side-close';
   close.onclick = () => me.close();
   head.append(tabs, close);
   const body = el('div', 'cr-side-body'), panels = {};
@@ -361,7 +365,7 @@ function crRun(rid, hooks){
     if (me.stopped || (hooks.alive && !hooks.alive())) { me.stop(); return; }
     let v;
     try { v = await api('/api/entry-runs/' + encodeURIComponent(rid)); }
-    catch (err) { if (err.message !== 'locked' && !me.stopped) { me.said.textContent = 'Could not read this run: ' + err.message; setTimeout(tick, CR_POLL * 3); } return; }
+    catch (err) { if (err.message !== 'locked' && !me.stopped) { me.said.textContent = T('Could not read this run: {error}', {error: err.message}); setTimeout(tick, CR_POLL * 3); } return; }
     if (me.stopped) return;
     if (v.error) { me.said.textContent = v.error; return; }
     const live = await me.act.read().catch(() => null);
@@ -378,7 +382,7 @@ function crRun(rid, hooks){
       lastKey = key;
       entryRunEvents(happened, v); entryRunChecks(checksBox, v); entryRunEstimate(estimate, v); entryRunPublish(publishBox, v, me.again);
       output.textContent = '';
-      if (v.output) output.append(el('h3', null, 'What it printed'), el('pre', 'er-output', v.output));
+      if (v.output) output.append(el('h3', null, T('What it printed')), el('pre', 'er-output', v.output));
       // Haskap's last card: one per scenario (page/run_cards.js).
       if (hooks.stateInto) hooks.stateInto(crCard(v, {say: me.said, again: me.again, select, getNote: () => note, setNote: n => { note = n; }}));
     }
@@ -388,8 +392,8 @@ function crRun(rid, hooks){
     const finished = v.events.filter(x => x.event === 'adapter_finished').length;
     if (finished !== resultsKey) {
       resultsKey = finished; results.textContent = '';
-      const more = el('details', 'er-more'); more.append(el('summary', null, 'Every result in its viewer'));
-      if (finished) resultsPanel({run_id: rid}, more); else more.append(el('p', 'dim', 'Nothing yet.'));
+      const more = el('details', 'er-more'); more.append(el('summary', null, T('Every result in its viewer')));
+      if (finished) resultsPanel({run_id: rid}, more); else more.append(el('p', 'dim', T('Nothing yet.')));
       results.append(more);
     }
     if (key + lk !== liveKey) { liveKey = key + lk; if (hooks.strip) crStrip(hooks.strip, v, me.act, me); if (hooks.changed) hooks.changed(me); }
@@ -510,15 +514,16 @@ function crAskPages(cid){
 // Returns: run v's waiting questions as question-panel pages (ctl: its crRun, read again after an
 // answer).
 function crRunAskPages(v, ctl){
-  return (v.asking || []).map(q => ({key: 'run:' + v.run_id + ':' + q.id, tag: (q.asker || 'The run') + ' asks',
-    sub: 'through Haskap' + (q.step_n ? ' · step ' + q.step_n + (q.step_name && q.step_name !== q.asker ? ' “' + q.step_name + '”' : '') : ''),
+  return (v.asking || []).map(q => ({key: 'run:' + v.run_id + ':' + q.id, tag: q.asker ? T('{who} asks', {who: q.asker}) : T('The run asks'),
+    sub: T('through Haskap') + (q.step_n ? ' · ' + (q.step_name && q.step_name !== q.asker ? T('step {n} “{name}”', {n: q.step_n, name: q.step_name})
+      : T('step {n}', {n: q.step_n})) : ''),
     question: q.question, options: q.choices || [], other: q.other !== false || !(q.choices || []).length,
-    wait: q.max_s ? 'With no answer in ' + Math.round(q.max_s / 60) + ' min, it goes on without one.' : '',
+    wait: q.max_s ? T('With no answer in {n} min, it goes on without one.', {n: Math.round(q.max_s / 60)}) : '',
     answer: async a => {
       const r = await post('/api/entry-runs/' + encodeURIComponent(v.run_id) + '/answer',
         {id: q.id, choice: a.choice == null ? null : a.choice, answer: a.other || ''}).catch(e => reachError(e));
       if (r && !r.error && ctl) ctl.again();
-      return r && !r.error ? {ok: true} : {ok: false, error: (r && r.error) || 'Not sent.'};
+      return r && !r.error ? {ok: true} : {ok: false, error: (r && r.error) || T('Not sent.')};
     }}));
 }
 
@@ -531,13 +536,13 @@ function crShown(cid, m){
     const key = cid + ':' + m.at + ':' + s.run_id + ':' + s.id;
     if (crShownCache.has(key)) return crShownCache.get(key);
     const card = el('div', 'cr-card'); card.dataset.part = 'run-shown'; card.dataset.dv = s.id; card.dataset.run = s.run_id;
-    const head = el('div', 'cr-card-head'), meta = el('span', 'dim', [s.kind, s.version ? 'version ' + s.version : ''].filter(Boolean).join(' · '));
-    const open = el('button', 'link small cr-open', 'Open in Deliverables'); open.type = 'button'; open.dataset.part = 'run-shown-open';
+    const head = el('div', 'cr-card-head'), meta = el('span', 'dim', [s.kind, s.version ? T('version {n}', {n: s.version}) : ''].filter(Boolean).join(' · '));
+    const open = el('button', 'link small cr-open', T('Open in Deliverables')); open.type = 'button'; open.dataset.part = 'run-shown-open';
     open.onclick = () => crOpenPanel(cid, 'deliverables', s.run_id, s.id);
     head.append(el('b', null, s.name), meta, open);
     const body = el('div', 'cr-card-body'); body.dataset.part = 'run-shown-body';
     card.append(head, body);
-    crShowInto(body, meta, s).catch(e => { if (e.message !== 'locked') body.append(el('p', 'dim', 'It cannot be shown here: ' + (e.message || e))); });
+    crShowInto(body, meta, s).catch(e => { if (e.message !== 'locked') body.append(el('p', 'dim', T('It cannot be shown here: {error}', {error: e.message || e}))); });
     crShownCache.set(key, card);
     return card;
   });
@@ -549,22 +554,22 @@ async function crShowInto(body, meta, s){
   const rid = encodeURIComponent(s.run_id);
   const out = await api('/api/entry-runs/' + rid + '/deliverables');
   const d = (out.groups || []).flatMap(g => g.deliverables || []).find(x => x.id === s.id);
-  if (!d) { body.append(el('p', 'dim', 'It is not among the run’s deliverables any more.')); return; }
-  meta.textContent = [d.kind_name, d.version ? 'version ' + d.version : '', d.check_words].filter(Boolean).join(' · ');
+  if (!d) { body.append(el('p', 'dim', T('It is not among the run’s deliverables any more.'))); return; }
+  meta.textContent = [d.kind_name, d.version ? T('version {n}', {n: d.version}) : '', d.check_words].filter(Boolean).join(' · ');
   if (d.view === 'code-diff') {
     const ch = await api('/api/entry-runs/' + rid + '/change');
     const files = ch.files || [];
-    if (!files.length) { body.append(el('p', 'dim', ch.why || 'It changed no file.')); return; }
-    meta.textContent += ' · ' + files.length + (files.length === 1 ? ' file' : ' files') + ' · +' + ch.added + ' −' + ch.removed;
+    if (!files.length) { body.append(el('p', 'dim', ch.why || T('It changed no file.'))); return; }
+    meta.textContent += ' · ' + plural(files.length, T('{n} file', {n: files.length}), T('{n} files', {n: files.length})) + ' · +' + ch.added + ' −' + ch.removed;
     for (const f of files.slice(0, 3)) body.append(erDiffFile(f));
-    if (files.length > 3) body.append(el('p', 'dim', (files.length - 3) + ' more in Deliverables.'));
+    if (files.length > 3) body.append(el('p', 'dim', T('{n} more in Deliverables.', {n: files.length - 3})));
     return;
   }
   const item = (d.items || [])[d.items.length - 1] || {};
-  if (!d.renderable || item.n == null) { body.append(el('p', 'dim', 'Haskap cannot show this kind here: open it in Deliverables to download it.')); return; }
+  if (!d.renderable || item.n == null) { body.append(el('p', 'dim', T('Haskap cannot show this kind here: open it in Deliverables to download it.'))); return; }
   const res = await api('/api/run/' + rid + '/results');
   const x = (res.results || []).find(r => r.n === item.n);
-  if (!x) { body.append(el('p', 'dim', 'It cannot be shown here: download it from Deliverables.')); return; }
+  if (!x) { body.append(el('p', 'dim', T('It cannot be shown here: download it from Deliverables.'))); return; }
   body.append(resultCard(s.run_id, x));
 }
 
@@ -590,26 +595,26 @@ function crPropFill(card, rec){
   const sig = rec ? rec.status + (rec.why || '') : '';
   if (card.dataset.sig === sig && card.childElementCount) return;
   card.dataset.sig = sig; card.textContent = '';
-  if (!rec) { card.append(el('span', 'dim', 'Reading the proposal…')); return; }
+  if (!rec) { card.append(el('span', 'dim', T('Reading the proposal…'))); return; }
   card.dataset.status = rec.status;
   card.append(el('b', null, crPropTitle(rec)));
-  const why = (rec.kind || 'agent') === 'agent' ? 'It looks at what that step made and passes it on, or sends it back with what to change, at most twice.'
-    : rec.kind === 'machine' ? 'Same controls there; what it makes comes back checked.' : 'The rest of the plan stays as it is.';
+  const why = (rec.kind || 'agent') === 'agent' ? T('It looks at what that step made and passes it on, or sends it back with what to change, at most twice.')
+    : rec.kind === 'machine' ? T('Same controls there; what it makes comes back checked.') : T('The rest of the plan stays as it is.');
   card.append(el('span', 'dim', (rec.why ? sentence(rec.why) + ' ' : '') + why));
   if (rec.status === 'open') {
     const row = el('div', 'cr-prop-acts'), out = el('span', 'dim'); out.setAttribute('role', 'status');
-    for (const [dec, words, cls] of [['approve', 'Apply', 'primary small'], ['not_now', 'Not now', 'ghost small']]) {
+    for (const [dec, words, cls] of [['approve', T('Apply'), 'primary small'], ['not_now', T('Not now'), 'ghost small']]) {
       const b = el('button', cls, words); b.type = 'button'; b.dataset.decision = dec;
       b.onclick = async () => { for (const x of row.querySelectorAll('button')) x.disabled = true;
         const r = await post('/api/entry-runs/' + encodeURIComponent(card.dataset.run) + '/proposal', {id: rec.id, decision: dec}).catch(e => reachError(e));
-        if (!r || r.error) { out.textContent = (r && r.error) || 'Not done.'; for (const x of row.querySelectorAll('button')) x.disabled = false; return; }
+        if (!r || r.error) { out.textContent = (r && r.error) || T('Not done.'); for (const x of row.querySelectorAll('button')) x.disabled = false; return; }
         crPropFill(card, r.proposal);
         const c = crConvs.get(card.dataset.cid); if (c && c.live) c.live.again(); };
       row.append(b);
     }
     row.append(out); card.append(row);
-  } else card.append(el('span', rec.status === 'refused' ? 'problem' : 'dim', {approved: 'Applied.', not_now: 'Not now.',
-    refused: 'Not changed: ' + sentence(rec.why)}[rec.status] || rec.status));
+  } else card.append(el('span', rec.status === 'refused' ? 'problem' : 'dim', {approved: T('Applied.'), not_now: T('Not now.'),
+    refused: T('Not changed: {why}', {why: sentence(rec.why)})}[rec.status] || rec.status));
 }
 
 // Brings conversation c's proposal cards up to the run's proposals as last read.

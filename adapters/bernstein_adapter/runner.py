@@ -143,7 +143,8 @@ class _Runner:
                           # checked at exec (host_agents, injail/checked_server.py).
                           exec_check_marked=any(h.exec_check_marked for h in inside),
                           # A hosted Claude Code's project MCP servers' hosts (Hosted.hosts).
-                          hosts=tuple(dict.fromkeys(x for h in inside for x in h.hosts)))
+                          hosts=tuple(dict.fromkeys(x for h in inside for x in h.hosts)),
+                          http_hosts=tuple(dict.fromkeys(x for h in inside for x in h.http_hosts)))
 
     # Returns: Completed when the winning attempt's change is in the workspace; failed with
     #   Bernstein's own reason otherwise (no attempt changed anything, none passed the tests).

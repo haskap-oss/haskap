@@ -143,7 +143,7 @@ def test_a_run_on_a_plan_that_cannot_run_now_is_refused_before_it_starts(
     assert not root.exists() or not any(root.iterdir())
 
 
-def test_check_convert_export_and_import_print_workflows(tmp_path, capsys):
+def test_check_export_and_import_print_workflows(tmp_path, capsys):
     wf = tmp_path / "wf.json"
     wf.write_text(json.dumps(WORKFLOW))
     assert main(["host", "check", str(wf)]) == 0
@@ -156,12 +156,53 @@ def test_check_convert_export_and_import_print_workflows(tmp_path, capsys):
     # A spec runs as given too: `check` reads it as a host workflow.
     assert main(["host", "check", str(spec)]) == 0
     capsys.readouterr()
+    # A file that is not a host workflow is refused with what to do.
     custom = tmp_path / "custom.json"
     custom.write_text(json.dumps({"name": "c", "stages": [
         {"type": "agent", "id": "build", "agent": "builder", "assignment": "Do it."}]}))
-    assert main(["host", "convert", str(custom), "--host-agent", "codex"]) == 0
-    data = json.loads(capsys.readouterr().out)
-    assert data["nodes"][0]["agent"] == "codex"
+    assert main(["host", "check", str(custom)]) == 2
+    assert "make one with New workflow" in capsys.readouterr().err
     bad = tmp_path / "bad.json"
     bad.write_text(json.dumps({**WORKFLOW, "start": "nowhere"}))
     assert main(["host", "check", str(bad)]) == 2
+
+
+# A folder that is not a Git repository is copied without the files that look like secrets
+# (the gate's secret_paths), and says which; a Git repository is cloned, its committed files
+# only.
+def test_a_folders_copy_leaves_out_files_that_look_like_secrets(tmp_path):
+    from harness.host.cli import working_copy
+
+    src = tmp_path / "project"
+    (src / "src").mkdir(parents=True)
+    (src / "src" / "app.py").write_text("print('hi')\n")
+    (src / ".env").write_text("TOKEN=x\n")
+    (src / "deploy" / "certs").mkdir(parents=True)
+    (src / "deploy" / "certs" / "server.key").write_text("KEY\n")
+    (src / ".ssh").mkdir()
+    (src / ".ssh" / "config").write_text("Host x\n")
+    (src / "README.md").write_text("readme\n")
+    left = working_copy(src, tmp_path / "copy")
+    copied = sorted(p.relative_to(tmp_path / "copy").as_posix()
+                    for p in (tmp_path / "copy").rglob("*") if p.is_file())
+    assert copied == ["README.md", "src/app.py"]
+    assert left == [".env", ".ssh/config", "deploy/certs/server.key"]
+
+
+# A folder that holds Haskap's own data folder (with the GitHub token) is copied without it.
+def test_a_folders_copy_leaves_out_haskaps_own_folders(tmp_path, monkeypatch):
+    from harness import paths
+    from harness.host.cli import working_copy
+
+    src = tmp_path / "project"
+    (src / "src").mkdir(parents=True)
+    (src / "src" / "app.py").write_text("print('hi')\n")
+    data = src / "haskap-home"
+    (data / "config").mkdir(parents=True)
+    (data / "config" / "github-token").write_text("ghp_x\n")
+    monkeypatch.setattr(paths, "data_dir", lambda: data)
+    left = working_copy(src, tmp_path / "copy")
+    copied = sorted(p.relative_to(tmp_path / "copy").as_posix()
+                    for p in (tmp_path / "copy").rglob("*") if p.is_file())
+    assert copied == ["src/app.py"]
+    assert left == ["haskap-home"]

@@ -1,7 +1,7 @@
 # harness/entries/broker.py
 # Purpose: The supervisor's side of running a catalog entry. A run executes inside Haskap's
 #   outer sandbox, where no further bubblewrap can start; this broker runs outside it (as
-#   a service of the run's supervisor, like the browser-session and plan brokers) and
+#   a service of the run's supervisor, like the browser-session broker) and
 #   starts each entry in its own jail (harness.runtime.jail) when the run asks, then
 #   pauses, resumes or stops it and reports how it exited.
 # Used by: harness.cli (started for a run whose workflow runs entries), harness.entries.run

@@ -21,7 +21,7 @@ const RESULTS_CSS = `
 .res-body audio,.res-body video{width:100%;max-height:520px}
 .res-body pre{max-height:520px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;margin:0;padding:10px;background:var(--panel);border-radius:var(--r-box);font-size:12.5px}
 .res-diff .add{color:var(--st-completed)}.res-diff .del{color:var(--st-failed)}
-.res-table{overflow:auto;max-height:520px}.res-table table{border-collapse:collapse;width:100%;font-size:12.5px}.res-table th,.res-table td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line-soft);vertical-align:top;overflow-wrap:anywhere}
+.res-table{overflow:auto;max-height:520px}.res-table table{border-collapse:collapse;width:100%;font-size:12.5px}.res-table th,.res-table td{text-align:start;padding:6px 8px;border-bottom:1px solid var(--line-soft);vertical-align:top;overflow-wrap:anywhere}
 .res-frame{width:100%;height:520px;border:1px solid var(--line);border-radius:var(--r-box);background:#fff}
 .res-pdf{height:640px;background:#e9e9e6}
 .res-problem{color:var(--st-failed)}
@@ -30,12 +30,12 @@ const RESULTS_CSS = `
 (() => { const s = document.createElement('style'); s.id = 'results-css'; s.textContent = RESULTS_CSS; document.head.append(s); })();
 
 // The size of a file in words.
-const resultBytes = n => n == null ? '' : n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
+const resultBytes = n => n == null ? '' : n < 1024 ? T('{n} B', {n}) : n < 1048576 ? T('{n} KB', {n: (n / 1024).toFixed(1)}) : T('{n} MB', {n: (n / 1048576).toFixed(1)});
 
 // Fetches result n of run runId. Returns the Response, or throws with the server's words.
 async function resultFetch(runId, n){
   const r = await apiRaw('/api/run/' + encodeURIComponent(runId) + '/result?n=' + n);
-  if (!r.ok) { let why = 'This result could not be read.'; try { why = (await r.json()).error || why; } catch (e) { /* not JSON */ } throw new Error(why); }
+  if (!r.ok) { let why = T('This result could not be read.'); try { why = (await r.json()).error || why; } catch (e) { /* not JSON */ } throw new Error(why); }
   return r;
 }
 
@@ -44,13 +44,13 @@ async function resultFetch(runId, n){
 async function resultGet(runId, x){
   if (!x.src) return resultFetch(runId, x.n);
   const r = await apiRaw(x.src);
-  if (!r.ok) { let why = 'This file could not be read.'; try { why = (await r.json()).error || why; } catch (e) { /* not JSON */ } throw new Error(why); }
+  if (!r.ok) { let why = T('This file could not be read.'); try { why = (await r.json()).error || why; } catch (e) { /* not JSON */ } throw new Error(why); }
   return r;
 }
 
 // A Download button for result x of run runId (saved under its own file name).
 function resultDownload(runId, x, label){
-  const b = el('button', 'ghost small', label || 'Download'); b.type = 'button'; b.dataset.part = 'result-download';
+  const b = el('button', 'ghost small', label || T('Download')); b.type = 'button'; b.dataset.part = 'result-download';
   b.onclick = async () => {
     try {
       const url = URL.createObjectURL(await (await resultGet(runId, x)).blob());
@@ -76,13 +76,13 @@ function resultSarif(data){
 // A table of rows under header; an empty one says there is nothing.
 function resultTable(header, rows){
   const box = el('div', 'res-table');
-  if (!rows.length) { box.append(el('p', 'dim', 'Nothing was found.')); return box; }
+  if (!rows.length) { box.append(el('p', 'dim', T('Nothing was found.'))); return box; }
   const t = el('table'), h = el('tr');
   for (const c of header) h.append(el('th', null, c));
   t.append(h);
   for (const r of rows.slice(0, 2000)) { const tr = el('tr'); for (const c of r) tr.append(el('td', null, String(c ?? ''))); t.append(tr); }
   box.append(t);
-  if (rows.length > 2000) box.append(el('p', 'dim', 'The first 2000 of ' + rows.length + ' rows.'));
+  if (rows.length > 2000) box.append(el('p', 'dim', T('The first 2000 of {n} rows.', {n: rows.length})));
   return box;
 }
 
@@ -91,19 +91,19 @@ async function resultViewer(runId, x, body){
   const v = x.viewer;
   if (v === 'diff' && !x.present) {
     // A code change lives in the run's working copy.
-    body.append(el('p', 'dim', 'A code change: it is in the run’s working copy.')); return;
+    body.append(el('p', 'dim', T('A code change: it is in the run’s working copy.'))); return;
   }
-  if (x.inside === false) { body.append(el('p', 'res-problem', 'This result is recorded outside the run’s folder, so Haskap does not show it.')); return; }
-  if (!x.present) { body.append(el('p', 'dim', 'This result is not in the run’s folder any more.')); return; }
-  if (x.intact === false) { body.append(el('p', 'res-problem', 'This result changed after the run recorded it, so it is not shown.')); return; }
+  if (x.inside === false) { body.append(el('p', 'res-problem', T('This result is recorded outside the run’s folder, so Haskap does not show it.'))); return; }
+  if (!x.present) { body.append(el('p', 'dim', T('This result is not in the run’s folder any more.'))); return; }
+  if (x.intact === false) { body.append(el('p', 'res-problem', T('This result changed after the run recorded it, so it is not shown.'))); return; }
   if (v === 'web') {
-    const b = el('button', 'primary small', 'Open the build'); b.type = 'button'; b.dataset.part = 'result-open-frame';
-    body.append(b, el('p', 'dim', 'It runs in a sealed frame: no network, no access to Haskap or your files.'));
+    const b = el('button', 'primary small', T('Open the build')); b.type = 'button'; b.dataset.part = 'result-open-frame';
+    body.append(b, el('p', 'dim', T('It runs in a sealed frame: no network, no access to Haskap or your files.')));
     b.onclick = async () => {
       b.disabled = true;
       const out = await post('/api/run/' + encodeURIComponent(runId) + '/result-frame', {n: x.n}).catch(e => reachError(e));
-      if (!out || !out.url) { b.disabled = false; body.append(el('p', 'res-problem', (out && out.error) || 'It could not be opened.')); return; }
-      const f = el('iframe', 'res-frame'); f.setAttribute('sandbox', 'allow-scripts'); f.title = x.name || 'Build';
+      if (!out || !out.url) { b.disabled = false; body.append(el('p', 'res-problem', (out && out.error) || T('It could not be opened.'))); return; }
+      const f = el('iframe', 'res-frame'); f.setAttribute('sandbox', 'allow-scripts'); f.title = x.name || T('Build');
       f.referrerPolicy = 'no-referrer'; f.src = out.url; b.replaceWith(f);
     };
     return;
@@ -112,9 +112,9 @@ async function resultViewer(runId, x, body){
   if (v === 'document' && /\.pdf$/i.test(x.file || '')) { resultPdf(runId, x, body); return; }
   if (v === 'slides' && /\.pptx$/i.test(x.file || '')) { resultSlides(runId, x, body); return; }
   if (v === 'slides' || v === 'model3d' || v === 'document' || v === 'download') {
-    const words = {slides: 'A slide deck: download it to open it in your presentation app.',
-      model3d: 'A 3D model in a format this page does not draw: download it to open it in your 3D app.',
-      document: 'A document: download it to read it.', download: 'Download it to open it.'}[v];
+    const words = {slides: T('A slide deck: download it to open it in your presentation app.'),
+      model3d: T('A 3D model in a format this page does not draw: download it to open it in your 3D app.'),
+      document: T('A document: download it to read it.'), download: T('Download it to open it.')}[v];
     body.append(el('p', 'dim', words), resultDownload(runId, x)); return;
   }
   let r;
@@ -122,7 +122,7 @@ async function resultViewer(runId, x, body){
   catch (e) { if (e.message !== 'locked') body.append(el('p', 'res-problem', e.message)); return; }
   if (v === 'image' || v === 'audio' || v === 'video') {
     const m = el(v === 'image' ? 'img' : v); m.src = URL.createObjectURL(await r.blob());
-    if (v === 'image') m.alt = x.name || 'Result'; else m.controls = true;
+    if (v === 'image') m.alt = x.name || T('Result'); else m.controls = true;
     body.append(m, resultDownload(runId, x)); return;
   }
   const text = await r.text();
@@ -139,7 +139,7 @@ async function resultViewer(runId, x, body){
   if (v === 'json' || v === 'findings') {
     let data = null; try { data = JSON.parse(text); } catch (e) { /* shown as text */ }
     const sarif = resultSarif(data);
-    if (sarif) { body.append(resultTable(['Rule', 'Level', 'Finding', 'Where'], sarif), resultDownload(runId, x)); return; }
+    if (sarif) { body.append(resultTable([T('Rule'), T('Level'), T('Finding'), T('Where')], sarif), resultDownload(runId, x)); return; }
     if (Array.isArray(data) && data.length && data.every(o => o && typeof o === 'object' && !Array.isArray(o))) {
       const cols = [...new Set(data.flatMap(o => Object.keys(o)))].slice(0, 12);
       body.append(resultTable(cols, data.map(o => cols.map(c => typeof o[c] === 'object' ? JSON.stringify(o[c]) : o[c]))), resultDownload(runId, x)); return;
@@ -153,9 +153,9 @@ async function resultViewer(runId, x, body){
 // sandboxed (an opaque origin, no network), sent the model's bytes, which the page fetched with
 // the session; it answers what it drew or why it could not. Download stays beside it.
 function resultModel3d(runId, x, body){
-  const f = el('iframe', 'res-frame res-model'); f.setAttribute('sandbox', 'allow-scripts'); f.title = (x.name || '3D model') + ' (3D view)';
+  const f = el('iframe', 'res-frame res-model'); f.setAttribute('sandbox', 'allow-scripts'); f.title = T('{name} (3D view)', {name: x.name || T('3D model')});
   f.referrerPolicy = 'no-referrer'; f.dataset.part = 'result-model3d';
-  const said = uiWorkingLine('p', 'Loading the model…', 'dim'); said.dataset.part = 'result-model3d-said';
+  const said = uiWorkingLine('p', T('Loading the model…'), 'dim'); said.dataset.part = 'result-model3d-said';
   const onMsg = async e => {
     if (e.source !== f.contentWindow || !f.isConnected) { if (!f.isConnected) removeEventListener('message', onMsg); return; }
     const m = e.data || {};
@@ -166,10 +166,12 @@ function resultModel3d(runId, x, body){
       f.contentWindow.postMessage({type: 'load', name: x.file || '', bytes}, '*', [bytes]);
     } else if (m.type === 'ready') {
       f.dataset.drawn = 'true';
-      said.textContent = 'Drawn in a sealed frame: ' + m.meshes + ' part' + (m.meshes === 1 ? '' : 's') + ', ' + Number(m.triangles || 0).toLocaleString() + (m.triangles === 1 ? ' triangle.' : ' triangles.')
-        + ((m.refused || []).length ? ' Files it names outside itself were not loaded.' : '');
+      const tri = Number(m.triangles || 0).toLocaleString(viewerLocale());
+      said.textContent = T('Drawn in a sealed frame: {parts}, {triangles}.', {parts: plural(m.meshes, T('{n} part', {n: m.meshes}), T('{n} parts', {n: m.meshes})),
+        triangles: plural(m.triangles, T('{n} triangle', {n: tri}), T('{n} triangles', {n: tri}))})
+        + ((m.refused || []).length ? ' ' + T('Files it names outside itself were not loaded.') : '');
     } else if (m.type === 'error') {
-      f.dataset.drawn = 'false'; said.textContent = 'It could not be drawn: ' + sentence(m.error);
+      f.dataset.drawn = 'false'; said.textContent = T('It could not be drawn: {error}', {error: sentence(m.error)});
     }
   };
   addEventListener('message', onMsg);
@@ -183,25 +185,26 @@ function resultModel3d(runId, x, body){
 // alternative text. Download stays beside it, to open the deck as made.
 async function resultSlides(runId, x, body){
   const base = '/api/run/' + encodeURIComponent(runId);
-  const said = uiWorkingLine('p', 'Drawing the slides…', 'dim'); said.dataset.part = 'result-slides-said';
+  const said = uiWorkingLine('p', T('Drawing the slides…'), 'dim'); said.dataset.part = 'result-slides-said';
   const list = el('div', 'res-slides'); list.dataset.part = 'result-slides';
-  body.append(said, list, resultDownload(runId, x, 'Download the deck'));
+  body.append(said, list, resultDownload(runId, x, T('Download the deck')));
   let got;
   try {
     const r = await apiRaw(base + '/result-slides?n=' + x.n);
     got = await r.json();
-    if (!r.ok) throw new Error(got.error || 'Its slides could not be drawn.');
-  } catch (e) { if (e.message !== 'locked') said.textContent = sentence(e.message) + ' Download it to open it.'; return; }
+    if (!r.ok) throw new Error(got.error || T('Its slides could not be drawn.'));
+  } catch (e) { if (e.message !== 'locked') said.textContent = T('{error} Download it to open it.', {error: sentence(e.message)}); return; }
   const shown = (got.slides || []).length, count = Number(got.count) || shown;
-  said.textContent = count + (count === 1 ? ' slide. ' : ' slides. ') + (shown < count ? 'The first ' + shown + ' are shown. ' : '') + (got.note || '');
+  said.textContent = plural(count, T('{n} slide.', {n: count}), T('{n} slides.', {n: count})) + ' '
+    + (shown < count ? T('The first {n} are shown.', {n: shown}) + ' ' : '') + (got.note || '');
   for (const sl of got.slides || []) {
     const fig = el('figure', 'res-slide');
-    const img = el('img'); img.alt = 'Slide ' + sl.n + (sl.text ? ': ' + sl.text.replace(/\s+/g, ' ').slice(0, 300) : '');
-    fig.append(img, el('figcaption', 'dim', 'Slide ' + sl.n));
+    const img = el('img'); img.alt = sl.text ? T('Slide {n}: {text}', {n: sl.n, text: sl.text.replace(/\s+/g, ' ').slice(0, 300)}) : T('Slide {n}', {n: sl.n});
+    fig.append(img, el('figcaption', 'dim', T('Slide {n}', {n: sl.n})));
     list.append(fig);
     try {
       const r = await apiRaw(base + '/result-slide?n=' + x.n + '&s=' + sl.n);
-      if (!r.ok) throw new Error('This slide could not be shown.');
+      if (!r.ok) throw new Error(T('This slide could not be shown.'));
       img.src = URL.createObjectURL(await r.blob());
     } catch (e) { if (e.message !== 'locked') img.replaceWith(el('p', 'res-problem', e.message)); }
   }
@@ -213,9 +216,9 @@ async function resultSlides(runId, x, body){
 // form or link in the PDF does anything) and answers how many it has or why it could not. Download
 // stays beside it, for a PDF it cannot show.
 function resultPdf(runId, x, body){
-  const f = el('iframe', 'res-frame res-pdf'); f.setAttribute('sandbox', 'allow-scripts'); f.title = (x.name || 'PDF') + ' (pages)';
+  const f = el('iframe', 'res-frame res-pdf'); f.setAttribute('sandbox', 'allow-scripts'); f.title = T('{name} (pages)', {name: x.name || 'PDF'});
   f.referrerPolicy = 'no-referrer'; f.dataset.part = 'result-pdf';
-  const said = uiWorkingLine('p', 'Loading the PDF…', 'dim'); said.dataset.part = 'result-pdf-said';
+  const said = uiWorkingLine('p', T('Loading the PDF…'), 'dim'); said.dataset.part = 'result-pdf-said';
   const refused = [];
   const onMsg = async e => {
     if (e.source !== f.contentWindow || !f.isConnected) { if (!f.isConnected) removeEventListener('message', onMsg); return; }
@@ -228,17 +231,18 @@ function resultPdf(runId, x, body){
     } else if (m.type === 'ready') {
       f.dataset.drawn = 'true';
       const pages = Number(m.pages) || 0;
-      said.textContent = 'Shown in a sealed frame as pictures of its pages: ' + pages.toLocaleString() + (pages === 1 ? ' page.' : ' pages.')
-        + (m.shown < pages ? ' The first ' + Number(m.shown).toLocaleString() + ' are shown; download it for the rest.' : '');
+      const n = pages.toLocaleString(viewerLocale());
+      said.textContent = plural(pages, T('Shown in a sealed frame as pictures of its pages: {n} page.', {n}), T('Shown in a sealed frame as pictures of its pages: {n} pages.', {n}))
+        + (m.shown < pages ? ' ' + T('The first {n} are shown; download it for the rest.', {n: Number(m.shown).toLocaleString(viewerLocale())}) : '');
     } else if (m.type === 'error') {
-      f.dataset.drawn = 'false'; said.textContent = 'It could not be shown here: ' + sentence(m.error) + ' Download it to read it.';
+      f.dataset.drawn = 'false'; said.textContent = T('It could not be shown here: {error} Download it to read it.', {error: sentence(m.error)});
     } else if (m.type === 'refused') {
       refused.push(String(m.directive || '')); f.dataset.refused = refused.join(' ');
     }
   };
   addEventListener('message', onMsg);
   f.src = '/pdf-frame/index.html';
-  body.append(f, said, resultDownload(runId, x, 'Download the PDF'));
+  body.append(f, said, resultDownload(runId, x, T('Download the PDF')));
 }
 
 // One result's card: its name, what kind it is, which entry made it, its size, its problems, and
@@ -246,10 +250,10 @@ function resultPdf(runId, x, body){
 function resultCard(runId, x){
   const c = el('section', 'res-card'); c.dataset.part = 'result'; c.dataset.viewer = x.viewer;
   const head = el('div', 'res-head');
-  head.append(el('h3', null, x.name || x.file || 'Result'),
-    el('span', 'dim', [x.viewer_name, x.kind_name, x.entry ? 'by ' + x.entry : '', resultBytes(x.size)].filter(Boolean).join(' · ')));
+  head.append(el('h3', null, x.name || x.file || T('Result')),
+    el('span', 'dim', [x.viewer_name, x.kind_name, x.entry ? T('by {name}', {name: x.entry}) : '', resultBytes(x.size)].filter(Boolean).join(' · ')));
   c.append(head);
-  for (const p of x.problems || []) c.append(el('p', 'res-problem', 'Haskap’s check: ' + sentence(p)));
+  for (const p of x.problems || []) c.append(el('p', 'res-problem', T('Haskap’s check: {problem}', {problem: sentence(p)})));
   const body = el('div', 'res-body'); c.append(body);
   resultViewer(runId, x, body).catch(e => { if (e.message !== 'locked') body.append(el('p', 'res-problem', String(e.message || e))); });
   return c;
@@ -260,7 +264,7 @@ function resultsPanel(lv, panel){
   const list = el('div', 'res-list'); list.dataset.part = 'results'; panel.append(list);
   api('/api/run/' + encodeURIComponent(lv.run_id) + '/results').then(out => {
     const xs = out.results || [];
-    if (!xs.length) { list.append(el('p', 'dim', 'This run recorded no results of its own.')); return; }
+    if (!xs.length) { list.append(el('p', 'dim', T('This run recorded no results of its own.'))); return; }
     for (const x of xs) list.append(resultCard(lv.run_id, x));
-  }).catch(e => { if (e.message !== 'locked') list.append(el('div', 'problem', 'Could not load the results: ' + e.message)); });
+  }).catch(e => { if (e.message !== 'locked') list.append(el('div', 'problem', T('Could not load the results: {error}', {error: e.message}))); });
 }

@@ -1,8 +1,8 @@
 # harness/subscription/kimi_server.py
 # Purpose: Runs and talks to Haskap's own sandboxed Kimi Code CLI server (``kimi web``) and prepares the CLI's home.
-# Used by: harness.subscription (kimi_signin, kimi_runtime, runtime_records), harness.providers (accounts,
-#   connections, kimi_usage), harness.ui.server; ``python -m harness.subscription.kimi_server`` prints
-#   ``describe()``.
+# Used by: harness.install, harness.providers.accounts, harness.providers.connections,
+#   harness.providers.kimi_usage, harness.subscription.kimi_macos, harness.subscription.kimi_runtime
+#   and 2 other modules.
 # Kimi documents one way for another program to sign a Kimi Code account in and read
 # its usage: the Kimi Code CLI's local server (``kimi web``), whose REST API starts,
 # polls, cancels and ends a managed device-code login and reports the account and its
@@ -109,7 +109,7 @@ def _dirs() -> tuple[Path, Path, Path]:
 TOOLS_ENABLED = ("mcp__haskap__*",)
 # The CLI's own web search (``WebSearch``), added to both allow-lists (this
 # policy and the session's agent file) only for a session granted search
-# (harness.research.routes). The CLI sends it to its provider's own search
+# (harness.providers.search.routes). The CLI sends it to its provider's own search
 # endpoint (``<base>/search``) with the membership sign-in; ``[services]`` is
 # removed from its configuration, so no other search service, URL or key
 # applies. ``FetchURL`` is never enabled: Haskap's fetch_url reads pages.
@@ -157,7 +157,7 @@ OWN_FILES_REMOVED = ("agents", "skills", "plugins", "hooks", "mcp.json", "AGENTS
                      "SYSTEM.md", "CLAUDE.md", ".agents", ".mcp.json", ".kimi-code")
 # ``identity`` too: its ``slug`` changes the CLI's User-Agent product token,
 # and Kimi counts an altered client identity as a violation
-# (docs/providers-policy.md); the CLI always sends its own.
+# (docs/models/providers-policy.md); the CLI always sends its own.
 CONFIG_TABLES_REMOVED = ("tools", "mcp", "hooks", "plugins", "permission", "agents", "skills",
                          "identity", "services")
 CONFIG_KEYS_REMOVED = ("extra_agent_dirs", "extra_skill_dirs", "telemetry",

@@ -57,18 +57,18 @@
   const STYLE = `
 .cmp-model-menu.cmp-models{width:min(460px,100%);min-width:0;max-width:none;padding:0;gap:0;display:flex;flex-direction:column;
   max-height:min(70vh,560px);overflow:hidden;box-sizing:border-box}
-.cmp-model-menu.cmp-models[data-sheet=true]{position:fixed;left:0;right:0;bottom:0;top:auto;width:auto;z-index:60;
+.cmp-model-menu.cmp-models[data-sheet=true]{position:fixed;inset-inline-start:0;inset-inline-end:0;bottom:0;top:auto;width:auto;z-index:60;
   border-radius:min(16px,var(--r-cap)) min(16px,var(--r-cap)) 0 0;border-bottom:0;padding-bottom:env(safe-area-inset-bottom,0)}
 .cmp-mm-top{flex:none;padding:8px 8px 6px;border-bottom:1px solid var(--line-soft);position:relative}
-.cmp-mm-top svg{position:absolute;z-index:1;left:19px;top:50%;width:15px;height:15px;margin-top:-7px;fill:none;stroke:var(--dim);stroke-width:2;stroke-linecap:round;pointer-events:none}
-.cmp-models .cmp-mm-search{width:100%;box-sizing:border-box;min-height:34px;margin:0;padding:6px 10px 6px 32px;border:1px solid var(--line);border-radius:min(9px,var(--r-cap));
+.cmp-mm-top svg{position:absolute;z-index:1;inset-inline-start:19px;top:50%;width:15px;height:15px;margin-top:-7px;fill:none;stroke:var(--dim);stroke-width:2;stroke-linecap:round;pointer-events:none}
+.cmp-models .cmp-mm-search{width:100%;box-sizing:border-box;min-height:34px;margin:0;padding-block:6px;padding-inline:32px 10px;border:1px solid var(--line);border-radius:min(9px,var(--r-cap));
   background:var(--panel);color:var(--ink);font:inherit;font-size:13.5px}
 .cmp-models .cmp-mm-search:focus,.cmp-models .cmp-mm-search:focus-visible{outline:none!important;border-color:var(--accent-ring);box-shadow:0 0 0 3px var(--accent-soft)}
 .cmp-mm-search::-webkit-search-cancel-button{cursor:pointer}
 .cmp-mm-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding:0 6px 6px;scroll-padding:36px 0 6px}
 .cmp-mm-sec{display:grid;gap:1px;min-width:0}
 .cmp-mm-sec-head{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:6px;width:100%;min-width:0;min-height:32px;margin:0;padding:8px 6px 5px;border:0;border-radius:0;
-  background:var(--raised);color:var(--dim);font:inherit;font-size:12.5px;font-weight:600;text-align:left;cursor:pointer;justify-content:flex-start;transition:none}
+  background:var(--raised);color:var(--dim);font:inherit;font-size:12.5px;font-weight:600;text-align:start;cursor:pointer;justify-content:flex-start;transition:none}
 .cmp-models .cmp-mm-sec-head:hover:not(:disabled){color:var(--ink);background:var(--raised)}
 .cmp-mm-sec-head:focus-visible,.cmp-mm-grp-head:focus-visible{outline:2px solid var(--link);outline-offset:-2px;border-radius:min(6px,var(--r-cap))}
 .cmp-mm-chev{width:12px;height:12px;flex:none;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;transition:transform .12s}
@@ -76,21 +76,21 @@
 .cmp-mm-sec-name{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
 .cmp-mm-state{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;color:var(--st-paused,var(--dim))}
 .cmp-mm-state::before{content:"· ";color:var(--dim)}
-.cmp-mm-count{margin-left:auto;padding-left:6px;font-weight:500;font-variant-numeric:tabular-nums;flex:none}
+.cmp-mm-count{margin-inline-start:auto;padding-inline-start:6px;font-weight:500;font-variant-numeric:tabular-nums;flex:none}
 .cmp-mm-div{display:flex;align-items:center;gap:8px;margin:8px 6px 0;padding-top:8px;border-top:1px solid var(--line-soft);font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--dim)}
-.cmp-mm-sub{padding:6px 8px 2px 24px;font-size:11.5px;font-weight:600;color:var(--dim)}
+.cmp-mm-sub{padding-block:6px 2px;padding-inline:24px 8px;font-size:11.5px;font-weight:600;color:var(--dim)}
 .cmp-mm-grp{display:grid;gap:1px;min-width:0}
-.cmp-mm-grp-head{display:flex;align-items:center;gap:6px;width:100%;min-width:0;min-height:30px;margin:0;padding:4px 8px 4px 24px;border:0;border-radius:min(8px,var(--r-cap));
-  background:transparent;color:var(--ink);font:inherit;font-size:13px;font-weight:500;text-align:left;cursor:pointer;justify-content:flex-start;transition:none}
+.cmp-mm-grp-head{display:flex;align-items:center;gap:6px;width:100%;min-width:0;min-height:30px;margin:0;padding-block:4px;padding-inline:24px 8px;border:0;border-radius:min(8px,var(--r-cap));
+  background:transparent;color:var(--ink);font:inherit;font-size:13px;font-weight:500;text-align:start;cursor:pointer;justify-content:flex-start;transition:none}
 .cmp-models .cmp-mm-grp-head:hover:not(:disabled){background:color-mix(in srgb,var(--accent-soft) 45%,transparent);color:var(--ink)}
 .cmp-mm-grp-head .cmp-mm-count{color:var(--dim)}
-.cmp-mm-grp > .cmp-mm-item .cmp-mm-opt{padding-left:42px}
-.cmp-mm-note{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;padding:0 8px 4px 24px;font-size:12px;color:var(--dim)}
+.cmp-mm-grp > .cmp-mm-item .cmp-mm-opt{padding-inline-start:42px}
+.cmp-mm-note{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;padding-block:0 4px;padding-inline:24px 8px;font-size:12px;color:var(--dim)}
 .cmp-mm-note button{min-height:0;padding:0;border:0;background:none;color:var(--link);font:inherit;font-size:12px;cursor:pointer;text-decoration:underline}
 .cmp-mm-note a{color:var(--link);font-size:12px}
 .cmp-mm-item{position:relative;min-width:0}
-.cmp-mm-opt{display:grid;grid-template-columns:minmax(0,1fr) 22px 16px;align-items:center;gap:6px;width:100%;margin:0;padding:6px 8px 6px 24px;border:0;border-radius:min(8px,var(--r-cap));
-  background:transparent;color:var(--ink);text-align:left;font:inherit;font-size:13.5px;font-weight:400;justify-content:stretch;cursor:pointer;min-height:0;transition:none}
+.cmp-mm-opt{display:grid;grid-template-columns:minmax(0,1fr) 22px 16px;align-items:center;gap:6px;width:100%;margin:0;padding-block:6px;padding-inline:24px 8px;border:0;border-radius:min(8px,var(--r-cap));
+  background:transparent;color:var(--ink);text-align:start;font:inherit;font-size:13.5px;font-weight:400;justify-content:stretch;cursor:pointer;min-height:0;transition:none}
 .cmp-models .cmp-mm-opt:hover:not(:disabled){background:transparent}
 .cmp-models .cmp-mm-opt[data-active=true]:not(:disabled){background:color-mix(in srgb,var(--accent-soft) 70%,transparent)}
 .cmp-mm-opt:focus-visible{outline:2px solid var(--link);outline-offset:-2px}
@@ -106,7 +106,7 @@
 .cmp-mm-tag[data-off=true]{background:transparent;color:var(--dim);box-shadow:inset 0 0 0 1px var(--line)}
 .cmp-mm-tick{grid-column:3;width:16px;height:16px;fill:none;stroke:var(--accent);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;visibility:hidden}
 .cmp-mm-opt[aria-selected=true] .cmp-mm-tick{visibility:visible}
-.cmp-models .cmp-mm-star{position:absolute;top:50%;right:28px;width:24px;height:24px;min-height:0;margin:-12px 0 0;padding:0;border:0;border-radius:min(6px,var(--r-cap));
+.cmp-models .cmp-mm-star{position:absolute;top:50%;inset-inline-end:28px;width:24px;height:24px;min-height:0;margin:-12px 0 0;padding:0;border:0;border-radius:min(6px,var(--r-cap));
   display:grid;place-items:center;background:transparent;color:var(--dim);cursor:pointer;opacity:0;transition:none}
 .cmp-mm-star svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linejoin:round}
 .cmp-models .cmp-mm-star:hover:not(:disabled){color:var(--ink);background:color-mix(in srgb,var(--accent-soft) 60%,transparent)}
@@ -130,7 +130,7 @@
 .cmp-mm-seg button:focus-visible{outline:2px solid var(--link);outline-offset:-2px}
 .cmp-mm-help{font-size:12px;color:var(--dim)}
 .cmp-mm-help summary{cursor:pointer;width:max-content;max-width:100%}
-.cmp-mm-help ul{margin:6px 0 0;padding-left:16px;display:grid;gap:4px;max-height:120px;overflow:auto;overflow-wrap:anywhere}
+.cmp-mm-help ul{margin:6px 0 0;padding-inline-start:16px;display:grid;gap:4px;max-height:120px;overflow:auto;overflow-wrap:anywhere}
 .cmp-mm-help b{color:var(--ink);font-weight:600}
 .cmp-mm-extra{font-size:12px;color:var(--dim);overflow-wrap:anywhere}.cmp-mm-extra:empty{display:none}
 .cmp-mm-extra a{display:inline-block}
@@ -151,8 +151,10 @@
     : x % 1000 === 0 ? (x / 1000) + 'K' : x % 1024 === 0 ? (x / 1024) + 'K' : Math.round(x / 1000) + 'K';
   // A model's window and output limit with where each came from (the listing's context_words,
   // output_words: "as Kimi reported", "Haskap’s notes, until Kimi reports it", "models.dev").
-  const limitsOf = r => [[r.context, 'context', r.context_words], [r.max_output, 'output', r.output_words]]
-    .filter(x => x[0]).map(([x, what, from]) => toks(x) + ' ' + what + (from ? ' (' + from.replace("'", '’') + ')' : '')).join(' · ');
+  const limitOf = (x, from, ctx) => { const n = toks(x), f = from ? from.replace("'", '’') : '';
+    return ctx ? (f ? T('{n} context ({from})', {n, from: f}) : T('{n} context', {n})) : (f ? T('{n} output ({from})', {n, from: f}) : T('{n} output', {n})); };
+  const limitsOf = r => [[r.context, r.context_words, true], [r.max_output, r.output_words, false]]
+    .filter(x => x[0]).map(([x, from, ctx]) => limitOf(x, from, ctx)).join(' · ');
   const glass = () => icon('', ['M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z', 'M20 20l-4-4']);
   const call = (p, o) => (typeof api === 'function' ? api(p, o)
     : fetch(p, Object.assign({credentials: 'same-origin'}, o || {})).then(r => r.json()));
@@ -198,7 +200,7 @@
     // The model and its effort only ("Opus 5.5 · high"; "· default" when the client's own
     // effort is used); never the plan, which the picker and the tooltip name.
     const levels = (at && at.row && at.row.efforts) || [];
-    return [base, e || (levels.length ? 'default' : '')].filter(Boolean).join(' · ');
+    return [base, e || (levels.length ? T('default') : '')].filter(Boolean).join(' · ');
   }
   // The model's own id ("claude-opus-5-5"); '' until read.
   function modelId(cid) {
@@ -234,10 +236,10 @@
   }
 
   // "as of" a time, in this browser's own time.
-  const asOf = at => { try { return new Date(at * 1000).toLocaleString([], {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'}); } catch (e) { return ''; } };
+  const asOf = at => { try { return new Date(at * 1000).toLocaleString(viewerLocale(), {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'}); } catch (e) { return ''; } };
   // A reset time as the header says it: "24 Nov 03:00", in this browser's own time.
   const resetWords = at => { try { const d = new Date(at * 1000), p = x => String(x).padStart(2, '0');
-    return d.getDate() + ' ' + d.toLocaleString('en-GB', {month: 'short'}) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()); } catch (e) { return ''; } };
+    return dayText(d) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()); } catch (e) { return ''; } };
   // A section with more models than this is drawn small (model_picker.BIG).
   const BIG = 15;
   // At most this many search results are drawn.
@@ -258,7 +260,7 @@
     if (ra !== rb) return ra < rb ? 1 : -1;
     const na = nums(a), nb = nums(b);
     for (let i = 0; i < Math.max(na.length, nb.length); i++) { const x = na[i] ?? -1, y = nb[i] ?? -1; if (x !== y) return y - x; }
-    return String(a.name || '').localeCompare(String(b.name || ''));
+    return String(a.name || '').localeCompare(String(b.name || ''), viewerLocale());
   }
   // How well a row matches every word of the search (0: not every word is found). Its name first
   // (starting with the word, then a word of it starting so), then its id, maker, connection, line.
@@ -290,21 +292,21 @@
     // chosen, but the ones already listed (o.exclude, "route|model").
     const adding = !!o.adding, listed = new Set(o.exclude || []);
     const rowOf = v => (adding ? null : rowOfView(v));
-    holder.classList.add('cmp-models'); holder.setAttribute('aria-label', o.label || 'Select a model');
+    holder.classList.add('cmp-models'); holder.setAttribute('aria-label', o.label || T('Select a model'));
     let busy = false, failedRead = false, live = false, view = null, query = '', active = null, placed = false;
     // The sections and groups folded (true) or opened (false) while this pop-up is open.
     const here = {};
     const said = make('p', 'cmp-mm-said'); said.setAttribute('role', 'status');
     // The parts that stay while the list is drawn again: the search field and the scrolling list.
     const top = make('div', 'cmp-mm-top');
-    const search = make('input', 'cmp-mm-search'); search.type = 'search'; search.placeholder = 'Search every model';
-    search.dataset.part = 'composer-model-search'; search.setAttribute('aria-label', 'Search models');
+    const search = make('input', 'cmp-mm-search'); search.type = 'search'; search.placeholder = T('Search every model');
+    search.dataset.part = 'composer-model-search'; search.setAttribute('aria-label', T('Search models'));
     search.setAttribute('role', 'combobox'); search.setAttribute('aria-expanded', 'true'); search.setAttribute('aria-autocomplete', 'list');
     search.autocomplete = 'off'; search.spellcheck = false;
     const listId = 'cmp-mm-list-' + Math.random().toString(36).slice(2, 8);
     search.setAttribute('aria-controls', listId);
     top.append(glass(), search);
-    const scroll = make('div', 'cmp-mm-scroll'); scroll.id = listId; scroll.setAttribute('role', 'listbox'); scroll.setAttribute('aria-label', 'Models');
+    const scroll = make('div', 'cmp-mm-scroll'); scroll.id = listId; scroll.setAttribute('role', 'listbox'); scroll.setAttribute('aria-label', T('Models'));
     const foot = make('div', 'cmp-mm-foot');
     // While searching, the pop-up keeps the height it had (it opens upward: a shorter list would
     // move the search field under the typing).
@@ -349,12 +351,12 @@
         .then(x => x && x.ok ? {ok: true, current: {route: row.route, model: row.model, effort: '', name: row.name}}
           : {error: (x && x.error) || '', kind: 'picker'})
         : send('/api/composer/model', {route: row.route, model: row.model, effort: effort || '', conversation: cid}))
-        .catch(() => ({error: 'Could not reach Haskap.'}));
+        .catch(() => ({error: T('Could not reach Haskap.')}));
       busy = false;
       if (!holder.isConnected) return;
       // Only the picker's own reasons (plain words) are shown; anything else is said plainly.
       if (!r || !r.ok) { said.textContent = r && r.error && (r.kind === 'picker' || r.kind === 'busy') ? r.error
-        : 'Couldn’t change the model right now. Try again.'; draw(v); return; }
+        : T('Couldn’t change the model right now. Try again.'); draw(v); return; }
       if (adding) {
         // Added to a list: nothing the composer shows changed.
         listed.add(row.route + '|' + row.model);
@@ -386,7 +388,7 @@
       const r = await send('/api/composer/pin', {route, model, pinned: on}).catch(() => null);
       if (!holder.isConnected) return;
       if (r && r.ok && Array.isArray(r.pins)) { v.pins = r.pins; }
-      else { v.pins = before; said.textContent = 'Couldn’t keep that star right now. Try again.'; drawList(true); }
+      else { v.pins = before; said.textContent = T('Couldn’t keep that star right now. Try again.'); drawList(true); }
     }
 
     // The row the arrows are on (the search keeps the focus; aria-activedescendant names it).
@@ -421,16 +423,16 @@
       const w = make('span', 'cmp-mm-words'), l1 = make('span', 'cmp-mm-l1');
       l1.append(make('span', 'cmp-mm-name', r.name));
       if (conn) { const c = make('span', 'cmp-mm-conn', '· ' + sec.name); c.dataset.part = 'composer-model-conn'; l1.append(c); }
-      if (r.default && !conn) { const t = make('span', 'cmp-mm-tag', 'Default'); t.dataset.part = 'composer-model-default'; l1.append(t); }
+      if (r.default && !conn) { const t = make('span', 'cmp-mm-tag', T('Default')); t.dataset.part = 'composer-model-default'; l1.append(t); }
       if (!r.available) {
         b.setAttribute('aria-disabled', 'true'); b.dataset.unavailable = 'true';
-        const t = make('span', 'cmp-mm-tag', r.tag || 'Unavailable'); t.dataset.off = 'true'; t.dataset.part = 'composer-model-tag'; l1.append(t);
+        const t = make('span', 'cmp-mm-tag', r.tag || T('Unavailable')); t.dataset.off = 'true'; t.dataset.part = 'composer-model-tag'; l1.append(t);
         if (r.reason) b.title = r.reason;
       } else if (adding && listed.has(sec.route + '|' + r.model)) {
         // Already on the list being added to.
         b.setAttribute('aria-disabled', 'true'); b.dataset.listed = 'true';
-        const t = make('span', 'cmp-mm-tag', 'On the list'); t.dataset.off = 'true'; t.dataset.part = 'composer-model-tag'; l1.append(t);
-        b.title = 'Already on this list';
+        const t = make('span', 'cmp-mm-tag', T('On the list')); t.dataset.off = 'true'; t.dataset.part = 'composer-model-tag'; l1.append(t);
+        b.title = T('Already on this list');
       }
       w.append(l1);
       if (r.description) w.append(make('span', 'cmp-mm-desc', r.description));
@@ -443,8 +445,8 @@
       b.onmousemove = () => { if (b.getAttribute('aria-disabled') !== 'true' && active !== b) setActive(b, false); };
       const on = pinned(sec.route, r.model);
       const s = make('button', 'cmp-mm-star'); s.type = 'button'; s.tabIndex = -1; s.dataset.part = 'composer-model-star';
-      s.setAttribute('aria-pressed', String(on)); s.setAttribute('aria-label', (on ? 'Unstar ' : 'Star ') + r.name);
-      s.title = on ? 'Starred: at the top of ' + sec.name + '. Click to unstar.' : 'Star it: keep it at the top of ' + sec.name;
+      s.setAttribute('aria-pressed', String(on)); s.setAttribute('aria-label', on ? T('Unstar {name}', {name: r.name}) : T('Star {name}', {name: r.name}));
+      s.title = on ? T('Starred: at the top of {plan}. Click to unstar.', {plan: sec.name}) : T('Star it: keep it at the top of {plan}', {plan: sec.name});
       s.append(star());
       s.onclick = e => { e.stopPropagation(); togglePin(sec.route, r.model); };
       item.append(b, s);
@@ -483,7 +485,7 @@
       const nm = make('span', 'cmp-mm-sec-name', sec.name); nm.dataset.part = 'composer-model-plan';
       h.append(chev(), nm);
       if (!st.usable) {
-        const words = [st.words || 'can’t be used now'].concat(st.reset_at ? ['resets ' + resetWords(st.reset_at)] : []).join(' · ');
+        const words = [st.words || T('can’t be used now')].concat(st.reset_at ? [T('resets {when}', {when: resetWords(st.reset_at)})] : []).join(' · ');
         const sw = make('span', 'cmp-mm-state', words); sw.dataset.part = 'composer-model-state'; h.append(sw);
       }
       h.append(make('span', 'cmp-mm-count', String(all.length)));
@@ -502,12 +504,12 @@
       // Where the list came from, when it is not the client's answer now.
       const note = make('div', 'cmp-mm-note'); note.dataset.part = 'composer-model-source';
       const stale = (failedRead || (live && !L.fresh)) && !L.pinned_list;
-      if (L.pinned_list) note.append('Haskap’s pinned list (' + (L.client || sec.name) + '’s own list couldn’t be read)');
-      else if (L.catalogue) note.append('Haskap’s own list (' + (L.client || sec.name) + ' lists none)');
-      if (stale && L.at) { note.dataset.stale = 'true'; note.append('Last known list, as of ' + asOf(L.at)); if (L.error) note.title = L.error; }
-      else if (live && !all.length) note.append((L.client || sec.name) + ' hasn’t listed its models yet.');
+      if (L.pinned_list) note.append(T('Haskap’s pinned list ({client}’s own list couldn’t be read)', {client: L.client || sec.name}));
+      else if (L.catalogue) note.append(T('Haskap’s own list ({client} lists none)', {client: L.client || sec.name}));
+      if (stale && L.at) { note.dataset.stale = 'true'; note.append(T('Last known list, as of {when}', {when: asOf(L.at)})); if (L.error) note.title = L.error; }
+      else if (live && !all.length) note.append(T('{client} hasn’t listed its models yet.', {client: L.client || sec.name}));
       if (st.usable && (stale || (live && !all.length))) {
-        const t = make('button', null, 'Try again'); t.type = 'button'; t.dataset.part = 'composer-model-retry';
+        const t = make('button', null, T('Try again')); t.type = 'button'; t.dataset.part = 'composer-model-retry';
         t.onclick = () => { live = false; failedRead = false; read(true, sec.route); }; note.append(t);
       }
       if (note.childNodes.length) s.append(note);
@@ -523,7 +525,7 @@
       for (const r of first) add(r);
       const sug = (sec.suggested || []).map(m => all.find(r => r.model === m)).filter(r => r && !first.includes(r));
       if (sug.length) {
-        const sub = make('div', 'cmp-mm-sub', 'Suggested'); sub.dataset.part = 'composer-model-suggested'; s.append(sub);
+        const sub = make('div', 'cmp-mm-sub', T('Suggested')); sub.dataset.part = 'composer-model-suggested'; s.append(sub);
         for (const r of sug) add(r);
       }
       const by = new Map();
@@ -533,15 +535,15 @@
           by.delete(k); if (!by.has(OTHERS)) by.set(OTHERS, []); by.get(OTHERS).push(...rs); }
       }
       const order = [...by.keys()].sort((a, b) => (a === OTHERS) - (b === OTHERS)
-        || ((MAJOR.indexOf(a) + 1 || 99) - (MAJOR.indexOf(b) + 1 || 99)) || by.get(b).length - by.get(a).length || a.localeCompare(b));
-      const sub = make('div', 'cmp-mm-sub', 'By maker'); sub.dataset.part = 'composer-model-by-maker'; s.append(sub);
+        || ((MAJOR.indexOf(a) + 1 || 99) - (MAJOR.indexOf(b) + 1 || 99)) || by.get(b).length - by.get(a).length || a.localeCompare(b, viewerLocale()));
+      const sub = make('div', 'cmp-mm-sub', T('By maker')); sub.dataset.part = 'composer-model-by-maker'; s.append(sub);
       for (const k of order) {
         const g = make('div', 'cmp-mm-grp'); g.dataset.part = 'composer-model-maker'; g.dataset.maker = k; g.setAttribute('role', 'group');
         const key = sec.route + '|' + k, gf = isFolded(key, true);
         const gh = make('button', 'cmp-mm-grp-head'); gh.type = 'button'; gh.dataset.part = 'composer-model-maker-head'; gh.dataset.fold = key;
         gh.id = listId + '-g-' + (n++); g.setAttribute('aria-labelledby', gh.id);
         gh.setAttribute('aria-expanded', String(!gf));
-        gh.append(chev(), make('span', 'cmp-mm-sec-name', k), make('span', 'cmp-mm-count', String(by.get(k).length)));
+        gh.append(chev(), make('span', 'cmp-mm-sec-name', k === OTHERS ? T('Other makers') : k), make('span', 'cmp-mm-count', String(by.get(k).length)));
         gh.onclick = () => toggle(key, gh);
         g.append(gh);
         // Its models only when opened, newest first.
@@ -558,10 +560,10 @@
         const sc = score(r, sec, want, whole); if (sc) hits.push({r, sec, sc});
       }
       hits.sort((a, b) => b.sc - a.sc || (b.r.available - a.r.available) || newer(a.r, b.r));
-      const box = make('div', 'cmp-mm-sec'); box.dataset.part = 'composer-model-results'; box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'Results');
+      const box = make('div', 'cmp-mm-sec'); box.dataset.part = 'composer-model-results'; box.setAttribute('role', 'group'); box.setAttribute('aria-label', T('Results'));
       for (const {r, sec} of hits.slice(0, SEARCH_CAP)) box.append(rowEl(r, sec, cur, true).item);
       if (hits.length > SEARCH_CAP) {
-        const m = make('div', 'cmp-mm-more', 'Showing the best ' + SEARCH_CAP + ' of ' + hits.length + '. Refine your search to see the others.');
+        const m = make('div', 'cmp-mm-more', T('Showing the best {n} of {count}. Refine your search to see the others.', {n: SEARCH_CAP, count: hits.length}));
         m.dataset.part = 'composer-model-more'; box.append(m);
       }
       if (hits.length) scroll.append(box);
@@ -581,7 +583,7 @@
         let prev = '';
         plans.forEach((sec, i) => {
           if (prev && sec.kind !== prev && (sec.kind === 'api' || sec.kind === 'local')) {
-            const d = make('div', 'cmp-mm-div', sec.kind === 'api' ? 'Pay per use' : 'On this computer');
+            const d = make('div', 'cmp-mm-div', sec.kind === 'api' ? T('Pay per use') : T('On this computer'));
             d.dataset.part = 'composer-model-divider'; d.setAttribute('role', 'presentation'); scroll.append(d);
           }
           prev = sec.kind;
@@ -590,7 +592,7 @@
         });
       }
       if (!shown) {
-        const e = make('div', 'cmp-mm-none', want.length ? 'No models match “' + query.trim() + '”.' : 'No connected models to show.');
+        const e = make('div', 'cmp-mm-none', want.length ? T('No models match “{query}”.', {query: query.trim()}) : T('No connected models to show.'));
         e.dataset.part = 'composer-model-empty'; scroll.append(e);
       }
       // The arrows start on the model in use (first in its section), else the first one that can be chosen.
@@ -605,16 +607,16 @@
       const at = v ? rowOf(v) : null, cur = at && at.row;
       if (cur && cur.available && (cur.efforts || []).length && o.effort !== false) {
         const box = make('div', 'cmp-mm-effort'); box.dataset.part = 'composer-effort';
-        const e = effortOf(cid), client = ((at.sec.listing || {}).client) || 'the client';
-        box.append(make('span', 'cmp-mm-effort-head', 'Effort'));
-        const seg = make('div', 'cmp-mm-seg'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Effort');
+        const e = effortOf(cid), client = ((at.sec.listing || {}).client) || T('the client');
+        box.append(make('span', 'cmp-mm-effort-head', T('Effort')));
+        const seg = make('div', 'cmp-mm-seg'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', T('Effort'));
         const opt = (x, text, tip) => {
           const b = make('button', null, text); b.type = 'button'; b.dataset.effort = x; b.setAttribute('aria-pressed', String(e === x));
           if (tip) b.title = tip;
           b.onclick = () => { if (e !== x) choose(v, cur, x); };
           seg.append(b);
         };
-        opt('', 'Default', 'As ' + client + ' sets it' + (cur.default_effort ? ' (' + cur.default_effort + ')' : ''));
+        opt('', T('Default'), cur.default_effort ? T('As {client} sets it ({effort})', {client, effort: cur.default_effort}) : T('As {client} sets it', {client}));
         for (const x of cur.efforts) opt(x, x, '');
         box.append(seg); foot.append(box);
       }
@@ -627,10 +629,10 @@
       }
       if (off.length) {
         const d = make('details', 'cmp-mm-help'); d.dataset.part = 'composer-model-help';
-        d.append(make('summary', null, off.length === 1 ? 'Why one model can’t be chosen' : 'Why ' + off.length + ' models can’t be chosen'));
+        d.append(make('summary', null, plural(off.length, T('Why one model can’t be chosen'), T('Why {n} models can’t be chosen', {n: off.length}))));
         const ul = make('ul');
         for (const {r, sec} of off.slice(0, 12)) { const li = make('li'); li.append(make('b', null, r.name), ' (' + sec.name + '): ' + r.reason); ul.append(li); }
-        if (off.length > 12) ul.append(make('li', null, 'And ' + (off.length - 12) + ' more: each one’s reason is in its row’s tooltip.'));
+        if (off.length > 12) ul.append(make('li', null, T('And {n} more: each one’s reason is in its row’s tooltip.', {n: off.length - 12})));
         d.append(ul); foot.append(d);
       }
       // Haskap's own model can't be used now and a backup answers instead: why, in one line
@@ -644,13 +646,13 @@
       view = v;
       const had = holder.contains(document.activeElement) ? document.activeElement : null;
       holder.textContent = '';
-      const again = () => { const b = make('button', 'ghost small', 'Try again'); b.type = 'button'; b.dataset.part = 'composer-model-retry';
+      const again = () => { const b = make('button', 'ghost small', T('Try again')); b.type = 'button'; b.dataset.part = 'composer-model-retry';
         b.onclick = () => { failedRead = false; draw(seen.get(cid) || null); read(true); }; return b; };
       // (Nothing read at all, and the read failed: no list to show "as of" its time.)
       if (!v || !Array.isArray(v.plans) || (failedRead && !v.plans.some(p => (p.listing || {}).at))) {
         holder.append(top);
-        if (!failedRead) holder.append(make('div', 'cmp-mm-none', 'Reading the models…'), said);
-        else { const m = make('div', 'cmp-mm-none', 'Couldn’t read the models right now.'); m.dataset.part = 'composer-model-failed'; holder.append(m, again(), said); }
+        if (!failedRead) holder.append(make('div', 'cmp-mm-none', T('Reading the models…')), said);
+        else { const m = make('div', 'cmp-mm-none', T('Couldn’t read the models right now.')); m.dataset.part = 'composer-model-failed'; holder.append(m, again(), said); }
       } else {
         holder.append(top, scroll, foot);
         drawList(); drawFoot(v);
@@ -680,7 +682,7 @@
         if (document.activeElement !== search) search.focus({preventScroll: true});
         return;
       }
-      if (e.key === 'Enter' && (e.target === search || (e.target.classList && e.target.classList.contains('cmp-mm-opt')))) {
+      if (e.key === 'Enter' && !imeBusy(e) && (e.target === search || (e.target.classList && e.target.classList.contains('cmp-mm-opt')))) {
         e.preventDefault(); pick(e.target === search ? active : e.target); return;
       }
       if (e.target !== search && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey

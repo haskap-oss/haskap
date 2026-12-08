@@ -28,6 +28,8 @@ from datetime import datetime
 from pathlib import Path
 
 from harness.providers.quota import QuotaError
+from harness.runtime.language import kept
+from harness.ui.words import saying
 
 ENDPOINTS = (
     "claude auth status --json (the pinned Claude Code, in its sandbox): subscriptionType",
@@ -35,8 +37,10 @@ ENDPOINTS = (
      "get_usage (Claude Code's own /usage read: it calls Anthropic's account usage endpoint "
      "with its own sign-in); no user message is sent"),
 )
+# (Its text kept as its English with its saying, language.kept: the card says it in the
+# person's language, quota.page_view.)
 LIMITATION = {
-    "text": "Claude reports usage windows only for a Claude account sign-in.",
+    "text": kept(saying("Claude reports usage windows only for a Claude account sign-in.")),
     "url": "https://claude.ai/settings/usage",
 }
 ARGS = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
@@ -159,13 +163,17 @@ def get_usage(timeout: float = 45.0) -> dict:
             switchgate.kill_tree(p)
         hold.release()
     if answer is None:
-        raise QuotaError("no_answer", "Claude Code did not report the plan's usage in time.")
+        raise QuotaError("no_answer", saying("Claude Code did not report the plan's usage in "
+                                             "time."))
     if answer.get("subtype") != "success":
-        raise QuotaError("refused", "Claude Code did not report the plan's usage: "
-                         + str(answer.get("error") or "no reason given")[:200])
+        raise QuotaError("refused", saying(
+            "Claude Code did not report the plan's usage: {why}",
+            why=str(answer.get("error"))[:200]) if answer.get("error") else saying(
+            "Claude Code did not report the plan's usage: no reason given"))
     body = answer.get("response")
     if not isinstance(body, dict):
-        raise QuotaError("malformed", "Claude Code's usage answer is not in the shape it documents.")
+        raise QuotaError("malformed", saying("Claude Code's usage answer is not in the shape it "
+                                             "documents."))
     return body
 
 
@@ -195,7 +203,8 @@ def _pct(v) -> float | None:
 def parse(body: dict) -> dict:
     rl = body.get("rate_limits")
     if not isinstance(rl, dict):
-        raise QuotaError("no_reading", "Claude Code reported no plan usage for this sign-in.")
+        raise QuotaError("no_reading", saying("Claude Code reported no plan usage for this "
+                                              "sign-in."))
     windows = []
     for key, name in WINDOWS:
         w = rl.get(key)
@@ -250,7 +259,8 @@ def read(*, cwd: Path | None = None, timeout: float = 45.0) -> dict:
     except cc.Unavailable as exc:
         raise QuotaError("unavailable", str(exc)) from None
     if not acc.get("connected") or acc.get("auth_state") != "connected":
-        raise QuotaError("not_connected", "Claude Code is not signed in with a Claude account.")
+        raise QuotaError("not_connected", saying("Claude Code is not signed in with a Claude "
+                                                 "account."))
     reading = parse(get_usage(timeout))
     if reading["tier"] is None and acc.get("subscription"):
         reading["tier"] = {"name": acc["subscription"], "raw": acc["subscription"]}

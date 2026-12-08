@@ -1,7 +1,7 @@
 # tests/access/test_setup_link_private.py
 # Purpose: Checks that a setup link's token is never on a command line or in a log: the
 #   browser setup starts gets a private page that opens the link, and `harness ui` prints
-#   the link only to a terminal (docs/access.md, The setup link).
+#   the link only to a terminal (docs/install/access.md, The setup link).
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # Any user of a shared computer can read another user's process command lines, and the

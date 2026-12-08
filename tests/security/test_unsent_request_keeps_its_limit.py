@@ -1,7 +1,7 @@
 # tests/security/test_unsent_request_keeps_its_limit.py
 # Purpose: Checks that a model request the egress proxy refuses as its bytes would go
 #   (the connection turned off after the dispatch decision) is not sent and gives its
-#   request-limit slot back (harness.runtime.proxy, harness.subscription.request_limit).
+#   counted request back (harness.runtime.proxy, harness.subscription.request_limit).
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -55,7 +55,7 @@ class _Upstream(ThreadingHTTPServer):
 
 
 # Provides, per test, the upstream with the proxy's anthropic route pointed at it and a
-# test key held; shut down afterwards, the request limit reset.
+# test key held, and a fresh request ledger; shut down afterwards.
 @pytest.fixture
 def upstream(monkeypatch):
     from harness.runtime import credentials
@@ -64,8 +64,8 @@ def upstream(monkeypatch):
     monkeypatch.setitem(proxy_mod.UPSTREAM, "anthropic", f"http://127.0.0.1:{up.server_address[1]}")
     monkeypatch.setitem(credentials._SECRETS, "ANTHROPIC_API_KEY", "sk-test-anthropic-0123456789")
     accounts.set_permitted("anthropic", True)
+    monkeypatch.setattr(request_limit, "STATE", request_limit._State())
     yield up
-    request_limit.reset()
     up.shutdown()
     up.server_close()
 
@@ -83,10 +83,9 @@ def _post(proxy, token: str) -> int:
         return e.code
 
 
-# With a limit of one request: a request refused at its lease is not sent and does not use
-# the slot, so the next request is sent.
+# A request refused at its lease is not sent and is not counted; the next request is sent and
+# counted once.
 def test_a_request_refused_at_its_lease_gives_its_slot_back(tmp_path, upstream, monkeypatch):
-    request_limit.configure(limit=1, run_dir=tmp_path)
 
     # Stands in for the switch turned off between the decision and the write.
     @contextlib.contextmanager
@@ -100,7 +99,8 @@ def test_a_request_refused_at_its_lease_gives_its_slot_back(tmp_path, upstream, 
         monkeypatch.setattr(proxy_mod, "_dispatch_lease", turned_off)
         assert _post(proxy, token) == 403
         assert upstream.seen == 0
-        assert request_limit.left() == 1, "an unsent request used the run's request limit"
+        assert request_limit.STATE.book.spent == 0, "an unsent request was counted"
         monkeypatch.setattr(proxy_mod, "_dispatch_lease", lease)
         assert _post(proxy, token) == 200
     assert upstream.seen == 1
+    assert request_limit.STATE.book.spent == 1

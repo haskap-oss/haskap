@@ -1829,6 +1829,10 @@ class PackMcp(_Strict):
     # The language of that code, which the check is shown it as: Python (`python3 -c ...`,
     #   MCP for Blender's scripts) or GDScript (a script Godot runs, Godot AI's).
     code_language: Literal["python", "gdscript"] = "python"
+    # Its tools the host may call only with these ops (the call's "op" argument, as a
+    #   `<domain>_manage` tool takes it): {tool: its ops}. Any other op is refused by the
+    #   host's pre-tool check before it runs (Godot AI's client_manage: its read-only status).
+    ops: dict[str, tuple[str, ...]] = Field(default_factory=dict)
     # What of it needs one of the pack's accounts (promptfoo Cloud's sharing and remote
     #   generation): {account: its tools the host may call too, and the variables of ``env``
     #   left out}, both only when the person connected that account
@@ -1854,6 +1858,13 @@ class PackMcp(_Strict):
         stray = [t for t in self.code_tools if t not in self.tools]
         if stray:
             raise ValueError(f"pack.mcp code_tools {stray} are not among its tools")
+        stray = [t for t in self.ops if t not in self.tools]
+        if stray:
+            raise ValueError(f"pack.mcp ops {stray} are not among its tools")
+        if any(not ops or len(set(ops)) != len(ops)
+               or not all(re.fullmatch(r"[A-Za-z0-9_-]{1,64}", o) for o in ops)
+               for ops in self.ops.values()):
+            raise ValueError("pack.mcp ops names each tool's ops, each once")
         if len(set(more)) != len(more) or set(more) & set(self.tools):
             raise ValueError("pack.mcp by_account names tools beside its tools, each once")
         unset = [v for a in self.by_account.values() for v in a.unset if v not in self.env]

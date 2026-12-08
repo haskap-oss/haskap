@@ -18,11 +18,11 @@
 // (Haskap's selectable capabilities, harness.catalog.enforcement), its models, limits and project
 // context. It is made, and changed, through a conversation with Haskap; the server derives what it
 // may do from the tools chosen, and its name and instructions never grant anything. Its saved
-// Web search, Downloads, Communication, Interrupts, Context management and backups keep applying
-// as saved: no page here edits them. Nothing here makes a model request.
+// Context management and backups keep applying as saved: no page here edits them. Nothing here
+// makes a model request.
 const MYAGENTS_CSS = `
 .myag-pre{max-height:320px;overflow:auto;font-size:12.5px;background:var(--panel);border-radius:var(--r-box);padding:10px 12px;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
-.myag-preview{margin:0;padding-left:18px;font-size:14px}
+.myag-preview{margin:0;padding-inline-start:18px;font-size:14px}
 .myag-preview li{margin:2px 0}
 .sheet .problem:empty{display:none}
 `;
@@ -54,47 +54,50 @@ const customWhy = r => { const x = r && (r.problems || [])[0];
   return sentence((typeof x === 'string' ? x : x && x.message) || (r && (r.error || r.message)) || ''); };
 // Every problem of an answer as sentences, joined ('' when none).
 const customWhyAll = r => ((r && r.problems) || []).map(x => sentence(typeof x === 'string' ? x : x.message)).join(' ') || customWhy(r);
+// The words of key `text` (T's, given no vars) as nodes to append: its texts with nodes[name]() in
+//   place of each {name}, no empty text left ("By {who}" -> ['By ', <a>]).
+const awWords = (text, nodes) => text.split(/\{(\w+)\}/).map((x, i) => i % 2 ? (nodes[x] ? nodes[x]() : '{' + x + '}') : x).filter(x => x !== '');
 // Labels joined as words: "A", "A and B", "A, B and C".
-const customAnd = xs => xs.length < 2 ? (xs[0] || '') : xs.slice(0, -1).join(', ') + ' and ' + xs[xs.length - 1];
+const customAnd = xs => xs.length < 2 ? (xs[0] || '') : T('{list} and {last}', {list: xs.slice(0, -1).join(', '), last: xs[xs.length - 1]});
 
 // Export: asks POST /api/custom/export for the file of {agent: id} or {workflow: id}, shows it, and
 //   saves it to the browser's downloads with Download. The file never holds model choices, keys,
 //   sign-ins, Web search, project context or any authorization (the server leaves them out).
 async function customExport(what, name){
   const r = await customSend('/api/custom/export', 'POST', what);
-  if (!r.ok || !r.file) { customNote('Not exported: ' + (customWhy(r) || 'try again.')); return; }
+  if (!r.ok || !r.file) { customNote(T('Not exported: {error}', {error: customWhy(r) || T('try again.')})); return; }
   const fileName = r.filename || r.name || 'haskap-export.json';
-  const {body, foot, close} = sheet('Export ' + name);
-  body.append(el('p', null, 'The file holds the structure and your words only. Model choices, keys, sign-ins, Web search, project context and authorizations are not in it.'));
+  const {body, foot, close} = sheet(T('Export {name}', {name}));
+  body.append(el('p', null, T('The file holds the structure and your words only. Model choices, keys, sign-ins, Web search, project context and authorizations are not in it.')));
   const pre = el('pre', 'myag-pre', JSON.stringify(r.file, null, 2)); pre.id = 'custom-export-file'; pre.tabIndex = 0;
-  pre.setAttribute('aria-label', 'The exported file');
+  pre.setAttribute('aria-label', T('The exported file'));
   body.append(pre);
-  const cancel = el('button', null, 'Close'); cancel.type = 'button'; cancel.onclick = close;
-  const dl = el('button', 'primary', 'Download'); dl.type = 'button'; dl.id = 'custom-export-download';
+  const cancel = el('button', null, T('Close')); cancel.type = 'button'; cancel.onclick = close;
+  const dl = el('button', 'primary', T('Download')); dl.type = 'button'; dl.id = 'custom-export-download';
   dl.onclick = () => {
     const blob = new Blob([JSON.stringify(r.file, null, 2) + '\n'], {type: 'application/json'});
     const url = URL.createObjectURL(blob), a = document.createElement('a');
     a.href = url; a.download = fileName; document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
-    close(); customNote('Sent to your browser as ' + a.download + '.');
+    close(); customNote(T('Sent to your browser as {name}.', {name: a.download}));
   };
   foot.append(cancel, dl);
 }
 
 // Import: reads a file the person picks (JSON, at most 256 KB), asks POST /api/custom/import for its
 //   preview (what each agent can do; nothing written), then imports it on Import and opens what was
-//   made (its View agent in Agents and workflows). An imported item has no model, Web search Off, project context Off and neither Web access
-//   Downloads set to Package registries until the person changes them. A refused file says why, and nothing is
-//   written.
+//   made (its View agent in Agents and workflows). An imported item has no model, Web search Off,
+//   and neither project context nor Web access until the person changes them. A refused file says
+//   why, and nothing is written.
 function customImport(trigger){
   const input = el('input'); input.type = 'file'; input.accept = 'application/json,.json'; input.hidden = true;
   input.id = 'custom-import-file'; document.body.append(input);
   input.onchange = async () => {
     const f = input.files && input.files[0]; input.remove();
     if (!f) return;
-    if (f.size > 256 * 1024) { customNote('Not imported: the file is larger than 256 KB.'); return; }
+    if (f.size > 256 * 1024) { customNote(T('Not imported: the file is larger than 256 KB.')); return; }
     let file;
-    try { file = JSON.parse(await f.text()); } catch (e) { customNote('Not imported: the file is not JSON.'); return; }
+    try { file = JSON.parse(await f.text()); } catch (e) { customNote(T('Not imported: the file is not JSON.')); return; }
     await customImportFile(file, trigger);
   };
   input.click();
@@ -102,16 +105,16 @@ function customImport(trigger){
 // The preview and Import of parsed file contents (customImport). Exposed for the keyboard-free tests.
 async function customImportFile(file, trigger){
   const r = await customSend('/api/custom/import', 'POST', {file, confirm: false});
-  const {body, foot, close} = sheet('Import');
+  const {body, foot, close} = sheet(T('Import'));
   const why = el('p', 'problem'); why.id = 'custom-import-why'; why.setAttribute('role', 'alert');
-  const cancel = el('button', null, 'Cancel'); cancel.type = 'button'; cancel.onclick = close;
+  const cancel = el('button', null, T('Cancel')); cancel.type = 'button'; cancel.onclick = close;
   if (!r.ok || !r.preview) {
-    body.append(el('p', null, 'This file cannot be imported. Nothing was written.'), why);
+    body.append(el('p', null, T('This file cannot be imported. Nothing was written.')), why);
     why.textContent = customWhyAll(r);
     foot.append(cancel); return;
   }
   const pv = r.preview;
-  body.append(el('p', null, (pv.kind === 'agent' ? 'Agent: ' : 'Workflow: ') + pv.name));
+  body.append(el('p', null, pv.kind === 'agent' ? T('Agent: {name}', {name: pv.name}) : T('Workflow: {name}', {name: pv.name})));
   if ((pv.agents || []).length) {
     const ul = el('ul', 'myag-preview'); ul.id = 'custom-import-agents';
     // Each agent with the tools the file asks for (it gets them only once you save it in its editor).
@@ -122,15 +125,16 @@ async function customImportFile(file, trigger){
   // What an import never brings is said by the server's lines, once.
   for (const x of pv.lines || []) body.append(el('p', 'dim', sentence(x)));
   body.append(why);
-  const go = el('button', 'primary', 'Import'); go.type = 'button'; go.id = 'custom-import-confirm';
+  const go = el('button', 'primary', T('Import')); go.type = 'button'; go.id = 'custom-import-confirm';
   go.onclick = async () => {
     go.disabled = true;
     const done = await customSend('/api/custom/import', 'POST', {file, confirm: true});
-    if (!done.ok) { go.disabled = false; why.textContent = customWhyAll(done) || 'Not imported.'; return; }
+    if (!done.ok) { go.disabled = false; why.textContent = customWhyAll(done) || T('Not imported.'); return; }
     close(); customAgentsData = null; if (typeof myWorkflowsData !== 'undefined') myWorkflowsData = null;
     const agent = done.agent || ((done.agents || [])[0] && typeof done.agents[0] === 'object' ? done.agents[0] : null);
     const aid = agent ? agent.id : typeof (done.agents || [])[0] === 'string' ? done.agents[0] : '';
-    customNote(((done.workflow || agent || {}).name || 'The file') + ' imported.');
+    const made = (done.workflow || agent || {}).name;
+    customNote(made ? T('{name} imported.', {name: made}) : T('The file imported.'));
     if (aid) awOpenAgent(aid); else if (view.kind === 'profiles') render();
   };
   foot.append(cancel, go);
@@ -156,15 +160,15 @@ const AW_CSS = `
 .aw-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
 .aw-head .tabs{margin:0}
 .aw-split{display:inline-flex;position:relative}
-.aw-split > button:first-child{border-top-right-radius:0;border-bottom-right-radius:0}
-.aw-split > button.aw-more{border-top-left-radius:0;border-bottom-left-radius:0;border-left:1px solid color-mix(in srgb,var(--on-accent) 35%,transparent);padding:0 10px;min-width:0}
+.aw-split > button:first-child{border-start-end-radius:0;border-end-end-radius:0}
+.aw-split > button.aw-more{border-start-start-radius:0;border-end-start-radius:0;border-inline-start:1px solid color-mix(in srgb,var(--on-accent) 35%,transparent);padding:0 10px;min-width:0}
 .aw-split > button{height:36px;min-height:36px;margin:0}
 .aw-split > button:first-child{padding:0 14px}
 .aw-split > button.aw-more{width:34px;padding:0;display:grid;place-items:center}
 .aw-more svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;transition:transform .2s ease}
 .aw-more[aria-expanded=true] svg{transform:rotate(180deg)}
-.aw-menu{position:absolute;right:0;top:calc(100% + 6px);z-index:30;display:grid;min-width:230px;padding:4px;background:var(--raised);border:1px solid var(--line);border-radius:min(12px,var(--r-cap));box-shadow:var(--shadow-md)}
-.aw-menu button{justify-content:flex-start;text-align:left;border:0;background:transparent;min-height:36px;padding:0 12px;font-weight:400}
+.aw-menu{position:absolute;inset-inline-end:0;top:calc(100% + 6px);z-index:30;display:grid;min-width:230px;padding:4px;background:var(--raised);border:1px solid var(--line);border-radius:min(12px,var(--r-cap));box-shadow:var(--shadow-md)}
+.aw-menu button{justify-content:flex-start;text-align:start;border:0;background:transparent;min-height:36px;padding:0 12px;font-weight:400}
 .aw-menu button:hover,.aw-menu button:focus-visible{background:var(--accent-soft)}
 .aw-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(250px,100%),1fr));gap:12px;margin-top:14px}
 .aw-card{display:flex;flex-direction:column;gap:6px;min-width:0;border:1px solid var(--line);border-radius:var(--r-card);background:var(--raised);padding:14px 16px}
@@ -181,12 +185,12 @@ const AW_CSS = `
 .aw-doc .aw-row{display:grid;grid-template-columns:12em minmax(0,1fr);gap:4px 16px;padding:10px 0;border-top:1px solid var(--line-soft);min-width:0}
 .aw-doc .aw-row > h4{margin:0;font-size:13px;font-weight:600;color:var(--dim)}
 .aw-doc .aw-row > div{min-width:0;font-size:14px;overflow-wrap:anywhere}
-.aw-doc .aw-row ul,.aw-doc .aw-row ol{margin:0;padding-left:18px;display:grid;gap:4px}
+.aw-doc .aw-row ul,.aw-doc .aw-row ol{margin:0;padding-inline-start:18px;display:grid;gap:4px}
 .aw-doc .aw-row details summary{cursor:pointer}
 .aw-doc .aw-row details p{white-space:pre-wrap;margin:6px 0 0;font-size:13px}
 .aw-doc .aw-kv{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px;margin:0}
 .aw-doc .aw-kv dt{color:var(--dim)} .aw-doc .aw-kv dd{margin:0}
-.aw-doc .aw-tag{font-size:11.5px;color:var(--dim);margin-left:6px}
+.aw-doc .aw-tag{font-size:11.5px;color:var(--dim);margin-inline-start:6px}
 .modal.aw-graph .sheet{width:min(1200px,100%);height:min(82vh,900px);display:flex;flex-direction:column}
 .modal.aw-graph .body{flex:1;min-height:0;display:flex}
 .aw-graph-box{flex:1;min-height:320px;min-width:0;display:flex;flex-direction:column}
@@ -209,20 +213,20 @@ const AW_CSS = `
 .aw-agent .aw-facts{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:9px 22px;margin:18px 0 0;font-size:14px}
 .aw-agent .aw-facts dt{color:var(--dim)}.aw-agent .aw-facts dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .aw-agent .aw-run{display:block}.aw-agent .aw-run+.aw-run{margin-top:4px}
-.aw-agent .aw-run .gh-mark{vertical-align:-2px;margin-right:7px}
+.aw-agent .aw-run .gh-mark{vertical-align:-2px;margin-inline-end:7px}
 .aw-agent .aw-run .dim{color:var(--dim);font-size:inherit}
 .aw-agent .mono{font-family:var(--mono);font-size:13px}
-.aw-agent .aw-change{min-height:0;padding:0 2px;margin-left:4px;border:0;background:none;color:var(--link);font:inherit;font-size:13px;
+.aw-agent .aw-change{min-height:0;padding:0 2px;margin-inline-start:4px;border:0;background:none;color:var(--link);font:inherit;font-size:13px;
   text-decoration:underline;text-underline-offset:2px;cursor:pointer;vertical-align:baseline}
 .aw-agent .aw-change[aria-expanded=true]{text-decoration-thickness:2px}
 .aw-agent .aw-change:focus-visible{outline:2px solid var(--link);outline-offset:2px;border-radius:min(4px,var(--r-cap))}
 .aw-maker{color:var(--link)}
-.aw-acts2 .aw-del{margin-left:auto}
+.aw-acts2 .aw-del{margin-inline-start:auto}
 /* View agent's roster: its models in order, each with a grip, Move up, Move down and Remove. */
 .aw-roster{display:grid;gap:8px;margin-top:18px;padding-top:12px;border-top:1px solid var(--line-soft)}
 .aw-roster h4{margin:0;font-size:14px;font-weight:600;color:var(--ink)}
 .aw-roster-list{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:min(12px,var(--r-cap));overflow:hidden;background:var(--raised)}
-.aw-roster-row{display:flex;align-items:center;gap:8px;min-height:40px;padding:4px 6px 4px 12px;border-top:1px solid var(--line-soft);font-size:14px}
+.aw-roster-row{display:flex;align-items:center;gap:8px;min-height:40px;padding-block:4px;padding-inline:12px 6px;border-top:1px solid var(--line-soft);font-size:14px}
 .aw-roster-row:first-child{border-top:0}
 .aw-roster-row[data-dragging=true]{opacity:.5}
 .aw-roster-row[data-over=true]{box-shadow:inset 0 2px 0 var(--accent)}
@@ -237,11 +241,11 @@ const AW_CSS = `
 .aw-roster > button{justify-self:start}
 .aw-roster-said{margin:0;font-size:12.5px;color:var(--dim)}.aw-roster-said:empty{display:none}
 .aw-card{position:relative}
-.aw-card .aw-card-more{position:absolute;top:10px;right:10px;width:28px;height:28px;min-height:0;padding:0;border:0;border-radius:var(--r-box);
+.aw-card .aw-card-more{position:absolute;top:10px;inset-inline-end:10px;width:28px;height:28px;min-height:0;padding:0;border:0;border-radius:var(--r-box);
   background:none;color:var(--dim);font-size:16px;line-height:1;display:grid;place-items:center;cursor:pointer}
 .aw-card .aw-card-more:hover,.aw-card .aw-card-more[aria-expanded=true]{background:var(--line-soft);color:var(--ink)}
 .aw-card .aw-card-more:focus-visible{outline:2px solid var(--link);outline-offset:1px}
-.aw-card:has(.aw-card-more) h3{padding-right:30px}
+.aw-card:has(.aw-card-more) h3{padding-inline-end:30px}
 .cmp-model-menu.cmp-models.aw-model-menu{position:fixed;z-index:60;bottom:auto;max-width:calc(100vw - 16px)}
 .aw-agent .aw-acts2{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px;padding-top:12px;border-top:1px solid var(--line-soft)}
 @media(max-width:620px){.aw-agent .aw-facts{gap:9px 16px}}
@@ -249,7 +253,7 @@ const AW_CSS = `
 .aw-pop .aw-joins{margin:0;padding:0;background:none;border-radius:0;font-size:13px;color:var(--link)}
 .aw-pop .aw-lead{margin:0;font-size:15.5px;color:var(--ink)}
 .aw-pop .aw-instr summary{cursor:pointer;color:var(--dim);font-size:13.5px}
-.aw-pop .aw-instr p{margin:8px 0 0;padding:4px 0 4px 12px;border-left:2px solid var(--accent-ring);white-space:pre-wrap;font-size:14px;color:var(--dim)}
+.aw-pop .aw-instr p{margin:8px 0 0;padding-block:4px;padding-inline:12px 0;border-inline-start:2px solid var(--accent-ring);white-space:pre-wrap;font-size:14px;color:var(--dim)}
 .aw-pop .aw-row{grid-template-columns:190px minmax(0,1fr);gap:4px 18px;padding:12px 0}
 .aw-pop .aw-row > h4{font-size:14px;color:var(--ink)}
 .aw-pop .aw-row ul{list-style:none;padding:0;gap:6px}
@@ -274,9 +278,14 @@ const AW_CSS = `
 .aw-roster .aw-spread-pill[aria-pressed=true]:hover{background:color-mix(in srgb,var(--accent) 88%,var(--ink))}
 .aw-spread-pill[aria-pressed=true] .aw-spread-dot{background:var(--on-accent);box-shadow:none}
 .aw-roster .aw-spread-pill:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+.aw-tip{position:fixed;z-index:1000;width:min(320px,calc(100vw - 16px));max-height:min(440px,calc(100vh - 16px));overflow:auto;
+  padding:12px 14px;border:1px solid var(--line);border-radius:var(--r-card);background:var(--raised);color:var(--ink);
+  box-shadow:var(--shadow-lg);font-size:12.5px;font-weight:400;line-height:1.5;white-space:normal;overflow-wrap:anywhere;pointer-events:none}
+.aw-tip a{pointer-events:auto}
 .aw-tip p{margin:0}
+@media(max-width:520px){.aw-tip{width:calc(100vw - 16px)}}
 .aw-roster-default{margin:0;font-size:12.5px;color:var(--dim)}
-.aw-pop .aw-step-agent{min-height:0;padding:0 2px;margin-left:8px;border:0;background:none;color:var(--link);font:inherit;font-size:13px;
+.aw-pop .aw-step-agent{min-height:0;padding:0 2px;margin-inline-start:8px;border:0;background:none;color:var(--link);font:inherit;font-size:13px;
   text-decoration:underline;text-underline-offset:2px;cursor:pointer;vertical-align:baseline}
 .aw-pop .aw-step-agent:focus-visible{outline:2px solid var(--link);outline-offset:2px;border-radius:min(4px,var(--r-cap))}
 .aw-roster-acts{display:flex;flex-wrap:wrap;gap:8px}.aw-roster-acts > button[hidden]{display:none}
@@ -293,7 +302,7 @@ const awState = {tab: 'agents', login: null, show: null, agents: []};
 // (awSpreadPill; POST /api/agents/<id>/spread, default on). The toolbar's one button sets every
 // agent's pill at once (awSpreadAll; POST /api/agents/spread): "Spread models: On for all", "Off
 // for all" or "On for 3 of 7". There is no other Spread setting (the message box has none).
-// Hovering or focusing either shows what it does (the agent settings' tooltip, .as-tooltip).
+// Hovering or focusing either shows what it does (a tooltip, .aw-tip).
 
 let awTipId = 0, awTipOpen = null;
 
@@ -302,7 +311,7 @@ let awTipId = 0, awTipOpen = null;
 // fill(tip) each time it shows; positioned under it (above when there is no room), inside the
 // window. Returns {refresh()} (fills it again while it is shown).
 function awTip(anchor, fill){
-  const tip = el('div', 'as-tooltip aw-tip'); tip.id = 'aw-tip-' + (++awTipId); tip.setAttribute('role', 'tooltip');
+  const tip = el('div', 'aw-tip'); tip.id = 'aw-tip-' + (++awTipId); tip.setAttribute('role', 'tooltip');
   tip.dataset.part = 'spread-tip';
   const place = () => {
     if (!tip.isConnected) return;
@@ -310,7 +319,9 @@ function awTip(anchor, fill){
     const r = anchor.getBoundingClientRect(), m = 8, gap = 8;
     tip.style.width = Math.min(320, innerWidth - m * 2) + 'px';
     const h = Math.min(tip.scrollHeight, innerHeight - m * 2), w = Math.min(tip.offsetWidth, innerWidth - m * 2);
-    const left = Math.max(m, Math.min(r.left, innerWidth - w - m));
+    // Its inline start on the anchor's (the right edge on a right-to-left page).
+    const start = getComputedStyle(anchor).direction === 'rtl' ? r.right - w : r.left;
+    const left = Math.max(m, Math.min(start, innerWidth - w - m));
     const top = r.bottom + gap + h <= innerHeight - m ? r.bottom + gap : Math.max(m, r.top - h - gap);
     tip.style.left = Math.round(left) + 'px'; tip.style.top = Math.round(top) + 'px';
   };
@@ -361,16 +372,16 @@ function awSpreadSet(pills){
 
 // What agent a's pill does, in one paragraph.
 function awPillWords(a){
-  if (a.id === 'haskap') return 'When on, each step of Haskap’s plans tries to use a model of a different family from every other agent in the conversation, whatever they’re on: if they’re all on Claude, a step takes the first model that isn’t Claude. When off, the steps use Haskap’s model. Haskap itself keeps the model you chose.';
-  return 'When on, ' + a.name + ' tries to use a model of a different family from every other agent in the conversation, whatever they’re on: if they’re all on Claude, it takes the first model on its list that isn’t Claude. When off, it uses the first available model on its list.';
+  if (a.id === 'haskap') return T('When on, each step of Haskap’s plans tries to use a model of a different family from every other agent in the conversation, whatever they’re on: if they’re all on Claude, a step takes the first model that isn’t Claude. When off, the steps use Haskap’s model. Haskap itself keeps the model you chose.');
+  return T('When on, {name} tries to use a model of a different family from every other agent in the conversation, whatever they’re on: if they’re all on Claude, it takes the first model on its list that isn’t Claude. When off, it uses the first available model on its list.', {name: a.name});
 }
 
 // Agent a's small "Spread models" pill (a toggle, aria-pressed), saved at once. Returns it.
 function awSpreadPill(a){
   const b = el('button', 'aw-spread-pill'); b.type = 'button'; b.dataset.part = 'agent-spread-pill'; b.dataset.agent = a.id;
-  b.id = 'agent-spread-' + a.id; b.setAttribute('aria-label', 'Spread models for ' + a.name);
+  b.id = 'agent-spread-' + a.id; b.setAttribute('aria-label', T('Spread models for {name}', {name: a.name}));
   const dot = el('span', 'aw-spread-dot'); dot.setAttribute('aria-hidden', 'true');
-  b.append(dot, el('span', null, 'Spread models'));
+  b.append(dot, el('span', null, T('Spread models')));
   let busy = false;
   const draw = () => b.setAttribute('aria-pressed', String(a.spread !== false));
   awTip(b, t => t.append(el('p', null, awPillWords(a))));
@@ -379,10 +390,10 @@ function awSpreadPill(a){
     busy = true;
     const r = await customSend('/api/agents/' + encodeURIComponent(a.id) + '/spread', 'POST', {on: a.spread === false});
     busy = false;
-    if (!r || !r.ok) { customNote('Not changed: ' + (customWhy(r) || 'try again.')); return; }
+    if (!r || !r.ok) { customNote(T('Not changed: {error}', {error: customWhy(r) || T('try again.')})); return; }
     a.spread = !!r.on;
     awSpreadSet((r.spread && r.spread.agents) || {[a.id]: a.spread});
-    if (typeof announce === 'function') announce('Spread models is ' + (a.spread ? 'on' : 'off') + ' for ' + a.name + '.');
+    if (typeof announce === 'function') announce(a.spread ? T('Spread models is on for {name}.', {name: a.name}) : T('Spread models is off for {name}.', {name: a.name}));
   };
   b.awRedraw = pills => { if (pills && a.id in pills) a.spread = !!pills[a.id]; draw(); };
   draw();
@@ -397,19 +408,19 @@ function awSpreadAll(){
   const count = () => { const all = awState.agents; return [all.filter(a => a.spread !== false).length, all.length]; };
   const draw = () => {
     const [n, of] = count();
-    b.textContent = 'Spread models: ' + (n === of ? 'On for all' : n === 0 ? 'Off for all' : 'On for ' + n + ' of ' + of);
+    b.textContent = n === of ? T('Spread models: On for all') : n === 0 ? T('Spread models: Off for all') : T('Spread models: On for {n} of {of}', {n, of});
     b.setAttribute('aria-pressed', n === of ? 'true' : n === 0 ? 'false' : 'mixed');
   };
-  awTip(b, t => t.append(el('p', null, 'Turns Spread models on or off for every agent at once. With it on, an agent tries to use a model of a different family from the other agents in the conversation. Each agent’s own pill is in its View agent.')));
+  awTip(b, t => t.append(el('p', null, T('Turns Spread models on or off for every agent at once. With it on, an agent tries to use a model of a different family from the other agents in the conversation. Each agent’s own pill is in its View agent.'))));
   b.onclick = async () => {
     if (busy) return;
     busy = true;
     const [n, of] = count(), on = n !== of;
     const r = await customSend('/api/agents/spread', 'POST', {on});
     busy = false;
-    if (!r || !r.ok) { customNote('Not changed: ' + (customWhy(r) || 'try again.')); return; }
+    if (!r || !r.ok) { customNote(T('Not changed: {error}', {error: customWhy(r) || T('try again.')})); return; }
     awSpreadSet((r.spread && r.spread.agents) || {});
-    if (typeof announce === 'function') announce('Spread models is ' + (on ? 'on' : 'off') + ' for all agents.');
+    if (typeof announce === 'function') announce(on ? T('Spread models is on for all agents.') : T('Spread models is off for all agents.'));
   };
   b.awRedraw = draw;
   draw();
@@ -431,7 +442,7 @@ function awPop(title, by, cls){
   const s = sheet(title, 'aw-doc aw-pop' + (cls ? ' ' + cls : ''));
   const h = s.wrap.querySelector('.sheet > h3'), head = el('div', 'aw-pop-head');
   h.replaceWith(head);
-  const close = el('button', 'ghost small', 'Close'); close.type = 'button'; close.dataset.part = 'pop-close'; close.onclick = s.close;
+  const close = el('button', 'ghost small', T('Close')); close.type = 'button'; close.dataset.part = 'pop-close'; close.onclick = s.close;
   head.append(h, close);
   if (by) { const p = el('p', 'aw-pop-by', by); p.dataset.part = 'pop-by'; head.after(p); }
   return s;
@@ -465,10 +476,10 @@ function awViewAgent(a, opts){
   const h = s.wrap.querySelector('.sheet > h3'), head = el('div', 'aw-pop-head'), title = el('div', 'aw-pop-title');
   h.replaceWith(head); title.append(h);
   if (a.joins && a.handle) { const hd = el('span', 'aw-handle', '@' + a.handle); hd.dataset.part = 'agent-handle'; title.append(hd); }
-  const close = el('button', 'ghost small', 'Close'); close.type = 'button'; close.dataset.part = 'pop-close'; close.onclick = s.close;
+  const close = el('button', 'ghost small', T('Close')); close.type = 'button'; close.dataset.part = 'pop-close'; close.onclick = s.close;
   head.append(title, close);
   s.body.dataset.part = 'agent-doc';
-  const does = el('p', 'aw-desc', a.does || 'Not said.'); does.dataset.part = 'agent-does'; s.body.append(does);
+  const does = el('p', 'aw-desc', a.does || T('Not said.')); does.dataset.part = 'agent-does'; s.body.append(does);
   const dl = el('dl', 'aw-facts'); dl.dataset.part = 'agent-facts';
   const row = (name, ...kids) => { dl.append(el('dt', null, name)); const dd = el('dd'); dd.append(...kids); dl.append(dd); return dd; };
   // Runs: one line per catalog entry or skill.
@@ -484,7 +495,7 @@ function awViewAgent(a, opts){
     if (r.problem) line.append(...awProblem(r.problem, 'agent-run-problem'));
     return line;
   });
-  if (runs.length) row('Runs', ...runs).dataset.part = 'agent-runs';
+  if (runs.length) row(T('Runs'), ...runs).dataset.part = 'agent-runs';
   // What its web search needs: the Catalog's own row of a feature's needs (page/catalog.js).
   const optional = catalogOptional(a);
   if (optional) row(catalogOptionalName(a), optional).dataset.part = 'agent-optional';
@@ -499,18 +510,18 @@ function awViewAgent(a, opts){
       if (gh && typeof ghMark === 'function') line.append(ghMark('sm'));
       line.append(link);
     } else line.append(el('span', null, s.skill));
-    line.append(' ', el('span', 'dim', ['· from ' + s.pack, s.licence, s.risk ? 'Risk: ' + s.risk : ''].filter(Boolean).join(' · ')));
+    line.append(' ', el('span', 'dim', ['· ' + T('from {pack}', {pack: s.pack}), s.licence, s.risk ? T('Risk: {risk}', {risk: s.risk}) : ''].filter(Boolean).join(' · ')));
     if (s.problem) line.append(...awProblem(s.problem, 'agent-skill-problem'));
     return line;
   });
-  if (skills.length) row('Skills', ...skills).dataset.part = 'agent-skills';
+  if (skills.length) row(T('Skills'), ...skills).dataset.part = 'agent-skills';
   let change = null;
   if (a.model) {
     const line = el('span', 'aw-model-line', a.model); line.dataset.part = 'agent-model-line';
-    const dd = row('Model', line); dd.dataset.part = 'agent-model';
+    const dd = row(T('Model'), line); dd.dataset.part = 'agent-model';
     if (a.profile && window.HaskapModelPicker) {
-      change = el('button', 'link small aw-change', 'Change'); change.type = 'button'; change.id = 'agent-change-model';
-      change.dataset.part = 'agent-change-model'; change.setAttribute('aria-label', 'Change ' + a.name + '’s model');
+      change = el('button', 'link small aw-change', T('Change')); change.type = 'button'; change.id = 'agent-change-model';
+      change.dataset.part = 'agent-change-model'; change.setAttribute('aria-label', T('Change {name}’s model', {name: a.name}));
       change.setAttribute('aria-haspopup', 'dialog'); change.setAttribute('aria-expanded', 'false');
       dd.append(' ', change);
       awModelMenu(a, change, s.wrap.querySelector('.sheet'), (model, x) => {
@@ -522,9 +533,9 @@ function awViewAgent(a, opts){
   }
   let roster = null;
   // (An agent Haskap proposed in a conversation has no maker yet: awProposedCard.)
-  if (a.by) { const by = row('Made by', awMaker(a.by), a.own && a.version ? ' · version ' + a.version : ''); by.dataset.part = 'agent-by'; }
+  if (a.by) { const by = row(T('Made by'), awMaker(a.by), a.own && a.version ? ' · ' + T('version {n}', {n: a.version}) : ''); by.dataset.part = 'agent-by'; }
   if (a.joins && a.handle) {
-    const dd = row('Joins', 'Type ', el('span', 'mono', '@' + a.handle), ' in any conversation'); dd.dataset.part = 'agent-joins';
+    const dd = row(T('Joins'), ...awWords(T('Type {handle} in any conversation'), {handle: () => el('span', 'mono', '@' + a.handle)})); dd.dataset.part = 'agent-joins';
   }
   s.body.append(dl);
   // Its models, in order (its roster), with its Spread models pill on that heading's line, for
@@ -546,25 +557,25 @@ function awViewAgent(a, opts){
   // A quiet footer: View details for every agent; an agent of the person's has Edit with Haskap,
   // Duplicate and Export; every agent but Haskap has Delete.
   const acts = el('div', 'aw-acts2'); acts.dataset.part = 'agent-actions';
-  const det = el('button', 'ghost small', 'View details'); det.type = 'button'; det.id = 'agent-view-details';
+  const det = el('button', 'ghost small', T('View details')); det.type = 'button'; det.id = 'agent-view-details';
   det.dataset.part = 'agent-view-details'; det.onclick = () => awViewDetails(a, opts);
   acts.append(det);
   if (a.own) {
     // Edit with Haskap: agents of the person's are changed only through a conversation with
     // Haskap, as they are made (page/new_planner.js npStartAgent).
-    const ed = el('button', 'ghost small', 'Edit with Haskap'); ed.type = 'button'; ed.id = 'agent-edit';
+    const ed = el('button', 'ghost small', T('Edit with Haskap')); ed.type = 'button'; ed.id = 'agent-edit';
     ed.onclick = () => { s.close(); if (typeof npStartAgent === 'function') npStartAgent({id: a.id, name: a.name}); };
     acts.append(ed);
-    const dup = el('button', 'ghost small', 'Duplicate'); dup.type = 'button'; dup.id = 'agent-duplicate';
-    const exp = el('button', 'ghost small', 'Export'); exp.type = 'button'; exp.id = 'agent-export';
+    const dup = el('button', 'ghost small', T('Duplicate')); dup.type = 'button'; dup.id = 'agent-duplicate';
+    const exp = el('button', 'ghost small', T('Export')); exp.type = 'button'; exp.id = 'agent-export';
     dup.onclick = async () => { dup.disabled = true; const r = await customSend('/api/custom/agents/' + encodeURIComponent(a.id) + '/duplicate', 'POST', {});
-      dup.disabled = false; if (!r || r.ok === false) { customNote('Not duplicated: ' + (customWhy(r) || 'try again.')); return; } s.close(); render(); };
+      dup.disabled = false; if (!r || r.ok === false) { customNote(T('Not duplicated: {error}', {error: customWhy(r) || T('try again.')})); return; } s.close(); render(); };
     exp.onclick = () => customExport({agent: a.id}, a.name);
     acts.append(dup, exp);
   }
   if (a.deletable) {
-    const del = el('button', 'ghost small danger aw-del', 'Delete'); del.type = 'button'; del.id = 'agent-delete';
-    del.setAttribute('aria-label', 'Delete ' + a.name); del.onclick = () => awDeleteAgent(a, s.close); acts.append(del);
+    const del = el('button', 'ghost small danger aw-del', T('Delete')); del.type = 'button'; del.id = 'agent-delete';
+    del.setAttribute('aria-label', T('Delete {name}', {name: a.name})); del.onclick = () => awDeleteAgent(a, s.close); acts.append(del);
   }
   if (acts.children.length) s.body.append(acts);
   setTimeout(() => { if (!s.wrap.isConnected) return; if (opts && opts.model && change) change.click(); else close.focus(); }, 0);
@@ -593,7 +604,7 @@ const AW_VIEWS_CSS = `
 .aw-ctx > summary::-webkit-details-marker{display:none}
 .aw-ctx > summary .ui-chev{flex:none;transition:transform .15s}
 .aw-ctx[open] > summary .ui-chev{transform:rotate(90deg)}
-.aw-ctx > p{margin:4px 0 6px 20px;color:var(--dim);font-size:13.5px}
+.aw-ctx > p{margin-block:4px 6px;margin-inline:20px 0;color:var(--dim);font-size:13.5px}
 @media (prefers-reduced-motion:reduce){.aw-ctx > summary .ui-chev{transition:none}}
 .aw-cv > dt{color:var(--dim);font-weight:500}
 .aw-cv > dd{margin:0;min-width:0;overflow-wrap:anywhere}
@@ -611,9 +622,9 @@ const AW_VIEWS_CSS = `
 .aw-skill-list li{display:grid;font-size:13px;min-width:0}
 .aw-skill-list b{font-weight:500;color:var(--ink);overflow-wrap:anywhere}
 .aw-skill-list span{color:var(--dim)}
-.aw-cv ul.aw-touch{margin:0;padding-left:18px;display:grid;gap:4px}
+.aw-cv ul.aw-touch{margin:0;padding-inline-start:18px;display:grid;gap:4px}
 .modal.aw-pop.aw-instructions .sheet{width:min(720px,100%)}
-.aw-instr-md{font-size:14px;max-height:min(60vh,560px);max-height:min(60dvh,560px);overflow:auto;padding-right:4px}
+.aw-instr-md{font-size:14px;max-height:min(60vh,560px);max-height:min(60dvh,560px);overflow:auto;padding-inline-end:4px}
 .aw-instr-md > .md > :first-child{margin-top:0}
 .aw-instr-md :is(h3,h4,h5,h6){margin:14px 0 6px;padding:0;border:0;font-size:15px;font-weight:600;letter-spacing:0}
 .aw-instr-md h3{font-size:17px}
@@ -639,8 +650,8 @@ const AW_VIEWS_CSS = `
 // A proposed agent's models (in its View agent in a conversation): chosen once it is saved.
 function awProposedRoster(a){
   const sec = el('section', 'aw-roster'); sec.dataset.part = 'agent-roster';
-  sec.append(el('h4', null, a.name + '’s models, in order'),
-    el('p', 'aw-roster-default', 'Chosen once it is saved: Add a model in its View agent on Agents and workflows.'));
+  sec.append(el('h4', null, T('{name}’s models, in order', {name: a.name})),
+    el('p', 'aw-roster-default', T('Chosen once it is saved: Add a model in its View agent on Agents and workflows.')));
   return sec;
 }
 
@@ -652,38 +663,39 @@ function awProposedRoster(a){
 function awHowToUse(a, opts){
   const o = opts || {};
   const sec = el('section', 'aw-how'); sec.dataset.part = 'agent-how';
-  sec.append(el('h4', null, 'How to use it'));
+  sec.append(el('h4', null, T('How to use it')));
   const said = (...kids) => { const p = el('p'); p.append(...kids); sec.append(p); return p; };
   if (a.id === 'haskap') {
-    said('Haskap is in every conversation: it answers what you type, and brings the other agents in when they help.');
+    said(T('Haskap is in every conversation: it answers what you type, and brings the other agents in when they help.'));
     return sec;
   }
   const line = el('div', 'aw-how-line'); line.dataset.part = 'agent-mention-line';
-  line.append(el('span', null, 'Available to @mention in chats'));
+  line.append(el('span', null, T('Available to @mention in chats')));
   sec.append(line);
   const at = el('span', 'mono', '@' + (a.joins ? a.handle : a.mention_handle || ''));
   if (!a.own && !o.proposed) {
     // A built-in guest: always.
-    const always = el('span', 'aw-how-always', 'Always'); always.dataset.part = 'agent-mention-always';
+    const always = el('span', 'aw-how-always', T('Always')); always.dataset.part = 'agent-mention-always';
     line.append(always);
-    said('Type ', at, ' in any conversation to bring it in; × on its chip sends it away, and ', at.cloneNode(true), ' brings it back.');
+    said(...awWords(T('Type {handle} in any conversation to bring it in; × on its chip sends it away, and {handle} brings it back.'), {handle: () => at.cloneNode(true)}));
     return sec;
   }
-  const sw = setSwitch(a.mention !== false, 'Available to @mention in chats', o.proposed ? null : async next => {
+  const sw = setSwitch(a.mention !== false, T('Available to @mention in chats'), o.proposed ? null : async next => {
     const r = await customSend('/api/agents/' + encodeURIComponent(a.id) + '/mention', 'POST', {on: next});
-    if (!r || !r.ok) { customNote('Not changed: ' + (customWhy(r) || 'try again.')); return false; }
+    if (!r || !r.ok) { customNote(T('Not changed: {error}', {error: customWhy(r) || T('try again.')})); return false; }
     a.mention = !!r.on;
     // The message box's @ list reads its agents again (page/composer.js).
     dispatchEvent(new Event('haskap-agents-changed'));
-    if (typeof announce === 'function') announce('Available to @mention in chats is ' + (a.mention ? 'on' : 'off') + ' for ' + a.name + '.');
+    if (typeof announce === 'function') announce(a.mention ? T('Available to @mention in chats is on for {name}.', {name: a.name})
+      : T('Available to @mention in chats is off for {name}.', {name: a.name}));
     return true;
   }, 'agent-mention');
   sw.dataset.part = 'agent-mention';
   if (o.proposed) sw.disabled = true;
   line.append(sw);
-  if (o.proposed) said('On once it is saved; it can be changed in its View agent then.');
-  said('Type ', at, ' in any conversation to bring it in, like Haskap’s own guests; × on its chip sends it away. Off keeps it to workflows.');
-  said('In a workflow: ask Haskap to use it for a step.');
+  if (o.proposed) said(T('On once it is saved; it can be changed in its View agent then.'));
+  said(...awWords(T('Type {handle} in any conversation to bring it in, like Haskap’s own guests; × on its chip sends it away. Off keeps it to workflows.'), {handle: () => at.cloneNode(true)}));
+  said(T('In a workflow: ask Haskap to use it for a step.'));
   return sec;
 }
 
@@ -698,20 +710,20 @@ function awHowToUse(a, opts){
 // /api/agents/c/<cid>/agent-details (its proposed fields).
 async function awViewDetails(a, opts){
   const o = opts || {};
-  const s = awPop(a.name + ' · details', '', 'aw-details');
+  const s = awPop(T('{name} · details', {name: a.name}), '', 'aw-details');
   s.body.dataset.part = 'agent-details';
-  const wait = el('p', 'dim', 'Reading…'); s.body.append(wait);
+  const wait = el('p', 'dim', T('Reading…')); s.body.append(wait);
   const url = o.proposed && o.cid ? '/api/agents/c/' + encodeURIComponent(o.cid) + '/agent-details'
     : '/api/agents/' + encodeURIComponent(a.id) + '/details';
   const d = await api(url).catch(e => ({error: String(e.message || e)}));
   wait.remove();
-  if (!d || d.error) { const p = el('p', 'problem', 'Its details could not be read: ' + ((d && d.error) || 'try again.')); p.setAttribute('role', 'alert'); s.body.append(p); return s; }
+  if (!d || d.error) { const p = el('p', 'problem', T('Its details could not be read: {error}', {error: (d && d.error) || T('try again.')})); p.setAttribute('role', 'alert'); s.body.append(p); return s; }
   const dl = el('dl', 'aw-cv'); dl.dataset.part = 'agent-details-rows';
   const row = (name, part, ...kids) => { const dd = el('dd'); dd.dataset.part = 'details-' + part; dd.append(...kids.filter(Boolean)); dl.append(el('dt', null, name), dd); return dd; };
   const note = t => t ? el('p', 'aw-note', t) : null;
   const chips = xs => { const c = el('div', 'aw-chips'); for (const x of xs) c.append(el('span', 'aw-chip', x)); return c; };
-  row('Does', 'does', el('p', null, d.does || a.does || 'Not said.'));
-  row('Tools', 'tools', (d.tools || []).length ? chips(d.tools) : el('p', null, 'No tools.'), note(d.tools_note));
+  row(T('Does'), 'does', el('p', null, d.does || a.does || T('Not said.')));
+  row(T('Tools'), 'tools', (d.tools || []).length ? chips(d.tools) : el('p', null, T('No tools.')), note(d.tools_note));
   // Skills, by pack: four as chips, then "+ N more" for the rest as a list.
   const packs = (d.skills || []).map(p => {
     const box = el('div', 'aw-pack'); box.dataset.part = 'details-pack';
@@ -721,29 +733,29 @@ async function awViewDetails(a, opts){
     box.append(first);
     const rest = p.skills.slice(4);
     if (rest.length) {
-      const more = el('button', 'aw-more-skills', '+ ' + rest.length + ' more'); more.type = 'button'; more.dataset.part = 'details-more-skills';
+      const more = el('button', 'aw-more-skills', T('+ {n} more', {n: rest.length})); more.type = 'button'; more.dataset.part = 'details-more-skills';
       more.setAttribute('aria-expanded', 'false');
       const list = el('ul', 'aw-skill-list'); list.hidden = true; list.dataset.part = 'details-skill-list';
       list.id = 'aw-skills-' + Math.random().toString(36).slice(2, 8); more.setAttribute('aria-controls', list.id);
       for (const k of rest) { const li = el('li'); li.append(el('b', null, k.name), el('span', null, k.line || '')); list.append(li); }
       more.onclick = () => { const open = list.hidden; list.hidden = !open; more.setAttribute('aria-expanded', String(open));
-        more.textContent = open ? 'Show fewer' : '+ ' + rest.length + ' more'; };
+        more.textContent = open ? T('Show fewer') : T('+ {n} more', {n: rest.length}); };
       first.append(more); box.append(list);
     }
     return box;
   });
-  row('Skills', 'skills', ...(packs.length ? packs : [el('p', null, 'None of its own.')]), note(d.skills_note));
+  row(T('Skills'), 'skills', ...(packs.length ? packs : [el('p', null, T('None of its own.'))]), note(d.skills_note));
   // Context: each part folded to its name, opened for its words.
-  row('Context', 'context', ...(d.context || []).map(c => {
+  row(T('Context'), 'context', ...(d.context || []).map(c => {
     const f = el('details', 'aw-ctx'); f.dataset.part = 'details-context-part';
     const sm = el('summary'); sm.append(uiChevron(), el('span', null, c.label)); f.append(sm, el('p', null, c.text)); return f; }));
-  row('Limits', 'limits', el('p', null, d.limits || ''));
+  row(T('Limits'), 'limits', el('p', null, d.limits || ''));
   const touch = el('ul', 'aw-touch'); for (const t of d.can_touch || []) touch.append(el('li', null, t));
-  row('Can touch', 'can-touch', touch);
-  const show = el('button', 'aw-show-instr', 'Show its instructions'); show.type = 'button'; show.id = 'agent-show-instructions';
+  row(T('Can touch'), 'can-touch', touch);
+  const show = el('button', 'aw-show-instr', T('Show its instructions')); show.type = 'button'; show.id = 'agent-show-instructions';
   show.dataset.part = 'details-show-instructions'; show.setAttribute('aria-haspopup', 'dialog');
   show.onclick = () => awInstructions(d, a, o);
-  row('Instructions', 'instructions', show, ' (the full text)');
+  row(T('Instructions'), 'instructions', show, ' (' + T('the full text') + ')');
   s.body.append(dl);
   return s;
 }
@@ -755,28 +767,28 @@ async function awViewDetails(a, opts){
 // said under the box and nothing changes). Haskap's and a built-in agent's are read-only.
 function awInstructions(d, a, opts){
   const o = opts || {};
-  const s = awPop(a.name + ' · instructions', '', 'aw-instructions');
+  const s = awPop(T('{name} · instructions', {name: a.name}), '', 'aw-instructions');
   s.body.dataset.part = 'agent-instructions-doc';
   const shown = el('div', 'aw-instr-md'); shown.dataset.part = 'agent-instructions-text';
-  const draw = () => { shown.textContent = ''; shown.append(String(d.instructions || '').trim() ? md(d.instructions) : el('p', 'dim', 'No instructions yet.')); };
+  const draw = () => { shown.textContent = ''; shown.append(String(d.instructions || '').trim() ? md(d.instructions) : el('p', 'dim', T('No instructions yet.'))); };
   draw(); s.body.append(shown);
   if (!(d.editable && a.id && d.kind === 'own')) {
-    const why = d.kind === 'proposed' ? 'Not saved yet: to change them, ask Haskap with Change it.'
-      : d.kind === 'haskap' ? 'Haskap’s own instructions are read-only.' : 'A built-in agent’s instructions are read-only.';
+    const why = d.kind === 'proposed' ? T('Not saved yet: to change them, ask Haskap with Change it.')
+      : d.kind === 'haskap' ? T('Haskap’s own instructions are read-only.') : T('A built-in agent’s instructions are read-only.');
     const ro = el('p', 'aw-instr-ro', why); ro.dataset.part = 'agent-instructions-readonly'; s.body.append(ro);
     return s;
   }
   const acts = el('div', 'aw-instr-acts'); acts.dataset.part = 'agent-instructions-actions';
-  const edit = el('button', 'ghost small', 'Edit'); edit.type = 'button'; edit.id = 'agent-instructions-edit';
+  const edit = el('button', 'ghost small', T('Edit')); edit.type = 'button'; edit.id = 'agent-instructions-edit';
   acts.append(edit); s.body.append(acts);
   edit.onclick = () => {
     const box = el('div', 'aw-instr-edit'); box.dataset.part = 'agent-instructions-editor';
     const ta = el('textarea'); ta.id = 'agent-instructions-box'; ta.value = d.instructions || ''; ta.maxLength = 8000;
-    ta.setAttribute('aria-label', a.name + '’s instructions');
+    ta.setAttribute('aria-label', T('{name}’s instructions', {name: a.name}));
     const why = el('p', 'problem'); why.id = 'agent-instructions-why'; why.setAttribute('role', 'alert');
     const row = el('div', 'aw-instr-acts');
-    const cancel = el('button', 'ghost small', 'Cancel'); cancel.type = 'button'; cancel.id = 'agent-instructions-cancel';
-    const save = el('button', 'primary small', 'Save'); save.type = 'button'; save.id = 'agent-instructions-save';
+    const cancel = el('button', 'ghost small', T('Cancel')); cancel.type = 'button'; cancel.id = 'agent-instructions-cancel';
+    const save = el('button', 'primary small', T('Save')); save.type = 'button'; save.id = 'agent-instructions-save';
     row.append(save, cancel); box.append(ta, why, row);
     shown.replaceWith(box); acts.hidden = true;
     const back = () => { box.replaceWith(shown); acts.hidden = false; draw(); edit.focus(); };
@@ -785,13 +797,13 @@ function awInstructions(d, a, opts){
       save.disabled = true; why.textContent = '';
       const r = await customSend('/api/custom/agents/' + encodeURIComponent(a.id), 'PUT', {instructions: ta.value});
       save.disabled = false;
-      if (!r || r.ok === false || !r.agent) { why.textContent = customWhyAll(r) || 'Not saved. Try again.'; return; }
+      if (!r || r.ok === false || !r.agent) { why.textContent = customWhyAll(r) || T('Not saved. Try again.'); return; }
       d.instructions = r.agent.instructions || ''; d.version = r.agent.version; a.version = r.agent.version;
       customAgentsData = null;
       // Its View agent's "Made by … · version N", when it is open.
       for (const by of document.querySelectorAll('.modal.aw-agent [data-part=agent-by]'))
-        by.lastChild && by.lastChild.nodeType === 3 && (by.lastChild.textContent = ' · version ' + a.version);
-      customNote('Saved ' + a.name + ' as version ' + a.version + '.');
+        by.lastChild && by.lastChild.nodeType === 3 && (by.lastChild.textContent = ' · ' + T('version {n}', {n: a.version}));
+      customNote(T('Saved {name} as version {n}.', {name: a.name, n: a.version}));
       back();
       if (typeof o.onSaved === 'function') o.onSaved(r.agent);
     };
@@ -813,7 +825,7 @@ function awProposedCard(cid, v, refresh){
   const p = v.agent || {}, f = p.fields || {}, saved = p.saved || null;
   const tools = (p.tools || []).map(t => t.label);
   const x = {id: saved ? saved.id : '', name: f.name || '', does: f.description || f.purpose || '',
-    model: 'No model chosen yet', runs: [{text: 'Its own instructions', detail: tools.length ? 'with ' + tools.join(', ') : 'with no tools'}],
+    model: T('No model chosen yet'), runs: [{text: T('Its own instructions'), detail: tools.length ? T('with {tools}', {tools: tools.join(', ')}) : T('with no tools')}],
     skills: p.skills || [], mention: true, mention_handle: String(f.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')};
   // The saved agent's row on Agents and workflows (for its model line, and its View agent once
   // saved): read when there is one.
@@ -823,24 +835,24 @@ function awProposedCard(cid, v, refresh){
     lib = ((d && d.agents) || []).find(r => r.id === (saved ? saved.id : p.edit_of)) || null; return lib; };
   const head = el('span', 'aw-kind'); head.dataset.part = 'np-agent-kind';
   head.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>';
-  head.append(saved ? 'Saved agent' : p.edit_of ? 'Proposed changes' : 'Proposed agent');
+  head.append(saved ? T('Saved agent') : p.edit_of ? T('Proposed changes') : T('Proposed agent'));
   const more = [];
-  if (p.edit_of && !saved) { const k = el('p', 'aw-chat-note', 'Limits are kept as they are. Saving makes a new version of the same agent.'); k.dataset.part = 'np-agent-limits'; more.push(k); }
+  if (p.edit_of && !saved) { const k = el('p', 'aw-chat-note', T('Limits are kept as they are. Saving makes a new version of the same agent.')); k.dataset.part = 'np-agent-limits'; more.push(k); }
   const out = el('p', 'aw-chat-said'); out.setAttribute('role', 'status'); more.push(out);
   const acts = [];
   if (saved) {
     const ok = el('span', 'aw-chat-saved', '✓ ');
-    const go = el('a', null, 'Open in Agents and workflows'); go.href = '#agent-profiles';
+    const go = el('a', null, T('Open in Agents and workflows')); go.href = '#agent-profiles';
     go.dataset.part = 'np-agent-open'; go.onclick = e => { e.preventDefault(); awOpenAgent(saved.id); };
-    out.append(ok, (p.edit_of && saved.version ? 'Saved as version ' + saved.version : 'Saved') + ' · ', go);
+    out.append(ok, (p.edit_of && saved.version ? T('Saved as version {n}', {n: saved.version}) : T('Saved')) + ' · ', go);
   } else {
-    const save = el('button', 'primary small', 'Save agent'); save.type = 'button'; save.id = 'np-save-agent';
+    const save = el('button', 'primary small', T('Save agent')); save.type = 'button'; save.id = 'np-save-agent';
     save.disabled = !!v.speaking;
-    save.onclick = async () => { save.disabled = true; out.textContent = 'Saving…';
+    save.onclick = async () => { save.disabled = true; out.textContent = T('Saving…');
       const r = await post('/api/agents/c/' + cid + '/save-agent', {version: p.version}).catch(e => reachError(e));
       if (r && r.agent && r.agent.saved) { customAgentsData = null; dispatchEvent(new Event('haskap-agents-changed')); refresh(); return; }
-      save.disabled = false; out.textContent = ''; out.append(el('span', 'np-problem', (r && r.error) || 'Not saved.')); };
-    const change = el('button', 'ghost small', 'Change it'); change.type = 'button'; change.id = 'np-change-agent';
+      save.disabled = false; out.textContent = ''; out.append(el('span', 'np-problem', (r && r.error) || T('Not saved.'))); };
+    const change = el('button', 'ghost small', T('Change it')); change.type = 'button'; change.id = 'np-change-agent';
     change.onclick = () => {
       const box = $('#input'); if (!box) return;
       const words = 'Change ' + (f.name || 'the agent') + ': ';
@@ -876,15 +888,15 @@ function awProposedCard(cid, v, refresh){
 // is read again and given to onSaved (its Model line). Returns {el, set(rows)}.
 function awRoster(a, sheetEl, onSaved){
   const sec = el('section', 'aw-roster'); sec.dataset.part = 'agent-roster';
-  const head = el('h4', null, a.name + '’s models, in order'); head.id = 'agent-roster-head-' + a.id;
+  const head = el('h4', null, T('{name}’s models, in order', {name: a.name})); head.id = 'agent-roster-head-' + a.id;
   const headRow = el('div', 'aw-roster-head'); headRow.dataset.part = 'agent-roster-headline';
   headRow.append(head, awSpreadPill(a));
   // A built-in agent's list is its default until it is changed: it follows the plans connected.
   const fromDefault = el('p', 'aw-roster-default'); fromDefault.dataset.part = 'agent-roster-default';
-  const back = el('button', 'ghost small', 'Use the default list'); back.type = 'button'; back.dataset.part = 'agent-roster-reset';
+  const back = el('button', 'ghost small', T('Use the default list')); back.type = 'button'; back.dataset.part = 'agent-roster-reset';
   const ol = el('ol', 'aw-roster-list'); ol.dataset.part = 'agent-roster-list'; ol.setAttribute('aria-labelledby', head.id);
   const said = el('p', 'aw-roster-said'); said.setAttribute('role', 'status'); said.dataset.part = 'agent-roster-said';
-  const add = el('button', 'ghost small', 'Add a model'); add.type = 'button'; add.dataset.part = 'agent-roster-add';
+  const add = el('button', 'ghost small', T('Add a model')); add.type = 'button'; add.dataset.part = 'agent-roster-add';
   add.setAttribute('aria-haspopup', 'dialog'); add.setAttribute('aria-expanded', 'false');
   let rows = (a.roster || []).slice(), busy = false, dragFrom = -1, saves = 0;
   const key = r => r.route + '|' + r.model;
@@ -900,12 +912,12 @@ function awRoster(a, sheetEl, onSaved){
       next === null ? {default: true} : {models: next.map(x => ({route: x.route, model: x.model}))});
     busy = false;
     if (!r || !r.ok) {
-      said.textContent = customWhy(r) || 'Not saved. Try again.'; draw();
+      said.textContent = customWhy(r) || T('Not saved. Try again.'); draw();
       sec.dataset.state = 'refused'; return {ok: false, error: said.textContent};
     }
     const mine = ++saves;
     rows = r.roster || []; a.roster = rows; a.follows_default = !!r.follows_default; draw(focusAt);
-    said.textContent = 'Saved.';
+    said.textContent = T('Saved.');
     const lib = await api('/api/agents/library').catch(() => null);
     if (mine !== saves) return {ok: true};
     const x = ((lib && lib.agents) || []).find(y => y.id === a.id);
@@ -920,28 +932,28 @@ function awRoster(a, sheetEl, onSaved){
     if (!rows.length) {
       const li = el('li', 'aw-roster-none', a.joins && a.follows_default
         ? (a.api_only
-          ? 'None yet: only API keys are connected, which a default list never uses, so it runs on Haskap’s own model. Connect a plan or local model in Settings, or add a model here.'
-          : 'None yet: no plan or local model is connected, so it runs on Haskap’s own model. Connect one in Settings, or add a model here.')
-        : a.joins ? 'None: you removed them all, so it runs on another model family than Haskap’s, chosen when it joins.'
-          : 'None yet.');
+          ? T('None yet: only API keys are connected, which a default list never uses, so it runs on Haskap’s own model. Connect a plan or local model in Settings, or add a model here.')
+          : T('None yet: no plan or local model is connected, so it runs on Haskap’s own model. Connect one in Settings, or add a model here.'))
+        : a.joins ? T('None: you removed them all, so it runs on another model family than Haskap’s, chosen when it joins.')
+          : T('None yet.'));
       li.dataset.part = 'agent-roster-none'; ol.append(li);
     }
     fromDefault.textContent = a.joins && a.follows_default && rows.length
-      ? 'Default list, from the plans you’ve connected.' : '';
+      ? T('Default list, from the plans you’ve connected.') : '';
     fromDefault.hidden = !fromDefault.textContent;
     back.hidden = !a.joins || !!a.follows_default;
     rows.forEach((r, i) => {
       const li = el('li', 'aw-roster-row'); li.dataset.part = 'agent-roster-row'; li.dataset.ref = r.ref || key(r);
       li.draggable = true;
-      const grip = el('span', 'aw-roster-grip', '⠿'); grip.setAttribute('aria-hidden', 'true'); grip.title = 'Drag to reorder';
+      const grip = el('span', 'aw-roster-grip', '⠿'); grip.setAttribute('aria-hidden', 'true'); grip.title = T('Drag to reorder');
       const words = el('span', 'aw-roster-words');
       words.append(el('span', 'aw-roster-n', (i + 1) + ' · '), el('span', 'aw-roster-name', r.name || r.model),
-        el('span', 'aw-roster-plan', ' · ' + (r.plan || r.route) + (r.paid ? ', pay per use' : '')));
+        el('span', 'aw-roster-plan', ' · ' + (r.plan || r.route) + (r.paid ? ', ' + T('pay per use') : '')));
       const btn = (text, label, what, go, off) => { const b = el('button', 'aw-roster-btn', text); b.type = 'button';
         b.setAttribute('aria-label', label); b.title = label; b.dataset.part = 'agent-roster-' + what; b.disabled = !!off; b.onclick = go; return b; };
-      const up = btn('↑', 'Move ' + (r.name || r.model) + ' up', 'up', () => move(i, i - 1, 'up'), i === 0);
-      const down = btn('↓', 'Move ' + (r.name || r.model) + ' down', 'down', () => move(i, i + 1, 'down'), i === rows.length - 1);
-      const rm = btn('×', 'Remove ' + (r.name || r.model), 'remove', () => save(rows.filter((_, k) => k !== i)));
+      const up = btn('↑', T('Move {name} up', {name: r.name || r.model}), 'up', () => move(i, i - 1, 'up'), i === 0);
+      const down = btn('↓', T('Move {name} down', {name: r.name || r.model}), 'down', () => move(i, i + 1, 'down'), i === rows.length - 1);
+      const rm = btn('×', T('Remove {name}', {name: r.name || r.model}), 'remove', () => save(rows.filter((_, k) => k !== i)));
       li.append(grip, words, up, down, rm);
       li.addEventListener('dragstart', e => { dragFrom = i; li.dataset.dragging = 'true';
         try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(i)); } catch (x) { /* some browsers */ } });
@@ -961,8 +973,8 @@ function awRoster(a, sheetEl, onSaved){
   }
   // Add a model needs the composer's picker (page/composer_models.js); the list shows without it.
   if (window.HaskapModelPicker) {
-    awAnchoredMenu(add, sheetEl, 'Add a model to ' + a.name + '’s list', 'agent-roster-menu', (menu, close) => {
-      window.HaskapModelPicker.fill(menu, {cid: '', close, adding: true, effort: false, label: 'Add a model',
+    awAnchoredMenu(add, sheetEl, T('Add a model to {name}’s list', {name: a.name}), 'agent-roster-menu', (menu, close) => {
+      window.HaskapModelPicker.fill(menu, {cid: '', close, adding: true, effort: false, label: T('Add a model'),
         exclude: rows.map(key), save: row => save([...rows, {route: row.route, model: row.model}])});
     });
   } else add.disabled = true;
@@ -981,30 +993,30 @@ function awRoster(a, sheetEl, onSaved){
 // permanently there; a deleted built-in guest is only left out for this person (no @ list,
 // no invitation) until it is restored. Nothing of Haskap's code or catalog is changed.
 function awDeleteAgent(a, then){
-  const {wrap, body, foot, close} = sheet('Delete this agent?', 'delete-sheet');
+  const {wrap, body, foot, close} = sheet(T('Delete this agent?'), 'delete-sheet');
   wrap.dataset.part = 'agent-delete-dialog';
-  body.append(el('p', 'del-why', '“' + a.name + '” moves to Trash. You can restore it from Trash'
-      + (a.own ? ' until you delete it permanently there.' : '.')),
+  body.append(el('p', 'del-why', a.own ? T('“{name}” moves to Trash. You can restore it from Trash until you delete it permanently there.', {name: a.name})
+      : T('“{name}” moves to Trash. You can restore it from Trash.', {name: a.name})),
     el('p', 'del-why dim', a.own
-      ? 'Its saved models are kept with it. While it is in Trash no run, workflow or conversation uses it, and a workflow that names it says it is missing.'
-      : 'It leaves your agents, the @ list and Haskap’s invitations. Its catalog entry and Haskap are not changed.'));
+      ? T('Its saved models are kept with it. While it is in Trash no run, workflow or conversation uses it, and a workflow that names it says it is missing.')
+      : T('It leaves your agents, the @ list and Haskap’s invitations. Its catalog entry and Haskap are not changed.')));
   // The saved workflows with a step it does, named before it is deleted: each shows that step as
   // missing until the agent is restored.
   const used = (a.own && a.used_in) || [];
   if (used.length) {
-    const u = el('p', 'del-why warn-note', (used.length === 1 ? 'The workflow ' : 'These workflows use it: ')
-      + used.map(n => '“' + n + '”').join(', ') + (used.length === 1 ? ' uses it.' : '.')
-      + ' Once it is deleted, ' + (used.length === 1 ? 'that workflow shows its step' : 'they show its steps')
-      + ' as missing and cannot be used until you restore it.');
+    const names = used.map(n => '“' + n + '”').join(', ');
+    const u = el('p', 'del-why warn-note', plural(used.length,
+      T('The workflow {names} uses it. Once it is deleted, that workflow shows its step as missing and cannot be used until you restore it.', {names}),
+      T('These workflows use it: {names}. Once it is deleted, they show its steps as missing and cannot be used until you restore it.', {names})));
     u.dataset.part = 'agent-delete-used-in'; body.append(u);
   }
   const why = el('p', 'problem'); why.id = 'agent-delete-why'; why.setAttribute('role', 'alert'); body.append(why);
-  const cancel = el('button', null, 'Cancel'); cancel.type = 'button'; cancel.id = 'agent-delete-cancel'; cancel.onclick = close;
-  const del = el('button', 'primary danger', 'Delete'); del.type = 'button'; del.id = 'agent-delete-confirm';
+  const cancel = el('button', null, T('Cancel')); cancel.type = 'button'; cancel.id = 'agent-delete-cancel'; cancel.onclick = close;
+  const del = el('button', 'primary danger', T('Delete')); del.type = 'button'; del.id = 'agent-delete-confirm';
   del.onclick = async () => {
-    del.disabled = true; cancel.disabled = true; del.textContent = 'Deleting…';
+    del.disabled = true; cancel.disabled = true; del.textContent = T('Deleting…');
     const r = await customSend('/api/agents/' + encodeURIComponent(a.id) + '/trash', 'POST', {});
-    if (!r || !r.ok) { del.disabled = false; cancel.disabled = false; del.textContent = 'Delete'; why.textContent = customWhy(r) || 'Not deleted. Try again.'; return; }
+    if (!r || !r.ok) { del.disabled = false; cancel.disabled = false; del.textContent = T('Delete'); why.textContent = customWhy(r) || T('Not deleted. Try again.'); return; }
     close(); if (typeof then === 'function') then();
     customAgentsData = null; if (typeof loadAgentTrash === 'function') loadAgentTrash();
     awUndoToast(a); if (view.kind === 'profiles') render();
@@ -1015,11 +1027,11 @@ function awDeleteAgent(a, then){
 // The Saved line after an agent is deleted: "Moved to Trash: <name>." with Undo (POST
 // /api/agents/<id>/restore), as page/trash.js undoToast says it for a conversation.
 function awUndoToast(a){
-  notifySaved('Moved to Trash: ' + a.name + '.', {part: 'trash-toast', announce: 'Moved to Trash: ' + a.name + '. Undo is available.',
+  notifySaved(T('Moved to Trash: {name}.', {name: a.name}), {part: 'trash-toast', announce: T('Moved to Trash: {name}. Undo is available.', {name: a.name}),
     undo: {id: 'agent-trash-undo', onClick: async () => {
       const r = await customSend('/api/agents/' + encodeURIComponent(a.id) + '/restore', 'POST', {});
       customAgentsData = null; if (typeof loadAgentTrash === 'function') loadAgentTrash();
-      customNote(r && r.ok ? 'Restored.' : (customWhy(r) || 'Not restored.')); if (view.kind === 'profiles') render(); }}});
+      customNote(r && r.ok ? T('Restored.') : (customWhy(r) || T('Not restored.'))); if (view.kind === 'profiles') render(); }}});
 }
 
 // View agent's model menu: the composer's model picker (window.HaskapModelPicker.fill, the same
@@ -1041,14 +1053,14 @@ function awModelMenu(a, btn, sheetEl, onSaved){
   const save = async row => {
     const d = await api('/api/agent-profiles').catch(() => null);
     const p = ((d && d.profiles) || []).find(x => x.id === a.profile);
-    if (!p) return {ok: false, error: 'Couldn’t read this agent’s saved models. Try again.'};
+    if (!p) return {ok: false, error: T('Couldn’t read this agent’s saved models. Try again.')};
     const backups = (((p.saved || {}).backups) || []).map(b => ({route: b.route, model: b.model}))
       .filter(b => !(b.route === row.route && b.model === row.model));
     const r = await customSend('/api/agent-profiles/' + encodeURIComponent(a.profile), 'PUT',
       {primary: {route: row.route, model: row.model}, backups});
     return r && r.ok ? {ok: true} : {ok: false, error: customWhy(r) || ''};
   };
-  awAnchoredMenu(btn, sheetEl, a.name + '’s model', 'agent-model-menu', (menu, close) => {
+  awAnchoredMenu(btn, sheetEl, T('{name}’s model', {name: a.name}), 'agent-model-menu', (menu, close) => {
     const own = a.profile !== 'spec';
     window.HaskapModelPicker.fill(menu, {cid: '', close, onChange: saved,
       ...(own ? {profile: a.profile, save, effort: false} : {})});
@@ -1065,7 +1077,8 @@ function awAnchoredMenu(btn, sheetEl, label, part, fill){
     if (!menu) return;
     const r = btn.getBoundingClientRect(), m = 8, gap = 6, w = Math.min(460, innerWidth - 2 * m);
     const below = innerHeight - r.bottom - gap - m, above = r.top - gap - m, down = below >= 260 || below >= above;
-    menu.style.width = w + 'px'; menu.style.left = Math.round(Math.max(m, Math.min(r.left, innerWidth - w - m))) + 'px';
+    const start = getComputedStyle(btn).direction === 'rtl' ? r.right - w : r.left;   // inline start
+    menu.style.width = w + 'px'; menu.style.left = Math.round(Math.max(m, Math.min(start, innerWidth - w - m))) + 'px';
     menu.style.maxHeight = Math.round(Math.max(160, Math.min(560, down ? below : above))) + 'px';
     if (down) { menu.style.top = Math.round(r.bottom + gap) + 'px'; menu.style.bottom = 'auto'; }
     else { menu.style.bottom = Math.round(innerHeight - r.top + gap) + 'px'; menu.style.top = 'auto'; }
@@ -1100,36 +1113,36 @@ function awOpenAgent(id, opts){
 // "N entries and N agents" of workflow w's steps, or ''.
 function awCounts(w){
   const n = (w.steps || []).length;
-  return n ? n + (n === 1 ? ' step' : ' steps') : '';
+  return n ? plural(n, T('{n} step', {n}), T('{n} steps', {n})) : '';
 }
 
 // View workflow: workflow w as a document: its steps in order (a step that is one of the agents
 // listed has View agent, its models and Spread models pill), Haskap's checks, what it delivers.
 function awViewWorkflow(w){
-  const s = awPop(w.name, ['By ' + awBy(w.by), awCounts(w)].filter(Boolean).join(' · ')); s.body.dataset.part = 'workflow-doc';
+  const s = awPop(w.name, [T('By {who}', {who: awBy(w.by)}), awCounts(w)].filter(Boolean).join(' · ')); s.body.dataset.part = 'workflow-doc';
   if (w.does) s.body.append(el('p', 'aw-lead', w.does));
   const step = x => {
     const a = x.agent && awState.agents.find(y => y.id === x.agent);
     let view = '';
-    if (a) { view = el('button', 'aw-step-agent', 'View agent'); view.type = 'button'; view.dataset.part = 'workflow-step-agent';
-      view.setAttribute('aria-label', 'View agent ' + a.name); view.onclick = () => awViewAgent(a); }
+    if (a) { view = el('button', 'aw-step-agent', T('View agent')); view.type = 'button'; view.dataset.part = 'workflow-step-agent';
+      view.setAttribute('aria-label', T('View agent {name}', {name: a.name})); view.onclick = () => awViewAgent(a); }
     // One of the person's saved agents: "Your agent"; one that is gone says why.
-    const yours = x.your_agent ? el('span', 'aw-what', 'Your agent') : '';
+    const yours = x.your_agent ? el('span', 'aw-what', T('Your agent')) : '';
     let gone = '';
     if (x.missing) { gone = el('span', 'warn-note', x.missing); gone.dataset.part = 'workflow-step-agent-missing'; }
     return [el('b', null, x.name), yours, view, x.does ? el('span', 'aw-what', x.does) : '', gone];
   };
-  s.body.append(awRow('Its steps, in order', w.steps.length ? awList(w.steps.map(step), true) : el('p', 'dim', 'No steps.')));
-  s.body.append(awRow('Haskap’s checks', awList(w.checks)));
-  s.body.append(awRow('What it delivers', awList(w.delivers)));
+  s.body.append(awRow(T('Its steps, in order'), w.steps.length ? awList(w.steps.map(step), true) : el('p', 'dim', T('No steps.'))));
+  s.body.append(awRow(T('Haskap’s checks'), awList(w.checks)));
+  s.body.append(awRow(T('What it delivers'), awList(w.delivers)));
   // A quiet footer, as View agent's: Rename and Delete, for a saved or an imported workflow.
   const acts = el('div', 'aw-acts2'); acts.dataset.part = 'workflow-actions';
-  const ren = el('button', 'ghost small', 'Rename'); ren.type = 'button'; ren.id = 'workflow-rename';
-  ren.setAttribute('aria-label', 'Rename ' + w.name);
+  const ren = el('button', 'ghost small', T('Rename')); ren.type = 'button'; ren.id = 'workflow-rename';
+  ren.setAttribute('aria-label', T('Rename {name}', {name: w.name}));
   ren.onclick = () => awRenameWorkflow(w, name => { const h = s.wrap.querySelector('.aw-pop-head h3'); if (h) h.textContent = name;
-    ren.setAttribute('aria-label', 'Rename ' + name); del.setAttribute('aria-label', 'Delete ' + name); });
-  const del = el('button', 'ghost small danger aw-del', 'Delete'); del.type = 'button'; del.id = 'workflow-delete';
-  del.setAttribute('aria-label', 'Delete ' + w.name); del.onclick = () => awDeleteWorkflow(w, s.close);
+    ren.setAttribute('aria-label', T('Rename {name}', {name})); del.setAttribute('aria-label', T('Delete {name}', {name})); });
+  const del = el('button', 'ghost small danger aw-del', T('Delete')); del.type = 'button'; del.id = 'workflow-delete';
+  del.setAttribute('aria-label', T('Delete {name}', {name: w.name})); del.onclick = () => awDeleteWorkflow(w, s.close);
   acts.append(ren, del); s.body.append(acts);
 }
 
@@ -1139,27 +1152,27 @@ function awViewWorkflow(w){
 // refusal stays in the pop-up. Only its name changes: a plan made from it keeps the name it had.
 // Then the page is drawn again, `then(name)` is called and a Saved line says so.
 function awRenameWorkflow(w, then){
-  const {wrap, body, foot, close} = sheet('Rename workflow', 'rename-sheet');
+  const {wrap, body, foot, close} = sheet(T('Rename workflow'), 'rename-sheet');
   wrap.dataset.part = 'workflow-rename-dialog';
   const inp = el('input'); inp.type = 'text'; inp.value = w.name || ''; inp.maxLength = 60; inp.id = 'workflow-rename-input';
-  const lab = el('label', 'field-label', 'Name'); lab.htmlFor = inp.id;
+  const lab = el('label', 'field-label', T('Name')); lab.htmlFor = inp.id;
   const why = el('p', 'problem'); why.id = 'workflow-rename-why'; why.setAttribute('role', 'alert');
-  body.append(lab, inp, el('p', 'dim', 'Plans already made from it keep the name they had.'), why);
-  const cancel = el('button', null, 'Cancel'); cancel.type = 'button'; cancel.id = 'workflow-rename-cancel'; cancel.onclick = close;
-  const save = el('button', 'primary', 'Save'); save.type = 'button'; save.id = 'workflow-rename-save';
+  body.append(lab, inp, el('p', 'dim', T('Plans already made from it keep the name they had.')), why);
+  const cancel = el('button', null, T('Cancel')); cancel.type = 'button'; cancel.id = 'workflow-rename-cancel'; cancel.onclick = close;
+  const save = el('button', 'primary', T('Save')); save.type = 'button'; save.id = 'workflow-rename-save';
   const go = async () => {
     const name = inp.value.replace(/\s+/g, ' ').trim();
     if (name === (w.name || '').replace(/\s+/g, ' ').trim()) { close(); return; }
     save.disabled = true; cancel.disabled = true;
     const r = await customSend('/api/agents/workflows/' + encodeURIComponent(w.id) + '/rename', 'POST', {name});
     save.disabled = false; cancel.disabled = false;
-    if (!r || !r.ok) { why.textContent = customWhy(r) || 'Not renamed. Try again.'; inp.focus(); return; }
+    if (!r || !r.ok) { why.textContent = customWhy(r) || T('Not renamed. Try again.'); inp.focus(); return; }
     w.name = r.workflow.name; close();
     if (typeof then === 'function') then(w.name);
-    notifySaved('Workflow renamed: ' + w.name + '.', {part: 'workflow-rename-toast'});
+    notifySaved(T('Workflow renamed: {name}.', {name: w.name}), {part: 'workflow-rename-toast'});
     if (view.kind === 'profiles') render();
   };
-  save.onclick = go; inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
+  save.onclick = go; inp.onkeydown = e => { if (e.key === 'Enter' && !imeBusy(e)) { e.preventDefault(); go(); } };
   foot.append(cancel, save);
   setTimeout(() => { inp.focus(); inp.select(); }, 0);
 }
@@ -1170,20 +1183,20 @@ function awRenameWorkflow(w, then){
 // workflow, when open), draws the page again and offers Undo in a Saved line. While it is in Trash
 // Haskap neither lists nor uses it; a plan already made from it keeps its own copy.
 function awDeleteWorkflow(w, then){
-  const {wrap, body, foot, close} = sheet('Delete this workflow?', 'delete-sheet');
+  const {wrap, body, foot, close} = sheet(T('Delete this workflow?'), 'delete-sheet');
   wrap.dataset.part = 'workflow-delete-dialog';
-  body.append(el('p', 'del-why', '“' + w.name + '” moves to Trash. You can restore it from Trash until you delete it permanently there.'),
-    el('p', 'del-why dim', 'While it is in Trash, Haskap does not list or use it. '
-      + (w.used ? (w.used === 1 ? 'The plan made from it keeps its own copy and is not changed.'
-        : 'The ' + w.used + ' plans made from it keep their own copy and are not changed.')
-        : 'Nothing else changes.')));
+  body.append(el('p', 'del-why', T('“{name}” moves to Trash. You can restore it from Trash until you delete it permanently there.', {name: w.name})),
+    el('p', 'del-why dim', T('While it is in Trash, Haskap does not list or use it.') + ' '
+      + (w.used ? (w.used === 1 ? T('The plan made from it keeps its own copy and is not changed.')
+        : T('The {n} plans made from it keep their own copy and are not changed.', {n: w.used}))
+        : T('Nothing else changes.'))));
   const why = el('p', 'problem'); why.id = 'workflow-delete-why'; why.setAttribute('role', 'alert'); body.append(why);
-  const cancel = el('button', null, 'Cancel'); cancel.type = 'button'; cancel.id = 'workflow-delete-cancel'; cancel.onclick = close;
-  const del = el('button', 'primary danger', 'Delete'); del.type = 'button'; del.id = 'workflow-delete-confirm';
+  const cancel = el('button', null, T('Cancel')); cancel.type = 'button'; cancel.id = 'workflow-delete-cancel'; cancel.onclick = close;
+  const del = el('button', 'primary danger', T('Delete')); del.type = 'button'; del.id = 'workflow-delete-confirm';
   del.onclick = async () => {
-    del.disabled = true; cancel.disabled = true; del.textContent = 'Deleting…';
+    del.disabled = true; cancel.disabled = true; del.textContent = T('Deleting…');
     const r = await customSend('/api/agents/workflows/' + encodeURIComponent(w.id) + '/trash', 'POST', {});
-    if (!r || !r.ok) { del.disabled = false; cancel.disabled = false; del.textContent = 'Delete'; why.textContent = customWhy(r) || 'Not deleted. Try again.'; return; }
+    if (!r || !r.ok) { del.disabled = false; cancel.disabled = false; del.textContent = T('Delete'); why.textContent = customWhy(r) || T('Not deleted. Try again.'); return; }
     close(); if (typeof then === 'function') then();
     if (typeof loadAgentTrash === 'function') loadAgentTrash();
     awWorkflowUndoToast(w); if (view.kind === 'profiles') render();
@@ -1194,20 +1207,20 @@ function awDeleteWorkflow(w, then){
 // The Saved line after a workflow is deleted: "Moved to Trash: <name>." with Undo (POST
 // /api/agents/workflows/<id>/restore), as awUndoToast says it for an agent.
 function awWorkflowUndoToast(w){
-  notifySaved('Moved to Trash: ' + w.name + '.', {part: 'trash-toast', announce: 'Moved to Trash: ' + w.name + '. Undo is available.',
+  notifySaved(T('Moved to Trash: {name}.', {name: w.name}), {part: 'trash-toast', announce: T('Moved to Trash: {name}. Undo is available.', {name: w.name}),
     undo: {id: 'workflow-trash-undo', onClick: async () => {
       const r = await customSend('/api/agents/workflows/' + encodeURIComponent(w.id) + '/restore', 'POST', {});
       if (typeof loadAgentTrash === 'function') loadAgentTrash();
-      customNote(r && r.ok ? 'Restored.' : (customWhy(r) || 'Not restored.')); if (view.kind === 'profiles') render(); }}});
+      customNote(r && r.ok ? T('Restored.') : (customWhy(r) || T('Not restored.'))); if (view.kind === 'profiles') render(); }}});
 }
 
 // View graph: workflow w's graph in a wide pop-up.
 function awViewGraph(w){
-  const s = awPop(w.name, ['By ' + awBy(w.by), awCounts(w)].filter(Boolean).join(' · '), 'aw-graph');
+  const s = awPop(w.name, [T('By {who}', {who: awBy(w.by)}), awCounts(w)].filter(Boolean).join(' · '), 'aw-graph');
   const box = el('div', 'aw-graph-box'); box.dataset.part = 'workflow-graph'; s.body.append(box);
-  if (!w.graph || !window.HaskapGraph) { box.append(el('p', 'dim', 'Its graph cannot be drawn here.')); return; }
+  if (!w.graph || !window.HaskapGraph) { box.append(el('p', 'dim', T('Its graph cannot be drawn here.'))); return; }
   // Fitted (fit): Fit's view once the pop-up has its size, and again whenever that changes.
-  window.HaskapGraph.mountGraph(box, w.graph, {key: 'aw-graph-' + w.id, preview: true, remember: false, poll: false, fill: true, fit: true});
+  window.HaskapGraph.mountGraph(box, w.graph, {key: 'aw-graph-' + w.id, preview: true, poll: false, fill: true, fit: true});
 }
 
 // What stops an entry or skill an agent uses (not installed here), on a line of its own under it.
@@ -1226,7 +1239,7 @@ function awCard(x, kind, opts){
   const c = el('article', 'aw-card'); c.id = o.id || (kind === 'agent' ? 'agent-card-' : 'workflow-card-') + x.id; c.dataset.part = kind + '-card';
   if (o.head) c.append(o.head);
   c.append(el('h3', null, x.name));
-  if (!o.noBy) { const by = el('p', 'aw-by'); by.append('By ', awMaker(x.by)); by.dataset.part = 'card-by'; c.append(by); }
+  if (!o.noBy) { const by = el('p', 'aw-by'); by.append(...awWords(T('By {who}'), {who: () => awMaker(x.by)})); by.dataset.part = 'card-by'; c.append(by); }
   c.append(el('p', 'aw-does', x.does || ''));
   if (x.model) c.append(el('p', 'aw-model', x.model));
   if (kind === 'agent') c.append(...catalogFeatureNeeds(x));
@@ -1235,29 +1248,29 @@ function awCard(x, kind, opts){
   // openConvMenu), with Delete agent.
   if (kind === 'agent' && x.deletable && typeof openConvMenu === 'function') {
     const more = el('button', 'aw-card-more', '⋯'); more.type = 'button'; more.dataset.part = 'agent-card-more';
-    more.setAttribute('aria-label', 'More for ' + x.name); more.setAttribute('aria-haspopup', 'menu'); more.title = 'More actions';
+    more.setAttribute('aria-label', T('More for {name}', {name: x.name})); more.setAttribute('aria-haspopup', 'menu'); more.title = T('More actions');
     more.onclick = e => { e.preventDefault(); e.stopPropagation();
-      openConvMenu(more, {id: x.id, label: x.name, items: [{id: 'agent-menu-delete', label: 'Delete agent', danger: true,
+      openConvMenu(more, {id: x.id, label: x.name, items: [{id: 'agent-menu-delete', label: T('Delete agent'), danger: true,
         run: () => awDeleteAgent(x)}]}); };
     c.append(more);
   }
   // A workflow's ⋯ on the Workflows tab, as an agent's: Rename workflow and Delete workflow.
   if (kind === 'workflow' && (x.saved || x.imported) && typeof openConvMenu === 'function') {
     const more = el('button', 'aw-card-more', '⋯'); more.type = 'button'; more.dataset.part = 'workflow-card-more';
-    more.setAttribute('aria-label', 'More for ' + x.name); more.setAttribute('aria-haspopup', 'menu'); more.title = 'More actions';
+    more.setAttribute('aria-label', T('More for {name}', {name: x.name})); more.setAttribute('aria-haspopup', 'menu'); more.title = T('More actions');
     more.onclick = e => { e.preventDefault(); e.stopPropagation();
       openConvMenu(more, {id: x.id, label: x.name, items: [
-        {id: 'workflow-menu-rename', label: 'Rename workflow', run: () => awRenameWorkflow(x)},
-        {id: 'workflow-menu-delete', label: 'Delete workflow', danger: true, run: () => awDeleteWorkflow(x)}]}); };
+        {id: 'workflow-menu-rename', label: T('Rename workflow'), run: () => awRenameWorkflow(x)},
+        {id: 'workflow-menu-delete', label: T('Delete workflow'), danger: true, run: () => awDeleteWorkflow(x)}]}); };
     c.append(more);
   }
   const acts = el('div', 'aw-acts');
   const btn = (label, go, id) => { const b = el('button', 'ghost small', label); b.type = 'button'; b.onclick = go; if (id) b.dataset.part = id; acts.append(b); };
   for (const b of o.acts || []) if (b) acts.append(b);
   // An agent's two, as a catalog entry's View workflow and View graph (page/catalog.js).
-  if (kind === 'agent') { btn('View agent', o.view || (() => awViewAgent(x)), 'view-agent');
-    btn('View details', o.details || (() => awViewDetails(x)), 'view-details'); }
-  else { btn('View workflow', () => awViewWorkflow(x), 'view-workflow'); btn('View graph', () => awViewGraph(x), 'view-graph'); }
+  if (kind === 'agent') { btn(T('View agent'), o.view || (() => awViewAgent(x)), 'view-agent');
+    btn(T('View details'), o.details || (() => awViewDetails(x)), 'view-details'); }
+  else { btn(T('View workflow'), () => awViewWorkflow(x), 'view-workflow'); btn(T('View graph'), () => awViewGraph(x), 'view-graph'); }
   c.append(acts); return c;
 }
 
@@ -1277,8 +1290,8 @@ function awOpenWorkflow(id){
 function awWorkflowsInto(panel, workflows){
   for (const w of workflows) {
     const c = awCard(w, 'workflow');
-    const facts = [w.asks && w.asks.length ? 'Asks for: ' + w.asks.join(', ') : '',
-      w.used ? 'Used ' + w.used + (w.used === 1 ? ' time' : ' times') : (w.saved ? 'Not used yet' : '')].filter(Boolean);
+    const facts = [w.asks && w.asks.length ? T('Asks for: {list}', {list: w.asks.join(', ')}) : '',
+      w.used ? plural(w.used, T('Used {n} time', {n: w.used}), T('Used {n} times', {n: w.used})) : (w.saved ? T('Not used yet') : '')].filter(Boolean);
     if (facts.length) { const p = el('p', 'aw-model', facts.join(' · ')); p.dataset.part = 'workflow-card-facts'; c.insertBefore(p, c.querySelector('.aw-acts')); }
     c.dataset.kind = w.imported ? 'imported' : 'saved'; c.style.cursor = 'pointer';
     c.addEventListener('click', e => { if (!e.target.closest('button, a, input, select, textarea')) awViewGraph(w); });
@@ -1287,8 +1300,8 @@ function awWorkflowsInto(panel, workflows){
   if (!workflows.length) {
     // Empty: the Library's empty state (page/library.js .pcard.lib-empty).
     const empty = el('section', 'pcard lib-empty aw-wf-empty'); empty.dataset.part = 'workflows-empty';
-    empty.append(el('h3', null, 'No workflows yet'),
-      el('p', null, 'Ask Haskap for one with New workflow, or keep a plan’s workflow with Save as workflow on its card.'));
+    empty.append(el('h3', null, T('No workflows yet')),
+      el('p', null, T('Ask Haskap for one with New workflow, or keep a plan’s workflow with Save as workflow on its card.')));
     panel.append(empty);
   }
   const want = awState.showWorkflow; awState.showWorkflow = null;
@@ -1303,8 +1316,8 @@ function awSplit(page, rerender){
   const more = el('button', 'primary small aw-more'); more.type = 'button'; more.id = 'agents-new-more';
   more.innerHTML = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3"/></svg>';
   more.setAttribute('aria-haspopup', 'menu'); more.setAttribute('aria-expanded', 'false');
-  const label = () => { const agents = awState.tab === 'agents'; main.textContent = agents ? 'New agent' : 'New workflow';
-    more.setAttribute('aria-label', agents ? 'More agent actions' : 'More workflow actions'); };
+  const label = () => { const agents = awState.tab === 'agents'; main.textContent = agents ? T('New agent') : T('New workflow');
+    more.setAttribute('aria-label', agents ? T('More agent actions') : T('More workflow actions')); };
   label();
   // Each opens a new conversation with Haskap's own first message (page/new_planner.js).
   main.onclick = () => { if (awState.tab === 'agents') { if (typeof npStartAgent === 'function') npStartAgent(); }
@@ -1323,14 +1336,14 @@ function awSplit(page, rerender){
     const item = (key, text, go, off) => { const b = el('button', null, text); b.type = 'button'; b.setAttribute('role', 'menuitem'); b.dataset.action = key;
       b.disabled = !!off; b.onclick = () => { shut(); go(); }; menu.append(b); return b; };
     if (awState.tab === 'agents') {
-      item('import', 'Import an agent', () => customImport(more));
-      item('export-all', 'Export all agents', awExportAll);
+      item('import', T('Import an agent'), () => customImport(more));
+      item('export-all', T('Export all agents'), awExportAll);
       const apply = hidden.querySelector('#defaults-apply'), restore = hidden.querySelector('#defaults-restore-open');
-      item('apply', 'Apply recommended setup', () => apply && apply.click(), !apply || apply.disabled);
-      item('restore', 'Restore previous models', () => restore && restore.click(), !restore || restore.disabled);
+      item('apply', T('Apply recommended setup'), () => apply && apply.click(), !apply || apply.disabled);
+      item('restore', T('Restore previous models'), () => restore && restore.click(), !restore || restore.disabled);
     } else {
-      item('import-workflow', 'Import a workflow', () => awImportWorkflows(rerender));
-      item('export-workflows', 'Export all workflows', awExportWorkflows);
+      item('import-workflow', T('Import a workflow'), () => awImportWorkflows(rerender));
+      item('export-workflows', T('Export all workflows'), awExportWorkflows);
     }
     wrap.append(menu); more.setAttribute('aria-expanded', 'true'); uiMenuOpen(menu, more);
     const first = menu.querySelector('button:not(:disabled)'); if (first) first.focus();
@@ -1345,10 +1358,10 @@ function awSplit(page, rerender){
 async function awExportAll(){
   const r = await customSend('/api/agents/export-all', 'POST', {});
   const files = (r && r.files) || [];
-  const s = sheet('Export all', 'aw-doc');
-  if (!files.length) { s.body.append(el('p', null, 'You have no agents of your own to export yet.')); }
+  const s = sheet(T('Export all'), 'aw-doc');
+  if (!files.length) { s.body.append(el('p', null, T('You have no agents of your own to export yet.'))); }
   else {
-    s.body.append(el('p', null, 'Each file holds an agent’s structure and your words only. Model choices, keys, sign-ins and authorizations are not in it.'));
+    s.body.append(el('p', null, T('Each file holds an agent’s structure and your words only. Model choices, keys, sign-ins and authorizations are not in it.')));
     const ul = el('ul');
     for (const f of files) {
       const a = el('a', null, f.name); a.download = f.name;
@@ -1357,25 +1370,26 @@ async function awExportAll(){
     }
     s.body.append(ul);
   }
-  const close = el('button', 'primary', 'Close'); close.type = 'button'; close.onclick = s.close; s.foot.append(close);
+  const close = el('button', 'primary', T('Close')); close.type = 'button'; close.onclick = s.close; s.foot.append(close);
 }
 
 // Export all workflows: the workflows the Workflows tab lists in one file
 //   (POST /api/agents/export-workflows), without what a run sets, which it says it left out.
 async function awExportWorkflows(){
   const r = await customSend('/api/agents/export-workflows', 'POST', {});
-  const s = sheet('Export all workflows', 'aw-doc');
+  const s = sheet(T('Export all workflows'), 'aw-doc');
   const n = (((r || {}).file || {}).workflows || []).length;
-  if (!r || r.ok === false || !r.file) s.body.append(el('p', 'problem', 'Not exported: ' + (customWhy(r) || 'try again.')));
-  else if (!n) s.body.append(el('p', null, 'You have no workflows to export yet.'));
+  if (!r || r.ok === false || !r.file) s.body.append(el('p', 'problem', T('Not exported: {error}', {error: customWhy(r) || T('try again.')})));
+  else if (!n) s.body.append(el('p', null, T('You have no workflows to export yet.')));
   else {
-    s.body.append(el('p', null, (n === 1 ? 'One workflow' : n + ' workflows') + ' in one file: each one’s steps and checks. A run’s own settings (the models, machines and tests of its steps) and your project notes are not in it.'));
-    for (const x of r.left_out || []) { const p = el('p', 'dim', 'Left out: ' + x + '.'); p.dataset.part = 'workflow-export-left-out'; s.body.append(p); }
+    s.body.append(el('p', null, n === 1 ? T('One workflow in one file: each one’s steps and checks. A run’s own settings (the models, machines and tests of its steps) and your project notes are not in it.')
+      : T('{n} workflows in one file: each one’s steps and checks. A run’s own settings (the models, machines and tests of its steps) and your project notes are not in it.', {n})));
+    for (const x of r.left_out || []) { const p = el('p', 'dim', T('Left out: {what}.', {what: x})); p.dataset.part = 'workflow-export-left-out'; s.body.append(p); }
     const a = el('a', null, r.name); a.download = r.name; a.id = 'workflows-export-download';
     a.href = URL.createObjectURL(new Blob([JSON.stringify(r.file, null, 2) + '\n'], {type: 'application/json'}));
     s.body.append(a);
   }
-  const close = el('button', 'primary', 'Close'); close.type = 'button'; close.onclick = s.close; s.foot.append(close);
+  const close = el('button', 'primary', T('Close')); close.type = 'button'; close.onclick = s.close; s.foot.append(close);
 }
 
 // Import a workflow: reads a workflows file the person picks (JSON, at most 256 KB), shows what
@@ -1387,9 +1401,9 @@ function awImportWorkflows(rerender){
   input.onchange = async () => {
     const f = input.files && input.files[0]; input.remove();
     if (!f) return;
-    if (f.size > 256 * 1024) { customNote('Not imported: the file is larger than 256 KB.'); return; }
+    if (f.size > 256 * 1024) { customNote(T('Not imported: the file is larger than 256 KB.')); return; }
     let file;
-    try { file = JSON.parse(await f.text()); } catch (e) { customNote('Not imported: the file is not JSON.'); return; }
+    try { file = JSON.parse(await f.text()); } catch (e) { customNote(T('Not imported: the file is not JSON.')); return; }
     await awImportWorkflowsFile(file, rerender);
   };
   input.click();
@@ -1397,12 +1411,12 @@ function awImportWorkflows(rerender){
 // The preview and Import of a parsed workflows file (awImportWorkflows).
 async function awImportWorkflowsFile(file, rerender){
   const r = await customSend('/api/agents/import-workflows', 'POST', {file, confirm: false});
-  const s = sheet('Import a workflow', 'aw-doc');
+  const s = sheet(T('Import a workflow'), 'aw-doc');
   const why = el('p', 'problem'); why.id = 'workflows-import-why'; why.setAttribute('role', 'alert');
-  const cancel = el('button', null, 'Cancel'); cancel.type = 'button'; cancel.onclick = s.close;
+  const cancel = el('button', null, T('Cancel')); cancel.type = 'button'; cancel.onclick = s.close;
   if (!r || !r.ok || !r.preview) {
-    s.body.append(el('p', null, 'This file cannot be imported. Nothing was written.'), why);
-    why.textContent = customWhyAll(r) || 'It is not a workflows file.';
+    s.body.append(el('p', null, T('This file cannot be imported. Nothing was written.')), why);
+    why.textContent = customWhyAll(r) || T('It is not a workflows file.');
     s.foot.append(cancel); return;
   }
   const ul = el('ul'); ul.id = 'workflows-import-names';
@@ -1410,13 +1424,13 @@ async function awImportWorkflowsFile(file, rerender){
   s.body.append(ul);
   for (const x of r.preview.lines || []) s.body.append(el('p', 'dim', sentence(x)));
   s.body.append(why);
-  const go = el('button', 'primary', 'Import'); go.type = 'button'; go.id = 'workflows-import-confirm';
+  const go = el('button', 'primary', T('Import')); go.type = 'button'; go.id = 'workflows-import-confirm';
   go.onclick = async () => {
     go.disabled = true;
     const done = await customSend('/api/agents/import-workflows', 'POST', {file, confirm: true});
-    if (!done || !done.ok) { go.disabled = false; why.textContent = customWhyAll(done) || 'Not imported.'; return; }
+    if (!done || !done.ok) { go.disabled = false; why.textContent = customWhyAll(done) || T('Not imported.'); return; }
     s.close(); const n = (done.workflows || []).length;
-    customNote((n === 1 ? done.workflows[0].name : n + ' workflows') + ' imported.');
+    customNote(n === 1 ? T('{name} imported.', {name: done.workflows[0].name}) : T('{n} workflows imported.', {n}));
     awState.tab = 'workflows'; if (typeof rerender === 'function') rerender(); else render();
   };
   s.foot.append(cancel, go);
@@ -1428,18 +1442,18 @@ async function drawAgentsAndWorkflows(page, rerender){
   const [lib, gh] = await Promise.all([api('/api/agents/library').catch(e => ({error: String(e.message || e)})),
     awState.login === null ? api('/api/github').catch(() => ({})) : Promise.resolve(null)]);
   if (gh) awState.login = gh.connected && gh.login ? gh.login : '';
-  if (lib.error) { page.append(el('div', 'problem', 'Could not load the agents: ' + lib.error)); return; }
+  if (lib.error) { page.append(el('div', 'problem', T('Could not load the agents: {error}', {error: lib.error}))); return; }
   // A tooltip left from the page drawn before goes with it.
   for (const t of document.querySelectorAll('.aw-tip')) t.remove();
   awState.agents = lib.agents;
   const head = el('div', 'aw-head');
-  const tabs = el('div', 'tabs wf-tabs'); tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'Agents and workflows');
+  const tabs = el('div', 'tabs wf-tabs'); tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', T('Agents and workflows'));
   const panels = {agents: el('div', 'aw-grid'), workflows: el('div', 'aw-grid')};
   panels.agents.id = 'aw-agents'; panels.workflows.id = 'aw-workflows';
   const split = awSplit(page, rerender);
   const tab = (id, text, n) => { const b = el('button', null, text + ' (' + n + ')'); b.type = 'button'; b.id = 'aw-tab-' + id;
     b.setAttribute('role', 'tab'); b.setAttribute('aria-controls', panels[id].id); b.onclick = () => show(id); tabs.append(b); return b; };
-  const ta = tab('agents', 'Agents', lib.agents.length), tw = tab('workflows', 'Workflows', lib.workflows.length);
+  const ta = tab('agents', T('Agents'), lib.agents.length), tw = tab('workflows', T('Workflows'), lib.workflows.length);
   const show = id => { awState.tab = id; ta.setAttribute('aria-selected', String(id === 'agents')); tw.setAttribute('aria-selected', String(id === 'workflows'));
     ta.tabIndex = id === 'agents' ? 0 : -1; tw.tabIndex = id === 'workflows' ? 0 : -1;
     panels.agents.hidden = id !== 'agents'; panels.workflows.hidden = id !== 'workflows'; split.label(); };

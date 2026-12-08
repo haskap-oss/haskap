@@ -15,7 +15,6 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from typing import ClassVar
 from unittest import mock
 
 from harness.machines import capabilities
@@ -130,27 +129,11 @@ class MacResolutionTests(_Base):
         self.assertIsNone(ti.resolve_chrome_app())
         self.assertEqual(len(self.verified()), 2)
 
-    def test_capability_bind_and_viewer_use_the_verified_bundle(self):
-        from harness.specialists import cad_viewer
-
+    def test_the_capability_uses_the_verified_bundle(self):
         app = self.toolchains_copy()
         with mock.patch("harness.runtime.sandbox.available", return_value=(False, "")):
             self.assertIn("chrome", capabilities.local_capabilities())
-
-        class Binds:
-            def __init__(self):
-                self.ro = []
-
-            def add_ro(self, p):
-                self.ro.append(Path(p))
-
-        b = Binds()
-        toolchains.bind(b)
-        self.assertIn(app, b.ro)
-        cfg = {}
-        self.assertEqual(cad_viewer._mac_chrome(cfg), (app,))
-        self.assertEqual(cfg["chrome"], str(app / "Contents/MacOS/Google Chrome"))
-        self.assertTrue(cad_viewer._chrome_here())
+        self.assertIn(app, host_view.mac_chrome())
 
 
 class MacRefusalTests(_Base):
@@ -210,8 +193,6 @@ class MacRefusalTests(_Base):
         self.assertIsNotNone(ti.resolve_chrome_app())
 
     def test_unverified_chrome_on_path_gives_no_capability(self):
-        from harness.specialists import cad_viewer
-
         bin_dir = self.tmp / "bin"
         bin_dir.mkdir()
         for name in ("google-chrome", "google-chrome-stable"):
@@ -220,23 +201,6 @@ class MacRefusalTests(_Base):
         with mock.patch.dict(os.environ, {"PATH": f"{bin_dir}:/usr/bin:/bin"}), \
                 mock.patch("harness.runtime.sandbox.available", return_value=(False, "")):
             self.assertNotIn("chrome", capabilities.local_capabilities())
-            self.assertFalse(cad_viewer._chrome_here())
-        with self.assertRaises(cad_viewer.ViewerError):
-            cad_viewer._mac_chrome({})
-
-    def test_no_bind_when_refused(self):
-        app = self.toolchains_copy()
-        self.replies["codesign --verify"] = (1, "code object is not signed at all")
-
-        class Binds:
-            ro: ClassVar[list] = []
-
-            def add_ro(self, p):
-                self.ro.append(Path(p))
-
-        b = Binds()
-        toolchains.bind(b)
-        self.assertNotIn(app, b.ro)
 
 
 class LinuxUnchangedTests(_Base):
@@ -251,8 +215,6 @@ class LinuxUnchangedTests(_Base):
         self.assertEqual(self.calls, [])
 
     def test_chrome_on_path_is_the_capability_as_before(self):
-        from harness.specialists import cad_viewer
-
         bin_dir = self.tmp / "bin"
         bin_dir.mkdir()
         (bin_dir / "google-chrome").write_text("#!/bin/sh\n")
@@ -261,28 +223,11 @@ class LinuxUnchangedTests(_Base):
                 mock.patch("harness.runtime.sandbox.available", return_value=(False, "")):
             self.assertIn("chrome", capabilities.local_capabilities())
             self.assertTrue(ti.chrome_installed())
-            self.assertTrue(cad_viewer._chrome_here())
         with mock.patch.dict(os.environ, {"PATH": "/nonexistent"}), \
                 mock.patch.object(Path, "exists", lambda self: False), \
                 mock.patch("harness.runtime.sandbox.available", return_value=(False, "")):
             self.assertNotIn("chrome", capabilities.local_capabilities())
         self.assertEqual(self.calls, [])
-
-    def test_bind_and_viewer_config_unchanged(self):
-        from harness.specialists import cad_viewer
-
-        with mock.patch.object(ti, "resolve_chrome_app") as resolve:
-            class Binds:
-                ro: ClassVar[list] = []
-
-                def add_ro(self, p):
-                    self.ro.append(Path(p))
-
-            toolchains.bind(Binds())
-            cfg = {"model": "m"}
-            self.assertEqual(cad_viewer._mac_chrome(cfg), ())
-            self.assertEqual(cfg, {"model": "m"})
-            resolve.assert_not_called()
 
 
 class SeatbeltGrantTests(unittest.TestCase):

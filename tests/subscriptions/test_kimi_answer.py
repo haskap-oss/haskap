@@ -21,47 +21,16 @@ import json
 
 import pytest
 
-from harness.agents import schemas as S
-from harness.models import Role
-from harness.subscription import answer_text, broker, plan_role, schema
+from harness.subscription import answer_text, broker
 from harness.subscription.kimi_runtime import answer_step
-from tests.support import chain_world as cw
 from tests.support.kimi_fixture import needs_real_cli
-from tests.support.kimi_world import reply_call, reply_text
+from tests.support.kimi_world import reply_call
 
 MODEL = "kimi-code/kimi-for-coding"
 CLIS = ["standin", pytest.param("pinned", marks=[pytest.mark.toolchain, needs_real_cli()])]
 DOC = {"files": [{"path": "README.md", "change": "updated", "reason": "the slug"}],
        "statements": [], "checks": [], "unchanged_because": None, "uncertainties": [],
        "outside_docs": []}
-ROLES = [
-    pytest.param(Role.BUILDER, S.BuilderOut,
-                 {"message": "done", "implemented": True, "no_change_needed": False,
-                  "what_changed": "added --tag", "test_added": "tests/test_tag.py"}, id="builder"),
-    pytest.param(Role.SECURITY_REVIEWER, S.VerdictOut,
-                 {"verdict": "pass", "reasoning": "no defect in the change"}, id="reviewer"),
-    pytest.param(Role.RND_COMPARE, S.CompareOut,
-                 {"approaches": [{"id": "A1", "overview": "one", "tradeoffs": "t", "risks": "r"}]},
-                 id="research"),
-    pytest.param(Role.TEST_ENGINEER, S.AcceptanceTestsOut,
-                 {"message": "done", "tests": [], "untestable": []}, id="test_engineer"),
-    pytest.param(Role.DOCUMENTATION, S.DocumentationOut, DOC, id="documentation"),
-    pytest.param(Role.HELPER, S.HelperOut, {"message": "done", "report": "found it"}, id="helper"),
-]
-
-
-# Expands parameter cases to run each on the stand-in CLI, and those whose id is in
-# pinned also on the pinned CLI (marked toolchain).
-# Returns: A list of pytest.param values with cli first.
-def on_clis(params, pinned: set[str]) -> list:
-    out = []
-    for p in params:
-        values, pid, marks = (p.values, p.id, list(p.marks)) if hasattr(p, "values") else ((p,), p, [])
-        out.append(pytest.param("standin", *values, id=f"standin-{pid}", marks=marks))
-        if pid in pinned:
-            out.append(pytest.param("pinned", *values, id=f"pinned-{pid}",
-                                    marks=[*marks, pytest.mark.toolchain, needs_real_cli()]))
-    return out
 
 
 # Returns value as indented JSON inside a json code fence.
@@ -140,123 +109,8 @@ def test_the_last_step_with_words_and_its_json_is_divided():
 
 # ------------------------------------------------------------------ each role, through the CLI
 
-# Checks for each role that a last step of words and fenced JSON is the role's answer
-# from two requests, with the words kept as a message before it.
-@pytest.mark.parametrize("cli,role,schema_cls,answer", on_clis(ROLES, {"documentation"}))
-def test_each_roles_answer_in_a_step_with_words_is_taken_without_asking_again(
-        kimi, cli, role, schema_cls, answer):
-    if cli == "pinned":
-        kimi.real()
-    said = "All checks pass. Here is my answer:"
-    steps = [{**reply_call("terminal", {"command": "echo checked"}), "text": "Let me check."},
-             reply_text(said + "\n\n" + _fenced(answer) + "\n")]
-    kimi.world.script = lambda body, n: steps[min(sum(
-        m["role"] == "tool" for m in body["messages"]), len(steps) - 1)]
-    kimi.sign_in()
-    s = broker.Session(provider=broker.KIMI, model=MODEL, instructions=f"Act as {role.value}.",
-                       tools_socket=None)
-    items: list = []
-    s.on_item = items.append
-    s.open()
-    try:
-        out = s.turn(text="TASK", images=[], output_schema=schema.strict(schema_cls))
-    finally:
-        s.close()
-    assert out["status"] == "completed"
-    got = schema.parse(schema_cls, out["text"])
-    assert got is not None and json.loads(out["text"]) == answer
-    words = [i["text"] for i in items if i["type"] == "agentMessage"]
-    assert words[-2:] == ["Let me check.\n\n" + said, out["text"]]
-    assert out["collection"]["answer_from_last_step"] is True
-    assert len(kimi.world.chat_requests()) == 2
-
 
 # ------------------------------------------------------------------ the plan route: asked once, bounded
-
-# Builds a chain world whose profile runs on Kimi Code through the current Kimi route.
-# Returns: The ChainWorld.
-def _world(tmp_path, config, monkeypatch, profile):
-    from harness.subscription import kimi_signin
-
-    w = cw.ChainWorld(tmp_path / "run", config, cw.definition(
-        {profile: cw.agent(profile, cw.entry("kimi-code", MODEL))}, allowance=True), monkeypatch)
-    w.billing.kimi_via = kimi_signin.via()
-    return w
-
-
-# Returns the world's single plan_call event.
-def _record(w) -> dict:
-    [call] = w.events("plan_call")
-    return call
-
-
-BUILT = {"message": "done", "implemented": True, "no_change_needed": False,
-         "what_changed": "added --tag", "test_added": "tests/test_tag.py"}
-FIRST = {
-    "narrated": "Tests pass. My answer:\n" + _fenced(BUILT),
-    "missing": "Tests pass. My answer:\n" + _fenced({"implemented": True}),
-    "malformed": "Tests pass. My answer:\n```json\n{\"implemented\": true,\n```",
-    "two": "Either\n" + json.dumps(BUILT) + "\nor\n" + json.dumps({**BUILT, "message": "x"}),
-    "example": "An example of the format:\n" + _fenced(BUILT),
-}
-
-
-# Checks on the builder's plan route that a clear answer with words is taken at once,
-# other cases are asked once for the answer only (counted), and a reply that keeps
-# working is stopped as at its bound with the reason.
-@pytest.mark.parametrize("cli,case", on_clis([*FIRST, "keeps_working"], {"narrated", "keeps_working"}))
-def test_on_the_plan_route_an_unclear_answer_is_asked_for_once_in_one_request(
-        kimi, cli, case, tmp_path, config, monkeypatch):
-    if cli == "pinned":
-        kimi.real()
-    asked: list[str] = []
-
-    # Stand-in Kimi reply: the case's first text to the task; to the answer-only prompt,
-    # a tool call when the case keeps working, otherwise the answer.
-    def script(body, n):
-        users = [m for m in body["messages"] if m["role"] == "user"]
-        last = users[-1]["content"] if users else ""
-        last = last if isinstance(last, str) else json.dumps(last)
-        asked.append("answer_only" if plan_role.ANSWER_ONLY in last else "task")
-        if plan_role.ANSWER_ONLY not in last:
-            return reply_text(FIRST.get(case, FIRST["missing"]))
-        if case == "keeps_working":
-            return reply_call("terminal", {"command": "echo still working"})
-        return reply_text(json.dumps(BUILT))
-
-    kimi.world.script = script
-    kimi.sign_in()
-    w = _world(tmp_path, config, monkeypatch, "builder")
-    ws = tmp_path / "ws"
-    ws.mkdir()
-    (ws / "README.md").write_text("# notes\n")
-    try:
-        out, _ = w.call("builder", role=Role.BUILDER, schema=S.BuilderOut, message="Build it.",
-                        stage="build", workspace=ws)
-    except Exception as exc:          # noqa: BLE001 - what the call ended on is the subject
-        out = exc
-    rec = _record(w)
-    if case == "narrated":
-        assert asked == ["task"], asked
-        assert isinstance(out, S.BuilderOut) and out.what_changed == "added --tag"
-        assert rec["outcome"] == "ok" and rec["requests"] == 1
-        return
-    if case == "keeps_working":
-        # One request for the answer: the turn is stopped as soon as that
-        # request asks for a tool, never run on to the call's bound of 40.
-        # The CLI may have sent its next request before it takes the stop
-        # (that request is interrupted, and counted). The call ends without
-        # an answer.
-        assert asked[0] == "task" and 1 <= asked.count("answer_only") <= 2, asked
-        # Stopped as at its bound (a person may give it more), saying why.
-        assert isinstance(out, plan_role.RequestBoundReached), out
-        assert "asked for its answer only, it went on working" in out.failure.detail
-        assert rec["outcome"] != "ok" and len(asked) <= rec["requests"] <= 3, (rec, asked)
-        return
-    assert asked[0] == "task" and asked.count("answer_only") == 1, asked
-    assert isinstance(out, S.BuilderOut) and out.what_changed == "added --tag", out
-    assert asked == ["task", "answer_only"]
-    assert rec["outcome"] == "ok" and rec["requests"] == 2
 
 
 # Checks that a turn of quick tool calls stops at exactly its bound of 3 requests.
@@ -279,10 +133,3 @@ def test_a_turn_whose_tools_return_at_once_still_stops_at_its_bound(kimi, cli):
     assert len(kimi.world.chat_requests()) == 3 and out["requests"] == 3
 
 
-# Checks the answer-only turn's request count per provider: 1, or 2 where the answer is
-# a tool call (Claude Code, the GLM Coding Plan).
-def test_the_answer_only_turn_is_one_request_or_two_where_the_answer_is_a_tool_call():
-    assert plan_role.answer_only_requests(broker.KIMI) == 1
-    assert plan_role.answer_only_requests("openai") == 1
-    assert plan_role.answer_only_requests("claude-code") == 2
-    assert plan_role.answer_only_requests("glm-coding") == 2

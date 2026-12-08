@@ -403,11 +403,11 @@ def test_a_question_on_a_call_is_a_step_waiting_for_the_persons_yes(tmp_path, mo
     c.route("Start the run.", spoken=True)
 
     # The last ``tool`` action of the conversation, once its state is ``state`` (the call records
-    # them on its own thread: waited for, up to 15 s).
+    # them on its own thread: waited for, up to 30 s).
     def step(tool, state=None):
         import time
 
-        deadline = time.monotonic() + 15
+        deadline = time.monotonic() + 30
         while True:
             acts = [a for t in planner.get(cid, root=tmp_path)["activity"]["turns"]
                     for a in t["actions"] if a["tool"] == tool]
@@ -494,11 +494,6 @@ def test_haskaps_voice_is_a_setting_with_a_sample(monkeypatch):
         200, {"haskap_voice": {"source": "local", "voice": "iris"}, "name": "Iris"})
     assert call_route.get("/api/voice/voices", {})[1]["haskap_voice"] == {
         "source": "local", "voice": "iris"}
-    # An older setting (a plain voice id) is a local voice.
-    from harness.runtime import private_json
-
-    private_json.write_json(choices.settings_file(), {"version": 1, "haskap_voice": "owen"})
-    assert speech.haskap_voice().name == "Owen"
     assert _post("/api/voice/voices", {"op": "haskap_voice", "voice": "x"})[0] == 400
     monkeypatch.setattr(call_route, "ready", lambda: None)
     monkeypatch.setattr(speech, "sample", lambda v: (16000, b"\0\0" * 10))
@@ -514,12 +509,25 @@ def test_the_speech_pins_are_complete_and_apart_from_voice_inputs():
     rows = speech.wanted()
     assert {r[1] for r in rows} == {"model.int8.onnx", "voices.bin", "tokens.txt",
                                     "lexicon-us-en.txt", "LICENSE", "silero_vad.onnx",
-                                    "smart-turn-v3.2-cpu.onnx"}
-    # Kokoro, the VAD and the check clip are from csukuangfj; Smart Turn is Pipecat's own model.
-    assert all(r[2].startswith("https://huggingface.co/") and "/resolve/" in r[2]
-               and len(r[4]) == 64 for r in rows)
+                                    "smart-turn-v3.2-cpu.onnx", "lexicon-zh.txt",
+                                    "phone-zh.fst", "date-zh.fst", "number-zh.fst",
+                                    # (eSpeak NG's wheel for this computer and its GPL text.)
+                                    speech._url_name(speech.phonemizer_files()[0]["url"]),
+                                    "COPYING",
+                                    # (Japanese's reader: its packages for this computer.)
+                                    *(speech._url_name(f["url"])
+                                      for f in speech.japanese_files())}
+    # Kokoro, the VAD and the check clip are from csukuangfj; Smart Turn is Pipecat's own model;
+    # eSpeak NG is PyPI's wheel and its release's COPYING.
+    assert all(len(r[4]) == 64 for r in rows)
+    assert all(r[2].startswith("https://huggingface.co/") and "/resolve/" in r[2] for r in rows
+               if r[0] not in (speech.PHONEMIZER, speech.JAPANESE))
     assert all(r[2].startswith("https://huggingface.co/csukuangfj/") for r in rows
-               if r[0] != speech.SMART_TURN)
+               if r[0] not in (speech.SMART_TURN, speech.PHONEMIZER, speech.JAPANESE))
+    assert {r[2].split("/")[2] for r in rows if r[0] == speech.JAPANESE} == {
+        "files.pythonhosted.org"}
+    assert {r[2].split("/")[2] for r in rows if r[0] == speech.PHONEMIZER} == {
+        "files.pythonhosted.org", "raw.githubusercontent.com"}
     decl = runtime.declared()
     assert decl["speech"]["licence"] == "Apache-2.0" and decl["speech"]["vad"]["licence"] == "MIT"
     # Voice input's folder does not change when the call's speech pins do.

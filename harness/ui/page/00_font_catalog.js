@@ -7,6 +7,8 @@
 // This module sorts before Appearance Studio and keeps its original IDs stable.
 (() => {
   'use strict';
+  // The page's T (index.html) when it is there; a check may load this file on its own.
+  const T = typeof window.T === 'function' ? window.T : text => text;
   const catalog = [
   {
     "id": "geist",
@@ -22,13 +24,13 @@
   },
   {
     "id": "system",
-    "label": "System sans",
+    "label": T("System sans"),
     "family": "system-ui,-apple-system,\"Segoe UI\",sans-serif",
     "style": "normal"
   },
   {
     "id": "mono",
-    "label": "System mono",
+    "label": T("System mono"),
     "family": "ui-monospace,\"SF Mono\",Menlo,Consolas,monospace",
     "style": "normal"
   },

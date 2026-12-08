@@ -1,15 +1,13 @@
 # harness/providers/search/routes.py
 # Purpose: Where a web search can run, how it is billed and limited, and which route a role call gets.
-# Used by: harness.research.run, harness.research.search_policy, harness.research.helper_search,
-#   harness.providers.availability, harness.record.resume_identity and 19 other modules.
-#   Also harness.entries.search_service, harness.runtime.dispatch_gate, harness.subscription.broker.
-#   Moved from harness.research.routes, kept there as a re-export of this module for the old
-#   system until it is deleted.
+# Used by: harness.entries.search_service, harness.haskap_agents.paid_search,
+#   harness.haskap_agents.researcher, harness.providers.search.helper_search,
+#   harness.providers.search.key_search, harness.providers.search.refusals and 11 other modules.
 
 # One record per connection (SearchRoute) says where a web search can run, what it is
 # billed to and whether it is usable now; pages, profiles, Haskap, team review,
 # Start and the run read it. Nothing here sends a request: it reads local records
-# (harness.providers.accounts.routes, harness.research.refusals, the Kimi Code sign-in
+# (harness.providers.accounts.routes, harness.providers.search.refusals, the Kimi Code sign-in
 # state) and the fixed facts of each runtime below.
 # Included search (billing INCLUDED, executes RUNTIME): the subscription's runtime runs
 # the search itself with its own sign-in, through the one tool in SearchRoute.tool. It
@@ -39,7 +37,7 @@ RUNTIME, HASKAP = "runtime", "haskap"
 AVAILABLE, DISABLED, DISCONNECTED, UNSUPPORTED, LIMITED = (
     "available", "disabled", "disconnected", "unsupported", "limited")
 # The provider refused search for this sign-in on the pinned runtime version
-# (``harness.research.refusals``): unavailable until that version changes or
+# (``harness.providers.search.refusals``): unavailable until that version changes or
 # the person chooses Check again.
 REFUSED = "refused"
 # how a call reaches its route
@@ -69,11 +67,6 @@ FRESHNESS_WORDS = {CODEX_MODE: "cached index: pages as OpenAI last indexed them"
                    CODEX_LIVE: "live: pages as they are now"}
 
 
-# Returns Codex's search mode for a run: live pages when its research must have current
-# evidence (required), else OpenAI's cached index.
-def codex_mode(required: bool) -> str:
-    return CODEX_LIVE if required else CODEX_MODE
-
 INCLUDED_WORDS = "included in the subscription; it uses the plan's usage"
 API_WORDS = "paid per search on the Kimi Platform API; it counts against the run's API spending cap"
 PAID_WARNING = ("Kimi Platform search uses the Kimi Platform API and counts against the "
@@ -87,7 +80,7 @@ BILLING_NOTES = {
                 "may be charged to its Extra Usage balance; Haskap can't read that setting."),
 }
 # How a run's search limit is kept on each route (``ENFORCEMENT`` below,
-# docs/research.md "Search limits"), in the words of its Model providers card.
+# docs/guides/research.md "Search limits"), in the words of its Model providers card.
 LIMIT_NOTES = {
     CHATGPT: ("Search limit: on GPT-6 and GPT-5.6, searches past a run's limit are refused "
               "before Codex sends them, while Haskap's search hook answers; on a model given "
@@ -228,7 +221,7 @@ _NO_SEARCH = {
 # ------------------------------------------------------------------ how a run's search limit is kept
 
 # How each route and model keeps a run's search limit: the one
-# record the cards, the docs (docs/research.md "Search limits") and Strict
+# record the cards, the docs (docs/guides/research.md "Search limits") and Strict
 # search limits read.
 #
 # * ``HARD``: Haskap answers before each search is sent, and a search it did
@@ -381,26 +374,6 @@ def enforcement(connection: str, model: str = "") -> Enforcement | None:
 # Returns the ENFORCEMENT rows as dicts, of one connection when given, else all.
 def enforcement_rows(connection: str | None = None) -> list[dict]:
     return [e.view() for e in ENFORCEMENT if connection in (None, e.connection)]
-
-
-# Whether a run keeps Strict search limits.
-# Inputs: a run's parameters or definition (its "parameters" mapping is used when present).
-# Returns: parameters.search_strict when it is a bool, else the kept
-#   search_policy.strict when it is a bool, else the current Settings value
-#   (harness.runtime.search_settings.current().strict).
-# Errors: through search_settings.current when Settings are read.
-def strict_of(params: Mapping | None) -> bool:
-    if isinstance(params, Mapping) and isinstance(params.get("parameters"), Mapping):
-        params = params["parameters"]
-    if isinstance(params, Mapping):
-        if isinstance(params.get("search_strict"), bool):
-            return params["search_strict"]
-        pol = params.get("search_policy")
-        if isinstance(pol, Mapping) and isinstance(pol.get("strict"), bool):
-            return pol["strict"]
-    from harness.runtime import search_settings
-
-    return search_settings.current().strict
 
 
 # Says why a connection's search cannot be used where every counted search must be at
@@ -617,7 +590,7 @@ def paid_now(conn: str) -> SearchRoute:
 # Inputs: selected is the run's separately selected search connection (None for none);
 #   paid_approved and cap_usd are the run's API allowance approval and amount; default is
 #   the saved fallback search connection (a subscription's); model is the call's model;
-#   strict is Strict search limits (strict_of).
+#   strict is Strict search limits.
 # Returns: a Resolution. Without a selection: the role's own included search (via OWN)
 #   unless strict refuses it on this model; then the same subscription through a helper
 #   turn (via HELPER) when its helper model is not refused; then the saved default, when
@@ -700,61 +673,6 @@ def resolve(role_connection: str, *, selected: str | None = None, paid_approved:
     return Resolution(chosen, via=OWN if selected == role_connection else HELPER)
 
 
-# A run's search choices, read from its team parameters by selection().
-@dataclass(frozen=True)
-class Selection:
-    connection: str = ""     # the separately selected search connection; "" for none
-    required: bool = False   # the run's research needs search (external discovery)
-    off: bool = False        # the person turned search off for the run
-    # The saved default search connection (a subscription's): used only for an
-    # agent whose own runtime cannot search, never in place of a selection.
-    default: str = ""
-
-
-# Reads the search choices from a team's parameters (or a definition's "parameters").
-# Inputs: search_connection (a connection id), search_default (the saved fallback,
-#   kept only when it is a subscription route), search_required (bool), and the run's
-#   search mode (search_policy.run_mode).
-# Returns: a Selection; when search is off for the run, connection and default are "".
-def selection(params: Mapping | None) -> Selection:
-    if isinstance(params, Mapping) and isinstance(params.get("parameters"), Mapping):
-        params = params["parameters"]
-    if not isinstance(params, Mapping):
-        return Selection()
-    from harness.providers.search import search_policy
-
-    # The run level as the permissions read it (``search_policy.run_mode``):
-    # one answer to whether the person turned search off for the run.
-    off = search_policy.run_mode(params) == search_policy.DISABLE
-    conn = params.get("search_connection")
-    conn = conn.strip() if isinstance(conn, str) else ""
-    default = params.get("search_default")
-    default = default.strip() if isinstance(default, str) else ""
-    return Selection(connection="" if off else conn, required=bool(params.get("search_required")),
-                     off=off, default="" if off or default not in SUBSCRIPTION_ROUTES else default)
-
-
-# Describes for the page what a role on role_connection can do for search by itself.
-# Returns: own (its route viewed), searches_itself, limitation in words when it cannot,
-#   and alternatives (the other selectable routes, subscriptions first, the paid route
-#   last; listed as choices, never chosen).
-def role_view(role_connection: str, rts: Mapping | None = None) -> dict:
-    if rts is None:
-        from harness.providers import accounts
-
-        rts = accounts.routes()
-    own = route_for(role_connection, rts)
-    itself = own.available and own.billing == INCLUDED
-    limitation = "" if itself else (
-        f"{own.name} cannot search here: {own.reason}" if own.reason
-        else "paid Kimi Platform search runs only when it is selected"
-        if own.connection == KIMI_PLATFORM else
-        f"{own.name} runs only when no connected plan can search and Paid web search is on")
-    alts = [r.view() for c, r in routes(rts).items() if c != role_connection and r.selectable]
-    return {"connection": role_connection, "own": own.view(), "searches_itself": itself,
-            "limitation": limitation, "alternatives": alts}
-
-
 # ------------------------------------------------------------------ runtimes and launch
 
 # The plan path's runtime (``broker.Session``'s provider) of each subscription
@@ -766,27 +684,6 @@ PROVIDER_OF = {c: p for p, c in CONNECTION_OF.items()}
 HELPER_MODELS = {CHATGPT: "openai/gpt-6-luna", CLAUDE: "anthropic/claude-haiku-5-5",
                  KIMI_CODE: "kimi-code/kimi-for-coding",
                  GLM_CODING: "glm-coding/glm-5.3-flash"}
-# What a sandboxed run's supervisor decided its broker may grant
-# (``broker_grants``): the runtimes searching is granted on, as a JSON list.
-# A run reads it to ask only for what will be granted; absent outside a
-# sandbox, where the session is in the same process.
-GRANTS_ENV = "HASKAP_SEARCH_GRANTS"
-
-
-# Whether a session on a broker provider may be granted search in this process.
-# Returns: True when GRANTS_ENV is not set (no supervisor decided it); else whether the
-#   provider is in the JSON list it holds (False when that JSON is invalid).
-def granted_here(provider: str) -> bool:
-    import json
-    import os
-
-    raw = os.environ.get(GRANTS_ENV)
-    if raw is None:
-        return True
-    try:
-        return provider in (json.loads(raw) or [])
-    except ValueError:
-        return False
 
 
 # Bounds of search, per run unless said: how many searches a run may make (None: no
@@ -829,255 +726,15 @@ EGRESS = {
 }
 
 
-# Returns the most searches a run may make: parameters.search_limit when it is a
-# positive int (an older run's record), else the kept search_policy.limit when it is
-# one, else MAX_SEARCHES_PER_RUN (None: no limit); capped at 100. Callers build the run's
-# SearchCounter with it (harness.research.run, planner_search, the broker).
-def search_limit(params: Mapping | None) -> int | None:
-    if isinstance(params, Mapping) and isinstance(params.get("parameters"), Mapping):
-        params = params["parameters"]
-    raw = params.get("search_limit") if isinstance(params, Mapping) else None
-    if not (isinstance(raw, int) and not isinstance(raw, bool) and raw > 0) \
-            and isinstance(params, Mapping) and isinstance(params.get("search_policy"), Mapping):
-        raw = params["search_policy"].get("limit")
-    if isinstance(raw, int) and not isinstance(raw, bool) and raw > 0:
-        return min(raw, 100)
-    return MAX_SEARCHES_PER_RUN
-
-
-# Returns the model a helper search turn on a connection runs on: parameters.search_model
-# when it belongs to that connection's provider prefix, else HELPER_MODELS ("" for a
+# Returns the model a helper search turn on a connection runs on (HELPER_MODELS; "" for a
 # connection without one).
-def helper_model(connection: str, params: Mapping | None = None) -> str:
-    if isinstance(params, Mapping) and isinstance(params.get("parameters"), Mapping):
-        params = params["parameters"]
-    raw = params.get("search_model") if isinstance(params, Mapping) else None
-    prefix = {CHATGPT: "openai/", CLAUDE: "anthropic/", KIMI_CODE: "kimi-code/",
-              GLM_CODING: "glm-coding/"}.get(connection)
-    if isinstance(raw, str) and prefix and raw.strip().startswith(prefix):
-        return raw.strip()
+def helper_model(connection: str) -> str:
     return HELPER_MODELS.get(connection, "")
 
 
 # Says why a helper search turn on a connection is not used under Strict search limits:
 # its helper model's search is best effort. Returns "" when it is used.
-def helper_strict_refusal(connection: str, params: Mapping | None = None, *,
-                          strict: bool = True) -> str:
-    return strict_refusal(connection, helper_model(connection, params), strict=strict)
+def helper_strict_refusal(connection: str, *, strict: bool = True) -> str:
+    return strict_refusal(connection, helper_model(connection), strict=strict)
 
 
-# Returns each research agent (harness.research.run.research_agents) with the
-# connections of its chain, in order, without repeats.
-def agent_connections(params: Mapping | None) -> dict[str, list[str]]:
-    from harness.agents import chain as chain_mod
-    from harness.research import run as research_run
-
-    if isinstance(params, Mapping) and isinstance(params.get("parameters"), Mapping):
-        params = params["parameters"]
-    chains = chain_mod.chains_of(dict(params or {}))
-    return {aid: list(dict.fromkeys(e.route for e in chains[aid].entries))
-            for aid in research_run.research_agents(params)}
-
-
-# Returns each research agent with the (connection, model) entries of its chain, in
-# order, without repeats.
-def agent_entries(params: Mapping | None) -> dict[str, list[tuple[str, str]]]:
-    from harness.agents import chain as chain_mod
-    from harness.research import run as research_run
-
-    if isinstance(params, Mapping) and isinstance(params.get("parameters"), Mapping):
-        params = params["parameters"]
-    chains = chain_mod.chains_of(dict(params or {}))
-    return {aid: list(dict.fromkeys((e.route, e.model) for e in chains[aid].entries))
-            for aid in research_run.research_agents(params)}
-
-
-# Returns the research agents none of whose chain entries can search for this run (by
-# itself or through the selected search connection), each with the first entry's
-# refusal ("it has no connection" for an empty chain).
-def agents_without_search(params: Mapping | None, *, rts: Mapping | None = None) -> dict[str, str]:
-    sel = selection(params)
-    if isinstance(params, Mapping) and isinstance(params.get("parameters"), Mapping):
-        params = params["parameters"]
-    if rts is None:
-        from harness.providers import accounts
-
-        rts = accounts.routes()
-    out: dict[str, str] = {}
-    for aid, conns in agent_entries(params).items():
-        why = ""
-        for c, model in conns:
-            refused = entry_refusal(params, c, model, rts=rts, selected=sel)
-            if not refused:
-                why = ""
-                break
-            why = why or refused
-        if why or not conns:
-            out[aid] = why or "it has no connection"
-    return out
-
-
-# Says why one chain entry (connection, model) of an agent cannot search for this run,
-# by itself or through the selected search connection. The per-entry search check used
-# by harness.providers.availability.entry_check.
-# Inputs: params are the team parameters; selected defaults to selection(params).
-# Returns: the refusal, or "" when resolve gives the entry a route (and a helper route's
-#   helper model is not refused under strict limits). The approved allowance
-#   (chain.approved_allowance) is passed as both the paid approval and the cap.
-def entry_refusal(params: Mapping | None, connection: str, model: str, *,
-                  rts: Mapping | None = None, selected: Selection | None = None) -> str:
-    from harness.agents import chain as chain_mod
-
-    if isinstance(params, Mapping) and isinstance(params.get("parameters"), Mapping):
-        params = params["parameters"]
-    sel = selected if selected is not None else selection(params)
-    if rts is None:
-        from harness.providers import accounts
-
-        rts = accounts.routes()
-    cap = chain_mod.approved_allowance(dict(params or {})) if params else 0.0
-    strict = strict_of(params)
-    r = resolve(connection, selected=sel.connection or None, paid_approved=cap > 0, cap_usd=cap,
-                rts=rts, default=sel.default or None, model=model, strict=strict)
-    if r.ok and r.via == HELPER and helper_strict_refusal(r.route.connection, params,
-                                                          strict=strict):
-        return f"{r.route.name}: " + helper_strict_refusal(r.route.connection, params,
-                                                           strict=strict)
-    return "" if r.ok else r.refusal
-
-
-# Says why a run whose research must search (search_required) cannot start.
-# Returns: "" when search is not required or every research agent has an entry that can
-#   search. Otherwise, in order: the search_policy reason when search is turned off by
-#   the person, restricted by a profile or paid search is not authorized; search off for
-#   the run; no research agent; or the first agent (by id) without search, with the
-#   connections that could be chosen instead (named, never chosen for the person).
-def start_refusal(params: Mapping | None, *, rts: Mapping | None = None) -> str:
-    sel = selection(params)
-    if not sel.required:
-        return ""
-    # The run's permissions first (``search_policy``): search turned off, an
-    # agent's profile Off, paid search not allowed, in the words the person
-    # can act on. A connection that cannot search is said below, by name.
-    try:
-        from harness.providers.search import search_policy
-
-        why = search_policy.required_unavailable(params, rts=rts)
-    except ImportError:
-        why = None
-    if why is not None and why.code in (search_policy.USER_DISABLED,
-                                        search_policy.PROFILE_RESTRICTED,
-                                        search_policy.PAID_NOT_AUTHORIZED):
-        return why.message
-    if sel.off:
-        return ("this task needs web search, and web search is turned off for the run: "
-                "turn it on or choose a search connection")
-    if not agent_connections(params):
-        return ("this task needs web search, and no agent of the team may search: add a "
-                "research agent")
-    missing = agents_without_search(params, rts=rts)
-    if not missing:
-        return ""
-    aid, why = next(iter(sorted(missing.items())))
-    from harness.agents import chain as chain_mod
-
-    if isinstance(params, Mapping) and isinstance(params.get("parameters"), Mapping):
-        params = params["parameters"]
-    c = chain_mod.chains_of(dict(params or {})).get(aid)
-    # The choices the person has, named; none is taken for them.
-    alts = alternatives(params, rts=rts)
-    offer = (f". Search connections that can search now: {', '.join(r.name for r in alts)}"
-             if alts else ". No search connection can search now")
-    return (f"this task needs web search, and {c.name if c is not None else aid} has no search "
-            f"connection that can run: {why.rstrip('.')}{offer}")
-
-
-# Returns the search routes a person could select for a run now: each selectable one
-# except the one already selected, subscriptions first, the paid route last.
-def alternatives(params: Mapping | None = None, *, rts: Mapping | None = None) -> list[SearchRoute]:
-    if rts is None:
-        from harness.providers import accounts
-
-        rts = accounts.routes()
-    chosen = selection(params).connection
-    return [r for c, r in routes(rts).items() if r.selectable and c != chosen]
-
-
-# Decides, before the run starts, what a run's broker may grant.
-# Inputs: usable is the subscription connections the run may open now (None for all).
-# Returns: (the broker providers whose sessions may have web search, the (provider,
-#   plan model) sessions of helper search turns). Both are empty when search is off for
-#   the run or no agent may search. Only agents the kept permissions let search (plus
-#   Dependency check agents that search, search_policy.dependency_searchers) count; an
-#   entry whose resolve fails, is paid, is not usable, or whose helper model is refused
-#   under strict limits grants nothing. Paid Kimi Platform search is never granted to a
-#   runtime: the Haskap process sends it.
-def broker_grants(params: Mapping | None, *, usable: set[str] | None = None,
-                  rts: Mapping | None = None) -> tuple[set[str], set[tuple[str, str]]]:
-    from harness.agents import chain as chain_mod
-    from harness.subscription import policy
-
-    sel = selection(params)
-    if sel.off:
-        return set(), set()
-    if isinstance(params, Mapping) and isinstance(params.get("parameters"), Mapping):
-        params = params["parameters"]
-    # Who may search, as the run's kept permissions say (``search_policy.for_run``;
-    # read here, outside the run's sandbox): an agent that may not search is granted nothing.
-    allowed_agents = _searching_agents(params)
-    # And a Dependency check whose Auto searches when it judges a dependency
-    # (``search_policy.dependency_searchers``): its call is granted search then.
-    from harness.providers.search import search_policy
-
-    deps = search_policy.dependency_searchers(params)
-    if allowed_agents is not None:
-        allowed_agents = allowed_agents | deps
-    if allowed_agents is not None and not allowed_agents:
-        return set(), set()
-    if rts is None:
-        from harness.providers import accounts
-
-        rts = accounts.routes()
-    approved = chain_mod.approved_allowance(dict(params or {}))
-    strict = strict_of(params)
-    search: set[str] = set()
-    extra: set[tuple[str, str]] = set()
-    conns: list[tuple[str, str]] = []
-    entries = agent_entries(params)
-    chains = chain_mod.chains_of(dict(params or {}))
-    for aid in sorted(deps - set(entries)):
-        if aid in chains:
-            entries[aid] = list(dict.fromkeys((e.route, e.model) for e in chains[aid].entries))
-    for aid, cs in entries.items():
-        if allowed_agents is None or aid in allowed_agents:
-            conns += [c for c in cs if c not in conns]
-    for conn, model in conns:
-        r = resolve(conn, selected=sel.connection or None, paid_approved=approved > 0,
-                    cap_usd=approved, rts=rts, default=sel.default or None, model=model,
-                    strict=strict)
-        if not r.ok or r.via == PAID:
-            continue
-        c = r.route.connection
-        if usable is not None and c not in usable:
-            continue
-        if r.via == HELPER and helper_strict_refusal(c, params, strict=strict):
-            continue
-        search.add(PROVIDER_OF[c])
-        if r.via == HELPER:
-            model = helper_model(c, params)
-            extra.add((PROVIDER_OF[c], policy.plan_model(model)))
-    return search, extra
-
-
-# Returns the agents the run's permissions let search (search_policy.searching_agents),
-# None when search_policy cannot be imported or the parameters are not a mapping (then
-# every research agent may), and an empty set when the permissions cannot be read.
-def _searching_agents(params: Mapping | None) -> set[str] | None:
-    try:
-        from harness.providers.search import search_policy
-    except ImportError:
-        return None
-    try:
-        return search_policy.searching_agents(params)
-    except Exception:  # noqa: BLE001 - unreadable permissions grant nothing
-        return set()

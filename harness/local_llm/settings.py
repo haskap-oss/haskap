@@ -4,10 +4,10 @@
 #   tests/local_llm/.
 #
 # Kept in <config_dir>/local_llm.json (0600, written atomically under a lock): {"version": 1,
-# "way": "haskap" | "own", "runtime": id, "model": id} (an older file's "opted_in" is ignored).
+# "way": "haskap" | "own", "runtime": id, "model": id}.
 # No runtime is chosen and no model picked until the person does so in Settings; a missing or
 # unreadable file is that. A sandboxed process never reads it (the settings folder is hidden
-# from every sandbox): what it needs reaches it through harness.providers.local_models.handoff.
+# from every sandbox): harness.providers.local_models.load reads what it was handed (ENV).
 
 from __future__ import annotations
 

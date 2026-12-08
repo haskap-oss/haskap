@@ -1,6 +1,6 @@
 # tests/providers/test_no_acknowledgement.py
 # Purpose: Checks that no acknowledgement gates a connection
-#   (harness.providers.route_policy, docs/providers-policy.md).
+#   (harness.providers.route_policy, docs/models/providers-policy.md).
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # Where a provider's rules leave Haskap's use open, the connection is usable and
@@ -27,17 +27,13 @@ from __future__ import annotations
 import hashlib
 import json
 import time
-import urllib.error
-import urllib.request
 from pathlib import Path
 
 import pytest
 
 from harness.providers import accounts, availability, connections, route_policy
 from harness.runtime import provider_keys
-from harness.runtime import proxy as proxy_mod
 from harness.subscription import broker, claude_signin, kimi_server, kimi_signin
-from tests.support import kimi_standin
 from tests.support.browser import CHROME
 from tests.support.limit_world import KIMI_KEY
 
@@ -250,39 +246,6 @@ def test_the_restrictions_remain_the_membership_key_alone_and_the_claude_relay(m
         "claude-code", route_policy.SIGNIN_RELAY).reason
 
 
-# Boundary: the egress proxy. With an old acknowledgement record, a Kimi Code
-# membership-key request with a valid run token is refused with 403, the
-# stand-in sees nothing, and the failure is a route refusal (a chain moves past
-# it), never a limit.
-def test_a_run_proxy_still_sends_nothing_with_the_membership_key(tmp_path, monkeypatch):
-    _write_old_record()
-    srv = kimi_standin.start()
-    monkeypatch.setitem(proxy_mod.UPSTREAM, "kimi-code", srv.base + "/coding/v1")
-    p = proxy_mod.Proxy({"KIMI_CODE_API_KEY": kimi_standin.CODE_KEY},
-                        log_path=tmp_path / "run-p" / "proxy.jsonl", run_id="run-p").start()
-    try:
-        token, _ = p.state.mint(role="spec", call_id="call-k", adapter="kimi-code")
-        req = urllib.request.Request(p.base_url + "/chat/completions", method="POST",
-                                     data=json.dumps({"model": "kimi-for-coding",
-                                                      "messages": [{"role": "user",
-                                                                    "content": "hi"}]}).encode(),
-                                     headers={"Content-Type": "application/json",
-                                              "Authorization": f"Bearer {token}"})
-        with pytest.raises(urllib.error.HTTPError) as exc:
-            urllib.request.urlopen(req, timeout=20)
-        status = exc.value.code
-        failure = p.state.failure_for("call-k")
-    finally:
-        p.stop()
-        srv.shutdown()
-    assert status == 403
-    assert srv.seen == [], "nothing reached the provider's stand-in"
-    assert failure is not None and failure.code == route_policy.CODE
-    from harness.agents import chain as chain_mod
-
-    assert failure.code in chain_mod.ROUTE_REFUSALS, "a chain moves past it, never a limit"
-
-
 # Boundary: the broker. A connection restricted by a rule is refused before any
 # runtime starts, even with an old acknowledgement record.
 def test_the_broker_still_refuses_a_restricted_connection(monkeypatch, tmp_path):
@@ -310,13 +273,6 @@ def world(journey, monkeypatch):
     from harness.runtime import toolchains
     from harness.subscription import claude_code, codex_runtime, store
 
-    # Stands in for a spawned process that has already exited.
-    class Exited:
-        # Returns exit status 1.
-        def poll(self):
-            return 1
-
-    monkeypatch.setattr(journey["state"], "spawn", lambda argv, **kw: Exited())
     monkeypatch.setattr(claude_code, "installed", lambda: {
         "version": "2.1.285", "home": "/nonexistent", "binary": "/nonexistent/claude"})
     monkeypatch.setattr(kimi_server, "installed", lambda: {"version": "2.1.1"})

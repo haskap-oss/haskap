@@ -384,3 +384,30 @@ def test_a_platforms_extra_downloads_need_its_release_and_move_no_other_pin():
         assert "extra" not in gitleaks.manifest.install.model_dump(exclude_defaults=True)
         assert install.lock_sha256(gitleaks) in str(install.install_dir(gitleaks)) or \
             install.install_dir(gitleaks).name.endswith(install.lock_sha256(gitleaks)[:12])
+
+
+# A tool offered for some of its ops alone (Godot AI's client_manage, status only): the plugin
+# rejects any other op before asking anything, and lets status run with no question.
+@pytest.mark.skipif(_node() is None, reason="no Node to load the plugin module with")
+def test_its_plugin_lets_an_ops_limited_tool_run_only_those_ops(tmp_path):
+    script = tmp_path / "probe.mjs"
+    script.write_text(
+        "process.env.HASKAP_CODE_TOOLS = JSON.stringify({godot_client_manage: {ops: ['status']}})\n"
+        "delete process.env.HASKAP_RISK_SOCKET\n"
+        f"const plugin = (await import({json.dumps(str(PLUGIN))})).default\n"
+        "const hooks = {}\n"
+        "const reg = (k) => ({ hook: async (name, fn) => { hooks[k + name] = fn } })\n"
+        "await plugin.setup({ location: { directory: '/w' }, shell: reg('shell.'), tool: reg('tool.') })\n"
+        "const out = []\n"
+        "for (const input of [{op: 'configure'}, JSON.stringify({op: 'remove'}), {}, {op: 'status'}]) {\n"
+        "  try { await hooks['tool.execute.before']({tool: 'godot_client_manage', input}); out.push('ran') }\n"
+        "  catch (e) { out.push(String(e.message)) }\n"
+        "}\n"
+        "console.log(JSON.stringify(out))\n")
+    got = subprocess.run([_node(), str(script)], capture_output=True, text=True, timeout=60,
+                         check=True)
+    configure, remove, none, status = json.loads(got.stdout)
+    for said in (configure, remove, none):
+        assert "only for status" in said, said
+    assert status == "ran"
+

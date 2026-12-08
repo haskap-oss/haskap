@@ -260,16 +260,6 @@ def test_the_status_and_words_say_starting_while_it_starts(running, monkeypatch)
     assert "Starting" in seen and server.state()["words"] == "Ready"
 
 
-def test_a_sandboxed_process_never_starts_it(running, monkeypatch):
-    from harness.runtime.sandbox import MARKER
-
-    handed = local_models.handoff()
-    monkeypatch.setenv(MARKER, "1")
-    monkeypatch.setenv(local_models.ENV, handed)
-    assert local_models.load().managed == "small"
-    assert "sandboxed" in local_models.prepare() and not running["starts"]
-
-
 def test_model_path_is_its_file_or_its_store(world):  # noqa: F811
     small = catalogue.model("llama_cpp", "small")
     assert catalogue.model_path(small).name == "small.gguf"

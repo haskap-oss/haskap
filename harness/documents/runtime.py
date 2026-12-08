@@ -1,8 +1,7 @@
 # harness/documents/runtime.py
 # Purpose: Finds the installed document readers (pypdf, openpyxl) of the Documents tools and says whether they are ready.
-# Used by: harness.install (the documents component), harness.documents.install,
-#   harness.documents.confined, harness.agents.document_tools, harness.runtime.toolchains (bind),
-#   harness.machines.capabilities (host need "documents").
+# Used by: harness.documents.attachments, harness.documents.confined, harness.documents.install,
+#   harness.install, harness.machines.capabilities, harness.runtime.toolchains.
 #
 # The readers are part of every installation: ./setup.sh installs them as it installs the other
 # pinned toolchains. config/toolchains.yaml pins them (section documents, naming a hash-pinned
@@ -146,11 +145,3 @@ def preflight(*, probe: bool = True) -> dict:
                     "./setup.sh install documents installs them again.",
                     "fix": "./setup.sh install documents", **base}
     return {"state": "ready", "detail": "Document readers: ready.", "fix": "", **base}
-
-
-# Mounts the installed readers read-only in a sandbox (binds.add_ro); nothing when they are
-# not installed.
-def bind(binds) -> None:
-    rt = find()
-    if rt is not None:
-        binds.add_ro(rt.home)

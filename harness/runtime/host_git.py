@@ -1,7 +1,7 @@
 # harness/runtime/host_git.py
 # Purpose: The one way the harness runs git: its own binary, dangerous settings pinned off, confined in agent-writable repositories.
-# Used by: harness.runtime.git_ops, harness.runtime.repo_copy, harness.github.cleanroom, harness.config,
-#   harness.agents.sdk_stages, and 21 other modules.
+# Used by: adapters.bandit_adapter.runner, harness.checks.efficacy,
+#   harness.checks.remeasure, harness.checks.repo_target, harness.config and 21 other modules.
 # The one way the harness runs git. Repositories it touches can hold content it did not
 # write (the working copy and its worktrees are agent-writable; a managed clone holds what
 # GitHub has), and git run there can execute that content through PATH, hooks, or config
@@ -74,7 +74,7 @@ _ISOLATED = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
 # than the newest of them would run without one (an older git ignores
 # GIT_NO_LAZY_FETCH, reads ~/.gitconfig past GIT_CONFIG_GLOBAL, or takes
 # core.fsmonitor=false for the name of a hook to run), so it is not run at
-# all (``version_problem``). Sources: docs/security.md, "Git".
+# all (``version_problem``). Sources: docs/reference/security.md, "Git".
 MECHANISMS = (
     ((2, 9, 0), "core.hooksPath, and an empty credential.helper clearing the helpers"),
     ((2, 12, 0), "protocol.<name>.allow"),

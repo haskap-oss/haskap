@@ -28,7 +28,9 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from harness.providers.quota import QuotaError
+from harness.providers.quota import QuotaError, said_or
+from harness.runtime.language import kept
+from harness.ui.words import saying
 
 PATH = "/api/monitor/usage/quota/limit"
 ORIGINS = {"global": "https://api.z.ai", "cn": "https://open.bigmodel.cn"}
@@ -46,9 +48,12 @@ PAGES = {"global": {"usage": "https://z.ai/manage-apikey/subscription",
                     "billing": "https://z.ai/manage-apikey/billing"},
          "cn": {"usage": "https://www.bigmodel.cn/coding-plan/personal/usage",
                 "billing": "https://bigmodel.cn/finance-center/finance/overview"}}
+# (Its text kept as its English with its saying, language.kept: the card says it in the
+# person's language, quota.page_view.)
 LIMITATION = {
-    "text": ("Z.ai reports the plan's quota to its own usage tool for the Personal plan only; "
-             "balances and automatic recharge are on Z.ai's billing page."),
+    "text": kept(saying("Z.ai reports the plan's quota to its own usage tool for the Personal "
+                        "plan only; balances and automatic recharge are on Z.ai's billing "
+                        "page.")),
     "url": PAGES["global"]["usage"],
 }
 UNITS = {3: "hour", 5: "month", 6: "week"}
@@ -126,17 +131,29 @@ def _window(item: dict) -> dict | None:
 #   ``refused`` (any other non-success code), ``malformed`` (not an object, or no data).
 def parse(data: object) -> dict:
     if not isinstance(data, dict):
-        raise QuotaError("malformed", "Z.ai's quota answer was not in the shape its own tool reads.")
+        raise QuotaError("malformed", saying("Z.ai's quota answer was not in the shape its own "
+                                             "tool reads."))
     code = data.get("code")
     if data.get("success") is False or code not in (None, 0, 200):
         msg = str(data.get("msg") or data.get("message") or "")[:200]
         if "coding plan" in msg.lower() or "不存在coding plan" in msg.replace(" ", "").lower():
-            raise QuotaError("no_plan", "Z.ai says this key's account has no GLM Coding Plan.")
-        raise QuotaError("refused", "Z.ai did not return the plan's quota"
-                         + (f": {msg}" if msg else "") + (f" (code {code})" if code else "") + ".")
+            raise QuotaError("no_plan", saying("Z.ai says this key's account has no GLM Coding "
+                                               "Plan."))
+        if msg and code:
+            said = saying("Z.ai did not return the plan's quota: {msg} (code {code}).", msg=msg,
+                          code=code)
+        elif msg:
+            said = saying("Z.ai did not return the plan's quota: {msg}.", msg=msg)
+        elif code:
+            said = saying("Z.ai did not return the plan's quota (code {code}).", code=code)
+        else:
+            said = saying("Z.ai did not return the plan's quota.")
+        raise QuotaError("refused", said_or("Z.ai did not return the plan's quota"
+                                            + (f": {msg}" if msg else "")
+                                            + (f" (code {code})" if code else "") + ".", said))
     body = data.get("data") if isinstance(data.get("data"), dict) else None
     if body is None:
-        raise QuotaError("malformed", "Z.ai's quota answer carried no data.")
+        raise QuotaError("malformed", saying("Z.ai's quota answer carried no data."))
     windows = [w for w in (_window(i) for i in body.get("limits") or [] if isinstance(i, dict))
                if w is not None]
     level = str(body.get("level") or "").strip()
@@ -158,7 +175,7 @@ def read(*, cwd: Path | None = None, timeout: float = 45.0) -> dict:
 
     key, _ = glm_coding.key()
     if not key:
-        raise QuotaError("not_connected", "No GLM Coding Plan key is saved.")
+        raise QuotaError("not_connected", saying("No GLM Coding Plan key is saved."))
     req = urllib.request.Request(_origin() + PATH, method="GET", headers={
         "Authorization": key, "Accept-Language": "en-US,en", "Content-Type": "application/json"})
     try:
@@ -177,18 +194,27 @@ def read(*, cwd: Path | None = None, timeout: float = 45.0) -> dict:
         except (ValueError, AttributeError):
             pass
         if exc.code in (401, 403):
-            raise QuotaError("rejected", "Z.ai refused the key for the quota read"
-                             + (f": {scrub(detail)}" if detail else "") + ".") from None
-        raise QuotaError("http", f"Z.ai answered {exc.code} to the quota read"
-                         + (f": {scrub(detail)}" if detail else "") + ".") from None
+            raise QuotaError("rejected", said_or(
+                "Z.ai refused the key for the quota read"
+                + (f": {scrub(detail)}" if detail else "") + ".",
+                saying("Z.ai refused the key for the quota read: {detail}.", detail=scrub(detail))
+                if detail else saying("Z.ai refused the key for the quota read."))) from None
+        raise QuotaError("http", said_or(
+            f"Z.ai answered {exc.code} to the quota read"
+            + (f": {scrub(detail)}" if detail else "") + ".",
+            saying("Z.ai answered {code} to the quota read: {detail}.", code=exc.code,
+                   detail=scrub(detail)) if detail else
+            saying("Z.ai answered {code} to the quota read.", code=exc.code))) from None
     except (urllib.error.URLError, OSError, TimeoutError) as exc:
-        raise QuotaError("unreachable", scrub(f"Z.ai could not be reached ({exc}).")) from None
+        raise QuotaError("unreachable", said_or(
+            scrub(f"Z.ai could not be reached ({exc})."),
+            saying("Z.ai could not be reached ({error}).", error=scrub(str(exc))))) from None
     finally:
         del key
     try:
         data = json.loads(raw)
     except ValueError:
-        raise QuotaError("malformed", "Z.ai's quota answer was not JSON.") from None
+        raise QuotaError("malformed", saying("Z.ai's quota answer was not JSON.")) from None
     reading = parse(data)
     pg = pages()
     return {**reading, "balances": [],

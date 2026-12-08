@@ -212,12 +212,16 @@ def test_remote_access_is_not_offered_in_the_desktop_container(journey, monkeypa
     assert remote_access.load().enabled is False
 
 
-# Proves an ordinary install still offers its suggestions and can turn remote access on.
+# Proves an ordinary install still offers its suggestions and can turn remote access on (once a
+# device has a certificate: the gateway lets in no other).
 def test_remote_access_is_still_offered_without_a_desktop_host(journey, monkeypatch):
+    from harness.access import device_certs
+
     sid = journey["session"]
     monkeypatch.setattr(remote_access, "suggestions", lambda port=8443: ["https://pc1.lan:8443"])
     status, d = _req(journey, "GET", "/api/access", headers={"X-Haskap-Session": sid})
     assert status == 200 and d["suggestions"] == ["https://pc1.lan:8443"] and d["unavailable"] == ""
+    device_certs.make("Phone")
     status, r = _req(journey, "POST", "/api/access/enable", body={"origin": "https://pc1.lan:8443"},
                      headers={"X-Haskap-Session": sid})
     assert status == 200 and r["ok"] is True

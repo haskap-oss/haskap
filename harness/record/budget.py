@@ -1,12 +1,7 @@
 # harness/record/budget.py
 # Purpose: The budget ledger: what a run has spent and reserved, and what it may still start or send.
-# Used by: harness.agents.{roles,sdk_stages,spec}, harness.cli, harness.delegation,
-#   harness.delegation.runner, harness.github.drafts, harness.lifecycle,
-#   harness.loop.{calls,engine,judge},
-#   harness.pipeline, harness.record.rounds, harness.review.blind,
-#   harness.specialists.{documentation,engine}, harness.subscription.{plan_role,request_limit},
-#   scripts.live_check, scripts.negative_control.run; harness.runtime.proxy
-#   calls the Ledger it is given (reserve_request, request_done) without importing it.
+# Used by: harness.entries.step, harness.haskap_agents.gateway, harness.haskap_agents.paid_search,
+#   harness.host.cli, harness.host.graph, harness.host.needs_you and 3 other modules.
 # Two layers with different jobs:
 # 1. Call admission (`admit`, `admit_child`, `open_batch`) is planning. A call (one
 #    role's conversation) starts only when the run's working allowance (and its stage's
@@ -95,7 +90,7 @@ class Hold:
     overshoot: float
     basis: str
     builder_id: str | None = None
-    # The call a delegated helper's hold was carved from (harness.delegation).
+    # The call a delegated helper's hold was carved from.
     parent: str = ""
 
     # The held total: ceiling plus overshoot.
@@ -180,7 +175,8 @@ class Ledger:
     # The envelope: the allowance with its reserve and approved additions.
     # 0 means none is set and the proxy asks nothing of this ledger.
     envelope_usd: float = 0.0
-    # The run's pinned price table (harness.record.prices.Snapshot).
+    # The run's pinned price table (price(model), version, sha256); None: today's
+    # (harness.record.prices.price_of).
     prices: Any = None
     holds: dict[str, Hold] = field(default_factory=dict)
     batches: list[Batch] = field(default_factory=list)
@@ -253,8 +249,8 @@ class Ledger:
                 # `.get`, never `[stage]`: these are defaultdicts, and a read
                 # by subscript inserts the key. Every stage that asked for an
                 # allowance would then appear in `usd_by_stage` at 0.0, and
-                # postrun's stage-ceiling-unused check (which asks whether a
-                # stage was charged) would pass for any stage merely metered.
+                # a check of whether a stage was charged would pass for any
+                # stage merely metered.
                 spent = self.usd_by_stage.get(stage, 0.0)
                 if ceiling is not None and spent >= ceiling:
                     raise BudgetExceeded(
@@ -320,34 +316,6 @@ class Ledger:
                             "allowance including its reserve"))
             return min(out, key=lambda x: x[0])
 
-    # Reserves `usd` for a billed action outside model requests (a web search) before it is
-    #   sent, atomically with every other reservation: it is an in-flight entry under `key`
-    #   until settle_extra charges it or release_extra gives it back, so a model request
-    #   reserved meanwhile cannot take the same money.
-    # Returns: "" when held; otherwise why it does not fit (the action must not be sent).
-    def hold_extra(self, *, key: str, call_id: str, stage: str, usd: float) -> str:
-        with self._cond:
-            room, scope = self.room(stage=stage, call_id=call_id)
-            if room + 1e-9 < usd:
-                return (f"a search can cost ${usd:.3f} and the {scope} has ${max(room, 0):.3f} "
-                        "left")
-            self.inflight[key] = (call_id, usd)
-            return ""
-
-    # Charges what a held action cost and releases its reservation in one step; wakes waiters.
-    def settle_extra(self, key: str, *, stage: str, role: str, builder_id: str | None = None,
-                     cost: float) -> None:
-        with self._cond:
-            self.charge(stage=stage, role=role, builder_id=builder_id, cost_usd=cost)
-            self.inflight.pop(key, None)
-            self._cond.notify_all()
-
-    # Releases a reservation that was not charged (the action cost nothing); wakes waiters.
-    def release_extra(self, key: str) -> None:
-        with self._cond:
-            if self.inflight.pop(key, None) is not None:
-                self._cond.notify_all()
-
     # Returns: The run ceiling minus everything committed.
     def left(self) -> float:
         with self._lock:
@@ -359,9 +327,9 @@ class Ledger:
     # Returns: (amount, basis): the largest request recorded in this run (and its origins)
     #   for this role and model, else for the model, else a first-request estimate
     #   (prices.FIRST_REQUEST_INPUT / FIRST_REQUEST_OUTPUT) from the pinned table (today's
-    #   table when no snapshot is pinned); (0.0, ...) when this call is never billed
-    #   (harness.loop.calls.SdkAgents.batch's own exemption: the role's backend for this
-    #   model is a subscription plan, not the API, so no per-token price is ever needed).
+    #   table when no snapshot is pinned); (0.0, ...) when this call is never billed (the
+    #   role's backend for this model is a subscription plan, not the API, so no per-token
+    #   price is ever needed).
     # Errors: BudgetExceeded (scope "price") when an API-reachable model has no known price.
     def overshoot_for(self, role: str, model: str) -> tuple[float, str]:
         from harness.record import prices
@@ -377,9 +345,10 @@ class Ledger:
             # A model on the person's own server (the Local model connection) bills nobody.
             return 0.0, f"{model} runs on your own server; nothing is billed"
         if p is None:
-            from harness.subscription.policy import current
+            from harness import providers
 
-            if current().backend_for(role, model) != "api":
+            a = providers.adapter_of(model)
+            if a is not None and a.route == providers.SUBSCRIPTION:
                 # Nothing is billed per token on a subscription plan: a price
                 # is never needed, and the run's price table (built from the
                 # definition's own models) may never have pinned one for a
@@ -405,56 +374,6 @@ class Ledger:
             return done, f"the cheapest {role} call in this run cost ${done:.2f}"
         return overshoot, "no call of this role has finished in this run"
 
-    # Admits `size` parallel calls together, or the most that fit when `shrinkable`.
-    # Inputs: roles and models: every combination is priced and the largest request
-    #   estimate and minimum are used for every member. members: the places of each role
-    #   (Batch.members), when each role has its own.
-    # Returns: The Batch; it is registered, and its members are admitted from it by
-    #   `admit` while `current_batch` is set to it.
-    # Errors: BudgetExceeded when not even one call fits (each member needs free / n minus
-    #   the overshoot to be at least the minimum, and free / n above 0); the refusal is
-    #   appended to `refusals`. Through overshoot_for when a model has no price.
-    def open_batch(self, *, stage: str, roles, models, size: int,
-                   shrinkable: bool, members: dict[str, int] | None = None) -> Batch:
-        roles = tuple(roles)
-        role = " or ".join(roles)
-        models = list(models) or [""]
-        over = [self.overshoot_for(r, m) for r in roles for m in models]
-        overshoot, basis = max(over, key=lambda x: x[0])
-        minimum, why = max((self.useful_minimum(r, overshoot) for r in roles),
-                           key=lambda x: x[0])
-        with self._lock:
-            free, scope = self._free(stage)
-            n = size
-            while n >= 1:
-                if free / n - overshoot >= minimum and free / n > 0:
-                    break
-                if not shrinkable:
-                    n = 0
-                    break
-                n -= 1
-            if n < 1:
-                detail = (f"{size} {role} call(s) cannot start: ${max(free, 0):.2f} is left in the "
-                          f"{scope} allowance, and each needs a ceiling of at least "
-                          f"${minimum:.2f} ({why}) plus ${overshoot:.2f} for one request "
-                          f"beyond it ({basis})")
-                self.refusals.append(detail)
-                raise BudgetExceeded(scope, self.committed(), self.run_usd_ceiling, "USD",
-                                     stage=stage, detail=detail,
-                                     unknown_usd=self.held_unknown())
-            batch = Batch(stage=stage, roles=roles, size=n, wanted=size, share=free / n,
-                          overshoot=overshoot, basis=basis, pending=n, minimum=minimum,
-                          minimum_basis=why, members=dict(members or {}))
-            self.batches.append(batch)
-            return batch
-
-    # Releases what members that never started were holding and unregisters the batch.
-    def close_batch(self, batch: Batch) -> None:
-        with self._lock:
-            if batch in self.batches:
-                self.batches.remove(batch)
-            batch.pending = 0
-
     # Computes how one call of `role` on `model` in `stage` would be admitted now: the single
     #   rule `admit` applies and `admission_need` reports. A member of the open batch
     #   (current_batch, same stage, role in it, members pending, a place of its role left when
@@ -475,15 +394,6 @@ class Ledger:
             free, scope = self._free(stage)
             return Admission(batch=None, own=own, own_basis=own_basis, minimum=minimum, why=why,
                              slots=max(share, concurrent_calls.get(), 1), free=free, scope=scope)
-
-    # Returns: What must be free (the run's working allowance, or the stage's when less) for
-    #   `admit` to admit this call now; 0.0 for a member of an open batch; None when no price
-    #   is known for the model.
-    def admission_need(self, *, stage: str, role: str, model: str, share: int = 1) -> float | None:
-        try:
-            return self._admission(stage=stage, role=role, model=model, share=share).need
-        except BudgetExceeded:
-            return None
 
     # Admits one call, from the open batch for its stage and role or on its own, and records its hold.
     # Returns: The Hold (its ceiling is the share or free / slots, minus one request).
@@ -513,51 +423,6 @@ class Ledger:
                                      unknown_usd=self.held_unknown())
             hold = Hold(call_id, stage, role, model, ceiling=each - a.own, overshoot=a.own,
                         basis=a.own_basis, builder_id=builder_id)
-            self.holds[call_id] = hold
-            return hold
-
-    # Admits a delegated helper's call inside the call that asked for it. Its ceiling is half
-    #   of what the parent's ceiling has left (after the parent's outstanding and in-flight
-    #   cost) minus one request, and the parent's ceiling shrinks by the helper's whole hold:
-    #   a helper never gets fresh allowance and the two never hold the same money.
-    # Returns: The helper's Hold.
-    # Errors: BudgetExceeded (scope "delegation") when the parent holds nothing or the carved
-    #   ceiling is below the useful minimum or not above 0 (its `unknown_usd`: how much of the
-    #   parent's use is the worst case of requests with no usage report, `unknown`); through
-    #   overshoot_for when the model has no price.
-    def admit_child(self, *, call_id: str, parent_call: str, stage: str, role: str, model: str,
-                    builder_id: str | None = None) -> Hold:
-        own, own_basis = self.overshoot_for(role, model)
-        minimum, why = self.useful_minimum(role, own)
-        with self._lock:
-            parent = self.holds.get(parent_call)
-            if parent is None:
-                detail = (f"a {role} call cannot start: the call that asked for it holds no "
-                          "budget to share with a helper")
-                self.refusals.append(detail)
-                raise BudgetExceeded("delegation", self.committed(), self.run_usd_ceiling, "USD",
-                                     stage=stage, detail=detail)
-            spent = self.outstanding.get(parent_call, 0.0) + sum(
-                e for c, e in self.inflight.values() if c == parent_call)
-            left = parent.ceiling - spent
-            ceiling = left / 2 - own
-            if ceiling < minimum or ceiling <= 0:
-                unknown = self.unknown.get(parent_call, 0.0)
-                detail = (f"a {role} call cannot start: the asking call has ${max(left, 0):.2f} "
-                          f"of its ${parent.ceiling:.2f} left, and a helper needs a ceiling of at "
-                          f"least ${minimum:.2f} ({why}) plus ${own:.2f} for one request "
-                          f"beyond it ({own_basis})"
-                          + (f"; ${unknown:.2f} of what it used is the worst case of requests "
-                             "answered with no usage report, counted in full" if unknown else ""))
-                self.refusals.append(detail)
-                stop = BudgetExceeded("delegation", self.committed(), self.run_usd_ceiling, "USD",
-                                      stage=stage, detail=detail)
-                stop.unknown_usd = round(unknown, 6)
-                raise stop
-            parent.ceiling -= ceiling + own
-            hold = Hold(call_id, stage, role, model, ceiling=ceiling, overshoot=own,
-                        basis=f"carved from {parent_call}: {own_basis}", builder_id=builder_id,
-                        parent=parent_call)
             self.holds[call_id] = hold
             return hold
 
@@ -610,7 +475,7 @@ class Ledger:
             if hold is None:
                 return 0.0
             # Nothing spent is not a charge: a stage that was only admitted
-            # must not read as charged (postrun's stage-ceiling-unused).
+            # must not read as charged.
             if cost or tokens:
                 self.charge(stage=hold.stage, role=hold.role, builder_id=hold.builder_id,
                             cost_usd=cost, tokens=tokens)
@@ -630,40 +495,6 @@ class Ledger:
     def refuse(self, call_id: str, why: str) -> None:
         with self._lock:
             self.refused_calls.setdefault(call_id, why)
-
-    # Moves a call whose cost cannot be calculated (its model has no known price) to
-    #   `unresolved` at the larger of its hold and what the proxy saw it spend; never $0 by omission.
-    # Returns: The amount recorded.
-    # Side effects: Removes its hold, outstanding entry and in-flight reservations; wakes waiters.
-    def unresolve(self, call_id: str) -> float:
-        with self._cond:
-            amount = round(self._running(call_id), 6)
-            self.unresolved[call_id] = amount
-            self.unreported[call_id] = amount
-            self.holds.pop(call_id, None)
-            self.outstanding.pop(call_id, None)
-            for rid, (cid, _amt) in list(self.inflight.items()):
-                if cid == call_id:
-                    self.inflight.pop(rid, None)
-            self._cond.notify_all()
-            return amount
-
-    # Ends the run with calls still holding: each becomes unresolved at the larger of its
-    #   hold and what the proxy saw it spend (an empty call id as "unattributed").
-    # Returns: The amounts added to `unresolved`, by call id.
-    # Side effects: Clears holds, outstanding, in-flight reservations and batches; wakes waiters.
-    def abandon(self) -> dict[str, float]:
-        with self._cond:
-            calls = (set(self.holds) | {c for c, v in self.outstanding.items() if v}
-                     | {c for c, _ in self.inflight.values()})
-            left = {c or "unattributed": round(self._running(c), 6) for c in calls}
-            self.unresolved.update(left)
-            self.holds.clear()
-            self.outstanding.clear()
-            self.inflight.clear()
-            self.batches.clear()
-            self._cond.notify_all()
-            return left
 
     # Records a request's cost as the largest for its role and model and for its model.
     def _note_request(self, role: str, model: str, cost: float) -> None:
@@ -690,7 +521,7 @@ class Ledger:
     # Returns: (what the ledger counts as spent for its ended calls: `usd` and the calls with no
     #   recorded charge, `unresolved`, a model with no known price among them; the part of it
     #   held at a worst case for usage that was not reported: `unreported_usd` and
-    #   `unresolved`). A conversation's spend is counted from it (spec_session.ledger_mark).
+    #   `unresolved`).
     def counted(self) -> tuple[float, float]:
         with self._lock:
             unresolved = sum(self.unresolved.values())
@@ -778,38 +609,6 @@ class Ledger:
 
     # ------------------------------------------------------------ rounds
 
-    # Marks a round's start; the previous open round is complete and its cost (spend since
-    #   it started) is recorded in `round_usd`, never lowering a cost carried from the run
-    #   this one continues (a replayed round costs next to nothing).
-    def start_round(self, key: str) -> None:
-        with self._lock:
-            if self._round_open is not None:
-                prev, at = self._round_open
-                self.round_usd[prev] = max(self.round_usd.get(prev, 0.0), round(self.usd - at, 6))
-            self._round_open = (key, self.usd)
-
-    # Returns: (amount, basis): 0.0 for a round the continued run completed (its calls
-    #   replay); else the most expensive completed round of this run and its origins; else
-    #   an equal share of what is left of the working allowance (`left`, the amount the
-    #   round is admitted against) for the rounds_left rounds still allowed, so a round with
-    #   nothing measured yet is never planned above what is left.
-    def round_estimate(self, *, key: str, rounds_left: int) -> tuple[float, str]:
-        with self._lock:
-            if key in self.carried_rounds:
-                return 0.0, ("completed in the run this one continues: its calls replay at no "
-                             "charge where they are the same calls")
-            done = {k: v for k, v in self.round_usd.items() if v > 0}
-        if done:
-            key, cost = max(done.items(), key=lambda kv: kv[1])
-            return cost, (f"the most expensive completed round (round "
-                          f"{key.rsplit('/', 1)[-1]}) cost {usd(cost)}")
-        left = max(self.left(), 0.0)
-        n = max(rounds_left, 1)
-        each = left / n
-        return each, (f"no completed round to measure yet, so the ${left:.2f} left of the "
-                      f"working allowance shared by the {n} round{'' if n == 1 else 's'} still "
-                      f"allowed, {usd(each)}")
-
     # ------------------------------------------------------------ summary
 
     # Returns: The ledger as a dict (read back by `carry`): spend by stage, role and builder,
@@ -870,19 +669,3 @@ def usd(x: float) -> str:
     return "under $0.01" if 0 < x < 0.005 else f"${x:.2f}"
 
 
-# Finds a BudgetExceeded in an exception, a nested ExceptionGroup or the `__cause__` chain.
-#   Builders and reviewers run under asyncio.gather(return_exceptions=True), and a budget
-#   stop can come back inside a group or as the cause of another exception; without
-#   unwrapping it, a budget stop in review would be recorded as a review failure and the
-#   run would keep spending.
-# Returns: The first BudgetExceeded found, or None.
-def find_budget_error(exc: BaseException) -> BudgetExceeded | None:
-    if isinstance(exc, BudgetExceeded):
-        return exc
-    if isinstance(exc, BaseExceptionGroup):
-        for inner in exc.exceptions:
-            found = find_budget_error(inner)
-            if found is not None:
-                return found
-    cause = getattr(exc, "__cause__", None)
-    return find_budget_error(cause) if cause is not None else None

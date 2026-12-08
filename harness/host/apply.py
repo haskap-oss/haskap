@@ -1,16 +1,14 @@
 # harness/host/apply.py
 # Purpose: What a host run's person step does with the owner's approval mode and with an
 #   approved code change. The approval mode (Settings, Approval:
-#   harness.runtime.approval_settings) decides first, as it does for a loop run's result
-#   (harness.ui.approval_mode): ask every time, approve when every one of Haskap's checks
+#   harness.runtime.approval_settings) decides first: ask every time, approve when every one of Haskap's checks
 #   passed, or full auto, and a run whose entries can act in the real world (risk tier R3)
-#   always asks. An approved code change is then put into the person's repository the way
-#   a local approval leaves a loop run's candidate (harness.github.stages.approve_local):
-#   as a branch holding the checked candidate commit, fetched from the frozen candidate
+#   always asks. An approved code change is then put into the person's repository as a
+#   branch holding the checked candidate commit, fetched from the frozen candidate
 #   Haskap owns; the person's working tree, index and checked-out branch are never written,
 #   and nothing is pushed (publishing it to GitHub is each time the person's own step:
 #   harness.host.publish). Under an automatic mode, a change to a project with a GitHub
-#   origin is left for the person to approve, as for a loop run, so nothing that publishes
+#   origin is left for the person to approve, so nothing that publishes
 #   is ever approved for them. Approval never stands in for a check: the change must be the one
 #   Haskap's candidate checks passed (harness.host.checks), unchanged since.
 # Used by: harness.host.graph (person nodes), tests/host.
@@ -159,8 +157,8 @@ def mode_decision(run, node, visit: int, results: dict, *, change: bool) -> dict
             why = ("This change was not reviewed by a model of another family, so Haskap "
                    "does not approve it for you: approve it yourself if you want it.")
     if decision == "approved" and change and _github_origin(run):
-        # As for a loop run (harness.ui.approval_mode): a project with a GitHub origin is
-        # never published automatically, so its approval is the person's own.
+        # A project with a GitHub origin is never published automatically, so its
+        # approval is the person's own.
         decision = "asked"
         why = ("Your approval mode would approve this, but this project publishes to GitHub, "
                "and Haskap never publishes for you: approve it yourself.")

@@ -1,27 +1,29 @@
 # harness/context/project_sources.py
-# Purpose: Turns one conversation's or one run's records into project context items: short, redacted, source-linked facts with their kind and verification status.
+# Purpose: Turns one host run's records into project context items: short, redacted, source-linked facts with their kind and verification status.
 # Used by: harness.context.project_index, harness.context.project_context.
-# The unit of project context is an Item: one fact (a person's instruction, a confirmed
-# acceptance criterion, a measured result, a reviewer's account, ...) with where it comes
-# from (conversation, message, run, candidate, ticket version, artifact) and how far it is
-# verified (STATUSES, LABELS). Items are read from Haskap's own records only: no model, no
-# network and no git. A session is read from its file (harness.decide.spec_session.parse)
-# and the ticket files it names; a run from its audit log (only the wanted events, by a
-# substring prefilter), its revision journal, its research findings, its loop state
-# decisions, its builder's account and its publication journal. Never read: billing
-# records, request and proxy logs, authorisations, continuation and heartbeat records,
-# hooks, SDK conversation state, protected loop inputs, worktrees, attachment originals and
-# page text, and a session's planner and operation records.
+# The unit of project context is an Item: one fact (a person's decision, a confirmed goal or
+# "done when", a check Haskap ran, a reviewer's account, what a step made, ...) with where it
+# comes from (conversation, run, candidate, artifact) and how far it is verified (STATUSES,
+# LABELS). Items are read from Haskap's own records only: no model, no network and no git. A
+# run is a LangGraph host run (harness.host) of a conversation with Haskap: it is read from its
+# audit log (only the wanted events, by a substring prefilter), how it was started
+# (host/run.json), the workflow as run (host/workflow.json), where it stopped
+# (host/status.json), its latest checked change (host/candidates/<id>/checks.json) and this
+# window's record of its start and of the reasons the person typed with a decision
+# (<host runs>/.ui/<run id>/started.json, decisions.jsonl). Which conversation a run belongs to
+# is the conversation's own record of the runs its plan started (planner_runs). Never read:
+# billing records, request and proxy logs, keys and grants, searches and pages fetched, the
+# content of outputs, a step's working copy and page text.
 # Every text passes through redact() (secret shapes, known secret values, credential
 # assignments, the user part of URLs); an item whose text is empty after it is dropped.
-# Status rules (no model decides them): a ticket version a run started from is confirmed by
-# the person (starting a run accepts it); anything else Haskap wrote is proposed or
-# an agent's account; a reviewer's account is never a verified result; a candidate is
-# completed work only when it was approved or published. Supersession (Item.supersedes) is
-# deterministic: a newer ticket version replaces the older one, and a later candidate's
-# criterion evidence replaces an earlier candidate's (in the run and in the run it revises).
+# Status rules (no model decides them): what an agent wrote is its account; a reviewer's
+# account (the review by another model family) is never a verified result; what a step made is
+# not verified; a result is completed work only when it was approved (by the person, or the
+# approval mode they set) or published. Supersession (Item.supersedes) is deterministic: a
+# later run's task items (goal, "done when", when to stop, the steps) replace those of the
+# conversation's earlier runs.
 # A record this version cannot read yields no items and a source state ("unsupported",
-# "damaged", "missing"), never a converted record.
+# "missing"), never a converted record. Records of the deleted loop engine are not read.
 
 from __future__ import annotations
 
@@ -32,12 +34,13 @@ import re
 import threading
 import time
 from dataclasses import asdict, dataclass
-from datetime import UTC, datetime
 from pathlib import Path
 
 # The extractor version: a change of what items are made bumps it, and every source is
-# extracted again (harness.context.project_index).
-EXTRACTOR = 2
+# extracted again (harness.context.project_index). 3: words of any script count, so items in
+# Chinese, Japanese, Korean or Hindi are kept. 4: host runs are read (the loop engine's records
+# no longer are).
+EXTRACTOR = 4
 
 KINDS = ("goal", "user_instruction", "user_decision", "user_feedback", "requirement",
          "constraint", "acceptance_criterion", "plan", "model_suggestion", "open_question",
@@ -69,49 +72,40 @@ KIND_LABELS = {"goal": "goal", "user_instruction": "your instruction",
                "unapproved_candidate": "unapproved candidate", "known_issue": "known issue",
                "run_summary": "run outcome", "artifact_ref": "reference"}
 
-# A person's message that states a decision (kind user_decision; the status stays user_said).
-DECISION_CUE = re.compile(
-    r"\b(?:we|i) (?:decided|chose|agreed)\b|\bfrom now on\b"
-    r"|\b(?:always|never) (?:use|do|call|write)\b"
-    r"|\b(?:use|keep|go with|switch to|stick with) \S+.* (?:instead of|rather than)\b"
-    r"|\bdo not use\b|\bdon't use\b|\bstop using\b|\bmust (?:always|not|never)\b"
-    r"|\bthe (?:interface|api|format|contract) (?:is|must be)\b", re.IGNORECASE)
-# A person's message that replaces something named earlier ("old" is what it replaces);
-# applied at query time inside one project (harness.context.project_context).
-REPLACE_CUE = re.compile(
-    r"(?:instead of|rather than|replace|replaces|replacing|switch from|move away from|"
-    r"no longer use|stop using|drop)\s+(?P<old>[\w./+-]+(?:\s+[\w./+-]+){0,3})",
-    re.IGNORECASE)
-
 # Haskap reply that opens with an acknowledgement or a stated intention ("Noted.",
 # "I will use ...") and says little else is conversation, not project knowledge.
 _CHATTER = re.compile(
     r"^\W*(?:ok(?:ay)?|sure|thanks?(?: you)?|got it|understood|noted|great|done|alright|"
     r"measured|right|i will|i'll|i am going to|i'm going to|let me|i can|i would|i'd|"
     r"we will|we'll|will do)\b", re.IGNORECASE)
-# The fewest words of an agent's own account (a reply, a concern, a builder's account) that make
-# it an item; any item needs at least MIN_ITEM_WORDS.
+# The same in the other languages Haskap answers in (its agents answer in the person's language:
+# harness.runtime.language): Latin-letter openings end at a word's end; Chinese, Japanese, Korean
+# and Hindi ones are matched as they are written.
+_CHATTER_OTHER = re.compile(
+    r"^\W*(?:(?:ok(?:ay)?|klar|alles klar|danke|verstanden|notiert|erledigt|ich werde|ich kann|"
+    r"lass mich|wir werden|mach ich|d'accord|d’accord|merci|compris|noté|très bien|parfait|"
+    r"je vais|je peux|laissez-moi|nous allons|vale|de acuerdo|gracias|entendido|anotado|perfecto|"
+    r"hecho|voy a|puedo|déjame|vamos a|certo|obrigad[oa]|perfeito|feito|vou|posso|deixe-me|"
+    r"vamos)(?=\W|$)|はい|了解|わかりました|分かりました|承知しました|かしこまりました|"
+    r"ありがとう|好的|明白|收到|了解|谢谢|没问题|我会|我将|我来|让我|네|알겠습니다|좋습니다|좋아요|"
+    r"감사합니다|확인했습니다|ठीक है|ज़रूर|धन्यवाद|समझ गया|समझ गई|मैं करूँगा|मैं करूंगा)",
+    re.IGNORECASE)
+# The fewest words of an agent's own account (a step's closing words) that make it an item; any
+# item needs at least MIN_ITEM_WORDS.
 MIN_ACCOUNT_WORDS = 6
 MIN_ITEM_WORDS = 2
-# A coordinator's concern names a defect in few words ("Slow on big files.").
-MIN_CONCERN_WORDS = 3
 # A chatter-led reply longer than this is kept (it says more than the courtesy).
 _CHATTER_WORDS = 25
 TITLE_MAX = 120
 TEXT_MAX = 1600
 SPEC_TEXT = 600
 ACCOUNT_TEXT = 400
-SESSION_CAP = 80
 RUN_CAP = 40
-MEASUREMENTS = 10
-CHECKS = 6
-# The most of a ticket file or an audit log line that is read.
-_TICKET_BYTES = 512 * 1024
 _LINE_BYTES = 2 * 1024 * 1024
 
 
 # One fact of a project's records with its provenance (see the module description).
-# key is stable across rebuilds and restarts ("s:<sid>:<locator>", "r:<rid>:<locator>");
+# key is stable across rebuilds and restarts ("r:<run id>:<locator>");
 # conversation_id is the list entry that owns the source; supersedes names the keys it
 # replaces.
 @dataclass(frozen=True)
@@ -169,7 +163,7 @@ def _redactor():
     from harness.record import redaction
     from harness.record.redaction import SIGN_IN_LINE as _SIGN_IN_LINE
 
-    # Sign-in code redaction only on a line about signing in (records_tool._redactor).
+    # Sign-in code redaction only on a line about signing in.
     class _Records(redaction.Redactor):
         # Applies the base class's sign-in code redaction only on a sign-in or mail line.
         def _sign_in_codes(self, original: str, text: str) -> str:
@@ -219,18 +213,6 @@ def _title(text: str) -> str:
 
 # ------------------------------------------------------------------ helpers
 
-# Returns: path as it resolves now (a recorded path mapped to where it is, harness.paths).
-def resolved(path: str) -> str:
-    from harness import paths as _paths
-
-    if not path:
-        return ""
-    try:
-        return str(Path(_paths.recorded_file(path)).resolve())
-    except (OSError, ValueError):
-        return str(path)
-
-
 # Returns: The repository label of a working folder: "owner/name" for a Haskap clone
 #   (<clones>/<owner>/<name>), else the folder as recorded; "" for none. No git is asked.
 def repo_label(path: str) -> str:
@@ -247,11 +229,6 @@ def repo_label(path: str) -> str:
     return str(path)
 
 
-# Returns: How a metric direction reads: "lower is better" (min), "higher is better" (max).
-def better(direction: str) -> str:
-    return {"min": "lower is better", "max": "higher is better"}.get(direction, f"{direction} is better")
-
-
 # Returns: The signature of a file: "ino:size:mtime_ns", or "-" when it is missing.
 def file_sig(path: Path) -> str:
     try:
@@ -266,24 +243,24 @@ def digest(*parts) -> str:
     return hashlib.sha256("\x1f".join(str(p) for p in parts).encode()).hexdigest()[:32]
 
 
-# Returns: An ISO UTC time for a file's modification time, "" when it cannot be read.
-def _mtime_iso(path: Path) -> str:
-    try:
-        return datetime.fromtimestamp(os.stat(path).st_mtime, UTC).isoformat(timespec="seconds")
-    except OSError:
-        return ""
-
-
-# Returns: The words (letters and digits) of text.
+# Returns: How many words (letters and digits) text has, in any language: a word of ASCII letters
+#   as before ("don't", "a.py" one each); a word with letters of another script as
+#   harness.runtime.text_words counts it (Chinese, Japanese and Korean one for every two
+#   characters), so a conversation in the person's language is indexed too.
 def _word_count(text: str) -> int:
-    return len(re.findall(r"[A-Za-z0-9]+(?:['./-][A-Za-z0-9]+)*", str(text or "")))
+    from harness.runtime import text_words
+
+    return sum(len(re.findall(r"[A-Za-z0-9]+(?:['./-][A-Za-z0-9]+)*", tok)) if tok.isascii()
+               else text_words.word_count(tok) for tok in str(text or "").split())
 
 
 # Returns: True when an agent's own words carry substance: at least min_words words, and not a
-#   short acknowledgement or stated intention (_CHATTER).
+#   short acknowledgement or stated intention (_CHATTER, _CHATTER_OTHER: in any of the
+#   languages Haskap answers in).
 def substantive(text: str, min_words: int = MIN_ACCOUNT_WORDS) -> bool:
     n = _word_count(text)
-    return n >= min_words and not (_CHATTER.search(str(text)) and n < _CHATTER_WORDS)
+    chatter = _CHATTER.search(str(text)) or _CHATTER_OTHER.search(str(text))
+    return n >= min_words and not (chatter and n < _CHATTER_WORDS)
 
 
 # Keeps items in order, without a key twice and without a text of fewer than MIN_ITEM_WORDS
@@ -301,272 +278,79 @@ def _capped(items: list[Item], cap: int) -> list[Item]:
     return out
 
 
-# ------------------------------------------------------------------ sessions
+# ------------------------------------------------------------------ host runs
 
-
-# Returns: The resolved ticket paths a session's header names (current first).
-def session_tickets(head: dict | None) -> list[str]:
-    head = head or {}
-    paths = [head.get("ticket_path")] + [v.get("path") for v in head.get("ticket_versions") or []
-                                         if isinstance(v, dict)]
-    return [resolved(str(p)) for p in paths if p]
-
-
-# Reads a ticket file: (ticket, notes, "name@sha12", mtime iso) or None when it cannot be read
-#   or parsed (harness.decide.ticket_doc.parse).
-def _ticket(path: str):
-    from harness.decide import ticket_doc
-
-    p = Path(resolved(path))
-    try:
-        with open(p, "rb") as fh:
-            raw = fh.read(_TICKET_BYTES)
-        ticket, notes = ticket_doc.parse(raw.decode("utf-8", errors="replace"))
-    except Exception:  # noqa: BLE001 - a ticket that does not read gives no items
-        return None
-    return ticket, notes, f"{p.name}@{hashlib.sha256(raw).hexdigest()[:12]}", _mtime_iso(p)
-
-
-# Returns: The items of one ticket version (locators problem, dod, ac<n>, c<n>, protected,
-#   lim<n>, evaluator under s:<sid>:tk<v>:).
-def _ticket_items(sid: str, version: int, path: str, *, confirmed: bool, repo: str,
-                  ts: str = "") -> list[Item]:
-    got = _ticket(path)
-    if got is None:
-        return []
-    t, _notes, ref, mtime = got
-    status = "user_confirmed" if confirmed else "proposed"
-    when = ts or mtime
-    base = f"s:{sid}:tk{version}:"
-    tid = t.id
-
-    # One item of this version.
-    def mk(loc: str, kind: str, title: str, text: str, conditions: str = "") -> Item:
-        return Item(key=base + loc, conversation_id=sid, source=f"session:{sid}", kind=kind,
-                    status=status, title=_title(f"{title} of task {tid} v{version}"),
-                    text=_para(text), ts=when, ticket=ref, repo=repo, conditions=conditions)
-
-    out = [mk("problem", "goal", "Problem", t.problem)]
-    if t.definition_of_done.strip():
-        out.append(mk("dod", "requirement", "Definition of done", t.definition_of_done))
-    out += [mk(f"ac{i}", "acceptance_criterion", f"AC{i}", f"AC{i}: {c}")
-            for i, c in enumerate(t.acceptance_criteria, 1)]
-    out += [mk(f"c{i}", "constraint", f"Constraint C{i}", f"C{i}: {c}")
-            for i, c in enumerate(t.constraints, 1)]
-    if t.protected_files:
-        out.append(mk("protected", "constraint", "Protected files",
-                      "Protected inputs (never changed): " + ", ".join(t.protected_files)))
-    out += [mk(f"lim{i}", "constraint", f"Limitation {i}", c)
-            for i, c in enumerate(t.limitations, 1)]
-    if t.evaluator is not None:
-        ev = t.evaluator
-        out.append(mk("evaluator", "plan", "Evaluator",
-                      f"Evaluator: command {ev.command}, metric {ev.metric}, "
-                      f"{better(ev.direction)}, repeats {ev.repeats}",
-                      conditions=_para(f"metric {ev.metric}, {better(ev.direction)}", 300)))
-    return out
-
-
-# Returns: The person's message texts whose kind is feedback: a message right after
-#   Haskap's note that they asked to change the task or a candidate.
-def _feedback_turns(session) -> set[int]:
-    from harness.decide import spec_session
-
-    out = set()
-    for i, t in enumerate(session.turns):
-        if t.who == "system" and (t.text.startswith(spec_session.CHANGE_REQUESTED)
-                                  or t.text.startswith(spec_session.CHANGES_REQUESTED)):
-            j = i + 1
-            if j < len(session.turns) and session.turns[j].who == "human":
-                out.add(j)
-    return out
-
-
-# Extracts a conversation's items (module description): its opening request, each of the
-#   person's current messages (edited-away versions are not read), Haskap's
-#   replies (its account, never a decision), each ticket version, the proposed setup, the
-#   web sources its answers cited, the attachments named on messages (names only) and the
-#   answers to a clarification.
-# Inputs: run_tickets holds the resolved ticket paths runs started from (confirmation).
-# Returns: (items, state): state "ok", "missing", "unsupported" (another format version) or
-#   "damaged" (a file that does not read); no items unless "ok".
-def extract_session(tickets_root: Path, sid: str, *,
-                    run_tickets: set[str] | frozenset[str] | None = None) -> tuple[list[Item], str]:
-    from harness.decide import spec_session
-
-    try:
-        path = spec_session.path_for(tickets_root, sid)
-        text = path.read_text(encoding="utf-8", errors="replace")
-    except spec_session.SessionError:
-        return [], "damaged"
-    except OSError:
-        return [], "missing"
-    try:
-        s = spec_session.parse(text, session_id=sid)
-    except spec_session.UnsupportedSession:
-        return [], "unsupported"
-    except (spec_session.SessionError, ValueError, TypeError):
-        return [], "damaged"
-    run_tickets = set(run_tickets or ())
-    repo = repo_label(s.repo_path)
-    src = f"session:{sid}"
-    first: list[Item] = []
-    people: list[Item] = []
-    replies: list[Item] = []
-
-    # One item of this session.
-    def mk(loc: str, kind: str, status: str, title: str, text: str, ts: str, *, n: int = TEXT_MAX,
-           **kw) -> Item:
-        return Item(key=f"s:{sid}:{loc}", conversation_id=sid, source=src, kind=kind,
-                    status=status, title=_title(title), text=_para(text, n), ts=ts, repo=repo, **kw)
-
-    humans = [(i, t) for i, t in enumerate(s.turns) if t.who == "human"]
-    opening = humans[0] if humans else None
-    if s.objective.strip():
-        first.append(mk("goal", "goal", "user_said", "Opening request", s.objective,
-                        opening[1].ts if opening else s.created,
-                        message_id=spec_session.message_id(opening[1], opening[0])
-                        if opening else ""))
-    answers = {" ".join(str(x.get("answer") or "").split())
-               for x in (s.clarification or {}).get("exchanges") or [] if isinstance(x, dict)}
-    feedback = _feedback_turns(s)
-    last = len(s.turns) - 1
-    for i, t in humans:
-        if opening and i == opening[0] and " ".join(t.text.split()) == " ".join(s.objective.split()):
-            continue
-        if " ".join(t.text.split()) in answers:
-            continue
-        mid = spec_session.message_id(t, i)
-        kind = ("user_decision" if DECISION_CUE.search(t.text)
-                else "user_feedback" if i in feedback
-                # The person's question nobody has answered yet.
-                else "open_question" if i == last and "?" in t.text
-                else "user_instruction")
-        people.append(mk(f"m:{mid}", kind, "user_said", "Your message", t.text, t.ts,
-                         message_id=mid))
-    for i, t in enumerate(s.turns):
-        if t.who != "spec":
-            continue
-        # An open question is Haskap's last question, still waiting for the person;
-        # any other reply is kept only when it says something (a claim, a finding, a plan).
-        ask = i == last and s.awaiting_human and "?" in t.text
-        if not ask and not substantive(t.text):
-            continue
-        replies.append(mk(f"t{i}", "open_question" if ask else "model_suggestion", "model_claim",
-                          "Haskap's question" if ask else "Haskap's reply",
-                          t.text, t.ts, n=SPEC_TEXT, message_id=f"t{i}"))
-
-    # Ticket versions, oldest first; the current one is the next number.
-    tickets: list[Item] = []
-    versions = sorted((v for v in s.ticket_versions if isinstance(v, dict) and v.get("path")),
-                      key=lambda v: int(v.get("version") or 0))
-    chain: list[tuple[int, str, str]] = []
-    for v in versions:
-        p = str(v["path"])
-        if v.get("withdrawn") and resolved(p) not in run_tickets:
-            continue  # withdrawn with the message it answered: never accepted
-        chain.append((int(v.get("version") or 0), p, ""))
-    if s.ticket_path:
-        chain.append((spec_session.version_number(s), s.ticket_path, ""))
-    previous: list[Item] = []
-    for version, p, ts in chain:
-        mine = _ticket_items(sid, version, p, confirmed=resolved(p) in run_tickets, repo=repo,
-                             ts=ts)
-        if previous and mine:
-            old = {it.key.rsplit(":", 1)[1]: it.key for it in previous}
-            matched = set()
-            linked = []
-            for it in mine:
-                loc = it.key.rsplit(":", 1)[1]
-                if loc in old:
-                    matched.add(loc)
-                    linked.append(Item(**{**asdict(it), "supersedes": (old[loc],)}))
-                else:
-                    linked.append(it)
-            # The newer problem replaces every item of the older version it has no match for.
-            rest = tuple(k for loc, k in old.items() if loc not in matched)
-            linked = [Item(**{**asdict(it), "supersedes": it.supersedes + rest})
-                      if it.key.endswith(":problem") else it for it in linked]
-            mine = linked
-        if mine:
-            previous = mine
-        tickets += mine
-    # The current version first: when the cap cuts, the oldest versions go.
-    tickets = sorted(tickets, key=lambda it: -int(re.search(r":tk(\d+):", it.key).group(1)))
-
-    extra: list[Item] = []
-    rec = s.recommendation if isinstance(s.recommendation, dict) else {}
-    words = "; ".join(f"{k}: {v}" for k, v in rec.items()
-                      if isinstance(v, str | int | float) and not isinstance(v, bool) and v != "")
-    if words:
-        extra.append(mk("setup", "plan", "proposed", "Proposed setup", words, s.updated))
-    for n, w in enumerate(s.web_sources, 1):
-        url = _URL_USER.sub(r"\1", str(w.get("url") or ""))
-        extra.append(mk(f"web{n}", "artifact_ref", "unverified", "Web page Haskap cited",
-                        f"{w.get('title') or url} ({url}); untrusted web page"
-                        + (f"; found by searching: {w.get('query')}" if w.get("query") else ""),
-                        s.updated, artifact=f"url:{redact(url)}"))
-    extra += _attachment_items(tickets_root, s, mk)
-    for n, x in enumerate((s.clarification or {}).get("exchanges") or [], 1):
-        if isinstance(x, dict) and str(x.get("answer") or "").strip():
-            extra.append(mk(f"clar{n}", "user_feedback", "user_said", "Your answer",
-                            f"Asked: {x.get('question') or ''} Answered: {x.get('answer')}",
-                            s.updated))
-    people.reverse()
-    replies.reverse()
-    return _capped(first + tickets + people + extra + replies, SESSION_CAP), "ok"
-
-
-# Returns: The artifact_ref items of the attachments named on the person's messages that are
-#   bound to this conversation: name, kind and page count (their page text is never read).
-def _attachment_items(tickets_root: Path, s, mk) -> list[Item]:
-    from harness.decide import attachments
-
-    out = []
-    seen: set[str] = set()
-    for t in s.turns:
-        if t.who != "human":
-            continue
-        for att in t.attachments:
-            if att in seen or not attachments.ID.fullmatch(att):
-                continue
-            seen.add(att)
-            try:
-                rec = attachments.load(tickets_root, att)
-            except Exception:  # noqa: BLE001 - an attachment that does not read is not named
-                rec = None
-            if not isinstance(rec, dict) or rec.get("session_id") != s.session_id:
-                continue
-            out.append(mk(f"att:{att}", "artifact_ref", "user_said", "File you attached",
-                          f"{rec.get('name') or att} ({str(rec.get('kind') or '').upper()}, "
-                          f"{int(rec.get('page_count') or 0)} page(s))", t.ts,
-                          artifact=f"att:{att}"))
-    return out
-
-
-# ------------------------------------------------------------------ runs
-
+# Where this window keeps what it knows of a run's start, beside the run folders
+# (harness.ui.host_runs UI_DIR): started.json (the conversation and plan it was started from)
+# and decisions.jsonl (the reason the person typed with a decision).
+UI_DIR = ".ui"
+HOST = "host"
 # The audit events a run's items are made from (prefilter: the quoted name on the line).
-_RUN_EVENTS = ("run_start", "run_end", "run_failed", "ticket_outcome", "completeness", "build",
-               "check_ended", "measurement", "candidate_selected", "verdict", "gate",
-               "coordinator_concern", "plan", "working_copy", "scrub_verified",
-               "candidate_taken_up", "revision_started", "spec_start", "escalated")
+_RUN_EVENTS = ("run_start", "host_step", "host_paused", "host_ended", "host_result_check",
+               "host_step_moved", "host_applied", "host_published", "adapter_finished",
+               "adapter_question", "adapter_steering", "verdict")
 _WANTED = tuple(f'"{e}"'.encode() for e in _RUN_EVENTS)
+# The steps that make things; the rest are Haskap's checks, the person's decision and ends.
+_MAKERS = ("entry", "agent", "extracted")
+# How a host run's ending is said (harness.record.events.LoopOutcomeKind).
+_END_WORDS = {"completed": "finished", "negative_result": "ended with a negative result",
+              "target_unmet": "ended without what was asked for",
+              "resources_exhausted": "stopped at its spending limit",
+              "external_blocker": "could not go on",
+              "storage_limit_reached": "stopped at the storage limit"}
+# Haskap's general checks of a result (host_result_check), in words.
+_CHECK_WORDS = {"review": "Review by another model family", "quotes": "Quotation check",
+                "findings": "Scanner findings", "measure": "Measured again"}
+_CHECK_STATUS = {"passed": "passed", "failed": "did not pass", "blocked": "blocked by the reviewer",
+                 "not_reviewed": "not reviewed (no model of another family was connected)"}
+# The most outputs of one step an item names.
+STEP_OUTPUTS = 8
+# The lines of an audit log read for its run_start (the first record a host run writes).
+_START_LINES = 50
+# The words a plan's step task gives the plan's "done when" (harness.haskap_agents.planner
+# plan_to_workflow).
+_DONE = re.compile(r"(?:^|\n\n)A finished result shows: (.+?)(?:\n\n|$)", re.DOTALL)
+# What a conversation with Haskap's record holds of its runs, by file: (signature, id, run ids);
+# a record is read whole up to PLANNER_BYTES (its messages make it long).
+PLANNER_BYTES = 64 * 1024 * 1024
+_PLANNERS: dict[str, tuple[str, str, list[str]]] = {}
 
 
-# Returns: The files a run's items are read from: its audit log, revision journal, research
-#   record, loop state index and publication journal (outside the run folder).
+# Returns: The JSON object at path, {} when it is missing, over limit bytes, a link or not an
+#   object.
+def _json_file(path: Path, limit: int = _LINE_BYTES) -> dict:
+    try:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > limit:
+            return {}
+        v = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeDecodeError):
+        return {}
+    return v if isinstance(v, dict) else {}
+
+
+# Returns: The folder where this window keeps run_dir's start and the person's decisions.
+def ui_dir(run_dir: Path) -> Path:
+    run_dir = Path(run_dir)
+    return run_dir.parent / UI_DIR / run_dir.name
+
+
+# Returns: True when run_dir is a host run's folder (its host/run.json or host/workflow.json),
+#   as harness.host.runs.describe tells one.
+def is_host_run(run_dir: Path) -> bool:
+    host = Path(run_dir) / HOST
+    return (host / "run.json").is_file() or (host / "workflow.json").is_file()
+
+
+# Returns: The files a host run's items are read from: its audit log, how it was started
+#   (host/run.json), the workflow as run, where it stopped (host/status.json), its latest
+#   checked change (host/candidate.json, written with that change's checks.json), and this
+#   window's started.json and decisions.jsonl.
 def run_files(run_dir: Path) -> list[Path]:
     run_dir = Path(run_dir)
-    out = [run_dir / "audit.jsonl", run_dir / "revision.jsonl", run_dir / "research.jsonl",
-           run_dir / "state" / "index.jsonl"]
-    try:
-        from harness.github import record as gh_record
-
-        out.append(gh_record.record_dir(run_dir.name) / gh_record.PUBLICATION)
-    except (ValueError, OSError):
-        pass
-    return out
+    host, ui = run_dir / HOST, ui_dir(run_dir)
+    return [run_dir / "audit.jsonl", host / "run.json", host / "workflow.json",
+            host / "status.json", host / "candidate.json", ui / "started.json",
+            ui / "decisions.jsonl"]
 
 
 # Returns: The JSON records of a JSON Lines file whose lines name one of wanted (bytes), read
@@ -590,453 +374,483 @@ def _jsonl(path: Path, wanted: tuple[bytes, ...] | None = None) -> list[dict]:
     return out
 
 
-# Returns: The candidate id of the newest completeness record in a run's audit log, "".
-def _latest_completeness_candidate(run_dir: Path) -> str:
-    rows = [e for e in _jsonl(Path(run_dir) / "audit.jsonl", (b'"completeness"',))
-            if e.get("event") == "completeness"]
-    return str(rows[-1].get("candidate_id") or "") if rows else ""
+# Returns: The run_start record among the first lines of an audit log, or None.
+def _first_start(audit: Path) -> dict | None:
+    try:
+        fh = open(audit, "rb")  # noqa: SIM115 - closed below
+    except OSError:
+        return None
+    with fh:
+        for n, raw in enumerate(fh):
+            if n >= _START_LINES:
+                break
+            if b'"run_start"' not in raw or len(raw) > _LINE_BYTES:
+                continue
+            try:
+                e = json.loads(raw)
+            except ValueError:
+                continue
+            if isinstance(e, dict) and e.get("event") == "run_start":
+                return e
+    return None
 
 
-# Returns: The builder's own account of the selected candidate (its last answer's
-#   what_changed in spans.jsonl, as harness.record.revision reads it for Haskap).
-def _builder_account(run_dir: Path) -> str:
-    said = ""
-    for sp in _jsonl(Path(run_dir) / "spans.jsonl", (b"what_changed",)):
-        if sp.get("role") != "builder":
+# Returns: What a host run's records say it is, for discovery: {"start" (its run_start is
+#   recorded), "goal", "started", "conversation" (the conversation with Haskap whose plan
+#   started it, from started.json), "purpose" (what Haskap started it for in the background,
+#   "" for a run the person started), "unsupported" (its run_start records another
+#   schema_version)}; {} for a folder that is not a host run.
+def run_facts(run_dir: Path) -> dict:
+    from harness.record.events import SCHEMA
+
+    run_dir = Path(run_dir)
+    if not is_host_run(run_dir):
+        return {}
+    start = _first_start(run_dir / "audit.jsonl")
+    if start is None:
+        return {"start": False}
+    settings = _json_file(run_dir / HOST / "run.json")
+    started = _json_file(ui_dir(run_dir) / "started.json")
+    plan = started.get("plan") if isinstance(started.get("plan"), dict) else {}
+    return {"start": True, "goal": str(settings.get("goal") or start.get("objective") or ""),
+            "started": str(settings.get("started") or start.get("ts") or ""),
+            "conversation": str(plan.get("conversation") or ""),
+            "purpose": str(started.get("purpose") or ""),
+            "unsupported": start.get("schema_version", SCHEMA) != SCHEMA}
+
+
+# Returns: {run id: conversation id} of the runs each conversation with Haskap records as
+#   started from its plan (its record's "runs", harness.haskap_agents.planner.record_run);
+#   each record is read again only when its file changed. folder is where those records are
+#   (harness.haskap_agents.conversation.store: <config>/haskap-agents, by default).
+def planner_runs(folder: Path | None = None) -> dict[str, str]:
+    if folder is None:
+        from harness.runtime import private_json
+
+        folder = private_json.config_dir() / "haskap-agents"
+    try:
+        files = sorted(Path(folder).glob("planner-*.json"))
+    except OSError:
+        return {}
+    out: dict[str, str] = {}
+    for f in files:
+        sig = file_sig(f)
+        with _CACHE_LOCK:
+            hit = _PLANNERS.get(str(f))
+        if hit is None or hit[0] != sig:
+            doc = _json_file(f, PLANNER_BYTES)
+            runs = [str(r["run_id"]) for r in doc.get("runs") or []
+                    if isinstance(r, dict) and r.get("run_id")] \
+                if doc.get("kind") == "planner" else []
+            hit = (sig, str(doc.get("id") or f.stem), runs)
+            with _CACHE_LOCK:
+                _PLANNERS[str(f)] = hit
+        for rid in hit[2]:
+            out.setdefault(rid, hit[1])
+    return out
+
+
+# Returns: The text of a step's task after "A finished result shows:", split into the plan's
+#   "done when" (planner.plan_to_workflow joins them with "; "); [] when it has none.
+def _done_when(task: str) -> list[str]:
+    m = _DONE.search(str(task or ""))
+    return [p.strip() for p in m.group(1).split("; ") if p.strip()] if m else []
+
+
+# Returns: The latest checked change of a host run: its checks.json (host/candidates/<id>/),
+#   {} when it has none.
+def _latest_checks(host: Path) -> dict:
+    best: tuple[float, dict] | None = None
+    try:
+        found = sorted((host / "candidates").glob("*/checks.json"))
+    except OSError:
+        return {}
+    for f in found:
+        doc = _json_file(f)
+        if not doc:
             continue
         try:
-            out = json.loads(sp.get("response") or "null")
-        except (TypeError, ValueError):
+            key = float(doc.get("checked_at") or 0) + f.stat().st_mtime / 1e12
+        except (OSError, TypeError, ValueError):
             continue
-        if isinstance(out, dict) and out.get("what_changed"):
-            said = str(out["what_changed"]) + (
-                f" Test added: {out['test_added']}" if out.get("test_added") else "")
-    return said
+        if best is None or key >= best[0]:
+            best = (key, doc)
+    return best[1] if best else {}
 
 
-# Returns: The criterion row's evidence state (harness.decide.completeness.evidence_state):
-#   the recorded one, else computed from its status, basis and evidence.
-def _criterion_state(row: dict) -> str:
-    if row.get("state"):
-        return str(row["state"])
-    try:
-        from harness.decide import completeness
-
-        return completeness.evidence_state(str(row.get("status") or ""),
-                                           str(row.get("basis") or ""),
-                                           row.get("evidence") or [])[0]
-    except Exception:  # noqa: BLE001 - a row that does not read is unverified
-        return "unverified"
+# Returns: One finding of a result check as a short line ("rule: x, file: y").
+def _finding(i) -> str:
+    if not isinstance(i, dict):
+        return str(i)[:200]
+    return ", ".join(f"{k} {v}" for k, v in i.items() if v)[:200]
 
 
-# Returns: The provenance of a check as conditions words: command, candidate commit and tree.
-def _conditions_of(prov: dict) -> str:
-    if not isinstance(prov, dict) or not prov:
-        return ""
-    cand = prov.get("candidate") if isinstance(prov.get("candidate"), dict) else {}
-    parts = []
-    if prov.get("command"):
-        parts.append(f"command {prov['command']}")
-    if cand.get("commit"):
-        parts.append(f"commit {str(cand['commit'])[:12]}")
-    if cand.get("tree"):
-        parts.append(f"tree {str(cand['tree'])[:12]}")
-    if prov.get("source"):
-        parts.append(f"source {prov['source']}")
-    return _para("; ".join(parts), 400)
-
-
-# Extracts a run's items (module description): its outcome, the selected candidate's
-#   criterion evidence, test results, checks, measurements with their conditions, the
-#   candidate and the person's approval decision, reviews, gate failures, coordinator
-#   concerns, the builder's account, the person's change requests, research findings and
-#   loop decisions. A run that is its own conversation (no session) also gives its task.
-# Inputs: owner_cid is the conversation the run belongs to (owners()).
-# Returns: (items, state): "ok", "missing" (no audit log) or "unsupported" (another schema
-#   version, or not a run); no items unless "ok".
-def extract_run(run_dir: Path, owner_cid: str) -> tuple[list[Item], str]:
+# Extracts a host run's items (module description): its outcome; the task its plan gave it
+#   (goal, what a finished result shows, when to stop, the steps), confirmed by the person who
+#   started it; the person's decisions with the reason they typed, their answers to a step's
+#   questions and their notes to a running step; the result's approval and publication;
+#   Haskap's checks (of each result, of a code change: its tests and the gate), the reviews of
+#   a change; what each step made, a step that failed, a step moved to another model, and a
+#   step's own closing words.
+# Inputs: owner_cid is the conversation the run belongs to (owners_of()); earlier are the ids
+#   of that conversation's runs started before it, whose task items this run's replace.
+# Returns: (items, state): "ok", "missing" (no audit log, or no run_start) or "unsupported"
+#   (another schema version, or not a host run); no items unless "ok".
+def extract_run(run_dir: Path, owner_cid: str, earlier: tuple[str, ...] | list[str] = ()
+                ) -> tuple[list[Item], str]:
+    from harness.host import deliverables
     from harness.record.events import SCHEMA
 
     run_dir = Path(run_dir)
     rid = run_dir.name
     if not (run_dir / "audit.jsonl").is_file():
         return [], "missing"
+    if not is_host_run(run_dir):
+        return [], "unsupported"
     rows = _jsonl(run_dir / "audit.jsonl", _WANTED)
-    start = next((e for e in rows if e.get("event") in ("run_start", "spec_start")), None)
+    start = next((e for e in rows if e.get("event") == "run_start"), None)
     if start is None:
         return [], "missing" if not rows else "unsupported"
-    if start.get("event") != "run_start" or start.get("schema_version", SCHEMA) != SCHEMA:
+    if start.get("schema_version", SCHEMA) != SCHEMA:
         return [], "unsupported"
+    host = run_dir / HOST
+    settings = _json_file(host / "run.json")
+    wf = _json_file(host / "workflow.json")
+    status = _json_file(host / "status.json")
+    started = _json_file(ui_dir(run_dir) / "started.json")
+    goal = str(settings.get("goal") or start.get("objective") or wf.get("name") or "")
+    name = " ".join(str(wf.get("name") or goal).split())
+    task = f'"{name[:77].rstrip()}..."' if len(name) > 80 else f'"{name}"' if name else "the task"
     src = f"run:{rid}"
-    copy = next((e for e in rows if e.get("event") == "working_copy"), {})
-    repo = repo_label(str(copy.get("origin") or ""))
-    tpath = str(start.get("ticket_path") or "")
-    tsha = str(start.get("ticket_sha256") or "")
-    ticket_ref = f"{Path(tpath).name}@{tsha[:12]}" if tpath else ""
-    plan = next((e for e in reversed(rows) if e.get("event") == "plan"), {})
-    ptk = ((plan.get("tickets") or [{}])[0]) if plan else {}
-    ptk = ptk if isinstance(ptk, dict) else {}
-    tid = str(ptk.get("id") or "")
-    evaluator = ptk.get("evaluator") if isinstance(ptk.get("evaluator"), dict) else {}
+    where = str(settings.get("repo") or "")
+    repo = repo_label(where) if where and started.get("works_on", "project") in ("project", "empty") \
+        and not Path(where).is_relative_to(run_dir.parent) else ""
+    nodes = {str(n.get("id")): n for n in wf.get("nodes") or [] if isinstance(n, dict)}
+
+    # The words a step is called by: its label, else its id.
+    def label(nid: str) -> str:
+        return str((nodes.get(nid) or {}).get("label") or nid)
 
     # One item of this run.
-    def mk(loc: str, kind: str, status: str, title: str, text: str, ts: str, *, n: int = TEXT_MAX,
+    def mk(loc: str, kind: str, status: str, title: str, text: str, ts, *, n: int = TEXT_MAX,
            **kw) -> Item:
-        kw.setdefault("ticket", ticket_ref)
         return Item(key=f"r:{rid}:{loc}", conversation_id=owner_cid, source=src, kind=kind,
                     status=status, title=_title(title), text=_para(text, n), ts=str(ts or ""),
                     run_id=rid, repo=repo, **kw)
 
+    def of(event: str) -> list[dict]:
+        return [e for e in rows if e.get("event") == event]
+
+    steps = of("host_step")
+    person = [e for e in steps if e.get("node_type") == "person"]
+    ended = (of("host_ended") or [None])[-1]
     items: list[Item] = []
-    task = f"task {tid}" if tid else "the task"
+
     # The outcome.
-    outcome = next((e for e in reversed(rows) if e.get("event") == "ticket_outcome"), None)
-    failed = next((e for e in reversed(rows) if e.get("event") == "run_failed"), None)
-    ended = next((e for e in reversed(rows) if e.get("event") == "run_end"), None)
-    words = f"Run {rid} of {task}: {start.get('objective') or ''}".strip()
-    if outcome:
-        words += f". Outcome: {outcome.get('status')}"
-    elif failed:
-        words += f". Stopped: {failed.get('outcome')} {failed.get('detail') or ''}"
-    elif not ended:
+    words = f"Run {rid} of {task}: {goal.rstrip('. ')}"
+    if ended:
+        kind = str(ended.get("kind") or "")
+        words += f". Outcome: {_END_WORDS.get(kind, kind)}"
+        if kind != "completed" and ended.get("detail"):
+            words += f": {ended.get('detail')}"
+    elif status.get("status") == "waiting":
+        words += f". Waiting for your decision at {label(str(status.get('node') or ''))}"
+    elif status.get("status") == "paused":
+        words += f". Paused ({status.get('reason') or 'by you'})"
+    else:
         words += ". Not finished when recorded"
-    items.append(mk("summary", "run_summary", "haskap_verified", f"Run outcome of {task}", words,
-                    (outcome or failed or ended or start).get("ts")))
+    items.append(mk("summary", "run_summary", "haskap_verified", f"Run outcome of {task}",
+                    words, (ended or (of("host_paused") or [start])[-1]).get("ts")))
 
-    # The candidate the last gate judged.
-    try:
-        from harness.record import taken_up_candidate
+    # The result's approval and publication.
+    checks = _latest_checks(host)
+    items += _result_items(rid, task, person, of("host_applied"), of("host_published"),
+                           status, checks, mk, nodes)
+    # The person's own words: decisions, answers to a step's questions, notes to a step.
+    items += _person_items(run_dir, task, person, rows, mk, label)
 
-        judged = taken_up_candidate.judged(rows)
-    except Exception:  # noqa: BLE001 - no candidate from records that do not read
-        judged = {}
-    branch = str(judged.get("branch") or "")
-    cid = str(judged.get("candidate_id") or "")
-    builds = [e for e in rows if e.get("event") == "build"]
-    mine = [e for e in builds if e.get("branch") == branch] if branch else builds[-1:]
+    # The task its plan gave it, confirmed by the person who started it; it replaces the task
+    # items of the conversation's earlier runs.
+    def sup(loc: str) -> tuple[str, ...]:
+        return tuple(f"r:{e}:{loc}" for e in earlier if e and e != rid)
+    ts0 = start.get("ts")
+    desc = str(wf.get("description") or goal)
+    items.append(mk("tk:goal", "goal", "user_confirmed", f"Goal of {task}", desc, ts0,
+                    supersedes=sup("tk:goal")))
+    makers = [n for n in deliverables.order(wf) if n in nodes]
+    done = next((d for d in (_done_when((nodes[n] or {}).get("task")) for n in makers) if d), [])
+    for i, c in enumerate(done, 1):
+        items.append(mk(f"tk:ac{i}", "acceptance_criterion", "user_confirmed",
+                        f"What a finished result of {task} shows ({i})", c, ts0,
+                        supersedes=sup(f"tk:ac{i}")))
+    kills = [str(k) for n in nodes.values() if n.get("type") == "check"
+             for k in n.get("kill_criteria") or [] if str(k).strip()]
+    for i, c in enumerate(dict.fromkeys(kills), 1):
+        items.append(mk(f"tk:c{i}", "constraint", "user_confirmed", f"When {task} stops ({i})",
+                        f"Stop if: {c}", ts0, supersedes=sup(f"tk:c{i}")))
+    if makers:
+        plan = "; ".join(
+            f"{k}. {label(n)}" + (f" ({nodes[n].get('entry') or nodes[n].get('agent')})"
+                                  if nodes[n].get("entry") or nodes[n].get("agent") else "")
+            for k, n in enumerate(makers, 1))
+        items.append(mk("tk:plan", "plan", "user_confirmed", f"Steps of {task}",
+                        f"Steps of {task}: {plan}", ts0, supersedes=sup("tk:plan")))
 
-    # Criterion evidence: the newest completeness record of each candidate; a later
-    # candidate's replaces an earlier one's, and the revised run's newest.
-    done: dict[str, dict] = {}
-    for e in rows:
-        if e.get("event") == "completeness":
-            done.pop(str(e.get("candidate_id") or ""), None)
-            done[str(e.get("candidate_id") or "")] = e
-    parent = ""
-    rev_start = next((e for e in rows if e.get("event") == "revision_started"), None)
-    if rev_start:
-        parent = str(rev_start.get("parent_run_id") or "")
-    parent_cand = _latest_completeness_candidate(run_dir.parent / parent) \
-        if parent and (run_dir.parent / parent).is_dir() else ""
-    earlier: list[str] = [f"r:{parent}:cmp:{parent_cand}:" if parent_cand else ""]
-    for cand, e in done.items():
-        prov = e.get("test_run") if isinstance(e.get("test_run"), dict) else {}
-        for row in e.get("criteria") or []:
-            if not isinstance(row, dict) or not row.get("id"):
-                continue
-            ac = str(row["id"])
-            st = _criterion_state(row)
-            status_word = str(row.get("status") or "")
-            if st == "not_applicable" or status_word == "not_applicable":
-                continue
-            if st in ("verified_by_check", "supported_by_execution"):
-                kind, status = "test_passed", "haskap_verified"
-            elif st == "failed" or status_word == "failing":
-                kind, status = "test_failed", "failed"
-            elif st == "reviewer_only" or status_word == "review_only":
-                kind, status = "known_issue", "reviewer_claim"
-            else:
-                kind, status = "known_issue", "unverified"
-            sup = tuple(f"{p}{ac}" for p in earlier if p)
-            items.append(mk(f"cmp:{cand}:{ac}", kind, status, f"{ac} of {task}, candidate {cand}",
-                            f"{ac}: {row.get('text') or ''} | evidence: {st}"
-                            + (f" ({row.get('basis')})" if row.get("basis") else "")
-                            + (f"; {row.get('reason')}" if row.get("reason") else ""),
-                            e.get("ts"), candidate_id=cand, conditions=_conditions_of(prov),
-                            supersedes=sup))
-        earlier.append(f"r:{rid}:cmp:{cand}:")
-
-    # The selected branch's builds: the suite's result per round.
-    for b in mine[-3:]:
-        ok = bool(b.get("tests_passed"))
-        fails = [str(x) for x in b.get("failing_tests") or []][:10]
-        items.append(mk(f"build:{b.get('round')}", "test_passed" if ok else "test_failed",
-                        "haskap_verified" if ok else "failed",
-                        f"Test suite on candidate {b.get('candidate_id')}",
-                        f"The test suite {'passed' if ok else 'did not pass'} on candidate "
-                        f"{b.get('candidate_id')} (round {b.get('round')})"
-                        + (f"; failing: {', '.join(fails)}" if fails else "")
-                        + (f"; regression check {b.get('efficacy_outcome')}"
-                           if b.get("efficacy_outcome") else "")
-                        + (f"; files changed: {', '.join(map(str, (b.get('files') or [])[:8]))}"
-                           if b.get("files") else ""),
-                        b.get("ts"), candidate_id=str(b.get("candidate_id") or ""),
-                        conditions=_para(f"base {b.get('base_ref') or ''}", 200)))
-
-    # Checks Haskap executed (or parsed), newest last; a claim stays a claim.
-    checks = [e for e in rows if e.get("event") == "check_ended"
-              and isinstance(e.get("provenance"), dict) and e["provenance"]]
-    for n, e in list(enumerate(checks, 1))[-CHECKS:]:
-        prov = e["provenance"]
-        state = str(prov.get("state") or "")
-        if state not in ("passed", "failed"):
-            continue
-        source = str(prov.get("source") or "")
-        if source in ("model_claim", "reviewer_claim"):
-            status = source
-        else:
-            status = "haskap_verified" if state == "passed" else "failed"
-        counts = prov.get("counts") if isinstance(prov.get("counts"), dict) else {}
-        items.append(mk(f"check:{n}", "test_passed" if state == "passed" else "test_failed",
-                        status, f"Check {e.get('check')} {state}",
-                        f"Check {e.get('check')} {state}"
-                        + (f" ({', '.join(f'{k} {v}' for k, v in counts.items())})"
-                           if counts else "")
-                        + (f": {e.get('detail')}" if e.get("detail") else ""),
-                        e.get("ts"), candidate_id=str(e.get("candidate_id") or ""),
-                        conditions=_conditions_of(prov)))
-
-    # Measurements, newest MEASUREMENTS of the kinds that say a result.
-    direction = ""
-    if evaluator.get("metric"):
-        direction = f"{evaluator.get('metric')}: {better(str(evaluator.get('direction') or ''))}"
-    meas = [e for e in rows if e.get("event") == "measurement"
-            and e.get("purpose") in ("baseline", "candidate", "replication", "verification")]
-    for e in meas[-MEASUREMENTS:]:
-        metrics = e.get("metrics") if isinstance(e.get("metrics"), dict) else {}
-        if not metrics:
-            continue
-        cond = [f"command {e.get('command_id')}", f"commit {str(e.get('commit') or '')[:12]}"]
-        if e.get("seed") is not None:
-            cond.append(f"seed {e.get('seed')}")
-        cond += [f"env {str(e.get('env_sha256') or '')[:12]}",
-                 f"protected {str(e.get('protected_sha256') or '')[:12]}",
-                 f"exit {e.get('exit_code')}"]
-        if direction:
-            cond.append(direction)
-        raw = str(e.get("raw_ref") or "")
-        items.append(mk(f"meas:{e.get('measurement_id')}", "measured_result",
-                        "unverified" if e.get("exploratory") else "haskap_measured",
-                        f"Measurement ({e.get('purpose')}) of {task}",
-                        f"{e.get('purpose')} measurement: "
-                        + ", ".join(f"{k} {v:g}" if isinstance(v, int | float) else f"{k} {v}"
-                                    for k, v in metrics.items()),
-                        e.get("ts"), candidate_id=str(e.get("candidate_id") or ""),
-                        conditions=_para("; ".join(cond), 400),
-                        artifact=f"rec:{rid}/{raw}" if raw else ""))
-
-    # The selected candidate and the person's decision about it.
-    if cid:
-        items += _candidate_items(rid, judged, mine, mk, task)
-
-    # Reviews of the selected branch.
-    for v in [e for e in rows if e.get("event") == "verdict" and e.get("branch") == branch][-6:]:
-        block = v.get("verdict") == "block"
-        findings = [str(f) for f in v.get("findings") or []][:6]
-        items.append(mk(f"verdict:{v.get('role')}:{v.get('round')}",
-                        "known_issue" if block else "plan", "reviewer_claim",
-                        f"Review by {v.get('role')}: {v.get('verdict')}",
-                        f"{v.get('role')} {v.get('verdict')}: {v.get('reasoning') or ''}"
-                        + (f" Findings: {'; '.join(findings)}" if findings else ""),
-                        v.get("ts"), n=SPEC_TEXT, candidate_id=str(v.get("candidate_id") or "")))
-    gate = next((e for e in reversed(rows) if e.get("event") == "gate"), None)
-    if gate:
-        fails = [str(f) for f in gate.get("failures") or [] if f != "human_approval"]
-        if fails:
-            items.append(mk("gate", "known_issue", "haskap_verified", "Gate failures",
-                            "Haskap's gate did not pass: " + "; ".join(fails), gate.get("ts")))
-    concerns = [e for e in rows if e.get("event") == "coordinator_concern"
-                and (not branch or e.get("branch") == branch)]
-    for n, c in enumerate(concerns[-4:], 1):
-        if not substantive(str(c.get("concern") or ""), MIN_CONCERN_WORDS):
-            continue
-        items.append(mk(f"concern:{n}", "known_issue", "model_claim", "Coordinator's concern",
-                        str(c.get("concern") or ""), c.get("ts"), n=SPEC_TEXT,
-                        candidate_id=str(c.get("candidate_id") or "")))
-    if mine:
-        said = _builder_account(run_dir)
-        if substantive(said):
-            items.append(mk(f"account:{mine[-1].get('round')}", "model_suggestion", "model_claim",
-                            "Builder's account", "Builder's account: " + said,
-                            mine[-1].get("ts"), n=ACCOUNT_TEXT,
-                            candidate_id=str(mine[-1].get("candidate_id") or "")))
-
-    items += _revision_items(run_dir, mk)
-    items += _research_items(run_dir, mk)
-    items += _decision_items(run_dir, mk)
-    if owner_cid == rid and ptk:
-        items += _run_task_items(ptk, mk, start.get("ts"))
+    items += _check_items(rid, task, rows, steps, checks, mk, label, nodes)
+    items += _step_items(rid, task, steps, of("adapter_finished"), makers, mk, label, nodes)
+    for n, e in enumerate(of("host_step_moved"), 1):
+        to = str(e.get("to_model") or "")
+        items.append(mk(f"moved:{n}", "known_issue", "haskap_verified",
+                        f"Step {label(str(e.get('node') or ''))} moved to another model",
+                        f"{e.get('from_model')} declined step {label(str(e.get('node') or ''))} "
+                        "under its own safety rules"
+                        + (f"; it was moved to {to}" if to else
+                           "; it stopped: no model of another family was connected")
+                        + (f" ({e.get('reason')})" if e.get("reason") else ""), e.get("ts")))
     return _capped(items, RUN_CAP), "ok"
 
 
-# Returns: The candidate item: completed work when approved or published, a failed attempt
-#   when rejected, else an unapproved candidate (harness.github.record.approval_state).
-def _candidate_items(rid: str, judged: dict, mine: list[dict], mk, task: str) -> list[Item]:
-    cid = str(judged.get("candidate_id") or "")
-    state, pr = "awaiting_approval", ""
-    try:
-        from harness.github import record as gh_record
-
-        recs = gh_record.read_publication(rid)
-        if recs:
-            pub = gh_record.publication_state(recs)
-            state = str((pub.get("approval") or {}).get("state") or "awaiting_approval")
-            pr = str(pub.get("pr_url") or "")
-    except Exception:  # noqa: BLE001 - an unreadable journal approves nothing
-        state = "awaiting_approval"
-    if state in ("approved", "publishing", "approved_locally"):
-        kind, status = "completed_work", "approved"
-    elif state == "published":
-        kind, status = "completed_work", "published"
-    elif state == "rejected":
-        kind, status = "failed_attempt", "not_approved"
+# Returns: The item of the run's result as the person decided it: completed work when approved
+#   (by the person, or their approval mode) or published, a failed attempt when rejected or
+#   still not accepted when the run ended, an unapproved candidate while it waits for them;
+#   none for a run with no decision of the person's.
+def _result_items(rid: str, task: str, person: list[dict], applied: list[dict],
+                  published: list[dict], status: dict, checks: dict, mk,
+                  nodes: dict) -> list[Item]:
+    last = person[-1] if person else None
+    waiting = status.get("status") == "waiting" \
+        and (nodes.get(str(status.get("node") or "")) or {}).get("type") == "person"
+    pr = next((str(p.get("url") or "") for p in reversed(published)
+               if p.get("action") == "open_pr" and p.get("url")), "")
+    merged = next((p for p in reversed(published) if p.get("action") == "merge"), None)
+    branch = applied[-1] if applied else {}
+    if published:
+        kind, st = "completed_work", "published"
+        words = "approved and published" + (" (merged)" if merged else "")
+    elif waiting:
+        kind, st, words = "unapproved_candidate", "not_approved", "waiting for your decision"
+    elif last is not None and last.get("outcome") == "accept":
+        kind, st = "completed_work", "approved"
+        words = ("approved by you" if str(last.get("detail") or "").startswith("the person chose")
+                 else f"approved ({last.get('detail') or 'by your approval mode'})")
+    elif last is not None and last.get("outcome") == "reject":
+        kind, st = "failed_attempt", "not_approved"
+        words = "not approved: " + str(last.get("detail") or "rejected")
+    elif last is not None and last.get("outcome") == "revise":
+        kind, st, words = "failed_attempt", "not_approved", "changes asked for, not approved"
     else:
-        kind, status = "unapproved_candidate", "not_approved"
-    commit, tree = str(judged.get("commit") or ""), str(judged.get("tree") or "")
-    files = [str(f) for f in ((mine[-1].get("files") or []) if mine else [])][:8]
-    artifact = f"pr:{pr}" if pr else f"commit:{commit}" if commit else f"tree:{tree}" if tree else ""
-    words = {"approved": "approved by you", "published": "published",
-             "not_approved": "rejected by you" if state == "rejected"
-             else "changes requested by you" if state == "changes_requested"
-             else "not approved"}[status]
-    return [mk(f"cand:{cid}", kind, status, f"Candidate {cid} of {task}",
-               f"Candidate {cid} of {task}: {words}"
-               + (f"; commit {commit[:12]}" if commit else "")
+        return []
+    commit = str(branch.get("commit") or "")
+    files = [str(f) for f in checks.get("files_changed") or [] if isinstance(f, str)][:8]
+    artifact = f"pr:{pr}" if pr else f"commit:{commit}" if commit else ""
+    return [mk("result", kind, st, f"Result of {task}",
+               f"The result of {task} (run {rid}): {words}"
+               + (f"; branch {branch.get('branch')} at commit {commit[:12]}" if commit else "")
                + (f"; pull request {pr}" if pr else "")
+               + (f"; merged ({merged.get('method')})" if merged and merged.get("method") else "")
                + (f"; files changed: {', '.join(files)}" if files else ""),
-               (mine[-1].get("ts") if mine else ""), candidate_id=cid, artifact=artifact,
-               conditions=_para(f"commit {commit[:12]} tree {tree[:12]}", 200)
-               if commit or tree else "")]
+               (published[-1] if published else last or {}).get("ts")
+               or status.get("ts") or "", artifact=artifact,
+               conditions=_para(f"commit {commit[:12]} tree {str(branch.get('tree') or '')[:12]}",
+                                200) if commit else "")]
 
 
-# Returns: The person's change requests on the run and their answers to a clarification
-#   (the revision journal, harness.record.revision).
-def _revision_items(run_dir: Path, mk) -> list[Item]:
+# Returns: The person's own words in the run: each decision on its result (approve, reject, or
+#   ask for changes, with the reason they typed: this window's decisions.jsonl, paired with
+#   the host's record of the decision as harness.memory.harvest pairs them), each answer to a
+#   question a step asked them (adapter_question answered) and each note they gave a running
+#   step (adapter_steering by the person). A decision of the approval mode is not theirs.
+def _person_items(run_dir: Path, task: str, person: list[dict], rows: list[dict], mk,
+                  label) -> list[Item]:
+    rid = Path(run_dir).name
+    typed = _jsonl(ui_dir(run_dir) / "decisions.jsonl")
     out = []
-    rows = _jsonl(Path(run_dir) / "revision.jsonl",
-                  (b'"revision_requested"', b'"revision_clarified"'))
-    by_request: dict[str, int] = {}
-    for r in rows:
-        ev = r.get("event")
-        rq = str(r.get("request_id") or "")
-        if ev == "revision_requested" and str(r.get("feedback") or "").strip():
-            n = int(r.get("revision") or 2) if str(r.get("revision") or "").isdigit() else 2
-            by_request[rq] = n
-            out.append(mk(f"rev{n}:feedback", "user_feedback", "user_said",
-                          "Your change request", str(r.get("feedback")), r.get("ts")))
-        elif ev == "revision_clarified" and str(r.get("answer") or "").strip():
-            n = by_request.get(rq, 0)
-            k = sum(1 for it in out if it.key.startswith(f"r:{Path(run_dir).name}:rev{n}:clar")) + 1
-            out.append(mk(f"rev{n}:clar{k}", "user_feedback", "user_said",
-                          "Your answer about the change", str(r.get("answer")), r.get("ts")))
+    for e in person:
+        detail = str(e.get("detail") or "")
+        if not detail.startswith("the person chose "):
+            continue
+        chose = detail.split()[3].rstrip(";,.") if len(detail.split()) > 3 else ""
+        if chose not in ("approve", "revise", "reject"):
+            continue
+        ts = str(e.get("ts") or "")
+        note = ""
+        for t in typed:
+            if t.get("decision") == chose and str(t.get("ts") or "") <= ts \
+                    and t.get("node") in ("", None, e.get("node")):
+                note = str(t.get("note") or "").strip()
+        loc = f"decision:{e.get('node')}:{e.get('visit') or 1}"
+        if chose == "revise":
+            out.append(mk(loc, "user_feedback", "user_said", f"Your change request on {task}",
+                          f"You asked for changes to the result of {task} (run {rid})"
+                          + (f": {note}" if note else ""), ts))
+        else:
+            word = "approved" if chose == "approve" else "rejected"
+            out.append(mk(loc, "user_decision", "user_said", f"Your decision on {task}",
+                          f"You {word} the result of {task} (run {rid})"
+                          + (f": {note}" if note else ""), ts))
+    asked = [e for e in rows if e.get("event") == "adapter_question"
+             and e.get("status") == "answered" and str(e.get("answer") or "").strip()]
+    for e in asked:
+        out.append(mk(f"answer:{e.get('question_id')}", "user_decision", "user_said",
+                      f"Your answer to step {label(str(e.get('state') or ''))}",
+                      f"Step {label(str(e.get('state') or ''))} asked: {e.get('question') or ''} "
+                      f"You answered: {e.get('answer')}", e.get("ts"), n=SPEC_TEXT))
+    notes = [e for e in rows if e.get("event") == "adapter_steering" and e.get("by") == "person"
+             and str(e.get("text") or "").strip()]
+    for e in notes:
+        out.append(mk(f"note:{e.get('note_id')}", "user_instruction", "user_said",
+                      f"Your note to step {label(str(e.get('state') or ''))}",
+                      f"Your note to step {label(str(e.get('state') or ''))}: {e.get('text')}",
+                      e.get("ts"), n=SPEC_TEXT))
     return out
 
 
-# Returns: The research findings of the run's writers (research.jsonl "finding" rows; an
-#   independent agent's own research is not read): a finding when it rests on a source and
-#   its uncertainty is not high, else a hypothesis; never verified by Haskap.
-def _research_items(run_dir: Path, mk) -> list[Item]:
-    rows = _jsonl(Path(run_dir) / "research.jsonl", (b'"finding"', b'"source"'))
-    urls = {str(r.get("id")): str(r.get("final_url") or r.get("requested_url") or "")
-            for r in rows if r.get("kind") == "source"}
+# Returns: Haskap's checks of the run: each check step's verdict (its latest), each general
+#   check of a result (host_result_check, the latest of each; a review by another model family
+#   is a reviewer's account, never a verified result), and for a code change its latest
+#   candidate's tests and gate (checks.json) and the reviews of that candidate (verdict).
+def _check_items(rid: str, task: str, rows: list[dict], steps: list[dict], checks: dict, mk,
+                 label, nodes: dict) -> list[Item]:
     out = []
-    n = 0
-    for r in rows:
-        if r.get("kind") != "finding" or r.get("independent"):
-            continue
-        n += 1
-        ids = [str(x) for x in r.get("source_ids") or []]
-        high = str(r.get("uncertainty") or "").strip().lower().startswith("high")
-        kind = "research_finding" if ids and not high else "research_hypothesis"
-        first = _URL_USER.sub(r"\1", next((urls[i] for i in ids if urls.get(i)), ""))
-        alts = [str(a) for a in r.get("alternatives") or []][:3]
-        out.append(mk(f"find:{n}", kind, "unverified", "Research finding",
-                      f"{r.get('question') or ''}: {r.get('finding') or ''}"
-                      + (f" Alternatives: {'; '.join(alts)}" if alts else ""),
-                      r.get("at"),
-                      conditions=_para(f"sources {', '.join(ids) or 'none'}; uncertainty "
-                                       f"{r.get('uncertainty') or 'not stated'}", 300),
-                      artifact=f"url:{redact(first)}" if first else ""))
-    return out[-8:]
-
-
-# Returns: The loop state's decisions (newest version, harness.loop.state): Haskap's own are
-#   checked by Haskap, any other an agent's account.
-def _decision_items(run_dir: Path, mk) -> list[Item]:
-    if not (Path(run_dir) / "state" / "index.jsonl").is_file():
-        return []
-    try:
-        from harness.loop import state as loop_state
-
-        doc = loop_state.latest(Path(run_dir)) or {}
-    except Exception:  # noqa: BLE001 - a state that does not verify gives no decisions
-        return []
-    out = []
-    for d in (doc.get("decisions") or [])[-6:]:
-        if not isinstance(d, dict) or not d.get("id"):
-            continue
-        out.append(mk(f"dec:{d['id']}", "plan",
-                      "haskap_verified" if d.get("by") == "haskap" else "model_claim",
-                      "Loop decision", f"{d.get('what') or ''}"
-                      + (f" (why: {d.get('why')})" if d.get("why") else ""), doc.get("updated", "")))
+    latest_step: dict[str, dict] = {}
+    for e in steps:
+        if e.get("node_type") == "check":
+            latest_step[str(e.get("node") or "")] = e
+    for nid, e in latest_step.items():
+        of = ", ".join(label(str(n)) for n in (nodes.get(nid) or {}).get("of") or []) \
+            or "the result"
+        ok = e.get("outcome") == "passed"
+        out.append(mk(f"check:{nid}", "test_passed" if ok else "known_issue",
+                      "haskap_verified", f"Haskap's checks of {task}: {'passed' if ok else 'not passed'}",
+                      f"Haskap's checks of {of} {'passed' if ok else 'did not pass'}"
+                      + (f": {e.get('detail')}" if e.get("detail") else ""), e.get("ts"),
+                      n=SPEC_TEXT))
+    latest: dict[tuple[str, str], dict] = {}
+    for e in rows:
+        if e.get("event") == "host_result_check":
+            latest[(str(e.get("node") or ""), str(e.get("check") or ""))] = e
+    for (nid, check), e in latest.items():
+        st = str(e.get("status") or "")
+        if check == "review":
+            kind, status = (("test_passed", "reviewer_claim") if st == "passed" else
+                            ("known_issue", "reviewer_claim") if st in ("failed", "blocked")
+                            else ("known_issue", "unverified"))
+        elif st == "passed":
+            kind, status = (("measured_result", "haskap_measured") if check == "measure"
+                            else ("test_passed", "haskap_verified"))
+        else:
+            kind, status = "test_failed", "failed"
+        of = ", ".join(label(str(n)) for n in (nodes.get(nid) or {}).get("of") or []) \
+            or "the result"
+        words = _CHECK_WORDS.get(check, check)
+        found = [_finding(i) for i in e.get("items") or []][:5] if st != "passed" or \
+            check == "measure" else []
+        out.append(mk(f"rcheck:{nid}:{check}", kind, status, f"{words} of {task}",
+                      f"{words} of {of}: {_CHECK_STATUS.get(st, st)}"
+                      + (f": {e.get('detail')}" if e.get("detail") else "")
+                      + (f"; found: {'; '.join(found)}" if found else ""), e.get("ts"),
+                      n=SPEC_TEXT, conditions=_para(f"reviewer {e.get('model')}", 200)
+                      if e.get("model") else ""))
+    if checks:
+        ts = (latest_step.get(str(checks.get("node") or "")) or {}).get("ts") or ""
+        cand = str(checks.get("id") or "")
+        commit, tree = str(checks.get("commit") or ""), str(checks.get("tree") or "")
+        tests = checks.get("tests") if isinstance(checks.get("tests"), dict) else {}
+        cond = "; ".join(p for p in (f"command {tests.get('command')}" if tests.get("command")
+                                     else "", f"commit {commit[:12]}" if commit else "",
+                                     f"tree {tree[:12]}" if tree else "") if p)
+        if tests and tests.get("collected_nothing"):
+            out.append(mk(f"tests:{cand}", "known_issue", "unverified",
+                          f"Tests of the change of {task}",
+                          "The tests ran on the change and collected nothing", ts,
+                          candidate_id=cand, conditions=_para(cond, 400)))
+        elif tests:
+            ok = tests.get("passed") is True
+            fails = [str(t) for t in tests.get("failing_tests") or []][:10]
+            out.append(mk(f"tests:{cand}", "test_passed" if ok else "test_failed",
+                          "haskap_verified" if ok else "failed", f"Tests of the change of {task}",
+                          f"The tests {'passed' if ok else 'did not pass'} on the change "
+                          f"(commit {commit[:12]})"
+                          + (f"; failing: {', '.join(fails)}" if fails else "")
+                          + (f": {tests.get('summary')}" if tests.get("summary") and not ok
+                             else ""), ts, candidate_id=cand, conditions=_para(cond, 400)))
+        bad = [f"{f.get('check')} ({str(f.get('detail') or '')[:240]})"
+               for f in checks.get("findings") or [] if isinstance(f, dict)
+               and f.get("passed") is False and f.get("check") != "human_approval"]
+        if bad:
+            out.append(mk(f"gate:{cand}", "known_issue", "haskap_verified",
+                          f"Haskap's checks of the change of {task}",
+                          "Haskap's checks of the change did not pass: " + "; ".join(bad), ts,
+                          candidate_id=cand, conditions=_para(cond, 400)))
+        for v in [e for e in rows if e.get("event") == "verdict"
+                  and str(e.get("candidate_id") or "") == cand][-4:]:
+            block = v.get("verdict") == "block"
+            findings = [str(f) for f in v.get("findings") or []][:6]
+            out.append(mk(f"verdict:{v.get('role')}:{v.get('round')}",
+                          "known_issue" if block else "plan", "reviewer_claim",
+                          f"Review by {v.get('role')}: {v.get('verdict')}",
+                          f"{v.get('role')} {v.get('verdict')}: {v.get('reasoning') or ''}"
+                          + (f" Findings: {'; '.join(findings)}" if findings else ""),
+                          v.get("ts"), n=SPEC_TEXT, candidate_id=cand))
     return out
 
 
-# Returns: The task of a run that is its own conversation (no session): its problem and
-#   criteria, confirmed by the person who started the run.
-def _run_task_items(ptk: dict, mk, ts) -> list[Item]:
-    tid = str(ptk.get("id") or "")
-    out = [mk("tk:problem", "goal", "user_confirmed", f"Problem of task {tid}",
-              str(ptk.get("problem") or ""), ts)]
-    out += [mk(f"tk:ac{i}", "acceptance_criterion", "user_confirmed", f"AC{i} of task {tid}",
-               f"AC{i}: {c}", ts) for i, c in enumerate(ptk.get("acceptance_criteria") or [], 1)]
-    out += [mk(f"tk:c{i}", "constraint", "user_confirmed", f"Constraint C{i} of task {tid}",
-               f"C{i}: {c}", ts) for i, c in enumerate(ptk.get("constraints") or [], 1)]
-    return [it for it in out if it.text]
+# Returns: What each step that makes things did, from its latest run: what it made (its
+#   outputs, kind and path, never their content; not verified by Haskap) or why it failed or
+#   stopped, and the step's own closing words when they say something (an agent's account).
+def _step_items(rid: str, task: str, steps: list[dict], finished: list[dict], makers: list[str],
+                mk, label, nodes: dict) -> list[Item]:
+    out = []
+    latest: dict[str, dict] = {}
+    for e in steps:
+        if e.get("node_type") in _MAKERS:
+            latest[str(e.get("node") or "")] = e
+    closing: dict[str, dict] = {}
+    for e in finished:
+        closing[str(e.get("state") or "")] = e
+    for nid in [*makers, *(n for n in latest if n not in makers)]:
+        e = latest.get(nid)
+        if e is None:
+            continue
+        node = nodes.get(nid) or {}
+        who = str(node.get("entry") or node.get("agent") or "")
+        step = f"Step {label(nid)}" + (f" ({who})" if who else "")
+        outs = [o for o in e.get("outputs") or [] if isinstance(o, dict) and o.get("path")]
+        if e.get("status") == "completed":
+            made = [f"{Path(str(o['path'])).name} ({o.get('kind') or 'file'})"
+                    for o in outs[:STEP_OUTPUTS]]
+            out.append(mk(f"step:{nid}", "artifact_ref", "unverified", f"{step} of {task}",
+                          f"{step} of {task} finished"
+                          + (f" and made {', '.join(made)}" if made else "")
+                          + (f" and {len(outs) - STEP_OUTPUTS} more" if len(outs) > STEP_OUTPUTS
+                             else ""), e.get("ts"),
+                          artifact=f"host:{rid}/{outs[0]['path']}" if outs else ""))
+            said = str((closing.get(nid) or {}).get("detail") or "")
+            if substantive(said):
+                out.append(mk(f"account:{nid}", "model_suggestion", "model_claim",
+                              f"{step}'s own account", f"{step}'s own account: {said}",
+                              (closing.get(nid) or {}).get("ts"), n=ACCOUNT_TEXT))
+        else:
+            out.append(mk(f"step:{nid}", "failed_attempt", "failed", f"{step} of {task}",
+                          f"{step} of {task} {e.get('status') or 'did not finish'}"
+                          + (f": {e.get('detail')}" if e.get("detail") else ""), e.get("ts"),
+                          n=SPEC_TEXT))
+    return out
 
 
 # ------------------------------------------------------------------ ownership
 
-# Returns: {run id: owner conversation id} by the sidebar's rule
-#   (harness.ui.conversation_list.listing): the conversation harness.ui.run_naming names when
-#   that session is listed (heads), else the run itself. Left out: a conversation turn's
-#   record (spec_turn_of), a run an unsupported version made, a run refused at its start,
-#   and a run whose session or owner was deleted permanently (gone): never resurrected.
-def owners_of(facts: dict[str, dict], heads: dict[str, dict], gone: set[str]) -> dict[str, str]:
-    from harness.ui import run_naming
-
-    names = run_naming.name_runs(facts, heads)
-    out: dict[str, str] = {}
+# Returns: {run id: owner conversation id}: a host run belongs to the conversation with Haskap
+#   whose plan started it (planners: planner_runs(); else the conversation its started.json
+#   names). Left out: a run of no conversation (started in the background, or by Haskap's own
+#   agents), a run an unsupported version made, and a run whose conversation was deleted
+#   permanently (gone): never resurrected.
+def owners_of(facts: dict[str, dict], gone: set[str],
+              planners: dict[str, str] | None = None) -> dict[str, str]:
+    out = {}
     for rid, f in facts.items():
-        if f.get("spec_turn_of") or f.get("unsupported") or f.get("refused"):
-            continue
-        cid = (names.get(rid) or {}).get("conversation_id") or ""
-        if f.get("session_id") in gone or (cid and cid in gone) or rid in gone:
-            continue
-        out[rid] = cid if cid in heads else rid
+        cid = (planners or {}).get(rid) or str(f.get("conversation") or "")
+        if cid and not f.get("unsupported") and not f.get("purpose") and cid not in gone \
+                and rid not in gone:
+            out[rid] = cid
     return out
-
-
-# Returns: {run id: {"root", "owner", "session_id", "parent", "started", "ticket" (resolved),
-#   "dir"}} for every run of roots ([(label, path)], the live one first wins) that belongs to
-#   a conversation (owners_of), read now from the run logs and session header lines.
-def owners(tickets_root: Path, roots) -> dict[str, dict]:
-    from harness.decide import conversation_trash
-    from harness.record import run_dirs
-    from harness.ui import conversation_list
-
-    facts: dict[str, dict] = {}
-    where: dict[str, tuple[str, Path]] = {}
-    for label, d in run_dirs.run_dirs(list(roots)):
-        f = conversation_list.run_facts(d)
-        if f.get("start"):
-            facts[d.name] = f
-            where[d.name] = (label, d)
-    heads = conversation_list.session_heads(Path(tickets_root))
-    own = owners_of(facts, heads, conversation_trash.deleted_ids(Path(tickets_root)))
-    return {rid: {"root": where[rid][0], "owner": cid, "dir": where[rid][1],
-                  "session_id": facts[rid].get("session_id") or "",
-                  "parent": facts[rid].get("revision_of") or facts[rid].get("resumed_from") or "",
-                  "started": facts[rid].get("started") or "",
-                  "ticket": resolved(str(facts[rid].get("ticket_path") or ""))}
-            for rid, cid in own.items()}

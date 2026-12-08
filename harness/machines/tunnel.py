@@ -23,6 +23,8 @@ import time
 from pathlib import Path
 
 from harness.machines.registry import MachineError
+from harness.runtime.language import kept
+from harness.ui.words import saying
 
 CONNECT_TIMEOUT = 10
 # How long a new tunnel may take to accept on its local port.
@@ -69,9 +71,9 @@ def their_keys(host: str, port: int, theirs: Path | None = None) -> list[str]:
                  if ln.strip() and not ln.startswith("#")]
     if not lines:
         raise MachineError(
-            f"Your SSH has no saved key for {name}. Log in to it once yourself (ssh -p {port} "
-            f"you@{host}) and check its fingerprint, then add it here: Haskap uses the key you "
-            "accepted.")
+            "Your SSH has no saved key for {name}. Log in to it once yourself (ssh -p {port} "
+            "you@{host}) and check its fingerprint, then add it here: Haskap uses the key you "
+            "accepted.", name=name, port=str(port), host=host)
     # A hashed line's name is not readable: it is written again under the plain name.
     return [f"{name} {' '.join(ln.split()[1:])}" for ln in lines]
 
@@ -169,28 +171,32 @@ def run(m: dict, command: str, *, timeout: float = 60.0, input: str | None = Non
     return p
 
 
-# Returns: Why an ssh connection failed, in the person's words.
+# Returns: Why an ssh connection failed, in the person's words: its English, keeping its saying
+#   (language.kept), so the page says it in the person's language.
 def reason(stderr: str) -> str:
     e = stderr or ""
     if "REMOTE HOST IDENTIFICATION HAS CHANGED" in e or "Host key verification failed" in e:
-        return ("The machine's SSH key is not the one Haskap pinned, so nothing was sent. If "
-                "you know why it changed, remove the machine and add it again.")
+        return kept(saying("The machine's SSH key is not the one Haskap pinned, so nothing was "
+                           "sent. If you know why it changed, remove the machine and add it "
+                           "again."))
     if "Permission denied" in e:
-        return ("The machine refused your SSH key. Check that your SSH agent holds a key it "
-                "accepts (ssh-add -l).")
+        return kept(saying("The machine refused your SSH key. Check that your SSH agent holds a "
+                           "key it accepts (ssh-add -l)."))
     if "Connection refused" in e:
-        return "Nothing accepted SSH on that port."
+        return kept(saying("Nothing accepted SSH on that port."))
     if "Could not resolve hostname" in e:
-        return "That machine's name does not resolve from this PC."
+        return kept(saying("That machine's name does not resolve from this PC."))
     if "No route to host" in e or "Network is unreachable" in e:
-        return "There is no network route to that machine."
+        return kept(saying("There is no network route to that machine."))
     if "timed out" in e:
-        return "The machine did not answer in time."
+        return kept(saying("The machine did not answer in time."))
     if "forwarding" in e.lower():
-        return ("The machine's SSH server refused a tunnel (it must allow TCP and Unix socket "
-                "forwarding: AllowTcpForwarding, AllowStreamLocalForwarding).")
-    last = [x for x in e.strip().splitlines() if x][-1:] or ["no reason given"]
-    return f"The connection failed: {last[0][:200]}"
+        return kept(saying("The machine's SSH server refused a tunnel (it must allow TCP and Unix "
+                           "socket forwarding: AllowTcpForwarding, AllowStreamLocalForwarding)."))
+    last = [x for x in e.strip().splitlines() if x][-1:]
+    if not last:
+        return kept(saying("The connection failed: no reason given"))
+    return kept(saying("The connection failed: {why}", why=last[0][:200]))
 
 
 # An open tunnel to a machine's Incus API: a local port on this PC's loopback forwarded to the

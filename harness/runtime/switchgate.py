@@ -1,17 +1,13 @@
 # harness/runtime/switchgate.py
 # Purpose: Enforces each connection's on/off switch and disconnection where a provider request leaves (leases, gates, runtime kills).
-# Used by: harness.runtime.proxy, harness.runtime.dispatch_gate, harness.subscription.broker,
-#   harness.providers.accounts, harness.agents.chain, harness.cli (with_service),
-#   harness.research.search, harness.providers.quota_claude, harness.subscription.claude_runtime,
-#   harness.subscription.codex_runtime, harness.ui.server.
+# Used by: harness.providers.accounts, harness.providers.chain, harness.providers.quota_claude,
+#   harness.providers.search.key_search, harness.runtime.dispatch_gate, harness.runtime.proxy and 5
+#   other modules.
 # A connection's switch, disconnection marker and credential generations (one file, read by
 # accounts.gate_state) are read at the moment a request is dispatched, under a lease:
-# - API requests leave through a run's egress proxy (and a run's paid web search through
-#   proxy.leased_handlers), each inside lease(): the file is read under a per-route read lock
-#   and the bytes are written upstream before the lease ends. A sandboxed proxy cannot read the file; it asks its
-#   supervisor's Service on a socket in the sandbox's private /tmp, authenticated by a random
-#   per-run key, and the supervisor holds the lease until the proxy says the request was written
-#   (LEASE_SECONDS at most).
+# - API requests leave through a run's egress proxy (a run's paid web search too:
+#   harness.providers.search.key_search), each inside lease(): the file is read under a per-route read lock
+#   and the bytes are written upstream before the lease ends.
 # - Subscription runtimes (their own TLS, invisible per request) are admitted under a lease when
 #   a session opens and before each turn, and registered; turning the connection off kills each
 #   registered runtime's process tree and waits for it to end.
@@ -19,11 +15,11 @@
 # and tell every other gate of this installation over its Unix socket (a per-user 0700 registry
 # directory): each waits, under the route's write lock, for leases that began before to end,
 # kills the route's runtimes and, for a disconnection, calls every holder's drop (an egress
-# proxy's key, a search key, a plan broker's grants). A lease taken after the write reads the
+# proxy's key, a search key). A lease taken after the write reads the
 # file and is refused. A gate that does not confirm within the timeout is reported unconfirmed;
 # the caller is not blocked longer. A lease carrying a credential generation or fingerprint from
 # before a Disconnect is refused as disconnected even after the person connects again.
-# Fail closed: a sandboxed process that cannot reach its supervisor gets Unknown and sends
+# Fail closed: a sandboxed process, which cannot read the file, gets Unknown and sends
 # nothing. Not covered: a request already written to the provider is not recalled, and a
 # runtime killed mid-request leaves whatever it already sent.
 
@@ -31,7 +27,6 @@ from __future__ import annotations
 
 import atexit
 import contextlib
-import hmac
 import json
 import os
 import signal
@@ -44,19 +39,9 @@ import uuid
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
-# Inside a sandbox: where the supervisor's lease service listens, and the key to it (a
-# credential name, so run_env strips it from every agent's process).
-SOCKET_ENV = "HASKAP_SWITCH_SOCKET"
-KEY_ENV = "HASKAP_SWITCH_KEY"
-SOCKET_NAME = "haskap-switch.sock"
-# The longest the supervisor's service holds a lease for one request's bytes to be written
-# (the socket timeout of its read). A lease on this process's own gate has no time limit.
-LEASE_SECONDS = 20.0
 # How long one gate waits for the route's earlier leases before applying a switch turned off.
-APPLY_SECONDS = LEASE_SECONDS + 10.0
+APPLY_SECONDS = 30.0
 REGISTRY = "switch-gates"
-# How long a holder (a sandboxed proxy) may take to say it dropped a key.
-DROP_SECONDS = 10.0
 # A connection's state at a gate: on, switched off, or disconnected (the
 # person removed it; nothing left over may use it).
 ON, OFF, DISCONNECTED = "on", "off", "disconnected"
@@ -118,8 +103,8 @@ def refused(decision) -> Refused:
     return Refused(decision)
 
 
-# The switch could not be read (a sandboxed process with no supervisor socket, or one that did
-# not answer or answered with an error). Callers treat it as a refusal: nothing is sent.
+# The switch could not be read (a sandboxed process cannot read it). Callers treat it as a
+# refusal: nothing is sent.
 class Unknown(Exception):
     pass
 
@@ -306,9 +291,10 @@ class Gate:
         with self._lock:
             self._cutters.pop(token, None)
 
-    # Registers a holder of credentials or grants (an egress proxy, a plan broker): drop(route) is
-    # called on every disconnection and must have dropped what it holds for route when it returns.
-    # Returns: The token for unhold.
+    # Registers a holder of credentials (watch's dispatcher, for an egress proxy or a search key):
+    # drop(route) is called on every disconnection and must have dropped what it holds for route
+    # when it returns.
+    # Returns: A token.
     # Side effects: listen() registers this process's gate.
     def hold(self, drop: Callable[[str], None]) -> str:
         self.listen()
@@ -316,11 +302,6 @@ class Gate:
         with self._lock:
             self._holders[token] = drop
         return token
-
-    # Forgets a holder (no error for an unknown token).
-    def unhold(self, token: str) -> None:
-        with self._lock:
-            self._holders.pop(token, None)
 
     # Applies a switch turned off or a disconnection that the file already records.
     # Returns: A report {pid, route, state, drained, runtimes_ended, holders_dropped (when
@@ -611,41 +592,10 @@ def last(route: str) -> dict | None:
 
 # ------------------------------------------------------------------ for whoever dispatches
 
-# Returns: (socket path, key) of the supervisor's lease service when SOCKET_ENV is set, the key
-#   from KEY_ENV or the credential store ("" when neither has it); None otherwise.
-def _remote() -> tuple[str, str] | None:
-    path = os.environ.get(SOCKET_ENV)
-    if not path:
-        return None
-    from harness.runtime.credentials import secret_for
-
-    return path, os.environ.get(KEY_ENV) or secret_for(KEY_ENV) or ""
-
-
-# Sends msg with the key to the supervisor's service and reads the first reply line.
-# Returns: (socket, its file, reply); the socket stays open for the caller to close.
-# Errors: Unknown when the socket cannot be reached, times out (LEASE_SECONDS), the reply is not
-#   a JSON object, or the reply carries an error (a wrong key included). No reply line at all
-#   reads as {}.
-def _ask(path: str, key: str, msg: dict) -> tuple[socket.socket, object, dict]:
-    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    try:
-        s.settimeout(LEASE_SECONDS)
-        s.connect(path)
-        f = s.makefile("rw", encoding="utf-8")
-        f.write(json.dumps({**msg, "key": key}) + "\n")
-        f.flush()
-        reply = json.loads(f.readline() or "{}")
-    except (OSError, ValueError) as exc:
-        s.close()
-        raise Unknown(f"the connection's switch could not be read: {exc}") from exc
-    if not isinstance(reply, dict):
-        s.close()
-        raise Unknown("the connection's switch could not be read: the reply is not an object")
-    if reply.get("error"):
-        s.close()
-        raise Unknown(str(reply["error"]))
-    return s, f, reply
+# Errors: Unknown in a sandbox, which cannot read the connection's switch.
+def _not_sandboxed() -> None:
+    if _sandboxed():
+        raise Unknown("this sandboxed process has no way to read the connection's switch")
 
 
 # The lease every dispatcher writes a request inside; the caller must write the request's bytes
@@ -654,11 +604,9 @@ def _ask(path: str, key: str, msg: dict) -> tuple[socket.socket, object, dict]:
 #   (dispatch_gate.MODEL or SEARCH), auth (default Authorization() when purpose is given) and
 #   mode make dispatch_gate.decide run where the files are read, under the lease.
 # Errors: TurnedOff or Disconnected (switch, or a credential from before a Disconnect, even after
-#   reconnecting); Refused for another refusal with purpose; Unknown for a sandboxed process
-#   with no supervisor socket, or through _ask. Fail closed: the body never runs in those cases.
-# Side effects: Without SOCKET_ENV (and outside a sandbox), Gate.lease on this process's gate.
-#   With a supervisor socket (SOCKET_ENV set), one connection to its service, which holds the
-#   lease until "done" is written (in the finally clause) or LEASE_SECONDS pass. A remote reply without "on" true is a refusal.
+#   reconnecting); Refused for another refusal with purpose; Unknown for a sandboxed process.
+#   Fail closed: the body never runs in those cases.
+# Side effects: Gate.lease on this process's gate.
 @contextlib.contextmanager
 def lease(route: str, *, generation: int | None = None,
           fingerprint: str | None = None, purpose: str = "", auth=None,
@@ -667,32 +615,10 @@ def lease(route: str, *, generation: int | None = None,
         from harness.runtime import dispatch_gate
 
         auth = dispatch_gate.Authorization()
-    remote = _remote()
-    if remote is None:
-        if _sandboxed():
-            raise Unknown("this sandboxed process has no way to read the connection's switch")
-        with local().lease(route, generation=generation, fingerprint=fingerprint,
-                           purpose=purpose, auth=auth, mode=mode):
-            yield
-        return
-    s, f, reply = _ask(*remote, {"op": "lease", "route": route,
-                                 **({"generation": generation} if generation is not None else {}),
-                                 **({"fingerprint": fingerprint} if fingerprint else {}),
-                                 **({"purpose": purpose, "mode": mode, "auth": auth.view()}
-                                    if purpose else {})})
-    try:
-        if not reply.get("on"):
-            if isinstance(reply.get("decision"), dict):
-                from harness.runtime import dispatch_gate
-
-                raise refused(dispatch_gate.Decision.of(reply["decision"]))
-            raise refusal(route, str(reply.get("state") or OFF))
+    _not_sandboxed()
+    with local().lease(route, generation=generation, fingerprint=fingerprint,
+                       purpose=purpose, auth=auth, mode=mode):
         yield
-    finally:
-        with contextlib.suppress(OSError, ValueError):
-            f.write("done\n")
-            f.flush()
-        s.close()
 
 
 # Returns: The web search settings saved now for a SEARCH purpose (read in this process, which
@@ -703,99 +629,50 @@ def _search_now(purpose: str):
     return dispatch_gate._settings_now() if purpose == dispatch_gate.SEARCH else None
 
 
-# Runs dispatch_gate.decide where the files can be read: here outside a sandbox (with the state
-# and search settings read now), else by the supervisor's service. Takes no lease.
-# Returns: The Decision; a malformed supervisor reply becomes a refusal (Decision.of).
-# Errors: Unknown in a sandbox without a supervisor socket, or through _ask.
+# Runs dispatch_gate.decide here, with the state and search settings read now. Takes no lease.
+# Returns: The Decision.
+# Errors: Unknown in a sandbox.
 def decision(route: str, *, purpose: str, auth=None, mode: str = "",
              generation: int | None = None, fingerprint: str | None = None):
     from harness.runtime import dispatch_gate
 
     auth = auth or dispatch_gate.Authorization()
-    remote = _remote()
-    if remote is None:
-        if _sandboxed():
-            raise Unknown("this sandboxed process has no way to read the connection's switch")
-        return dispatch_gate.decide(
-            route, purpose=purpose, auth=auth, mode=mode,
-            state=_read_state(route, generation, fingerprint), search=_search_now(purpose))
-    s, _, reply = _ask(*remote, {"op": "decide", "route": route, "purpose": purpose,
-                                 "mode": mode, "auth": auth.view(),
-                                 **({"generation": generation} if generation is not None else {}),
-                                 **({"fingerprint": fingerprint} if fingerprint else {})})
-    s.close()
-    return dispatch_gate.Decision.of(reply.get("decision"))
+    _not_sandboxed()
+    return dispatch_gate.decide(
+        route, purpose=purpose, auth=auth, mode=mode,
+        state=_read_state(route, generation, fingerprint), search=_search_now(purpose))
 
 
-# Returns: Whether route's switch is on now: read here, or asked of the supervisor. Takes no
-#   lease.
-# Errors: Unknown in a sandbox without a supervisor socket, through _ask, or when the
-#   supervisor's reply does not name the route (no answer at all included): unread is not on.
+# Returns: Whether route's switch is on now. Takes no lease.
+# Errors: Unknown in a sandbox.
 def is_on(route: str) -> bool:
-    remote = _remote()
-    if remote is None:
-        if _sandboxed():
-            raise Unknown("this sandboxed process has no way to read the connection's switch")
-        return _read_switch(route)
-    s, _, reply = _ask(*remote, {"op": "state", "routes": [route]})
-    s.close()
-    switches = reply.get("switches")
-    if not isinstance(switches, dict) or route not in switches:
-        raise Unknown(f"the supervisor's reply did not say whether {route} is on")
-    return bool(switches[route])
+    _not_sandboxed()
+    return _read_switch(route)
 
 
-# Returns: ON, OFF or DISCONNECTED for route now, read here or asked of the supervisor (from its
-#   "states", else its "switches"). Takes no lease.
-# Errors: Unknown in a sandbox without a supervisor socket, through _ask, or when the
-#   supervisor's reply names the route in neither (no answer at all included).
+# Returns: ON, OFF or DISCONNECTED for route now. Takes no lease.
+# Errors: Unknown in a sandbox.
 def state_of(route: str) -> str:
-    remote = _remote()
-    if remote is None:
-        if _sandboxed():
-            raise Unknown("this sandboxed process has no way to read the connection's switch")
-        return _read_state(route)
-    s, _, reply = _ask(*remote, {"op": "state", "routes": [route]})
-    s.close()
-    states = reply.get("states")
-    if isinstance(states, dict) and route in states:
-        return str(states[route])
-    switches = reply.get("switches")
-    if not isinstance(switches, dict) or route not in switches:
-        raise Unknown(f"the supervisor's reply did not say what state {route} is in")
-    return ON if switches[route] else OFF
+    _not_sandboxed()
+    return _read_state(route)
 
 
 # Returns: Every registered connection's state now (route -> ON/OFF/DISCONNECTED), or None in a
-#   sandbox that cannot ask its supervisor or when the reply has neither states nor switches.
+#   sandbox.
 def states() -> dict[str, str] | None:
     from harness import providers
 
-    remote = _remote()
-    if remote is None:
-        if _sandboxed():
-            return None
-        return {rid: _read_state(rid) for rid in providers.registry()}
-    try:
-        s, _, reply = _ask(*remote, {"op": "state"})
-    except Unknown:
+    if _sandboxed():
         return None
-    s.close()
-    out = reply.get("states")
-    if isinstance(out, dict):
-        return {str(k): str(v) for k, v in out.items()}
-    sw = reply.get("switches")
-    return {str(k): ON if v else OFF for k, v in sw.items()} if isinstance(sw, dict) else None
+    return {rid: _read_state(rid) for rid in providers.registry()}
 
 
-# What this process holds for connections (watch callbacks by token), and how it is told of a
-# disconnection (_WATCHING["how"]): "local" (its own gate) or "remote" (one watch connection
-# to its supervisor's service, for the whole process).
+# What this process holds for connections (watch callbacks by token), and whether it is told of
+# a disconnection (_WATCHING["how"]: "local", its own gate).
 _DROPS: dict[str, Callable[[str], None]] = {}
 _WATCH_LOCK = threading.Lock()
 _WATCHING: dict[str, object] = {}
-# Serialises watch()'s first setup, so concurrent first calls hold _dispatch (or open the
-# remote watch) once, not once each.
+# Serialises watch()'s first setup, so concurrent first calls hold _dispatch once, not once each.
 _WATCH_SETUP = threading.Lock()
 
 
@@ -809,82 +686,27 @@ def _dispatch(route: str) -> None:
             d(route)
 
 
-# Opens a watch on the supervisor's service and starts the thread that applies each "drop" it
-# sends (through _dispatch) and then confirms it with "dropped".
-# Returns: True when the service accepted the watch; False when it cannot be reached or refused.
-# Side effects: A daemon thread holding the connection; when it ends, _WATCHING is cleared so
-#   the next watch() connects again.
-def _watch_remote(path: str, key: str) -> bool:
-    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    try:
-        s.settimeout(LEASE_SECONDS)
-        s.connect(path)
-        f = s.makefile("rw", encoding="utf-8")
-        f.write(json.dumps({"op": "watch", "key": key}) + "\n")
-        f.flush()
-        first = json.loads(f.readline() or "{}")
-    except (OSError, ValueError):
-        s.close()
-        return False
-    if first.get("error") or not first.get("watching"):
-        s.close()
-        return False
-    s.settimeout(None)
-
-    # Reads drop messages until the connection ends, dispatching and confirming each.
-    def loop() -> None:
-        while True:
-            try:
-                line = f.readline()
-            except (OSError, ValueError):
-                break
-            if not line:
-                break
-            try:
-                route = str(json.loads(line).get("drop") or "")
-            except ValueError:
-                continue
-            if route:
-                _dispatch(route)
-                try:
-                    f.write(json.dumps({"dropped": route}) + "\n")
-                    f.flush()
-                except (OSError, ValueError):
-                    break
-        with _WATCH_LOCK:
-            _WATCHING.clear()           # the next ``watch`` connects again
-        s.close()
-
-    threading.Thread(target=loop, daemon=True, name="haskap-switch-watch").start()
-    return True
-
-
 # Registers drop(route) to be called when a connection is disconnected; it must have dropped what
 # it holds for route when it returns.
 # Returns: A function that removes this callback.
 # Side effects: On first use in the process, outside a sandbox, holds _dispatch on this process's
-#   gate; with a supervisor socket, opens one remote watch, and the supervisor confirms a
-#   disconnection only after every callback of this process returned. Then calls drop at once
-#   for each connection already disconnected (a process started from an older copy of the keys);
-#   errors there are ignored. A sandboxed process that cannot reach its supervisor is told
+#   gate. Then calls drop at once for each connection already disconnected (a process started
+#   from an older copy of the keys); errors there are ignored. A sandboxed process is told
 #   nothing; every lease it asks for is refused with Unknown anyway.
 def watch(drop: Callable[[str], None]) -> Callable[[], None]:
     token = uuid.uuid4().hex
     with _WATCH_LOCK:
         _DROPS[token] = drop
-    remote = _remote()
+    sandboxed = _sandboxed()
     with _WATCH_SETUP:
         with _WATCH_LOCK:
             how = _WATCHING.get("how")
         if how is None:
-            if remote is None and not _sandboxed():
+            if not sandboxed:
                 gate = local()
                 gate.hold(_dispatch)
                 with _WATCH_LOCK:
                     _WATCHING["how"] = "local"
-            elif remote is not None and _watch_remote(*remote):
-                with _WATCH_LOCK:
-                    _WATCHING["how"] = "remote"
         elif how == "local":
             local().listen()
     with contextlib.suppress(Exception):
@@ -900,233 +722,13 @@ def watch(drop: Callable[[str], None]) -> Callable[[], None]:
     return stop
 
 
-# Returns: Every registered connection's switch now (route -> on), or None in a sandbox that
-#   cannot ask its supervisor or on a reply without switches.
+# Returns: Every registered connection's switch now (route -> on), or None in a sandbox.
 def switches() -> dict[str, bool] | None:
     from harness import providers
 
-    remote = _remote()
-    if remote is None:
-        if _sandboxed():
-            return None
-        return {rid: _read_switch(rid) for rid in providers.registry()}
-    try:
-        s, _, reply = _ask(*remote, {"op": "state"})
-    except Unknown:
+    if _sandboxed():
         return None
-    s.close()
-    out = reply.get("switches")
-    return {str(k): bool(v) for k, v in out.items()} if isinstance(out, dict) else None
-
-
-# ------------------------------------------------------------------ the supervisor's service
-
-# The supervisor's lease service for one sandboxed command, on a 0600 Unix socket in the
-# sandbox's private /tmp. Every request must carry the per-run key (constant-time compare).
-# The switch, marker and search settings are read here; the Authorization the client sends is
-# taken as it says (Authorization.of makes missing fields restrictive). Leases are taken on the
-# supervisor's own gate, so a switch turned off reaches them. Watchers are sandboxed processes
-# that hold keys (one watch per process, opened by watch(): an egress proxy, a search backend).
-# Lives until stop().
-class Service:
-    # Binds the socket at path and starts serving.
-    # Errors: OSError from bind; through Gate.listen.
-    # Side effects: Registers the supervisor's gate, creates the socket (0600), starts a daemon thread.
-    def __init__(self, path: Path, key: str):
-        self.path, self.key = Path(path), key
-        self.gate = local()
-        self.gate.listen()
-        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.sock.bind(str(self.path))
-        os.chmod(self.path, 0o600)
-        self.sock.listen(64)
-        self._watchers: list[tuple[str, socket.socket]] = []
-        from harness.runtime import served
-
-        self._conns = served.Connections()
-        threading.Thread(target=self._serve, daemon=True, name="haskap-switch-service").start()
-
-    # Accepts connections on the service's socket, one daemon thread each, until the socket closes.
-    def _serve(self) -> None:
-        while True:
-            try:
-                conn, _ = self.sock.accept()
-            except OSError:
-                return
-            if self._conns.add(conn):
-                threading.Thread(target=self._conns.serving(self._one), args=(conn,),
-                                 daemon=True).start()
-
-    # Answers one connection, closing it unless it became a watch.
-    def _one(self, conn: socket.socket) -> None:
-        kept = False
-        try:
-            kept = self._answer(conn)
-        finally:
-            if not kept:
-                conn.close()
-
-    # Serves one request.
-    # Returns: True when the connection is kept (a watch); False otherwise.
-    # A wrong or missing key gets an error reply. "state": the state of the requested routes (all
-    # registered ones by default). "watch": see _watch. "decide": dispatch_gate.decide with the
-    # switch and settings read here; an absent or unknown purpose is decided as MODEL with the
-    # default Authorization. "lease": a lease on the gate, held after {"on": true} until the
-    # client writes a line, closes, or LEASE_SECONDS pass; a refusal replies {"on": false, state,
-    # decision}. A lease without a valid purpose checks only the switch. An unknown op or route
-    # gets an error. Socket and JSON errors end the request.
-    def _answer(self, conn: socket.socket) -> bool:
-        from harness import providers
-
-        try:
-            conn.settimeout(LEASE_SECONDS)
-            f = conn.makefile("rw", encoding="utf-8")
-            msg = json.loads(f.readline() or "{}")
-            if not hmac.compare_digest(str(msg.get("key") or ""), self.key):
-                f.write(json.dumps({"error": "refused: not this run's orchestrator"}) + "\n")
-                f.flush()
-                return False
-            op = msg.get("op")
-            if op == "state":
-                ids = msg.get("routes") or list(providers.registry())
-                now = {str(r): _read_state(str(r)) for r in ids}
-                f.write(json.dumps({"switches": {r: v == ON for r, v in now.items()},
-                                    "states": now}) + "\n")
-                f.flush()
-                return False
-            if op == "watch":
-                self._watch(conn, f)
-                return True
-            route = str(msg.get("route") or "")
-            if op not in ("lease", "decide") or providers.adapter(route) is None:
-                f.write(json.dumps({"error": "unknown request"}) + "\n")
-                f.flush()
-                return False
-            generation, fingerprint = _credential(msg)
-            from harness.runtime import dispatch_gate
-
-            purpose = msg.get("purpose") if msg.get("purpose") in dispatch_gate.PURPOSES else ""
-            # What the sandboxed run holds, as it says; the settings and the switch are read
-            # here, now (never the run's copy).
-            auth = dispatch_gate.Authorization.of(msg.get("auth")) if purpose else None
-            mode = str(msg.get("mode") or "")
-            if op == "decide":
-                d = dispatch_gate.decide(
-                    route, purpose=purpose or dispatch_gate.MODEL, auth=auth, mode=mode,
-                    state=_read_state(route, generation, fingerprint),
-                    search=_search_now(purpose))
-                f.write(json.dumps({"decision": d.view()}) + "\n")
-                f.flush()
-                return False
-            try:
-                with self.gate.lease(route, generation=generation, fingerprint=fingerprint,
-                                     purpose=purpose, auth=auth, mode=mode):
-                    f.write(json.dumps({"on": True}) + "\n")
-                    f.flush()
-                    # Held until the request is written (or the proxy is gone, or
-                    # LEASE_SECONDS passed).
-                    with contextlib.suppress(OSError, ValueError):
-                        f.readline()
-            except Refused as exc:
-                f.write(json.dumps({"on": False, "state": exc.state,
-                                    "decision": exc.decision.view()}) + "\n")
-                f.flush()
-        except (OSError, ValueError):
-            return False
-        return False
-
-    # Registers a sandboxed process that holds keys (its proxy or search backend, through
-    # watch()) as a holder on the supervisor's gate: each disconnection is sent to it, and this
-    # gate's apply_off completes only after it confirmed.
-    # Side effects: Writes {"watching": true, "disconnected": [...]} (the connections already
-    #   disconnected) under the same lock as the registration, so no drop precedes it.
-    def _watch(self, conn: socket.socket, f) -> None:
-        from harness import providers
-
-        lock = threading.Lock()
-        token = ""
-
-        # Unregisters a proxy whose connection ended (it holds nothing) and closes the connection.
-        def ended() -> None:
-            self.gate.unhold(token)
-            with contextlib.suppress(OSError):
-                conn.close()
-
-        # Tells the proxy to drop route's key and waits for "dropped" (DROP_SECONDS at most).
-        # Errors: RuntimeError when the proxy times out (its connection is then shut down) or
-        #   replies something else; apply_off records it and the gate reports not ok. A proxy
-        #   whose connection is gone is unregistered instead.
-        def drop(route: str) -> None:
-            with lock:
-                try:
-                    conn.settimeout(DROP_SECONDS)
-                    f.write(json.dumps({"drop": route}) + "\n")
-                    f.flush()
-                    line = f.readline()
-                except TimeoutError as exc:
-                    with contextlib.suppress(OSError):
-                        conn.shutdown(socket.SHUT_RDWR)
-                    raise RuntimeError("a sandboxed proxy did not confirm it dropped the "
-                                       "key in time") from exc
-                except (OSError, ValueError):
-                    return ended()
-                if not line:
-                    return ended()
-                try:
-                    reply = json.loads(line)
-                except ValueError:
-                    reply = {}
-                if reply.get("dropped") != route:
-                    raise RuntimeError("a sandboxed proxy did not confirm the key was dropped")
-
-        with lock:
-            # Registered and told under the one lock, so no drop is written before this first
-            # line.
-            token = self.gate.hold(drop)
-            self._watchers.append((token, conn))
-            f.write(json.dumps({"watching": True, "disconnected": [
-                r for r in providers.registry() if _read_state(r) == DISCONNECTED]}) + "\n")
-            f.flush()
-
-    # Unregisters and closes every watcher, shuts the socket down and closes it (ending the
-    # accept loop), removes its file and ends the connections still open (a lease held on one
-    # is released; harness.runtime.served).
-    def stop(self) -> None:
-        from harness.runtime import served
-
-        for token, conn in self._watchers:
-            self.gate.unhold(token)
-            with contextlib.suppress(OSError):
-                conn.close()
-        self._watchers.clear()
-        served.close(self.sock)
-        self.path.unlink(missing_ok=True)
-        self._conns.end()
-
-
-# Builds the services callback for sandbox.run_supervised: the lease service, plus whatever inner
-# starts (harness.cli passes its own services).
-# Returns: services(private_tmp), which starts a Service with a new random 32-byte key and returns
-#   (environment for the sandboxed command with SOCKET_ENV and KEY_ENV added, a stop function).
-def with_service(inner=None):
-    import secrets
-
-    # Starts the Service in private_tmp and inner's services.
-    # Returns: (env, stop_all); SOCKET_ENV is the path as seen inside the sandbox (/tmp/...).
-    def services(private_tmp: Path):
-        key = secrets.token_urlsafe(32)
-        svc = Service(Path(private_tmp) / SOCKET_NAME, key)
-        env, stop = ({}, None) if inner is None else inner(private_tmp)
-
-        # Stops the lease service, then inner's services.
-        def stop_all():
-            svc.stop()
-            if stop is not None:
-                stop()
-
-        return {**env, SOCKET_ENV: "/tmp/" + SOCKET_NAME, KEY_ENV: key}, stop_all
-
-    return services
+    return {rid: _read_switch(rid) for rid in providers.registry()}
 
 
 # ------------------------------------------------------------------ ending a runtime

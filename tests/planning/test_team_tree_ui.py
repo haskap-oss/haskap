@@ -12,11 +12,9 @@ from __future__ import annotations
 import json
 import urllib.error
 import urllib.request
-from pathlib import Path
 
 import pytest
 
-from harness.decide import spec_session
 from harness.runtime import agent_profiles as ap
 from harness.runtime import confine
 from harness.runtime import provider_keys as pk
@@ -54,18 +52,15 @@ class Exited:
 
 
 # The journey's UI with Claude Code reported as installed (the GLM Coding Plan runs through it),
-# every process the page starts recorded in "spawned" instead of run, and every saved agent
-# profile cleared.
+# and every saved agent profile cleared.
 @pytest.fixture
 def world(journey, monkeypatch):
     monkeypatch.setattr(claude_code, "installed", lambda: INSTALLED)
-    spawned: list[list[str]] = []
-    monkeypatch.setattr(journey["state"], "spawn", lambda argv, **kw: spawned.append(argv) or Exited())
     # The journey's person has saved profiles for its own runs; these tests
     # start from a person who has saved none and saves what each one needs.
     for d in ap.PROFILES:
         ap.clear(d.id)
-    return {**journey, "spawned": spawned}
+    return journey
 
 
 # ------------------------------------------------------------------ the world
@@ -114,14 +109,9 @@ def _sel(route, model):
 PROFILES = {
     "research": (_sel("anthropic", "anthropic/claude-sonnet-5"), []),
     "builder": (_sel("glm-coding", "glm-coding/glm-5.3"), [_sel("kimi", "kimi/kimi-k3")]),
-    "lead-builder": (_sel("glm-coding", "glm-coding/glm-5.3"), [_sel("kimi", "kimi/kimi-k2.6")]),
-    "builder-helper": (_sel("kimi", "kimi/kimi-k2.7-code"), []),
-    "research-helper": (_sel("openai", "openai/gpt-5.6-sol"), []),
     "reviewer-security": (_sel("openai", "openai/gpt-5.6-terra"), [_sel("anthropic", "anthropic/claude-opus-5")]),
     "reviewer-architecture": (_sel("anthropic", "anthropic/claude-opus-5"), [_sel("openai", "openai/gpt-5.6-sol")]),
     "coordinator": (_sel("anthropic", "anthropic/claude-sonnet-4-6"), []),
-    "dependency-check": (_sel("anthropic", "anthropic/claude-sonnet-4-6"), []),
-    "escalation": (_sel("anthropic", "anthropic/claude-sonnet-4-6"), []),
     # The Documentation role writes part of the candidate, so it is on
     # the builders' side (GLM, Kimi), outside both reviewers' families.
     "documentation": (_sel("glm-coding", "glm-coding/glm-5.3"), [_sel("kimi", "kimi/kimi-k3")]),
@@ -155,20 +145,6 @@ LEADS = {"stack": ["prepare", "implement-delegated", "independent-review"], "bui
                        "limits": {"max_depth": 2, "max_children": 4, "concurrency": 2}},
          "verification": [], "needs": [], "rounds": 3, "continuation": "ask",
          "explanation": "A lead builder with two helpers.", "notes": []}
-
-
-# Writes TICKET into the tickets folder and saves a ready Haskap session for it, with
-# recommendation as its proposed workflow.
-# Returns: the session id.
-def _task(w, recommendation=None):
-    tickets = Path(w["state"].tickets_root)
-    tickets.mkdir(parents=True, exist_ok=True)
-    (tickets / "0001-T-1.md").write_text(TICKET)
-    s = spec_session.Session(session_id=spec_session.new_session_id(), objective="fix totals", status="ready",
-                             recommendation=recommendation or {})
-    s.ticket_path = str(tickets / "0001-T-1.md")
-    spec_session.save(s, tickets)
-    return s.session_id
 
 
 # Opens the setup page for session sid in a signed-in headless Chrome at a SIZES width (height
@@ -307,14 +283,6 @@ def _sign_in_chatgpt():
 # its appearance option.
 VISION_STACK = ["prepare", "implement", "browser-validation", "browser-screenshots",
                 "independent-review"]
-
-
-# Creates a task whose workflow includes visual review and needs vision. Returns: the session id.
-def _vision_task(w):
-    return _task(w, {"stack": VISION_STACK, "builders": 1,
-                     "delegation": False, "variants": {}, "hierarchy": {"leads": [], "limits": {}},
-                     "verification": [], "needs": ["vision"], "rounds": 3, "continuation": "ask",
-                     "explanation": "", "notes": []})
 
 
 # --------------------------------------------------------------- phone layouts

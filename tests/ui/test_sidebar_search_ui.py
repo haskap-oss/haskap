@@ -7,8 +7,8 @@
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # The real UI server runs over tests/support/github_world.py's world (signed in, GitHub stood in).
-# Conversations are synthetic session files; every change goes through the real routes, and the
-# store (harness.decide.conversations) is read to check what was kept. No model is asked anything.
+# Conversations are synthetic conversations with Haskap; every change goes through the real routes, and the
+# store (harness.record.conversations) is read to check what was kept. No model is asked anything.
 # HASKAP_TEST_SHOTS names a directory for screenshots (desktop 1440x900, phone 390x844).
 
 from __future__ import annotations
@@ -17,8 +17,8 @@ import json
 
 import pytest
 
-from harness.decide import conversations as conv
-from harness.decide import spec_session
+from harness.haskap_agents import conversation
+from harness.record import conversations as conv
 from tests.support import phone_layout, signin
 from tests.support.browser import CHROME, Page
 from tests.support.github_world import post
@@ -30,17 +30,27 @@ SHOTS = shots_folder("sidebar-search")
 SIZES = {"desktop": (1440, 900), "phone": (390, 844)}
 
 
-# Saves a synthetic conversation titled by its objective, the person's message last (nothing waits);
-# waiting=True leaves Haskap's question last.
-# Returns: its session id.
+# How many conversations _conversation saved: each is a second newer than the one before.
+_SAVED = [0]
+
+
+# Saves a synthetic conversation with Haskap titled by its objective, newer than every one saved
+# before it; waiting=True leaves it asking the person (Haskap's question unanswered).
+# Returns: its id.
 def _conversation(root, objective, *, waiting=False):
-    s = spec_session.Session(session_id=spec_session.new_session_id(), objective=objective)
-    spec_session.append(s, "human", objective, request_id="r-" + s.session_id)
-    spec_session.append(s, "spec", "Which file should change?")
-    if not waiting:
-        spec_session.append(s, "human", "src/app.py", request_id="r2-" + s.session_id)
-    spec_session.save(s, root)
-    return s.session_id
+    import secrets
+
+    _SAVED[0] += 1
+    at = 1_790_000_000.0 + _SAVED[0]
+    cid = "planner-" + secrets.token_hex(8)
+    folder = conversation.store()
+    folder.mkdir(parents=True, exist_ok=True)
+    doc = {"id": cid, "kind": "planner", "version": 1, "request": objective,
+           "messages": [{"who": "person", "text": objective, "at": at},
+                        {"who": "planner", "text": "Which file should change?", "at": at}],
+           "runs": [], "created": at, "updated": at, "state": "asking" if waiting else "open"}
+    (folder / f"{cid}.json").write_text(json.dumps(doc), encoding="utf-8")
+    return cid
 
 
 # Opens a signed-in Chrome page at size, the sidebar drawn and shown.
@@ -119,7 +129,7 @@ def test_one_search_finds_projects_and_conversations(ui, tmp_path):
     for cid, pid in ((exact, parsers), (prefix, parsers), (other, experiments), (gone, parsers)):
         conv.set_project(root, cid, pid["id"])
     conv.set_collapsed(root, experiments["id"], True)
-    assert post(ui, f"/api/session/{gone}/trash", {})[1]["trashed"]
+    assert post(ui, f"/api/conversation/{gone}/trash", {})[1]["trashed"]
     page = _open(ui, tmp_path, "desktop")
     try:
         _search(page, "research")
@@ -166,7 +176,7 @@ def test_one_search_finds_projects_and_conversations(ui, tmp_path):
         # A conversation result opens that conversation; its project stays.
         _search(page, "deep research")
         page.click(f"#list a.conv[data-id='{word_b}']")
-        page.js(f"await until(() => view.id === '{word_b}' && location.hash === '#session/{word_b}'); return 1")
+        page.js(f"await until(() => view.id === '{word_b}' && location.hash === '#planner/{word_b}'); return 1")
         assert conv.get(root, word_b)["project_id"] == ""
 
         # The results follow the records: a project renamed, a conversation renamed and moved.
@@ -184,9 +194,9 @@ def test_one_search_finds_projects_and_conversations(ui, tmp_path):
 
         # Trash and Restore; a deleted project.
         _search(page, "research")
-        assert post(ui, f"/api/session/{exact}/trash", {})[1]["trashed"]
+        assert post(ui, f"/api/conversation/{exact}/trash", {})[1]["trashed"]
         _until(page, f"!r.convs.some(c => c[0] === '{exact}')")
-        assert post(ui, f"/api/session/{exact}/restore", {})[1]["restored"]
+        assert post(ui, f"/api/conversation/{exact}/restore", {})[1]["restored"]
         _until(page, f"r.convs.length && r.convs[0][0] === '{exact}'")
         assert post(ui, f"/api/project/{research['id']}/delete", {})[0] == 200
         r = _until(page, "!r.projects.some(p => p[1] === 'Research')"
@@ -236,7 +246,7 @@ def test_search_by_keyboard_and_on_a_phone(ui, tmp_path, size):
             assert wide == 0
         chosen = r["sel"]
         page.press("Enter")
-        page.js(f"await until(() => view.id === '{chosen}' && location.hash === '#session/{chosen}'); return 1")
+        page.js(f"await until(() => view.id === '{chosen}' && location.hash === '#planner/{chosen}'); return 1")
         _side(page, size)
 
         # Escape ends the search; so does the clear button.
@@ -292,7 +302,7 @@ def test_five_hundred_conversations_without_histories(ui, tmp_path):
         got = [c[1][5:8] for c in page.js(RESULTS)["convs"]]
         assert sorted(got[:10]) == [f"{n}" for n in range(370, 380)] and sorted(got[10:]) == ["037", "137", "237", "337", "437"], got
         asked = page.js("return performance.getEntriesByType('resource').map(e => new URL(e.name).pathname)"
-                        ".filter(p => p.startsWith('/api/session/'))")
+                        ".filter(p => p.startsWith('/api/agents/c/'))")
         assert asked == [], asked[:5]
         _search(page, "")
         _shot(page, "6-five-hundred", "desktop")

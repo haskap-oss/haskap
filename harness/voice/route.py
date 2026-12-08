@@ -28,6 +28,7 @@ import binascii
 import json
 import threading
 
+from harness.ui.words import tr
 from harness.voice import choices, denoise, runtime, speech_filter, transcribe
 
 # The largest request: the largest WAV, base64-encoded, and the JSON around it.
@@ -60,7 +61,22 @@ def status() -> tuple[int, dict]:
                  "model": pre["model"], "engine": pre["engine"], "own_model": own,
                  "local": True, "provider": "not built", "privacy": PRIVACY,
                  "max_seconds": transcribe.MAX_SECONDS, "rate": 16000, **choices.overview(),
-                 "denoise": denoise.overview(), "filters": speech_filter.overview()}
+                 "denoise": denoise.overview(), "filters": speech_filter.overview(),
+                 "turn": turn_view()}
+
+
+# Returns: What the voice card says of Smart Turn (when a call takes a pause for the end of what
+#   you said): {"languages": its languages' names, "yours": the person's language's name,
+#   "covered": whether Smart Turn knows it, "max_wait": the pause, in seconds, that always ends
+#   a turn}.
+def turn_view() -> dict:
+    from harness.runtime import language
+    from harness.voice import call, speech
+
+    mine = language.current()
+    names = dict(speech.TURN_LANGUAGES)
+    return {"languages": [n for _, n in speech.TURN_LANGUAGES], "yours": language.name_of(mine),
+            "covered": mine in names, "max_wait": call.SMART_TURN_MAX_WAIT}
 
 
 # Returns: (status, body) of a model op: 200 with the new status and what was done, 409 when it
@@ -68,7 +84,7 @@ def status() -> tuple[int, dict]:
 def _model_op(op: str, body: dict) -> tuple[int, dict]:
     cid = str(body.get("model") or "")
     if not cid:
-        return 400, {"error": "Say which speech model.", "kind": "voice"}
+        return 400, {"error": tr("Say which speech model."), "kind": "voice"}
     try:
         if op == "choose":
             got = choices.choose(cid)
@@ -82,7 +98,8 @@ def _model_op(op: str, body: dict) -> tuple[int, dict]:
     except choices.ChoiceError as exc:
         return 409, {"error": str(exc), "kind": "voice"}
     except OSError as exc:
-        return 500, {"error": f"It could not be done: {exc.strerror or exc}", "kind": "voice"}
+        return 500, {"error": tr("It could not be done: {error}", error=exc.strerror or exc),
+                     "kind": "voice"}
     return 200, {**status()[1], "result": got}
 
 
@@ -90,10 +107,10 @@ def _model_op(op: str, body: dict) -> tuple[int, dict]:
 #   when it cannot be done.
 def _denoise_op(op: str, body: dict) -> tuple[int, dict]:
     if not denoise.catalogue():
-        return 409, {"error": "This Haskap pins no noise filter.", "kind": "voice"}
+        return 409, {"error": tr("This Haskap pins no noise filter."), "kind": "voice"}
     fid = str(body.get("model") or "") or None
     if op in ("denoise_choose", "denoise_remove") and not fid:
-        return 400, {"error": "Say which noise-removal model.", "kind": "voice"}
+        return 400, {"error": tr("Say which noise-removal model."), "kind": "voice"}
     try:
         if op == "denoise":
             got = {"state": "set", "download": denoise.set_enabled(bool(body.get("on")))}
@@ -109,7 +126,8 @@ def _denoise_op(op: str, body: dict) -> tuple[int, dict]:
     except ValueError as exc:
         return 409, {"error": str(exc), "kind": "voice"}
     except OSError as exc:
-        return 500, {"error": f"It could not be done: {exc.strerror or exc}", "kind": "voice"}
+        return 500, {"error": tr("It could not be done: {error}", error=exc.strerror or exc),
+                     "kind": "voice"}
     return 200, {**status()[1], "result": got}
 
 
@@ -121,7 +139,8 @@ def _filter_op(body: dict) -> tuple[int, dict]:
     except ValueError as exc:
         return 400, {"error": str(exc), "kind": "voice"}
     except OSError as exc:
-        return 500, {"error": f"It could not be done: {exc.strerror or exc}", "kind": "voice"}
+        return 500, {"error": tr("It could not be done: {error}", error=exc.strerror or exc),
+                     "kind": "voice"}
     return 200, {**status()[1], "result": {"state": "set"}}
 
 
@@ -133,10 +152,10 @@ def _filter_op(body: dict) -> tuple[int, dict]:
 #   500 the engine gave no text.
 def answer(length: int, stream) -> tuple[int, dict]:
     if length <= 0:
-        return 400, {"error": "Nothing was sent.", "kind": "voice"}
+        return 400, {"error": tr("Nothing was sent."), "kind": "voice"}
     if length > MAX_UPLOAD:
-        return 413, {"error": f"The recording is too long: at most {transcribe.MAX_SECONDS} "
-                              "seconds at a time.", "kind": "voice"}
+        return 413, {"error": tr("The recording is too long: at most {n} seconds at a time.",
+                                 n=transcribe.MAX_SECONDS), "kind": "voice"}
     try:
         body = json.loads(stream.read(length))
         if not isinstance(body, dict):
@@ -154,15 +173,19 @@ def answer(length: int, stream) -> tuple[int, dict]:
             raise ValueError(op)
         data = base64.b64decode(str(body.get("audio") or ""), validate=True)
     except (ValueError, TypeError, RecursionError, binascii.Error):
-        return 400, {"error": "The recording could not be read.", "kind": "voice"}
+        return 400, {"error": tr("The recording could not be read."), "kind": "voice"}
     if not data:
-        return 400, {"error": "The recording is empty.", "kind": "voice"}
+        return 400, {"error": tr("The recording is empty."), "kind": "voice"}
     if not _BUSY.acquire(blocking=False):
-        return 429, {"error": "Another recording is being turned into text; try again in a "
-                              "moment.", "kind": "voice"}
+        return 429, {"error": tr("Another recording is being turned into text; try again in a "
+                                 "moment."), "kind": "voice"}
     try:
+        # (No language from the page: Settings, System, Language's, harness.runtime.language.)
+        from harness.runtime import language
+
         got = transcribe.transcribe(data, source=str(body.get("source") or "local"),
-                                    language=str(body.get("language") or ""))
+                                    language=str(body.get("language") or "")
+                                    or language.speech_code())
     except transcribe.VoiceError as exc:
         return STATUS.get(exc.kind, 500), {"error": str(exc), "kind": "voice",
                                            "reason": exc.kind}

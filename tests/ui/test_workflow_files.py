@@ -16,6 +16,7 @@ import copy
 import pytest
 
 from harness.haskap_agents import planner
+from harness.record import saved_workflows as sw
 from harness.ui import agents_page as ap
 from tests.ui.test_plan_graph import OWN
 
@@ -42,7 +43,7 @@ def _import(workflows, confirm=False, **extra):
 
 
 def _run_only_keys(doc):
-    return [(n["id"], k) for n in doc["nodes"] for k in ap.RUN_ONLY if k in n]
+    return [(n["id"], k) for n in doc["nodes"] for k in sw.RUN_ONLY if k in n]
 
 
 # The preview writes nothing and says what a run sets is left out; Import keeps the workflow
@@ -80,7 +81,7 @@ def test_export_all_workflows_leaves_out_what_a_run_sets_and_imports_again(monke
     assert status == 200 and len(ap.imported()) == 1
     again = ap.export_workflows(None)["file"]["workflows"]
     assert [w["name"] for w in again] == ["Build and scan until clean"]
-    assert again[0] == ap.strip_run_only(planner.checked(f["workflows"][0])[0])[0]
+    assert again[0] == sw.strip_run_only(planner.checked(f["workflows"][0])[0])[0]
 
 
 # A file that is not exactly a workflows file, a run's modifiers in it, or a workflow Haskap's

@@ -1,10 +1,7 @@
 # harness/providers/search/fetch.py
 # Purpose: Fetches one page for an agent's research, from vetted public addresses only.
-# Used by: harness.research.tools, harness.research.records, harness.research.planner_search,
-#   harness.runtime.terminal_net.
-#   Also harness.entries.search_service.
-#   Moved from harness.research.fetch, kept there as a re-export of this module for the old
-#   system until it is deleted.
+# Used by: harness.entries.search_service, harness.haskap_agents.researcher,
+#   harness.runtime.browser_gate, harness.runtime.terminal_net.
 
 # Fetches one page that an agent names, from the harness process. This is the one place
 # an agent can cause a request from inside the harness (which holds the GitHub token and

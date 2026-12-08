@@ -32,12 +32,18 @@
 # harness.runtime.windows_jail); every other need, the public web and interception are refused,
 # each with its reason (WINDOWS_REFUSALS, WINDOWS_NETWORK). Haskap never uses an administrator,
 # a helper service, Docker, WSL or a virtual machine for an entry on Windows.
+#
+# Each reason is its English, keeping its saying (harness.runtime.language.kept): code that
+# matches its words (harness.ui.entries_routes._need_blocks), a model and a log read the English
+# as written; the page shows it in the person's language (language.shown).
 
 from __future__ import annotations
 
 import sys
 
 from harness.entries.manifest import EntryManifest
+from harness.runtime.language import kept
+from harness.ui.words import N_, known_saying, saying
 
 NEEDS = ("display", "container", "gpu", "container-engine", "container-daemon", "browser",
          "service-stack")
@@ -52,46 +58,47 @@ def gpu_mode(m: EntryManifest) -> str:
     return asked
 
 
-# Returns: Why this computer cannot give ``need`` to an entry's jail, or "" when it can.
-#   Nothing is installed or started for good: the container probe starts one throwaway
-#   jail, once per process. On macOS, ``mac_problem``.
+# Returns: Why this computer cannot give ``need`` to an entry's jail, or "" when it can (its
+#   English, keeping its saying). Nothing is installed or started for good: the container probe
+#   starts one throwaway jail, once per process. On macOS, ``mac_problem``.
 def problem(need: str) -> str:
     if sys.platform == "darwin":
         return mac_problem(need)
     if sys.platform == "win32":
         return windows_problem(need)
     if not sys.platform.startswith("linux"):
-        return f"needs {_WHAT.get(need, need)}, which Haskap gives only on Linux and macOS"
+        return kept(saying("needs {what}, which Haskap gives only on Linux and macOS",
+                           what=known_saying(_WHAT[need]) if need in _WHAT else need))
     if need == "display":
         from harness.runtime import display
 
-        return display.problem()
+        return _said(display.problem())
     if need == "container":
         from harness.runtime import container
 
-        return container.problem()
+        return _said(container.problem())
     if need == "service-stack":
         # Each of its steps is a Haskap container sandbox, the whole stack held to one memory
         # limit: it needs both to work here.
         from harness.runtime import container, memory_limit
 
-        return container.problem() or memory_limit.problem()
+        return _said(container.problem() or memory_limit.problem())
     if need == "container-engine":
         # The engine starts each container as a Haskap container sandbox, held to a memory
         # limit: it needs both to work here.
         from harness.runtime import container, memory_limit
 
-        return container.problem() or memory_limit.problem()
+        return _said(container.problem() or memory_limit.problem())
     if need == "container-daemon":
         # The pinned Podman in a sandbox of its own, held to a memory limit
         # (harness.runtime.podman_engine); installed with the entry.
         from harness.runtime import memory_limit
 
-        return memory_limit.problem()
+        return _said(memory_limit.problem())
     if need == "gpu":
         from harness.runtime import gpu
 
-        return gpu.problem()
+        return _said(gpu.problem())
     if need == "browser":
         # Its pinned browser is part of its installation; its jail needs bubblewrap and a
         # memory limit (harness.runtime.browser_relay).
@@ -100,11 +107,59 @@ def problem(need: str) -> str:
         from harness.runtime import memory_limit
 
         if not shutil.which("bwrap"):
-            return ("needs a browser in a sandbox of its own, and bubblewrap (bwrap) is not "
-                    "installed")
+            return kept(saying("needs a browser in a sandbox of its own, and bubblewrap (bwrap) "
+                               "is not installed"))
         why = memory_limit.problem()
-        return f"needs a browser held to a memory limit, and {why}" if why else ""
+        return kept(saying("needs a browser held to a memory limit, and {why}",
+                           why=_said(why))) if why else ""
     raise ValueError(f"unknown sandbox need {need!r}")
+
+
+# The reasons the runtime's own checks give (harness.runtime display, container, memory_limit,
+# gpu: standard library only, since a machine runs them too, so they write their English as it
+# is), each as the saying problem() keeps it with; the first that matches a reason as a whole,
+# its {placeholders} standing for any words, says it.
+_RUNTIME_REASONS = (
+    N_("needs a virtual display, and bubblewrap (bwrap) is not installed to run it"),
+    N_("needs a virtual display, and Xvfb is not installed here: installing the entry installs "
+       "the pinned Xvfb {version}, or install the system's xvfb package"),
+    N_("needs a virtual display, and Xvfb is not installed here: install the system's Xvfb "
+       "package (xvfb on Debian and Ubuntu, xorg-x11-server-Xvfb on Fedora)"),
+    N_("needs a container sandbox, and bubblewrap (bwrap) is not installed"),
+    N_("needs a container sandbox, and bubblewrap could not be probed ({why})"),
+    N_("needs a container sandbox, and bubblewrap cannot make an overlay root here (bubblewrap "
+       "0.8 or later and Linux 5.11 or later): {why}"),
+    N_("needs a container sandbox, and {why}"),
+    N_("a memory limit the kernel holds needs Linux cgroups (a systemd scope), which macOS does "
+       "not have"),
+    N_("a memory limit needs systemd-run and systemctl, which are not installed"),
+    N_("a memory limit needs this user's systemd manager (Haskap is not running in a slice of "
+       "it)"),
+    N_("a memory limit could not be set here ({why})"),
+    N_("a memory limit could not be set here: {why}"),
+    N_("a polled memory limit is Haskap's macOS limit; Linux uses a systemd scope"),
+    N_("a memory limit could not be read on this Mac (libproc answered nothing)"),
+    N_("a memory limit could not be read on this Mac ({why})"),
+    N_("needs a GPU, and this computer has no GPU device this user may use (no /dev/dri render "
+       "node, /dev/kfd or /dev/nvidia* it can open)"),
+)
+
+
+# Returns: A reason of the runtime's own checks (``_RUNTIME_REASONS``) as its English, keeping
+#   its saying; a reason none matches, and "", as it is.
+def _said(text: str) -> str:
+    import re
+
+    if not text or hasattr(text, "say"):
+        return text
+    for t in _RUNTIME_REASONS:
+        parts = re.split(r"\{(\w+)\}", t)
+        rx = "".join(re.escape(x) if i % 2 == 0 else f"(?P<{x}>.*)"
+                     for i, x in enumerate(parts))
+        got = re.fullmatch(rx, text, re.DOTALL)
+        if got:
+            return kept({"t": t, "v": got.groupdict()})
+    return text
 
 
 # Why each need cannot be given on a Mac, plainly: what it is built from on Linux and why
@@ -112,19 +167,19 @@ def problem(need: str) -> str:
 # never weakens a jail to give a need: what macOS cannot hold natively runs in this Mac's
 # Linux VM (harness.machines.local_vm), started as the person.
 MAC_REFUSALS = {
-    "display": ("needs a virtual X display, which macOS does not have: Xvfb comes only with "
-                "XQuartz, whose installer needs an administrator, and Haskap installs nothing "
-                "with administrator rights"),
-    "container": ("needs its pinned Linux container image as its sandbox, and macOS cannot run "
-                  "a Linux container natively"),
-    "container-engine": ("needs a container engine for the Linux containers it starts, and "
-                         "macOS cannot run Linux containers natively"),
-    "container-daemon": ("needs a container daemon (Podman) for the Linux containers its skills "
-                         "build and run, and macOS cannot run one natively"),
-    "service-stack": ("needs a server stack on its pinned Linux container images, and macOS "
-                      "cannot run Linux containers natively"),
-    "gpu": ("needs a GPU passed into its sandbox, and macOS gives a sandboxed process no GPU "
-            "device of its own (Haskap's macOS sandbox grants no GPU access)"),
+    "display": N_("needs a virtual X display, which macOS does not have: Xvfb comes only with "
+                  "XQuartz, whose installer needs an administrator, and Haskap installs nothing "
+                  "with administrator rights"),
+    "container": N_("needs its pinned Linux container image as its sandbox, and macOS cannot run "
+                    "a Linux container natively"),
+    "container-engine": N_("needs a container engine for the Linux containers it starts, and "
+                           "macOS cannot run Linux containers natively"),
+    "container-daemon": N_("needs a container daemon (Podman) for the Linux containers its skills "
+                           "build and run, and macOS cannot run one natively"),
+    "service-stack": N_("needs a server stack on its pinned Linux container images, and macOS "
+                        "cannot run Linux containers natively"),
+    "gpu": N_("needs a GPU passed into its sandbox, and macOS gives a sandboxed process no GPU "
+              "device of its own (Haskap's macOS sandbox grants no GPU access)"),
 }
 
 
@@ -140,43 +195,45 @@ def mac_problem(need: str) -> str:
     if need not in NEEDS:
         raise ValueError(f"unknown sandbox need {need!r}")
     if need != "browser":
-        return MAC_REFUSALS[need]
+        return kept(known_saying(MAC_REFUSALS[need]))
     import os
 
     from harness.runtime import macos_seatbelt, memory_limit, toolchain_install
 
     if not os.access(macos_seatbelt.SANDBOX_EXEC, os.X_OK):
-        return ("needs a browser in a sandbox of its own, and this Mac's sandbox-exec is "
-                "missing")
+        return kept(saying("needs a browser in a sandbox of its own, and this Mac's "
+                           "sandbox-exec is missing"))
     why = toolchain_install.chrome_unavailable()
     if why:
-        return f"needs a browser in a sandbox of its own (Google Chrome), and {why}"
+        return kept(saying("needs a browser in a sandbox of its own (Google Chrome), and {why}",
+                           why=why))
     why = memory_limit.polled_problem()
-    return f"needs a browser held to a memory limit, and {why}" if why else ""
+    return kept(saying("needs a browser held to a memory limit, and {why}",
+                       why=_said(why))) if why else ""
 
 
 # Why each need cannot be given on Windows, plainly: what it is built from on Linux and why
 # Windows has no equivalent Haskap can use as an ordinary user, without Docker, WSL or a VM.
 WINDOWS_REFUSALS = {
-    "display": ("needs a virtual X display, which Windows does not have, and an AppContainer "
-                "cannot be given a desktop of its own that Haskap could keep apart from yours"),
-    "container": ("needs its pinned Linux container image as its sandbox, and Windows cannot run "
-                  "a Linux container without WSL or a virtual machine, which Haskap does not "
-                  "use on Windows"),
-    "container-engine": ("needs a container engine for the Linux containers it starts, and "
-                         "Windows cannot run Linux containers without WSL or a virtual machine, "
-                         "which Haskap does not use on Windows"),
-    "container-daemon": ("needs a container daemon (Podman) for the Linux containers its skills "
-                         "build and run, and Windows cannot run one without WSL or a virtual "
-                         "machine, which Haskap does not use on Windows"),
-    "service-stack": ("needs a server stack on its pinned Linux container images, and Windows "
-                      "cannot run Linux containers without WSL or a virtual machine, which "
-                      "Haskap does not use on Windows"),
-    "gpu": ("needs a GPU passed into its sandbox, and Haskap's Windows sandbox (an "
-            "AppContainer) is given no GPU access"),
-    "browser": ("needs a browser in a sandbox of its own, which Haskap's Windows sandbox does "
-                "not give yet: a browser in an AppContainer needs its own way to the relay, not "
-                "built yet"),
+    "display": N_("needs a virtual X display, which Windows does not have, and an AppContainer "
+                  "cannot be given a desktop of its own that Haskap could keep apart from yours"),
+    "container": N_("needs its pinned Linux container image as its sandbox, and Windows cannot run "
+                    "a Linux container without WSL or a virtual machine, which Haskap does not "
+                    "use on Windows"),
+    "container-engine": N_("needs a container engine for the Linux containers it starts, and "
+                           "Windows cannot run Linux containers without WSL or a virtual machine, "
+                           "which Haskap does not use on Windows"),
+    "container-daemon": N_("needs a container daemon (Podman) for the Linux containers its skills "
+                           "build and run, and Windows cannot run one without WSL or a virtual "
+                           "machine, which Haskap does not use on Windows"),
+    "service-stack": N_("needs a server stack on its pinned Linux container images, and Windows "
+                        "cannot run Linux containers without WSL or a virtual machine, which "
+                        "Haskap does not use on Windows"),
+    "gpu": N_("needs a GPU passed into its sandbox, and Haskap's Windows sandbox (an "
+              "AppContainer) is given no GPU access"),
+    "browser": N_("needs a browser in a sandbox of its own, which Haskap's Windows sandbox does "
+                  "not give yet: a browser in an AppContainer needs its own way to the relay, not "
+                  "built yet"),
 }
 
 
@@ -186,7 +243,7 @@ WINDOWS_REFUSALS = {
 def windows_problem(need: str) -> str:
     if need not in NEEDS:
         raise ValueError(f"unknown sandbox need {need!r}")
-    return WINDOWS_REFUSALS[need]
+    return kept(known_saying(WINDOWS_REFUSALS[need]))
 
 
 # Why a Windows PC cannot give what an entry's network needs beyond the allow-list way out: an
@@ -195,11 +252,11 @@ def windows_problem(need: str) -> str:
 # checks whatever it does (a Windows Filtering Platform driver or firewall rules). So, as on a
 # Mac, its only way out is the proxy its proxy variables name, which a program may ignore.
 WINDOWS_NETWORK = {
-    "web": ("reads public web pages itself, which needs every connection its tools make sent "
-            "through Haskap's checks; on Windows only an administrator can do that, and a way "
-            "out its tools could go around is not given"),
-    "intercept": ("has Haskap stand in for model hosts its tools hard-code, which needs their "
-                  "connections sent to Haskap; on Windows only an administrator can do that"),
+    "web": N_("reads public web pages itself, which needs every connection its tools make sent "
+              "through Haskap's checks; on Windows only an administrator can do that, and a way "
+              "out its tools could go around is not given"),
+    "intercept": N_("has Haskap stand in for model hosts its tools hard-code, which needs their "
+                    "connections sent to Haskap; on Windows only an administrator can do that"),
 }
 
 
@@ -209,18 +266,19 @@ WINDOWS_NETWORK = {
 # variables name (the way out on loopback, harness.runtime.macos_jail.LoopbackRelay), which a
 # program may ignore.
 MAC_NETWORK = {
-    "web": ("reads public web pages itself, which needs a Linux network namespace to send "
-            "every connection its tools make through Haskap's checks; macOS has none, and a way "
-            "out its tools could go around is not given"),
-    "intercept": ("has Haskap stand in for model hosts its tools hard-code, which needs a "
-                  "Linux network namespace to send their connections to Haskap; macOS has none"),
+    "web": N_("reads public web pages itself, which needs a Linux network namespace to send "
+              "every connection its tools make through Haskap's checks; macOS has none, and a way "
+              "out its tools could go around is not given"),
+    "intercept": N_("has Haskap stand in for model hosts its tools hard-code, which needs a "
+                    "Linux network namespace to send their connections to Haskap; macOS has none"),
 }
 
 
 # Returns: Why this computer cannot give ``m``'s network what it declares ("" when it can):
 #   on macOS, public web pages (network.web: public) and interception (models.intercept or
 #   pack.intercept) are refused (MAC_NETWORK); its own hosts (network.hosts) and a confirmed
-#   target app go through the way out's proxy, which it is given. Nothing on Linux.
+#   target app go through the way out's proxy, which it is given. Nothing on Linux. Its
+#   English, keeping its saying.
 def network_problem(m: EntryManifest) -> str:
     if sys.platform == "darwin":
         words = MAC_NETWORK
@@ -229,19 +287,20 @@ def network_problem(m: EntryManifest) -> str:
     else:
         return ""
     if getattr(getattr(m, "network", None), "web", "none") == "public":
-        return words["web"]
+        return kept(known_saying(words["web"]))
     if (tuple(getattr(getattr(m, "models", None), "intercept", ()) or ())
             or tuple(getattr(getattr(m, "pack", None), "intercept", ()) or ())):
-        return words["intercept"]
+        return kept(known_saying(words["intercept"]))
     return ""
 
 
-_WHAT = {"display": "a virtual display", "container": "a container sandbox",
-         "gpu": "a GPU passed into its sandbox",
-         "container-engine": "a container engine for the containers it starts",
-         "container-daemon": "a container daemon for the containers its skills build and run",
-         "browser": "a browser in a sandbox of its own",
-         "service-stack": "a server stack of its own on its pinned images"}
+_WHAT = {"display": N_("a virtual display"), "container": N_("a container sandbox"),
+         "gpu": N_("a GPU passed into its sandbox"),
+         "container-engine": N_("a container engine for the containers it starts"),
+         "container-daemon": N_("a container daemon for the containers its skills build and "
+                                "run"),
+         "browser": N_("a browser in a sandbox of its own"),
+         "service-stack": N_("a server stack of its own on its pinned images")}
 
 
 # Returns: Every need ``m`` has, with "" when this computer can give it or the reason it

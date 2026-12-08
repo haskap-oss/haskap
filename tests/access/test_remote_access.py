@@ -4,9 +4,9 @@
 #   over HTTPS.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
-# The server-level tests send the headers a gateway sends. The journey at the end
-# runs a real gateway (Caddy in Docker) and a second, separate browser, and needs
-# HASKAP_GATEWAY_TESTS=required (it skips otherwise, saying why).
+# The server-level tests send the headers a gateway sends, with a device certificate's
+# fingerprint. The journey at the end runs a real gateway (Caddy in Docker) and a second,
+# separate browser, and needs HASKAP_GATEWAY_TESTS=required (it skips otherwise, saying why).
 
 from __future__ import annotations
 
@@ -65,6 +65,18 @@ def test_the_generated_gateway_is_https_private_only_and_answers_when_haskap_is_
     assert "reverse_proxy 127.0.0.1:8765" in conf and "health_uri /healthz" in conf
     assert "handle_errors 502 503 504" in conf and "not responding on the execution computer" in conf
     assert "output discard" in conf, "no access log that could hold a sign-in link"
+    # Every browser must show a device certificate from Haskap's authority that is on the
+    # pinned list; the device certificate's fingerprint goes on to Haskap.
+    assert ("\ttls internal {\n\t\t# Every browser must show" in conf
+            and "\t\t\tmode require_and_verify\n" in conf
+            and "\t\t\ttrust_pool file /etc/caddy/client-ca.pem\n" in conf
+            and "\t\t\tverifier leaf {\n\t\t\t\tfile /etc/caddy/devices.pem\n" in conf)
+    assert "\t\theader_up X-Haskap-Client-Cert {http.request.tls.client.fingerprint}\n" in conf
+    # A handshake without a server name gets the same client_auth; Caddy's strict SNI-Host
+    # check stays on for a name and is off for an IP address, for which browsers send no name.
+    assert "\tdefault_sni pc1.lan\n" in conf and "strict_sni_host" not in conf
+    ip = remote_access.caddyfile("https://192.168.1.50:8443", 8765)
+    assert "\tdefault_sni 192.168.1.50\n" in ip and "\t\tstrict_sni_host insecure_off\n" in ip
     # The forwarded address is the peer's, replacing any a client wrote.
     assert "\t\theader_up X-Forwarded-For {remote_host}\n" in conf
     # One slow /healthz answer does not mark a busy Haskap down: two failed checks in a
@@ -77,8 +89,11 @@ def test_the_generated_gateway_is_https_private_only_and_answers_when_haskap_is_
 # person edited (or one without Haskap's checksum) is never replaced, with words that
 # say how to update it by hand.
 def test_saving_the_gateway_file_never_replaces_one_the_person_edited():
+    from tests.support import signin
+
     path = remote_access.gateway_dir() / "Caddyfile"
     assert not path.exists()
+    signin.device_cert_header()
     r = remote_access.save_caddyfile(ORIGIN, 8765)
     assert r["ok"] and r["state"] == "absent" and path.read_text() == remote_access.caddyfile(ORIGIN, 8765)
     assert remote_access.save_caddyfile(ORIGIN, 8765)["state"] == "current"
@@ -115,7 +130,7 @@ def test_remote_access_is_off_until_turned_on_and_off_again():
 # a gateway sends (Host, X-Forwarded-For, X-Forwarded-Proto, Origin).
 # Returns: (status, decoded body), also for HTTP errors.
 def _req(journey, method, path, *, body=None, session=None, gateway=False, proto="https",
-         origin=None, host=None):
+         origin=None, host=None, device=None):
     url = journey["base"] + path
     data = json.dumps(body or {}).encode() if method == "POST" else None
     req = urllib.request.Request(url, method=method, data=data)
@@ -128,11 +143,28 @@ def _req(journey, method, path, *, body=None, session=None, gateway=False, proto
         req.add_header("X-Forwarded-For", "192.168.1.20")
         req.add_header("X-Forwarded-Proto", proto)
         req.add_header("Origin", origin or ORIGIN)
+        # The device certificate the gateway's handshake required (gateway=True: one made now).
+        for k, v in (device if device is not None else _device()).items():
+            req.add_header(k, v)
     try:
         with urllib.request.urlopen(req, timeout=20) as r:
             return r.status, json.loads(r.read() or b"{}")
     except urllib.error.HTTPError as e:
         return e.code, json.loads(e.read() or b"{}")
+
+
+# Returns the gateway's header for one device certificate, made once per test's settings folder.
+def _device() -> dict:
+    from harness.access import files
+    from tests.support import signin
+
+    key = str(files.config_dir())
+    if key not in _DEVICES:
+        _DEVICES[key] = signin.device_cert_header("PC 2")
+    return _DEVICES[key]
+
+
+_DEVICES: dict[str, dict] = {}
 
 
 # Returns the owner's session signed in on PC 1, the execution computer.
@@ -246,12 +278,18 @@ def test_a_provider_key_is_accepted_remotely_only_over_https(journey):
 def test_the_access_page_saves_the_gateway_file_and_keeps_an_edited_one(journey):
     sid = _local_session(journey)
     remote_access.enable(ORIGIN)
+    # Without a device certificate the gateway is not set up: no browser could pass it.
+    status, r = _req(journey, "POST", "/api/access/gateway", session=sid)
+    assert status == 200 and not r["ok"] and r["reason"] == "no_device_cert", r
+    assert not (remote_access.gateway_dir() / "Caddyfile").exists()
+    _device()
     status, r = _req(journey, "POST", "/api/access/gateway", session=sid)
     assert status == 200 and r["ok"] and r["state"] == "absent", r
     access = _req(journey, "GET", "/api/access", session=sid)[1]
     assert access["gateway_file"]["state"] == "current"
     assert str(remote_access.gateway_dir()) in access["docker"]
     path = remote_access.gateway_dir() / "Caddyfile"
+    assert (path.parent / "client-ca.pem").is_file() and (path.parent / "devices.pem").is_file()
     path.write_text(path.read_text() + "# mine\n")
     status, r = _req(journey, "POST", "/api/access/gateway", session=sid)
     assert status == 200 and not r["ok"] and r["state"] == "customised"
@@ -345,7 +383,15 @@ def gateway(journey, tmp_path, monkeypatch):
     remote_access.enable(origin)
     conf = tmp_path / "gateway"
     conf.mkdir()
-    (conf / "Caddyfile").write_text(remote_access.caddyfile(origin, journey["state"].port))
+    # Chrome here cannot show a client certificate (picking one without asking needs a managed
+    # policy), so this browser journey's gateway asks for none and passes a device certificate's
+    # fingerprint as the real one would after its handshake. The handshake itself is proved in
+    # tests/access/test_device_certs.py's end-to-end check.
+    device = _device()
+    text = re.sub(r"\ttls internal \{.*?\n\t\}\n", "\ttls internal\n",
+                  remote_access.caddyfile(origin, journey["state"].port), flags=re.DOTALL)
+    text = text.replace("{http.request.tls.client.fingerprint}", device[remote_access.CERT_HEADER])
+    (conf / "Caddyfile").write_text(text)
     name = f"haskap-gateway-test-{port}"
     subprocess.run(["docker", "run", "-d", "--rm", "--name", name, "--network", "host",
                     "-v", f"{conf}:/etc/caddy:ro", "caddy:2"], check=True, capture_output=True)
@@ -376,8 +422,11 @@ def gateway(journey, tmp_path, monkeypatch):
 # message.
 def test_pc2_uses_haskap_through_the_gateway_and_survives_disconnects(journey, gateway, tmp_path,
                                                                     monkeypatch):
+    from tests.support import planner_standin
     from tests.support.browser import Page
     from tests.ui.test_ui_conversation import TYPE
+
+    planner_standin.install(monkeypatch)
 
     origin = gateway["origin"]
     check = remote_access.check_gateway(origin, str(gateway["ca"]))
@@ -403,39 +452,41 @@ def test_pc2_uses_haskap_through_the_gateway_and_survives_disconnects(journey, g
                 " && !document.querySelector('.locked'), 20000); return 1")
         assert page.js("return location.origin") == origin
         assert page.js("return localStorage.getItem('haskap_session') ? 1 : 0") == 1
-        # Connect GitHub and pick the repository from PC 2, then send a message.
+        # Connect GitHub and pick the repository from PC 2, then send a message to Haskap.
         from tests.ui.test_ui_conversation import _signed_in_here
         _signed_in_here(page)
-        # The earlier planner's conversation, reached on purpose through its own route (the
-        # conversation box now sends to Haskap of the catalog).
-        from tests.support import earlier_planner
-
-        page.js(TYPE.format(text="'Pagination drops the last partial page.'") + " return 1")
-        sid = earlier_planner.start(page)
+        page.js(TYPE.format(text="'Pagination drops the last partial page.'")
+                + " document.getElementById('send').click();"
+                " await until(() => location.hash.startsWith('#planner/planner-'), 30000); return 1")
+        cid = page.js("return location.hash.split('/')[1]")
     finally:
         page.quit()            # PC 2 goes away while the agent works on PC 1
 
-    st = journey["state"]
-    from harness.decide import spec_session
+    from harness.haskap_agents import planner as new_planner
+
+    # Who said each message of conversation cid (the person or Haskap), as the server
+    # recorded them.
+    def said() -> list[str]:
+        return [m["who"] for m in new_planner.get(cid)["messages"]
+                if m["who"] in ("person", "planner")]
+
     for _ in range(240):
-        s = spec_session.load(st.tickets_root, sid)
-        if (s.operation or {}).get("state") not in ("running", None) and s.turns[-1].who != "human":
+        if said()[-1:] == ["planner"]:
             break
         time.sleep(0.5)
-    assert s.turns[-1].who == "spec", "the turn finished on PC 1 with no browser open"
+    assert said()[-1:] == ["planner"], "the turn finished on PC 1 with no browser open"
 
+    A = "[data-part=np-messages] .np-msg[data-who=planner]"
     page = Page(profile, extra_args=args)
     try:
-        page.goto(origin + "/#session/" + sid)
-        reopened = page.js("return (await until(() => document.querySelector('[data-part=message][data-who=agent]:not([data-state=working]) .txt'), 20000)).innerText")
-        turns = page.js("return document.querySelectorAll('[data-part=message]').length")
+        page.goto(origin + "/#planner/" + cid)
+        reopened = page.js(f"return (await until(() => document.querySelector('{A}'), 20000)).innerText")
+        turns = page.js("return document.querySelectorAll('[data-part=np-messages] .np-msg').length")
         # Reloading on PC 2 sends nothing again.
         for _ in range(2):
-            page.goto(origin + "/#session/" + sid)
-            page.js("await until(() => document.querySelector('[data-part=message][data-who=agent]:not([data-state=working]) .txt'), 20000); return 1")
-        again = spec_session.load(st.tickets_root, sid)
-        assert [t.who for t in again.turns] == ["human", "spec"], "a reload resent the message"
-        assert len(again.run_ids) == 1, "a reload started another agent turn"
+            page.goto(origin + "/#planner/" + cid)
+            page.js(f"await until(() => document.querySelector('{A}'), 20000); return 1")
+        assert said() == ["person", "planner"], "a reload resent the message"
         # PC 1 revokes PC 2: its next request is refused and it shows sign-in.
         dev = next(d for d in _req(journey, "GET", "/api/access", session=local)[1]["devices"]
                    if d["label"] == "PC 2")
@@ -527,11 +578,19 @@ def test_the_gateway_rides_out_one_slow_check_and_marks_a_down_haskap_until_it_r
     conf = tmp_path / "gateway"
     conf.mkdir()
     (conf / "Caddyfile").write_text(remote_access.caddyfile(origin, httpd.server_address[1]))
+    # The gateway's device-certificate files beside it; the requests show Haskap's own check
+    # certificate, which the pinned list always holds.
+    from harness.access import device_certs
+
+    folder = remote_access.write_trust_files()
+    for f in (remote_access.CLIENT_CA_FILE, remote_access.DEVICES_FILE):
+        shutil.copy(folder / f, conf / f)
     name = f"haskap-gateway-health-{port}"
     subprocess.run(["docker", "run", "-d", "--rm", "--name", name, "--network", "host",
                     "-v", f"{conf}:/etc/caddy:ro", "caddy:2"], check=True, capture_output=True)
     ctx = ssl.create_default_context()
     ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
+    ctx.load_cert_chain(*map(str, device_certs.check_identity()))
 
     def answer() -> int:
         try:

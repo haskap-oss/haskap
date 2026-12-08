@@ -1,5 +1,5 @@
 # harness/voice/call.py
-# Purpose: The voice call of a conversation with Haskap: who is on it and with which voice, taking turns (one member speaks at a time), what the person says heard and turned into text, each reply said aloud as it is made, the person talking over a member (barge-in), inviting and removing members, what is shared on the stage, the actions members ask the person to approve, and approvals and run changes the person says (said back in one sentence, done only on their yes).
+# Purpose: The voice call of a conversation with Haskap: who is on it and with which voice, taking turns (one member speaks at a time), what the person says heard and turned into text, each reply said aloud as it is made, the person talking over a member (barge-in), inviting and removing members, what is shared on the stage, the actions members ask the person to approve, and approvals and run changes the person says (said back in one sentence, done only on their yes), all in the person's language.
 # Used by: harness.voice.call_route (the page's /api/voice/call), harness.haskap_agents (the
 #   call's tools and the line a member is told while a call is on: harness.voice.call_tools),
 #   tests/voice/test_voice_call.py.
@@ -44,6 +44,13 @@
 # card's button (so every control applies the same way); no leaves it; an unclear answer is
 # asked again. The sentence also shows on the stage with Yes and No.
 #
+# Its words are in the person's language (harness.ui.words tr: Settings, Language): what it says
+# aloud (the sentence before an action, "Shall I?", what was done, why not), its notices, the
+# requests and their outcomes on the stage, the stage's own titles. The yes or no is heard in
+# English or any of the call's other languages (call_actions.answer). The conversation's record
+# keeps its own lines (shared, requests, their outcomes) in English, and Haskap's model is told
+# the sentences in English.
+#
 # The engine (speak, hear, transcribe) is harness.voice.speech.LocalEngine (make_engine); the
 # members' turns are Agents (planner and groupchat). Tests give stand-ins of both.
 
@@ -56,6 +63,9 @@ import secrets
 import threading
 import time
 from dataclasses import dataclass, field
+
+from harness.runtime import language
+from harness.ui.words import N_, known_saying, saying, saying_text, tr
 
 # How long after a clip's own length a member still counts as speaking when the page did not
 #   say it played it (seconds).
@@ -123,9 +133,12 @@ def initials(name: str) -> str:
     return "".join(w[0].upper() for w in words[:2]) or "?"
 
 
-# Returns: The words of a text, lower case.
+# Returns: The words of a text, lower case (each Han or kana character one:
+#   harness.voice.call_actions.words), in any of the call's languages.
 def _words(text: str) -> list[str]:
-    return re.findall(r"[a-z0-9']+", str(text or "").lower())
+    from harness.voice import call_actions
+
+    return call_actions.words(text)
 
 
 # The members' turns, through the conversation (harness.haskap_agents): Haskap's planner and
@@ -334,7 +347,6 @@ class Call:
     #   brief unless work is "full") and its events after seq after.
     def view(self, after: int = 0, work: str = "") -> dict:
         from harness.haskap_agents import activity
-        from harness.voice import call_actions as ca
 
         turn = None
         with contextlib.suppress(Exception):     # what is done is shown, never needed
@@ -349,7 +361,7 @@ class Call:
                 "inks": {k: {"elements": v.get("elements") or []} for k, v in self.inks.items()},
                 "requests": [r for r in self.requests.values() if r["state"] == "waiting"],
                 "confirm": ({"id": self.pending["id"], "text": self.pending["say"],
-                             "what": ca.what(self.pending["say"])} if self.pending else None),
+                             "what": self.pending["what"]} if self.pending else None),
                 "talk": {"member": talk["member"], "utterance": talk["id"]} if talk else None,
                 "work": {"turn": turn, "now": round(time.time(), 3)}},
                 "events": [e for e in self.events if e["seq"] > after], "seq": self.seq}
@@ -373,7 +385,8 @@ class Call:
         conv = self.agents.conv(self.cid)
         doc = conv.doc
         self.title = str((doc.get("task") or {}).get("title") or doc.get("request") or
-                         ("Voice call" if doc.get("started_on_call") else "Call with Haskap"))[:120]
+                         (tr("Voice call") if doc.get("started_on_call")
+                          else tr("Call with Haskap")))[:120]
         # A call that started its conversation takes the first thing said as its title too.
         self.untitled = bool(doc.get("started_on_call")) and not doc.get("request")
         ids = ["haskap", *[g["id"] for g in doc.get("guests") or []]]
@@ -386,7 +399,8 @@ class Call:
 
         def note(c) -> None:
             c.doc["call"] = {"live": True, "started": self.started}
-            c.add("system", "Voice call started", call="started")
+            c.add("system", "Voice call started", call="started",
+                  say=saying("Voice call started"))
 
         self.agents.edit(self.cid, note)
         self.agents.refresh_session(self.cid)
@@ -409,7 +423,7 @@ class Call:
             self.jobs.clear()
             self.wake.notify_all()
         for aid in list(self.asks.values()):
-            self._answered(aid, "stopped", "the call ended")
+            self._answered(aid, "stopped", tr("the call ended"))
         self.asks.clear()
         with contextlib.suppress(Exception):   # leaving never fails
             self.engine.close()
@@ -425,7 +439,8 @@ class Call:
 
         def note(c) -> None:
             c.doc["call"] = {"live": False, "started": self.started, "ended": time.time()}
-            c.add("system", f"Voice call ended · {minutes} min", call="ended")
+            c.add("system", f"Voice call ended · {minutes} min", call="ended",
+                  say=saying("Voice call ended · {minutes} min", minutes=minutes))
 
         with contextlib.suppress(Exception):   # the call ends even if it cannot be recorded
             self.agents.edit(self.cid, note)
@@ -465,7 +480,8 @@ class Call:
                 elif job[0] == "text":
                     self.route(job[1], spoken=job[2])
             except Exception as exc:  # noqa: BLE001 - said on the call, never lost
-                self.emit("notice", text=f"Something went wrong: {str(exc)[:300]}")
+                self.emit("notice", text=tr("Something went wrong: {error}",
+                                            error=str(exc)[:300]))
                 for m in self.members:
                     if m.kind != "person":
                         m.state = "waiting"
@@ -522,10 +538,10 @@ class Call:
             self.cuts += 1
             talk["cancel"].set()
             m = self.member(talk["member"])
-            name = m.name if m else "they"
+            name = m.name if m else tr("they{#someone who was speaking on the call}")
             drop = list(talk["clips"])
         self.emit("barge", member=talk["member"], name=name, utterance=talk["id"], clips=drop,
-                  text=f"You started talking, so {name} stopped")
+                  text=tr("You started talking, so {name} stopped", name=name))
         return True
 
     # A guest writing its reply now (it has the floor, not yet speaking) stops: the person
@@ -542,7 +558,7 @@ class Call:
         m = self.member(gid)
         name = m.name if m else gid
         self.emit("barge", member=gid, name=name, utterance="", clips=[],
-                  text=f"You started talking, so {name} stopped")
+                  text=tr("You started talking, so {name} stopped", name=name))
         return True
 
     # A VAD segment (what the person said up to a pause). Smart Turn decides whether the pause is
@@ -894,7 +910,7 @@ class Call:
             if stale:
                 self.pending = None
         if stale:
-            self._answered(self.asks.pop(p["id"], ""), "stopped", "not answered in time")
+            self._answered(self.asks.pop(p["id"], ""), "stopped", tr("not answered in time"))
             p = None
         if p is not None:
             said = ca.answer(text)
@@ -903,22 +919,20 @@ class Call:
                 self._settle(p, said == "yes")
                 return True
             intent = ca.parse(text)
-            if intent is None and len(_words(text)) <= ca.UNCLEAR_WORDS:
+            if intent is None and ca.word_count(text) <= ca.UNCLEAR_WORDS:
                 self._person_says(text, spoken)
                 with self.mu:
                     p["asked"] += 1
-                self.haskap_say("Sorry, I didn't catch a yes or a no. " + p["say"])
+                self.haskap_say(ca.join(tr("Sorry, I didn't catch a yes or a no."), p["say"]))
                 return True
             with self.mu:
                 if self.pending is p:
                     self.pending = None
-            self._answered(self.asks.pop(p["id"], ""), "stopped", "not answered")
+            self._answered(self.asks.pop(p["id"], ""), "stopped", tr("not answered"))
             self.emit("confirm", confirm=None)
             if intent is None:
-                said = p["say"].replace(" Shall I?", "")
-                self.emit("notice", text="Nothing was done. " + (
-                    said.replace("I'll ", "Haskap didn't ", 1) if said.startswith("I'll ")
-                    else "Say it again when you want it."))
+                self.emit("notice", text=p.get("undone") or tr(
+                    "Nothing was done. Say it again when you want it."))
                 return False
         intent = ca.parse(text)
         if intent is None:
@@ -950,10 +964,9 @@ class Call:
             with self.mu:
                 old, self.pending = self.pending, p
             if old is not None:
-                self._answered(self.asks.pop(old["id"], ""), "stopped", "asked again")
-            self.asks[p["id"]] = self._waits(ca.what(p["say"]))
-            self.emit("confirm", confirm={"id": p["id"], "text": p["say"],
-                                          "what": ca.what(p["say"])})
+                self._answered(self.asks.pop(old["id"], ""), "stopped", tr("asked again"))
+            self.asks[p["id"]] = self._waits(p["what"])
+            self.emit("confirm", confirm={"id": p["id"], "text": p["say"], "what": p["what"]})
         if speak:
             self.haskap_say(planned["say"])
         return planned
@@ -978,14 +991,14 @@ class Call:
         self.emit("confirm", confirm=None)
         aid = self.asks.pop(p["id"], "")
         if not yes:
-            self._answered(aid, "done", "you said no")
-            self.haskap_say("Okay, I won't.")
+            self._answered(aid, "done", tr("you said no"))
+            self.haskap_say(tr("Okay, I won't."))
             return
         ok, words = ca.execute(self, p["do"])
         if ok:
-            self._answered(aid, "done", "you said yes")
+            self._answered(aid, "done", tr("you said yes"))
         else:
-            self._answered(aid, "failed", "you said yes", why=words)
+            self._answered(aid, "failed", tr("you said yes"), why=words)
         self.emit("acted", ok=ok, text=words, route=str(p["do"].get("route") or ""))
         self.haskap_say(words)
 
@@ -1032,7 +1045,7 @@ class Call:
             p = self.pending
         if p is None or p["id"] != pid:
             return
-        self._person_says("Yes" if yes else "No", False)
+        self._person_says(tr("Yes") if yes else tr("No"), False)
         self._settle(p, yes)
 
     # ---------------------------------------------------------------- speaking
@@ -1049,7 +1062,9 @@ class Call:
         if src in self.speakers:
             return self.speakers[src]
         source = speech.SOURCES.get(src)
-        why = "it is not available here" if source is None else source.refusal()
+        # (A source's refusal may be kept with its saying: said here in the person's language.)
+        why = (tr("it is not available here") if source is None
+               else language.shown(source.refusal()))
         if not why:
             try:
                 self.speakers[src] = source.open()
@@ -1058,9 +1073,10 @@ class Call:
                 why = str(exc)[:200]
         used = {getattr(x.voice, "id", "") for x in self.members if x is not m}
         local = next((v for v in speech.voices() if v.id not in used), None)
-        self.emit("notice", text=f"{m.name}'s voice ({getattr(m.voice, 'name', '')}) cannot be "
-                                 f"used: {why}. {m.name} speaks with "
-                                 f"{getattr(local, 'name', 'a local voice')} instead.")
+        self.emit("notice", text=tr("{name}'s voice ({voice}) cannot be used: {why}. {name} "
+                                    "speaks with {other} instead.", name=m.name,
+                                    voice=getattr(m.voice, "name", ""), why=why,
+                                    other=getattr(local, "name", "") or tr("a local voice")))
         m.voice = local
         self._members_changed()
         return self.engine
@@ -1098,7 +1114,8 @@ class Call:
                     self._offer(m, talk, shown, rate, pcm, cues)
                     cues = []
         except Exception as exc:  # noqa: BLE001 - a voice that fails is said, the call goes on
-            self.emit("notice", text=f"{m.name} could not speak: {str(exc)[:300]}")
+            self.emit("notice", text=tr("{name} could not speak: {error}", name=m.name,
+                                        error=str(exc)[:300]))
             for shown, _said in speakable.prepare(stage.strip_cues(text)):
                 self.emit("caption", member=m.id, name=m.name, text=shown)
         self._played(m, talk, cancel)
@@ -1153,14 +1170,15 @@ class Call:
 
         g = groupchat.find(gid)
         if g is None or agent_trash.guest_removed(g.id):
-            self.emit("notice", text=f"There is no {gid} to invite.")
+            self.emit("notice", text=tr("There is no {name} to invite.", name=gid))
             return False
         if self.member(g.id) is not None:
             return True
         try:
             self.agents.invite(self.cid, g.id)
         except Exception as exc:  # noqa: BLE001 - said on the call
-            self.emit("notice", text=f"{g.name} could not join: {str(exc)[:200]}")
+            self.emit("notice", text=tr("{name} could not join: {error}", name=g.name,
+                                        error=str(exc)[:200]))
             return False
         with self.mu:
             taken = {m.id: getattr(m.voice, "id", "") for m in self.members if m.voice}
@@ -1256,14 +1274,21 @@ class Call:
             with self.mu:
                 was, self.stage = self.stage, None
             if was is not None:
-                self.note(f"{by} stopped showing {was.get('title') or 'it'}", conv)
+                what = was.get("title_en") or was.get("title") or "it"
+                self.note(f"{by} stopped showing {what}", conv,
+                          say=saying("You stopped showing {what}", what=what) if by == "You"
+                          else saying("{name} stopped showing {what}", name=by, what=what))
             self.emit("stage", stage=None, key=self.ink_key())
             return None
         shown = {**item, "by": by, "at": time.time(), "share": secrets.token_hex(5)}
         with self.mu:
             self.stage = shown
             self.slide = 1
-        self.note(f"{by} shared {shown.get('title') or 'something'}", conv, shared=shown)
+        # (The chat's record says it in English: title_en, when the stage shows a translation.)
+        what = shown.get("title_en") or shown.get("title") or "something"
+        self.note(f"{by} shared {what}", conv, shared=shown,
+                  say=saying("You shared {what}", what=what) if by == "You"
+                  else saying("{name} shared {what}", name=by, what=what))
         self.emit("stage", stage=shown, key=self.ink_key())
         return shown
 
@@ -1276,8 +1301,11 @@ class Call:
         self.save_ink()
         with self.mu:
             self.stage = None
-        self.note(f"You stopped {st.get('by')}'s share" if st.get("by") != "You" else
-                  "You stopped sharing")
+        if st.get("by") != "You":
+            self.note(f"You stopped {st.get('by')}'s share",
+                      say=saying("You stopped {name}'s share", name=st.get("by") or ""))
+        else:
+            self.note("You stopped sharing", say=saying("You stopped sharing"))
         self.emit("stage", stage=None, key=self.ink_key())
 
     # Haskap presents a deck: its Markdown outline (harness.voice.stage.deck), shown from its
@@ -1291,7 +1319,8 @@ class Call:
         card = {"id": did, "title": d["title"], "markdown": d["markdown"],
                 "slides": len(d["slides"]), "by": "Haskap", "at": time.time()}
         self.note(f"Haskap presented a deck: {d['title']} ({len(d['slides'])} slides)", conv,
-                  deck=card)
+                  deck=card, say=saying("Haskap presented a deck: {title} ({n} slides)",
+                                        title=d["title"], n=len(d["slides"])))
         return self.share({"kind": "deck", "deck": did, "title": d["title"],
                            "markdown": d["markdown"], "slides": len(d["slides"])}, "Haskap",
                           conv)
@@ -1338,7 +1367,7 @@ class Call:
         with self.mu:
             st = self.stage
             title = ("the board" if key == "board" else
-                     f"{(st or {}).get('title') or key}"
+                     f"{(st or {}).get('title_en') or (st or {}).get('title') or key}"
                      + (f", slide {key.rsplit(':', 1)[1]}" if key.startswith("deck:") else ""))
             was = self.inks.get(key) or {}
             self.inks[key] = {"elements": elements[:500], "title": was.get("title") or title,
@@ -1355,7 +1384,7 @@ class Call:
         for k, v in todo:
             if len(v["png"]) > 600_000:
                 v = {**v, "png": ""}
-            self.note(f"Ink on {v['title']}", conv,
+            self.note(f"Ink on {v['title']}", conv, say=saying("Ink on {what}", what=v["title"]),
                       ink={"key": k, "title": v["title"], "png": v["png"],
                            "elements": v["elements"], "count": len(v["elements"])})
 
@@ -1385,20 +1414,24 @@ class Call:
     def ask(self, action: str, by: str, conv, *, run_id: str = "", member: str = "",
             why: str = "", task_version: int = 0) -> dict:
         target = self.member(member)
-        words = {"start_run": f"{by} asks to start the plan's run.",
-                 "pause_run": f"{by} asks to pause the run.",
-                 "remove_member": f"{by} asks to remove {target.name if target else member} "
-                                  "from the call."}[action]
-        what = {"start_run": "Start the plan's run", "pause_run": "Pause the run",
-                "remove_member": f"Remove {target.name if target else member} from the "
-                                 "call"}[action]
-        req = {"id": secrets.token_hex(6), "action": action, "by": by, "text": words,
+        name = target.name if target else member
+        said = {"start_run": saying("{by} asks to start the plan's run.", by=by),
+                "pause_run": saying("{by} asks to pause the run.", by=by),
+                "remove_member": saying("{by} asks to remove {name} from the call.", by=by,
+                                        name=name)}[action]
+        what = {"start_run": tr("Start the plan's run"), "pause_run": tr("Pause the run"),
+                "remove_member": tr("Remove {name} from the call", name=name)}[action]
+        # (Its text and what are shown to the person, in their language; "en" is the English
+        #   the chat's record and Haskap's model are given.)
+        req = {"id": secrets.token_hex(6), "action": action, "by": by,
+               "text": saying_text(said), "en": saying_text(said, english=True), "said": said,
                "what": what, "why": str(why or "")[:300], "run_id": run_id, "member": member,
                "task_version": int(task_version or 0), "state": "waiting", "at": time.time()}
         with self.mu:
             self.requests[req["id"]] = req
         self.asks[req["id"]] = self._waits(what)
-        conv.add("system", words + " It waits for your answer.", request=req["id"])
+        conv.add("system", req["en"] + " It waits for your answer.", request=req["id"],
+                 say=saying("{request} It waits for your answer.", request=req["said"]))
         self.emit("request", request=req)
         self.emit("chat")
         return req
@@ -1413,13 +1446,16 @@ class Call:
         with self.mu:
             req = self.requests.get(rid)
             if req is None or req["state"] != "waiting":
-                return 409, {"error": "That request was answered already."}
+                return 409, {"error": tr("That request was answered already.")}
             req["state"] = "deciding"
         out: dict = {}
         status = 200
+        refused = known_saying(N_("it was refused"))
+        # (The line is a saying: the chat's record keeps it in English, the call shows it in the
+        #   person's language.)
         if not approve:
             req["state"] = "declined"
-            line = f"You said not now: {req['text']}"
+            line = saying("You said not now: {request}", request=req.get("said") or req["text"])
         elif req["action"] == "start_run":
             from harness.ui import plan_runs
 
@@ -1428,8 +1464,8 @@ class Call:
                 "request_id": f"call-{req['id']}"})
             ok = status == 202 and out.get("run_id")
             req["state"] = "done" if ok else "failed"
-            line = ("You started the plan's run." if ok else
-                    f"The run did not start: {out.get('error') or 'it was refused'}")
+            line = (saying("You started the plan's run.") if ok else
+                    saying("The run did not start: {error}", error=out.get("error") or refused))
             if ok:
                 req["run_id"] = out["run_id"]
         elif req["action"] == "pause_run":
@@ -1437,23 +1473,26 @@ class Call:
 
             status, out = host_runs.pause(state, req["run_id"])
             req["state"] = "done" if status == 200 else "failed"
-            line = ("You paused the run: " + str(out.get("words") or "") if status == 200 else
-                    f"The run was not paused: {out.get('error') or 'it was refused'}")
+            line = (saying("You paused the run: {words}", words=str(out.get("words") or ""))
+                    if status == 200 else
+                    saying("The run was not paused: {error}", error=out.get("error") or refused))
         else:
             m = self.member(req["member"])
             ok = self.remove(req["member"])
             req["state"] = "done" if ok else "failed"
-            line = (f"You removed {m.name} from the call." if ok and m else
-                    "That member is not on the call any more.")
+            line = (saying("You removed {name} from the call.", name=m.name) if ok and m else
+                    saying("That member is not on the call any more."))
+        shown = saying_text(line)
         aid = self.asks.pop(rid, "")
         if req["state"] == "declined":
-            self._answered(aid, "done", "you said not now")
+            self._answered(aid, "done", tr("you said not now"))
         elif req["state"] == "done":
-            self._answered(aid, "done", "you approved it")
+            self._answered(aid, "done", tr("you approved it"))
         else:
-            self._answered(aid, "failed", "you approved it", why=line)
-        self.agents.edit(self.cid, lambda c: c.add("system", line, request=rid))
-        self.emit("request_done", request=req, text=line)
+            self._answered(aid, "failed", tr("you approved it"), why=shown)
+        self.agents.edit(self.cid, lambda c: c.add("system", saying_text(line, english=True),
+                                                   request=rid, say=line))
+        self.emit("request_done", request=req, text=shown)
         self.emit("chat")
         return status, {"request": req, **({"error": out["error"]} if out.get("error") else {}),
                         **({"run_id": req["run_id"]} if req.get("run_id") else {})}

@@ -505,7 +505,8 @@ class _Runner:
             # A hosted Claude Code's project MCP servers: their programs checked at exec.
             exec_check_marked=any(h.exec_check_marked for h in inside),
             # A hosted Claude Code's project MCP servers' hosts (Hosted.hosts).
-            hosts=tuple(dict.fromkeys(x for h in inside for x in h.hosts)))
+            hosts=tuple(dict.fromkeys(x for h in inside for x in h.hosts)),
+                          http_hosts=tuple(dict.fromkeys(x for h in inside for x in h.http_hosts)))
 
     # Returns: For init: completed when specify init exited 0 and the working copy has
     #   spec-kit's .specify/ folder and the agent's skills or commands. For its workflow:

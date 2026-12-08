@@ -1,9 +1,8 @@
 # harness/runtime/licences.py
-# Purpose: Checks installed CAD/document tools against the declared upstream-component licence policy.
-# Used by: harness.cad.install, harness.documents.install and tests/cad/test_cad_runtime.py.
-#   Also harness.voice.install.
-#   Moved from harness.cad.licences, kept there as a re-export of this module for the old
-#   system until it is deleted.
+# Purpose: Checks installed tools against the declared upstream-component licence policy
+#   (config/licences.yaml).
+# Used by: harness.documents.install, harness.voice.install, harness.local_llm.install and
+#   harness.local_llm.catalogue.
 #
 # The policy permits permissive components, plus unmodified upstream weak-copyleft,
 # font and runtime-exception components used as separate or dynamically linked libraries.
@@ -21,7 +20,7 @@ from pathlib import Path
 
 import yaml
 
-POLICY_FILE = "config/cad/licences.yaml"
+POLICY_FILE = "config/licences.yaml"
 FONT_SUFFIXES = (".ttf", ".otf", ".woff", ".woff2", ".ttc")
 
 

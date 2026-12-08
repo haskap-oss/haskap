@@ -15,13 +15,6 @@
 # to every project that is not left out while "on" is on. "share" says which kinds agents you
 # invite get; a kind Haskap does not keep is never given, whatever "share" says.
 #
-# Version 1 (before 2026-11-21) had "default_on" (the setting for new projects), "projects"
-# ({path: on or off}, "*" for Everywhere's own switch) and "guests" ("facts" or
-# "facts_and_decisions"). It is read once and written back as version 2 (migrate()), keeping
-# what each project was given: on = default_on; every project switched off is left out; when
-# default_on was off but some projects were switched on, memory is on and every other project
-# Haskap knew is left out. "guests" "facts" gives the kinds of FACT_KINDS; "facts_and_decisions"
-# every kind kept. Everywhere's own switch is gone: its notes now go with every project.
 # Memory is on by default: what it keeps is only what Haskap verified from its own run records
 # and what the person decided or asked to keep, it stays on this computer, and it is given only
 # to the person's own connection inside the tasks Haskap writes. A value that cannot be read
@@ -29,7 +22,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import json
 import time
 
@@ -56,48 +48,8 @@ def _read() -> dict:
     return doc if isinstance(doc, dict) else {}
 
 
-# Returns: The projects Haskap knows now (their keys), for migrate(): the ones memory holds
-#   facts for and the folders conversations were started on (harness.memory.known_projects);
-#   none when they cannot be read.
-def _known() -> list[str]:
-    with contextlib.suppress(Exception):   # nothing known: only the projects the file names
-        from harness import memory
-
-        return [k for k in memory.known_projects() if k != EVERYWHERE]
-    return []
-
-
-# Returns: Version 1 settings ``doc`` as version 2 (see the file's head), ``known`` being the
-#   projects Haskap knows (their keys). Pure: nothing is read or written.
-def migrate(doc: dict, known=()) -> dict:
-    default_on = doc.get("default_on", DEFAULT_ON)
-    if not isinstance(default_on, bool):
-        default_on = DEFAULT_ON
-    raw = doc.get("projects") if isinstance(doc.get("projects"), dict) else {}
-    projects = {str(k): v for k, v in raw.items() if isinstance(v, bool) and k != EVERYWHERE}
-    saved = doc.get("kinds") if isinstance(doc.get("kinds"), dict) else {}
-    kinds = {k: saved.get(k) if isinstance(saved.get(k), bool) else True for k in KINDS}
-    if default_on:
-        on, left = True, [k for k, v in projects.items() if not v]
-    elif any(projects.values()):
-        # Only the projects switched on had memory: every other one Haskap knew is left out.
-        on = True
-        left = [k for k in {*known, *projects} if k and k != EVERYWHERE and not projects.get(k)]
-    else:
-        on, left = False, [k for k, v in projects.items() if not v]
-    loose = doc.get("guests") == "facts_and_decisions"
-    share = {k: kinds[k] and (loose or k in FACT_KINDS) for k in KINDS}
-    return {"version": VERSION, "on": on, "left_out": sorted(set(left)), "kinds": kinds,
-            "share": share,
-            "migrated": {"from": 1, "at": time.time(),
-                         "everywhere_was_off": raw.get(EVERYWHERE) is False}}
-
-
-# Returns: (``doc`` read as the settings now, whether ``doc`` is version 1 and was migrated).
-def _view(doc: dict, known=None) -> tuple[dict, bool]:
-    old = bool(doc) and doc.get("version") != VERSION and "on" not in doc
-    if old:
-        doc = migrate(doc, _known() if known is None else known)
+# Returns: The settings file ``doc`` read as the settings now (see current()).
+def _view(doc: dict) -> dict:
     problems = []
     on = doc.get("on", DEFAULT_ON)
     if not isinstance(on, bool):
@@ -113,34 +65,22 @@ def _view(doc: dict, known=None) -> tuple[dict, bool]:
     # A kind not kept is never given, whatever the file says.
     share = {k: kinds[k] and (asked.get(k) if isinstance(asked.get(k), bool) else DEFAULT_SHARE[k])
              for k in KINDS}
-    migrated = doc.get("migrated") if isinstance(doc.get("migrated"), dict) else {}
     return {"on": on, "left_out": frozenset(str(x) for x in left if isinstance(x, str) and x),
-            "kinds": kinds, "share": share, "migrated": migrated,
+            "kinds": kinds, "share": share,
             "problem": ("Some saved memory settings could not be read (" + ", ".join(problems)
-                        + "), so their defaults apply." if problems else "")}, old
+                        + "), so their defaults apply." if problems else "")}
 
 
 def _doc(now: dict) -> dict:
     return {"version": VERSION, "on": now["on"], "left_out": sorted(now["left_out"]),
-            "kinds": dict(now["kinds"]), "share": dict(now["share"]),
-            **({"migrated": now["migrated"]} if now.get("migrated") else {}),
-            "saved_at": time.time()}
+            "kinds": dict(now["kinds"]), "share": dict(now["share"]), "saved_at": time.time()}
 
 
 # Returns: The settings now: {"on", "left_out" (frozenset of project keys), "kinds" ({kind:
 #   bool}, every kind), "share" ({kind: bool}: given to agents you invite; never a kind not
-#   kept), "migrated" (from version 1: {"from", "at", "everywhere_was_off"}, else {}),
-#   "problem" (a saved value that could not be used, or "")}. A version 1 file is written
-#   back as version 2 the first time it is read.
+#   kept), "problem" (a saved value that could not be used, or "")}.
 def current() -> dict:
-    now, old = _view(_read())
-    if not old:
-        return now
-    with contextlib.suppress(OSError), private_json.locked(LOCK):
-        now, old = _view(_read())
-        if old:
-            private_json.write_json(private_json.config_dir() / NAME, _doc(now))
-    return now
+    return _view(_read())
 
 
 # Returns: Whether memory is given to and kept for ``project`` (its resolved path; "" is no
@@ -205,7 +145,7 @@ def save(*, on=None, project: str = "", left_out=None, kinds=None, share=None) -
                 k not in KINDS or not isinstance(v, bool) for k, v in value.items())):
             return {"ok": False, "error": why}
     with private_json.locked(LOCK):
-        now, _old = _view(_read())
+        now = _view(_read())
         kept = {**now["kinds"], **(kinds or {})}
         if share is not None:
             refused = [KINDS[k][0].lower() for k, v in share.items() if v and not kept[k]]
@@ -224,4 +164,4 @@ def save(*, on=None, project: str = "", left_out=None, kinds=None, share=None) -
 
 
 __all__ = ("DEFAULT_ON", "DEFAULT_SHARE", "SHARE_CHOICES", "current", "is_on", "kinds_on",
-           "left_out", "migrate", "save", "share_choice", "share_of", "shares_on")
+           "left_out", "save", "share_choice", "share_of", "shares_on")

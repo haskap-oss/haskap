@@ -1,21 +1,18 @@
 # harness/runtime/confined_driver.py
 # Purpose: Runs a driver script (and the untrusted input it is given) on its interpreter,
 #   confined and bounded, and reads its one-line answer.
-# Used by: harness.cad.confined (the CAD tools' driver, which re-exports these names),
-#   harness.documents.confined (the documents driver), harness.documents.decks and frames (the
+# Used by: harness.documents.confined (the documents driver), harness.documents.decks and frames (the
 #   slide preview and the video frames), harness.voice.transcribe (the voice engine's driver),
 #   harness.haskap_agents.workspace (extracting an archive and running a command in Haskap's
 #   workspace).
 #
-# Moved from harness.cad.confined unchanged; the CAD tools' own driver stays there.
 # Each run is one new process tree, started through harness.runtime.confine (as the target's
 # tests are, harness.runtime.untrusted):
 #   * Landlock: it writes only the given writable folders and its own scratch folder; it
-#     reads nothing beneath Haskap's data, settings, state and cache folders, the home folder,
-#     /tmp and the run's shared places (sandbox.agent_scope: other agents' copies and candidates,
-#     the run's records), except what that scope keeps readable, its working folder, the
-#     writable and readable folders, the driver's own folders and the interpreter it runs on,
-#     and what confine itself loads (harness/runtime and Haskap's interpreter);
+#     reads nothing beneath Haskap's data, settings, state and cache folders, the home folder
+#     and /tmp, except its working folder, the writable and readable folders, the driver's own
+#     folders and the interpreter it runs on, and what confine itself loads (harness/runtime
+#     and Haskap's interpreter);
 #   * seccomp: no network at all;
 #   * limits the driver sets on itself before its input runs, which the input cannot raise:
 #     CPU seconds, address space, the largest file, no core files; and here: the wall time, and
@@ -53,8 +50,7 @@ class Limits:
 DEFAULT_LIMITS = Limits()
 
 
-# A driver run and request run (the CAD tools', harness.cad.confined.cad_driver; the
-# documents'; the voice engine's): its files (the first is the driver, the rest are copied
+# A driver run and request run (the documents'; the voice engine's): its files (the first is the driver, the rest are copied
 # beside it under the names given), the interpreter and its flags, the further folders it
 # reads, what the answer line starts with, and why it cannot run ("" when it can).
 @dataclass(frozen=True)
@@ -88,23 +84,20 @@ class Result:
             self.stopped, f"it ended with exit code {self.code}")
 
 
-# The CAD tools are not installed (or cannot be confined here); the message says why.
+# The driver cannot run (not installed, or it cannot be confined here); the message says why.
 class Unavailable(RuntimeError):
     pass
 
 
-# Returns: The temporary folders a CAD run may not read: /tmp and this process's own.
+# Returns: The temporary folders a driver run may not read: /tmp and this process's own.
 def temp_places() -> list[Path]:
     return [Path("/tmp"), Path(tempfile.gettempdir())]
 
 
-# Returns: (hidden, readable): the places a CAD run may not read (Haskap's own folders, the
-#   home folder, /tmp, each in both spellings, and inside a run's sandbox the agents' scope:
-#   other agents' copies and candidates, the run's records, sandbox.agent_scope), and what
-#   that scope keeps readable beneath them.
-def scope() -> tuple[list[str], list[str]]:
+# Returns: The places a driver run may not read: Haskap's own folders, the home folder and /tmp,
+#   each in both spellings.
+def scope() -> list[str]:
     from harness import paths
-    from harness.runtime import sandbox
 
     places = [paths.data_dir(), paths.config_dir(), paths.state_dir(), paths.cache_dir(),
               Path.home(), *temp_places()]
@@ -112,13 +105,7 @@ def scope() -> tuple[list[str], list[str]]:
     if home is not None:
         places.append(home)
     out = [str(p) for p in places] + [str(Path(p).resolve()) for p in places]
-    hidden, keep = sandbox.agent_scope()
-    return list(dict.fromkeys([*out, *hidden])), list(keep)
-
-
-# Returns: The places a CAD run may not read (scope()'s first part).
-def hidden_places() -> list[str]:
-    return scope()[0]
+    return list(dict.fromkeys(out))
 
 
 # Reads a stream to its end on a thread, keeping at most limit bytes.
@@ -128,7 +115,7 @@ class _Capped:
     def __init__(self, stream, limit: int, over: threading.Event):
         self.data, self.total, self.limit, self.over = bytearray(), 0, limit, over
         self.thread = threading.Thread(target=self._read, args=(stream,), daemon=True,
-                                       name="haskap-cad-output")
+                                       name="haskap-driver-output")
         self.thread.start()
 
     # Reads 64 KiB chunks until EOF; OSError or ValueError (a closed stream) ends it.
@@ -153,10 +140,10 @@ class _Capped:
         return out
 
 
-# Returns: The CAD run's environment: base (subprocess_env's, so without credentials) with its
+# Returns: A driver run's environment: base (subprocess_env's, so without credentials) with its
 #   home and temporary folders in scratch, the run's token, the system PATH, no bytecode files,
 #   and no PYTHONPATH or VIRTUAL_ENV of Haskap's. Numerical libraries use one thread: their
-#   default pools reserve address space beyond the CAD memory limit and can oversubscribe a host.
+#   default pools reserve address space beyond the run's memory limit and can oversubscribe a host.
 def _environment(base: dict[str, str], scratch: Path, token: str) -> dict[str, str]:
     from harness.runtime import confine, untrusted
 
@@ -169,7 +156,7 @@ def _environment(base: dict[str, str], scratch: Path, token: str) -> dict[str, s
     return env
 
 
-# Runs driver (the CAD tools', the documents', the voice engine's) confined.
+# Runs driver (the documents', the voice engine's) confined.
 # Inputs: args follow the driver's path on its command line; cwd is its working folder
 #   (readable, writable only when it is in writable); writable are the only folders it may
 #   change (besides its scratch); readable are further folders it may read; stdin is sent to
@@ -210,9 +197,8 @@ def run(args: list[str], *, cwd: Path, writable: list[Path], readable: list[Path
         allowed = [*(Path(p) for p in writable), scratch]
         # confine.py finishes starting it after the restriction (its network supervisor),
         # on Haskap's own interpreter.
-        hidden, keep = scope()
-        shown = [Path(cwd), *allowed, *(Path(p) for p in readable), *(Path(p) for p in keep),
-                 *driver.shown, confine.CONFINE_PY.parent, Path(sys.prefix),
+        hidden = scope()
+        shown = [Path(cwd), *allowed, *(Path(p) for p in readable), *driver.shown, confine.CONFINE_PY.parent, Path(sys.prefix),
                  Path(sys.base_prefix)]
         argv = confine.command([str(driver.python), *driver.flags, str(script), *args], allowed,
                                net=confine.NONE, hidden=hidden,
@@ -310,6 +296,5 @@ def request(req: dict, *, cwd: Path, writable: list[Path], readable: list[Path] 
         if isinstance(got, dict):
             return {**got, "run": info}
     tail = " | ".join((res.stderr or res.stdout).strip().splitlines()[-6:])[-800:]
-    what = "The CAD run" if driver.name == "cad" else "It"
-    return {"ok": False, "error": f"{what} gave no answer: {res.said()}"
+    return {"ok": False, "error": f"It gave no answer: {res.said()}"
             + (f". Its last output: {tail}" if tail else "."), "run": info}

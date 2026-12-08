@@ -141,7 +141,7 @@ def run(candidate: Path, dest: Path, rel: str, script: bytes, command: str,
         timeout: int = TIMEOUT) -> dict:
     import subprocess
 
-    from harness.runtime import run_python, untrusted
+    from harness.runtime import untrusted
 
     tree = Path(dest) / "tree"
     if tree.exists():
@@ -152,7 +152,6 @@ def run(candidate: Path, dest: Path, rel: str, script: bytes, command: str,
         raise MeasureError(f"the candidate holds {rel} as a link or a folder")
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(script)
-    command = run_python.for_test_command(command)
     try:
         proc = untrusted.run(command, kind=untrusted.TESTS,
                              cwd=tree, timeout=timeout)

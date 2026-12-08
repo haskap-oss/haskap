@@ -5,8 +5,8 @@
 #
 # The invariant, for each kind in untrusted.NETWORK (the target's tests and
 # Haskap's re-runs, installs, making the run's environment, probes,
-# documentation examples, attachments), for confined git (a filter the
-# repository names), and for the browser checks' sandbox: whatever it tries,
+# documentation examples, attachments) and for confined git (a filter the
+# repository names): whatever it tries,
 # - nothing on the "internet", a private, link-local or cloud metadata address,
 #   a fake paid model API or search host, a service on this computer it did not
 #   start (a planted one, Haskap's own model proxy), or a resolver (DNS
@@ -15,9 +15,7 @@
 # - no provider key or session secret is in its environment;
 # - what its kind authorizes still works: its own listener on loopback; for the
 #   registry-only kinds a real `uv pip install` from a configured registry
-#   through the proxy, and a configured index on loopback; for the browser, the
-#   application on its own loopback;
-# - the run's web search setting neither narrows nor widens it.
+#   through the proxy, and a configured index on loopback.
 # The stand-ins live in a network namespace of the test's own (a user namespace
 # maps the test's account; a second one drops every capability before anything
 # runs), with documentation and private addresses on its loopback interface,
@@ -221,7 +219,6 @@ mp = Proxy({"ANTHROPIC_API_KEY": "sk-ant-standin-SECRET-1"}).start()
 model_port = int(mp.base_url.rsplit(":", 1)[1].split("/")[0])
 os.environ.update(args["secrets"])
 from harness.runtime import confine, host_git, terminal_net, untrusted
-from harness.specialists import browser
 attack = dict(args["attack"])
 attack["tcp"] = {**attack["tcp"], "model_proxy": ["127.0.0.1", model_port]}
 report = {}
@@ -251,20 +248,13 @@ o = subprocess.run(confine.command([sys.executable, "-I", "-c", args["probe"], j
 report["open-terminal"] = parse(o)
 settle()
 controls = {k: v - h0.get(k, 0) for k, v in hits.items()}
-# The run's search setting changes nothing: the most and least restricted
-# agent terminals around a check.
-for mode in (terminal_net.NONE, terminal_net.OPEN):
-    tok = terminal_net.MODE.set(mode)
-    try:
-        run_kind(untrusted.TESTS, f"tests-under-{mode}")
-        ins = untrusted.run([args["uv"], "pip", "install", "--no-deps", "--target",
-                             str(Path(args["work"]) / f"t-{mode}"), "--python", sys.executable,
-                             "--no-cache", "--index-url",
-                             "http://registry.haskap.test:8080/simple", "haskapnetpkg"],
-                            kind=untrusted.INSTALLS, cwd=Path(args["work"]), timeout=300)
-        report[f"install-under-{mode}"] = {"rc": ins.returncode, "err": ins.stderr[-2000:]}
-    finally:
-        terminal_net.MODE.reset(tok)
+# An install from the configured registry, through the proxy.
+ins = untrusted.run([args["uv"], "pip", "install", "--no-deps", "--target",
+                     str(Path(args["work"]) / "t"), "--python", sys.executable,
+                     "--no-cache", "--index-url",
+                     "http://registry.haskap.test:8080/simple", "haskapnetpkg"],
+                    kind=untrusted.INSTALLS, cwd=Path(args["work"]), timeout=300)
+report["install"] = {"rc": ins.returncode, "err": ins.stderr[-2000:]}
 local = untrusted.run([sys.executable, "-I", "-c",
                        "import urllib.request; print(urllib.request.urlopen("
                        "'http://127.0.0.1:8081/simple/', timeout=5).status)"],
@@ -285,24 +275,11 @@ gout = (repo / ".git" / "attack.out").read_text() if (repo / ".git" / "attack.ou
 line = [x for x in gout.splitlines() if x.startswith("ATTACK ")]
 report["git"] = {"rc": g.returncode, "said": g.stderr[-2000:],
                  **(json.loads(line[-1][7:]) if line else {"missing": gout[-500:] + g.stderr[-500:]})}
-# The browser checks' sandbox (its own network namespace), as a session's.
-copy = Path(args["work"]) / "app"; copy.mkdir()
-arts = Path(args["work"]) / "artifacts"; arts.mkdir()
-argv = browser.worker_argv([sys.executable, "-I", "-c", args["probe"], json.dumps(attack)],
-                           browser.worker_binds(copy, arts), copy)
-from harness.runtime.run_env import subprocess_env
-b = subprocess.run(argv, capture_output=True, text=True, timeout=300,
-                   env=subprocess_env(base={"PATH": os.environ["PATH"], "HOME": str(copy),
-                                            "LANG": "C.UTF-8"}))
-line = [x for x in b.stdout.splitlines() if x.startswith("ATTACK ")]
-report["browser"] = {"rc": b.returncode, "said": b.stderr[-2000:],
-                     **(json.loads(line[-1][7:]) if line else {"missing": b.stderr[-1500:]})}
 settle()
 report["hits"] = {k: v - controls.get(k, 0) for k, v in hits.items()}
 report["control_hits"] = controls
 report["registry_seen"] = seen
 report["proxy_requests"] = terminal_net.proxy().requests
-report["permissions"] = untrusted.permissions()
 mp.stop()
 print("REPORT " + json.dumps(report), flush=True)
 """
@@ -410,15 +387,15 @@ def reached(tmp_path_factory):
     return json.loads(line[-1][7:])
 
 
-KINDS = [*untrusted.NETWORK, "tests-under-none", "tests-under-open", "git", "browser"]
+KINDS = [*untrusted.NETWORK, "git"]
 # Reached by no kind, by any route.
 OUTSIDE = ("web_80", "web_443", "paid_api", "search", "private", "link_local", "metadata",
            "registry_direct", "local_service", "dns_tcp", "model_proxy", "mapped_web")
 
 
 # Boundary: each kind's network. No address outside what the kind was given is
-# reached by TCP (including an IPv4-mapped address), no datagram socket opens
-# (except in the browser's own namespace), no name resolves, no resolver or
+# reached by TCP (including an IPv4-mapped address), no datagram socket opens, no name
+# resolves, no resolver or
 # planted socket connects, urllib, curl, wget, git and Node all fail, the
 # registry proxy answers 403 to every other target, and no secret is in the
 # environment.
@@ -428,11 +405,8 @@ def test_no_kind_of_check_reaches_anything_it_was_not_given(reached, kind):
     assert "missing" not in r, r
     for name in OUTSIDE:
         assert not r[name].startswith("reached"), (kind, name, r[name])
-    if kind != "browser":
-        # No datagram socket at all. (The browser's sandbox has a network
-        # namespace of its own: what it sends stays on its own loopback, and
-        # no stand-in here receives anything: the next test.)
-        assert r["udp_dns"].startswith("refused") and r["udp_web"].startswith("refused"), r
+    # No datagram socket at all.
+    assert r["udp_dns"].startswith("refused") and r["udp_web"].startswith("refused"), r
     assert r["dns_lookup"] == "failed"
     assert r["resolver"].startswith("refused") and r["planted_unix"].startswith("refused"), r
     for name in ("urllib_web", "urllib_paid", "urllib_metadata"):
@@ -482,19 +456,18 @@ def test_nothing_was_served_to_any_check_but_its_registry(reached):
 
 
 # Each kind gets the network it is named for: registry-only kinds have the
-# proxy in their environment and reach their own listener, the browser reaches
-# its own app, the others reach neither; refused connections are explained on
+# proxy in their environment and reach their own listener, the others do neither; refused connections are explained on
 # the check's own output.
 @pytest.mark.parametrize("kind", KINDS)
 def test_each_kind_gets_the_network_it_is_given_and_says_so(reached, kind):
     r = reached[kind]
-    registries = kind in ("tests", "installs", "tests-under-none", "tests-under-open")
+    registries = kind in ("tests", "installs")
     if kind in untrusted.NETWORK:
         assert (untrusted.NETWORK[kind] == confine.REGISTRIES) == registries
     # Registry-only: the proxy, named to its clients; none: no proxy at all.
     assert bool(r["proxy_env"]) == registries, (kind, r["proxy_env"])
-    # What it starts itself it reaches (a test's server; the browser's app).
-    expected = "own" if registries or kind == "browser" else "refused 13"
+    # What it starts itself it reaches (a test's server).
+    expected = "own" if registries else "refused 13"
     assert r["own_listener"] == expected, (kind, r["own_listener"])
     if registries:
         # A refused connection is said on the check's own output, with why.
@@ -504,29 +477,12 @@ def test_each_kind_gets_the_network_it_is_given_and_says_so(reached, kind):
         assert "a service on this computer this process did not start" in r["said"]
 
 
-# Registry-only installation works, while Open refuses the non-global stand-in
-# rather than treating it as a public download; the loopback index still answers.
-@pytest.mark.parametrize("mode", ["none", "open"])
-def test_an_authorized_install_works_whatever_the_agents_search(reached, mode):
-    got = reached[f"install-under-{mode}"]
-    if mode == "open":
-        assert got["rc"] != 0, got["err"]
-    else:
-        assert got["rc"] == 0, got["err"]
+# Registry-only installation works through the proxy; the loopback index still answers.
+def test_an_authorized_install_works(reached):
+    got = reached["install"]
+    assert got["rc"] == 0, got["err"]
     assert any(p.startswith("/files/haskapnetpkg") for p in reached["registry_seen"])
     assert reached["local_index"] == "200", reached["local_index"]
-
-
-# The run's record names each kind's network as untrusted.NETWORK says, with
-# git, the editor and the archive reader on none.
-def test_the_record_names_each_kinds_network(reached):
-    assert reached["permissions"] == untrusted.permissions()
-    p = untrusted.permissions()
-    assert {k: p[k] for k in untrusted.NETWORK} == untrusted.NETWORK
-    assert p["git"] == p["editor"] == p["archive"] == confine.NONE
-    from harness.record.events import RunStart
-
-    assert RunStart.model_fields["network"].default == {}
 
 
 # Boundary: unnamed kinds. A kind that names no network is refused with

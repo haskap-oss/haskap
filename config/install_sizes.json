@@ -10,8 +10,8 @@
   "light": {
    "name": "Light",
    "default": false,
-   "bytes": 10114260195,
-   "needs_bytes": 11651133667,
+   "bytes": 12138568931,
+   "needs_bytes": 13724357859,
    "unknown_entries": 0,
    "parts": [
     {
@@ -22,7 +22,12 @@
     {
      "id": "clients",
      "name": "Model clients (Codex, Claude Code, Kimi Code CLI, Copilot CLI)",
-     "bytes": 1404489728
+     "bytes": 1380610048
+    },
+    {
+     "id": "tool-search",
+     "name": "Tool search model",
+     "bytes": 2048188416
     },
     {
      "id": "voice",
@@ -40,8 +45,8 @@
     "codex",
     "kimi-code",
     "claude-code",
-    "pnpm",
     "copilot",
+    "tool-search",
     "voice"
    ],
    "entries": [
@@ -154,8 +159,8 @@
   "medium": {
    "name": "Medium",
    "default": true,
-   "bytes": 35775126755,
-   "needs_bytes": 37661572323,
+   "bytes": 35751247075,
+   "needs_bytes": 37637692643,
    "unknown_entries": 0,
    "parts": [
     {
@@ -166,7 +171,7 @@
     {
      "id": "clients",
      "name": "Model clients (Codex, Claude Code, Kimi Code CLI, Copilot CLI)",
-     "bytes": 1404489728
+     "bytes": 1380610048
     },
     {
      "id": "documents",
@@ -194,7 +199,6 @@
     "codex",
     "kimi-code",
     "claude-code",
-    "pnpm",
     "copilot",
     "documents",
     "tool-search",
@@ -510,8 +514,8 @@
   "full": {
    "name": "Full",
    "default": false,
-   "bytes": 173951544547,
-   "needs_bytes": 184092796131,
+   "bytes": 172416318691,
+   "needs_bytes": 182557570275,
    "unknown_entries": 0,
    "parts": [
     {
@@ -522,7 +526,7 @@
     {
      "id": "clients",
      "name": "Model clients (Codex, Claude Code, Kimi Code CLI, Copilot CLI)",
-     "bytes": 1404489728
+     "bytes": 1380610048
     },
     {
      "id": "documents",
@@ -533,16 +537,6 @@
      "id": "tool-search",
      "name": "Tool search model",
      "bytes": 2048188416
-    },
-    {
-     "id": "cad",
-     "name": "CAD tools",
-     "bytes": 930971648
-    },
-    {
-     "id": "writing",
-     "name": "Offline LaTeX, Graphviz and Mermaid",
-     "bytes": 580374528
     },
     {
      "id": "voice",
@@ -560,12 +554,9 @@
     "codex",
     "kimi-code",
     "claude-code",
-    "pnpm",
     "copilot",
     "documents",
     "tool-search",
-    "cad",
-    "writing",
     "voice"
    ],
    "entries": [
@@ -1154,5 +1145,5 @@
    "sources": []
   }
  },
- "min_needs_bytes": 11651133667
+ "min_needs_bytes": 13724357859
 }

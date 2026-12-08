@@ -29,15 +29,6 @@ ROOT = Path(__file__).resolve().parents[2]
 SENTINEL_NAME = "MOONSHOT_API_KEY"
 SENTINEL_VALUE = "sk-test-leak-canary-" + "z" * 40
 
-# Autouse fixture: turns off cli._enter_sandbox so preflight's output is read in
-# this process (in the sandbox it would re-run in a child the monkeypatches do
-# not reach; the sandboxed path is tested in tests/security/test_boundaries.py).
-@pytest.fixture(autouse=True)
-def _in_process(monkeypatch):
-    from harness import cli
-    monkeypatch.setattr(cli, "_enter_sandbox", lambda *a, **k: None)
-
-
 # Saves and restores the process-global credential registry, secret store and
 # os.environ around a test; function scope.
 @pytest.fixture
@@ -112,8 +103,8 @@ def test_the_environment_is_hardened_before_the_command_is_dispatched(
         "the credential was still in os.environ when the command was dispatched")
 
 
-# Start-up says how many credentials the person exported were moved, and only those: Haskap's
-# own service keys (which a sandbox's supervisor hands in) are not counted, and a sandboxed
+# Start-up says how many credentials the person exported were moved, and only those: the
+# earlier-named service key (one inherited from an older process) is not counted, and a sandboxed
 # process, whose every key was handed in, says nothing. Every one is still out of os.environ
 # when the command runs, and a handed-in provider key is still usable from the store.
 def test_only_credentials_the_person_exported_are_counted_as_moved(
@@ -124,7 +115,7 @@ def test_only_credentials_the_person_exported_are_counted_as_moved(
     seen: list[dict] = []
     monkeypatch.setattr(cli, "cmd_entries", lambda args: seen.append(
         {n: os.environ.get(n) for n in (SENTINEL_NAME, *credentials.SESSION_NAMES)}) or 0)
-    service_keys = ("HASKAP_SWITCH_KEY", "HASKAP_RECORDS_KEY", "HASKAP_PROTECT_KEY")
+    service_keys = credentials.SESSION_NAMES
 
     def started(sandboxed: bool, provider_key: bool) -> str:
         if sandboxed:

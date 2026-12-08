@@ -13,6 +13,13 @@ from harness.subscription import native_claude as native
 
 
 class NativeClaudeWorkflowTests(unittest.TestCase):
+    # The Mac's sandbox as ready, so each command is judged by its own checks
+    # (readiness itself: test_mac_route_readiness).
+    def setUp(self):
+        ready = patch.object(native, "readiness", return_value=(True, ""))
+        ready.start()
+        self.addCleanup(ready.stop)
+
     def test_native_selection_needs_both_platform_and_trusted_launch_flag(self):
         with patch.dict(
             os.environ, {"HASKAP_NATIVE_DESKTOP": "1", "HASKAP_NATIVE_WORKFLOWS": "1"}

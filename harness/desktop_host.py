@@ -32,46 +32,80 @@ import re
 import sys
 from collections.abc import Mapping
 
+from harness.ui.words import N_
+
 CONTAINER = "container"
 NATIVE_MACOS = "native-macos"
 NATIVE_LINUX = "native-linux"
 
-# The Mac app names its menu Runtime; the shared Electron host names it Backend.
-_MENU = "the Haskap app’s Runtime menu (Backend menu on Windows and Linux)"
-_ELECTRON_MENU = "the Haskap app’s Backend menu"
-
-# For each host, each action as a clause that follows "; " or starts a sentence (lower case
-# here). The native Mac runtime installs from its own page (harness.runtime.app_install) but
-# cannot rebuild or recover yet: its clauses say so.
+# For each host, each action as a clause that follows "; " (lower case here); _SENTENCE gives
+# each as it starts a sentence. The native Mac runtime installs from its own page
+# (harness.runtime.app_install) but cannot rebuild or recover yet: its clauses say so. Written out
+# whole (N_), so each is a text the server's catalogues translate. The Mac app names its menu
+# Runtime; the shared Electron host names it Backend.
 ACTIONS: dict[str, dict[str, str]] = {
     CONTAINER: {
         # Installs what is missing: a full (not Lightweight) rebuild runs the whole installer.
-        "install": f"turn Lightweight setup off if it is on, then choose Rebuild backend… in {_MENU}",
+        "install": N_("turn Lightweight setup off if it is on, then choose Rebuild backend… in the Haskap app’s Runtime menu (Backend menu on Windows and Linux)"),
         # Repairs or updates the installation, keeping its data.
-        "rebuild": f"choose Rebuild backend… in {_MENU}",
+        "rebuild": N_("choose Rebuild backend… in the Haskap app’s Runtime menu (Backend menu on Windows and Linux)"),
         # Starts or reconnects; with no owner yet it opens a fresh setup link.
-        "link": f"choose Start / Reconnect in {_MENU} for a fresh setup link",
-        "recover": f"choose Owner recovery in {_MENU}",
-        "status": "open the Haskap app’s startup log",
-        "stop": f"choose Stop backend… in {_MENU}",
+        "link": N_("choose Start / Reconnect in the Haskap app’s Runtime menu (Backend menu on Windows and Linux) for a fresh setup link"),
+        "recover": N_("choose Owner recovery in the Haskap app’s Runtime menu (Backend menu on Windows and Linux)"),
+        "status": N_("open the Haskap app’s startup log"),
+        "stop": N_("choose Stop backend… in the Haskap app’s Runtime menu (Backend menu on Windows and Linux)"),
     },
     NATIVE_MACOS: {
-        "install": "choose Install for it in Settings > System > Tools on this Mac",
-        "rebuild": "the no-VM Mac app cannot repair this yet; quit and reopen the Haskap app",
-        "link": f"choose Start / reconnect in {_ELECTRON_MENU} for a fresh setup link",
-        "recover": "owner recovery is not available in the no-VM Mac app yet",
-        "status": "open the Haskap app’s Startup and requirements window",
-        "stop": f"choose Stop backend… in {_ELECTRON_MENU}",
+        "install": N_("choose Install for it in Settings > System > Tools on this Mac"),
+        "rebuild": N_("the no-VM Mac app cannot repair this yet; quit and reopen the Haskap app"),
+        "link": N_("choose Start / reconnect in the Haskap app’s Backend menu for a fresh setup link"),
+        "recover": N_("owner recovery is not available in the no-VM Mac app yet"),
+        "status": N_("open the Haskap app’s Startup and requirements window"),
+        "stop": N_("choose Stop backend… in the Haskap app’s Backend menu"),
     },
     NATIVE_LINUX: {
         # The app runs the existing installer on Start; a second run repairs it.
-        "install": f"choose Start / reconnect in {_ELECTRON_MENU} (the app runs the installer; a later run repairs it)",
-        "rebuild": f"choose Start / reconnect in {_ELECTRON_MENU}; it repairs the installed copy and keeps its data",
-        "link": f"choose Start / reconnect in {_ELECTRON_MENU} for a fresh setup link",
-        "recover": f"choose Owner recovery in {_ELECTRON_MENU}",
-        "status": "open the Haskap app’s startup log",
-        "stop": f"choose Stop backend… in {_ELECTRON_MENU}",
+        "install": N_("choose Start / reconnect in the Haskap app’s Backend menu (the app runs the installer; a later run repairs it)"),
+        "rebuild": N_("choose Start / reconnect in the Haskap app’s Backend menu; it repairs the installed copy and keeps its data"),
+        "link": N_("choose Start / reconnect in the Haskap app’s Backend menu for a fresh setup link"),
+        "recover": N_("choose Owner recovery in the Haskap app’s Backend menu"),
+        "status": N_("open the Haskap app’s startup log"),
+        "stop": N_("choose Stop backend… in the Haskap app’s Backend menu"),
     },
+}
+
+# Each clause of ACTIONS as it starts a sentence.
+_SENTENCE: dict[str, str] = {
+    N_("turn Lightweight setup off if it is on, then choose Rebuild backend… in the Haskap app’s Runtime menu (Backend menu on Windows and Linux)"):
+        N_("Turn Lightweight setup off if it is on, then choose Rebuild backend… in the Haskap app’s Runtime menu (Backend menu on Windows and Linux)"),
+    N_("choose Rebuild backend… in the Haskap app’s Runtime menu (Backend menu on Windows and Linux)"):
+        N_("Choose Rebuild backend… in the Haskap app’s Runtime menu (Backend menu on Windows and Linux)"),
+    N_("choose Start / Reconnect in the Haskap app’s Runtime menu (Backend menu on Windows and Linux) for a fresh setup link"):
+        N_("Choose Start / Reconnect in the Haskap app’s Runtime menu (Backend menu on Windows and Linux) for a fresh setup link"),
+    N_("choose Owner recovery in the Haskap app’s Runtime menu (Backend menu on Windows and Linux)"):
+        N_("Choose Owner recovery in the Haskap app’s Runtime menu (Backend menu on Windows and Linux)"),
+    N_("open the Haskap app’s startup log"):
+        N_("Open the Haskap app’s startup log"),
+    N_("choose Stop backend… in the Haskap app’s Runtime menu (Backend menu on Windows and Linux)"):
+        N_("Choose Stop backend… in the Haskap app’s Runtime menu (Backend menu on Windows and Linux)"),
+    N_("choose Install for it in Settings > System > Tools on this Mac"):
+        N_("Choose Install for it in Settings > System > Tools on this Mac"),
+    N_("the no-VM Mac app cannot repair this yet; quit and reopen the Haskap app"):
+        N_("The no-VM Mac app cannot repair this yet; quit and reopen the Haskap app"),
+    N_("choose Start / reconnect in the Haskap app’s Backend menu for a fresh setup link"):
+        N_("Choose Start / reconnect in the Haskap app’s Backend menu for a fresh setup link"),
+    N_("owner recovery is not available in the no-VM Mac app yet"):
+        N_("Owner recovery is not available in the no-VM Mac app yet"),
+    N_("open the Haskap app’s Startup and requirements window"):
+        N_("Open the Haskap app’s Startup and requirements window"),
+    N_("choose Stop backend… in the Haskap app’s Backend menu"):
+        N_("Choose Stop backend… in the Haskap app’s Backend menu"),
+    N_("choose Start / reconnect in the Haskap app’s Backend menu (the app runs the installer; a later run repairs it)"):
+        N_("Choose Start / reconnect in the Haskap app’s Backend menu (the app runs the installer; a later run repairs it)"),
+    N_("choose Start / reconnect in the Haskap app’s Backend menu; it repairs the installed copy and keeps its data"):
+        N_("Choose Start / reconnect in the Haskap app’s Backend menu; it repairs the installed copy and keeps its data"),
+    N_("choose Owner recovery in the Haskap app’s Backend menu"):
+        N_("Choose Owner recovery in the Haskap app’s Backend menu"),
 }
 
 # The same actions as things that do the job (noun phrases), for documentation such as
@@ -133,20 +167,23 @@ def describe(env: Mapping[str, str] | None = None, platform: str | None = None) 
     return out
 
 
-def _cap(text: str) -> str:
-    return text[:1].upper() + text[1:]
-
-
 # Returns: linux unchanged on no desktop host. On a desktop host, the sentence for action
 #   ("install", "rebuild", "link", "recover", "status", "stop"): "<lead>; <clause>." when a
-#   lead is given (what is wrong, without where to fix it), else "<Clause>.".
+#   lead is given (what is wrong, without where to fix it), else "<Clause>."; its English,
+#   keeping its saying (harness.runtime.language.kept), so the page says it in the person's
+#   language (language.shown): the clause, and the lead when it is kept with its saying too.
 def say(linux: str, action: str, lead: str = "", *, env: Mapping[str, str] | None = None,
         platform: str | None = None) -> str:
     k = kind(env, platform)
     if k is None:
         return linux
+    from harness.runtime.language import kept
+    from harness.ui.words import known_saying, saying
+
     clause = ACTIONS[k][action]
-    return f"{lead}; {clause}." if lead else _cap(clause) + "."
+    if lead:
+        return kept(saying("{lead}; {clause}.", lead=lead, clause=known_saying(clause)))
+    return kept(saying("{clause}.", clause=known_saying(_SENTENCE[clause])))
 
 
 # Returns: the command itself on no desktop host (for a copyable line or an "install_hint"

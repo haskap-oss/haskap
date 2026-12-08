@@ -31,7 +31,7 @@
 # sends the next request at once, with no hop of Haskap's in between. Haskap ends the process
 # the moment such a call starts at the grant, which can be one request late; so each turn on
 # this route reserves one request more than its grant in the run's ledger
-# (request_enforcement ``copilot``, models.yaml overshoot 1): the run's limit is never passed,
+# (models.yaml's request_bound for copilot, overshoot 1): the run's limit is never passed,
 # at the cost of stopping up to one request early. A tool the CLI ran that is not Haskap's ends
 # the turn as a broken boundary.
 

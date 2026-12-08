@@ -4,12 +4,12 @@
 #   from the run page or `harness host publish`: push the approved branch, open a pull
 #   request whose description says what was asked, which catalog entries did the work (with
 #   their credit and pinned versions), what Haskap's checks found and what it cost, mark it
-#   ready for review, and merge it where a loop run's Git stages would allow the merge.
+#   ready for review, and merge it where the publishing rules allow the merge.
 # Used by: harness.ui.host_runs (the run page's publishing actions), harness.host.cli
 #   (`harness host publish`), tests/host/test_publish.py.
 #
-# What it enforces, the rules of a loop run's Git stages (harness.github.stages) by the same
-# code where it can be shared (harness.github.publishing, client, identity, remote, branches):
+# What it enforces, with the shared publishing code (harness.github.publishing, client,
+# identity, remote, branches):
 #   * Never on its own. Nothing here runs unless the person asks for that one step; the
 #     approval mode (harness.host.apply.mode_decision) never publishes, and under an
 #     automatic mode a project with a GitHub origin is left for the person to approve.
@@ -30,7 +30,7 @@
 #   * An open pull request on the branch is adopted only when it is this run's (same head
 #     commit, base and repository; harness.github.publishing.pr_not_ours); a pull request is
 #     never opened twice. Its title and description are exactly the ones the person saw.
-#   * A merge is refused unless every precondition a loop run's merge needs holds
+#   * A merge is refused unless every merge precondition holds
 #     (harness.github.publishing.preconditions: open, at the approved head, not a draft, no
 #     conflicts, checks complete and passing, the required reviews, GitHub's rules) and the
 #     method is allowed; what GitHub does not show is refused unless the person acknowledges
@@ -90,6 +90,7 @@ from harness.github.publishing import (
     refuse,
 )
 from harness.github.remote import GITHUB_WEB, git_url, repo_of
+from harness.host import change_message
 from harness.runtime import host_git
 
 HOST_DIR = "host"
@@ -100,6 +101,8 @@ WATCH = "watch.json"
 ACTIONS = ("push", "open_pr", "mark_ready", "merge")
 # GitHub's limits on a pull request's title and body.
 MAX_TITLE = 256
+# The longest merge commit title sent (GitHub keeps longer ones; a title is one line).
+MAX_MERGE_TITLE = 256
 MAX_BODY = 65536
 # The most of the task, of each check's words and of the files list the description holds.
 TASK_CHARS = 3000
@@ -437,9 +440,12 @@ def draft(run_dir: Path, f: dict | None = None) -> dict:
                  "a sandbox, a check before every command, the run's spending limit and the "
                  "person's approval.</sub>")
     body = "\n\n".join(parts)[:MAX_BODY]
-    names = ", ".join(c["name"] for c in who) or "Haskap's catalog"
-    message = (f"{title}\n\nMade by {_plain(names, True)}, run unmodified under Haskap's "
-               f"controls, and checked by Haskap before it was approved (run {f['run_id']}).")
+    # The commit's message is about the change alone (harness.host.change_message): the one
+    # drafted for the approved commit, else the plain one.
+    kept = change_message.stored(run_dir, str(f["applied"].get("commit") or ""))
+    message = change_message.text(kept or change_message.plain(
+        {"asked": goal, "files": [{"path": str(p)}
+                                  for p in f["checks"].get("files_changed") or []]}))
     return {"title": title[:MAX_TITLE], "body": body, "commit_message": message}
 
 
@@ -694,8 +700,9 @@ def _audit_event(run_dir: Path, action: str, **fields) -> None:
 #   "commit" (the approved commit the person saw), "branch" (push and open_pr: the head
 #   branch, default the approved branch's name), "accept_stale_base" (the base head the
 #   person accepts publishing against), "title" and "body" (open_pr: exactly what is
-#   published), "draft" (open_pr), "method" (merge), "acknowledge_unknown" (merge: the
-#   unknowns accepted), "delete_branch" (merge)}; client a GitHubClient; token the GitHub
+#   published), "draft" (open_pr), "method" (merge), "title" and "message" (merge: the merge
+#   commit's or squash's message, default the drafted one: change_message.merge_text),
+#   "acknowledge_unknown" (merge: the unknowns accepted), "delete_branch" (merge)}; client a GitHubClient; token the GitHub
 #   token for the push; git_base where git pushes (GitHub, or a test's stand-in); by who
 #   asks.
 # Returns: {"ok": True, "action", "repeated", "record", "view"}.
@@ -963,7 +970,7 @@ def _mark_ready(run_dir, pr_rec, rid, full, client):
     return rec
 
 
-# Merges the run's pull request when every precondition a loop run's merge needs holds.
+# Merges the run's pull request when every merge precondition holds.
 def _merge(run_dir, pr_rec, req, rid, full, client):
     n, sha = int(pr_rec["number"]), str(pr_rec["head_sha"])
     method = str(req.get("method") or "")
@@ -1001,15 +1008,25 @@ def _merge(run_dir, pr_rec, req, rid, full, client):
                                  for p in unknown), "precondition_unknown",
                      "find out on GitHub, then ask again acknowledging exactly what stays "
                      "unknown, or leave it unmerged")
+    # The merge commit's or squash's message: the person's from the card, else the drafted one
+    # (harness.host.change_message.merge_text); a rebase keeps each commit's own.
+    words = {"title": "", "body": ""}
+    if method != "rebase":
+        words = change_message.merge_text(run_dir, n)
+        if str(req.get("title") or "").strip():
+            words = {"title": " ".join(str(req["title"]).split())[:MAX_MERGE_TITLE],
+                     "body": change_message.wrap(str(req.get("message") or ""))[:MAX_BODY]}
     client.check_connection()
-    res = client.merge_pull(full, n, method=method, sha=sha)
+    res = client.merge_pull(full, n, method=method, sha=sha, title=words["title"],
+                            message=words["body"])
     if not res.get("merged"):
         raise refuse(f"GitHub did not merge #{n}: {res.get('message') or 'no reason given'}",
                      "not_mergeable", "read the pull request on GitHub")
     rec = _append(run_dir, {"event": "merged", "request_id": rid, "repo": full, "number": n,
                             "method": method, "head_sha": sha,
                             "merge_sha": str(res.get("sha") or ""), "observed": False,
-                            "preconditions": pre})
+                            "preconditions": pre, "commit_title": words["title"],
+                            "commit_message": words["body"]})
     _audit_event(run_dir, "merge", repo=full, branch=str(pr_rec.get("branch") or ""),
                  commit=sha, number=n, url=str(pr_rec.get("url") or ""), method=method)
     if req.get("delete_branch") is True and pr_rec.get("branch"):

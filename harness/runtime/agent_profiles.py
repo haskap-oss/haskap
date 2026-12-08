@@ -1,12 +1,12 @@
 # harness/runtime/agent_profiles.py
 # Purpose: Each agent profile's saved model chain (a primary and up to five backups), its catalogue definition and its validation.
-# Used by: harness.agents.chain, harness.agents.roles, harness.providers.availability, harness.ui.server,
-#   harness.workflow.definition, harness.runtime.dispatch_gate (interactive), and 20 other
-#   modules.
-# Every model-driven agent role has one profile, derived from the catalogue
+# Used by: harness.catalog.agent_trash, harness.catalog.custom,
+#   harness.catalog.protocols, harness.haskap_agents.spread, harness.providers.availability and 9
+#   other modules.
+# Every model-driven agent has one profile, derived from the catalogue
 # (harness/catalog/profiles: name, purpose, engine role, needed capabilities, page section),
-# plus lead variants, the person's custom agents (harness.catalog.custom, section "My
-# agents"), and lead helpers declared here. A profile's saved
+# plus the person's custom agents (harness.catalog.custom, section "My agents") and Haskap's
+# own agents in that format (the Attacker). A profile's saved
 # chain is a primary selection and up to five ordered backups. A profile has no selection
 # until one is saved: by the person (save), by applying the recommended setup
 # (profile_defaults.apply), or by profile_defaults.fill_new_connections filling a
@@ -53,8 +53,7 @@ KEPT_WHEN_SAVED = frozenset({"capability", "restricted", "retired", "runtime_ver
                              "not_in_plan", "unsupported", "context_limited"})
 
 
-# One agent profile as the catalogue (or this module, for helpers)
-# declares it. Immutable. needs are the model capabilities the role requires; mode is
+# One agent profile as the catalogue declares it. Immutable. needs are the model capabilities the role requires; mode is
 # "interactive" (runs in the conversation with Haskap) or "unattended" (runs in a run).
 @dataclass(frozen=True)
 class ProfileDef:
@@ -63,11 +62,7 @@ class ProfileDef:
     purpose: str                     # one short sentence
     role: str                        # the engine role (harness.models.Role value)
     needs: tuple[str, ...] = ("tool_calls",)
-    lead: bool = False               # may delegate to children
-    helper: bool = False             # a delegated child
-    # What this profile's children may be (profile ids), for a lead.
-    children: tuple[str, ...] = ()
-    # The profile this one is a leadership variant of, if any.
+    # A custom agent's home profile (custom.home_of), else "".
     variant_of: str = ""
     group: str = "Agents"
     # How it runs: ``interactive``: each of its turns answers a person's
@@ -76,8 +71,7 @@ class ProfileDef:
     mode: str = "unattended"
     # A person's custom agent, and whether it is turned on (a disabled one is not offered
     # for new runs). Its variant_of is its home profile (custom.home_of: the built-in whose
-    # tables rank it; it grants nothing), and in a team slot it plays the slot's role
-    # (harness.agents.chain.role_of).
+    # tables rank it; it grants nothing), and in a team slot it plays the slot's role.
     custom: bool = False
     enabled: bool = True
     # For a custom agent, the model order it is ranked by (custom.WORK_KINDS), its side of
@@ -92,17 +86,12 @@ class ProfileDef:
     # description); the purpose when it has none. The purpose is what Haskap
     # reads.
     description: str = ""
-    # Interactive and helper profiles declare these here; catalogue profiles use their YAML.
-    downloads: str = "open"
-    communication: str = "handoffs"
-    interrupts: str = "silent"
 
     # Returns the definition for the page (every field except variant_of).
     def view(self) -> dict:
         return {"id": self.id, "name": self.name, "purpose": self.purpose,
                 "description": self.description or self.purpose, "role": self.role,
-                "needs": list(self.needs), "lead": self.lead,
-                "helper": self.helper, "children": list(self.children), "group": self.group,
+                "needs": list(self.needs), "group": self.group,
                 "mode": self.mode, "custom": self.custom, "enabled": self.enabled,
                 "work_kind": self.work_kind, "side": self.side,
                 "capabilities": list(self.capabilities), "template": self.template,
@@ -110,70 +99,28 @@ class ProfileDef:
                                   if self.template and self.template in BY_ID else "")}
 
 
-# The order the page lists the agents in (display only; what each agent is
-# comes from its catalogue file). An agent not listed here (one added as
-# catalogue files) follows, by its section (``group``). A lead sits right
-# after the base role it leads, and right before that lead's own helper, so
-# the three (or four, for review) read as one group: builder, lead-builder,
-# builder-helper; research, lead-researcher, research-helper; reviewer-security,
-# reviewer-architecture, lead-reviewer, reviewer-helper.
-ORDER = ("spec", "planner", "research", "lead-researcher", "research-helper",
-         "builder", "lead-builder", "builder-helper", "documentation", "author", "illustrator",
-         "reviewer-security",
-         "reviewer-architecture", "lead-reviewer", "reviewer-helper", "evaluator", "coordinator",
-         "dependency-check", "escalation", "test-engineer", "browser-acceptance",
-         "visual-inspector",
-         "cad-builder", "cad-reviewer", "attacker")
+# The order the page lists the agents in (display only; what each agent is comes from its
+# catalogue file). An agent not listed here (one added as catalogue files) follows, by its
+# section (``group``).
+ORDER = ("spec", "research", "builder", "documentation", "reviewer-security",
+         "reviewer-architecture", "evaluator", "coordinator", "test-engineer",
+         "browser-acceptance", "visual-inspector", "attacker")
 GROUPS = ("Planning", "Building", "Review", "Checks", "Agents", "My agents")
-
-# The model-driven agents the catalogue does not hold as team roles, each
-# declared here once: a lead's helpers (a helper serves the lead named, and
-# is that lead's child).
-_HELPERS = (
-    ("research-helper", "Research helper", "Answers one assigned question for a lead; reads only.",
-     "lead-researcher", "Planning"),
-    ("builder-helper", "Builder helper",
-     "Builds one assigned part for a lead, in its own working copy.", "lead-builder", "Building"),
-    ("reviewer-helper", "Review helper",
-     "Inspects one part of a candidate for a lead reviewer; its findings carry no veto.",
-     "lead-reviewer", "Review"),
-)
-# Haskap's own helpers, by profile id: (the profile of the agent each works for, its
-# definition, the model requests one of its calls may make). No person configures one and no
-# list shows one (neither PROFILES nor BY_ID has them; definition finds them): each runs on the
-# chain of the agent it works for, in that agent's conversation
-# (harness.agents.repository_reader).
-SYSTEM_HELPERS: dict[str, tuple[str, ProfileDef, int]] = {
-    "repository-reader": ("spec", ProfileDef(
-        "repository-reader", "repository reader", "Reads the repository for Haskap "
-        "and returns findings with file and line references.", "helper", helper=True,
-        group="Planning", mode="interactive"), 12),
-}
 
 
 # Builds every model-driven agent's ProfileDef from a loaded catalogue.
 # Returns: A tuple of each catalogue profile (mode "interactive" when its availability is
-#   "before", else "unattended"), each variant (engine role and needs of its first base, lead
-#   when it requires "delegation", its helper as child when one is declared for it), each
-#   custom agent in cat.custom (its home profile's engine role, its own needs, variant_of
-#   its home, group "My agents"), Haskap's own agents in that format (custom.builtin_agents:
-#   built-in, in Building or Review) and the helpers (role "helper"). Sorted by ORDER; ids not in ORDER follow, by GROUPS rank, in catalogue order
-#   (custom agents: creation order) within a group.
-# Errors: KeyError when a variant names a base profile the catalogue does not have.
+#   "before", else "unattended"), each custom agent in cat.custom (its home profile's engine
+#   role, its own needs, variant_of its home, group "My agents") and Haskap's own agents in that
+#   format (custom.builtin_agents: built-in, in Building or Review). Sorted by ORDER; ids not in
+#   ORDER follow, by GROUPS rank, in catalogue order (custom agents: creation order) within a
+#   group.
 def _derive(cat) -> tuple[ProfileDef, ...]:
     out: list[ProfileDef] = []
     for p in cat.profiles.values():
         out.append(ProfileDef(p.id, p.name, p.purpose, p.role, needs=tuple(p.model.needs),
-                              group=p.group, downloads=p.downloads,
-                              communication=p.communication, interrupts=p.interrupts,
+                              group=p.group,
                               mode="interactive" if p.availability == "before" else "unattended"))
-    helpers_of = {lead: hid for hid, _n, _p, lead, _g in _HELPERS}
-    for v in cat.variants.values():
-        base = cat.profiles[v.variant_of[0]]
-        out.append(ProfileDef(v.id, v.name, v.purpose, base.role, needs=tuple(base.model.needs),
-                              lead="delegation" in v.requires,
-                              children=(helpers_of[v.id],) if v.id in helpers_of else (),
-                              variant_of=base.id, group=base.group))
     for c in getattr(cat, "custom", {}).values():
         home = cat.profiles[c.home]
         out.append(ProfileDef(c.id, c.name, c.purpose or c.description or home.purpose,
@@ -185,7 +132,7 @@ def _derive(cat) -> tuple[ProfileDef, ...]:
     from harness.catalog import custom as custom_mod
 
     for c in custom_mod.builtin_agents().values():
-        # Haskap's own agents in the capability format (the CAD Builder and Reviewer): built-in,
+        # Haskap's own agents in the capability format (the Attacker): built-in,
         # in the section of the side they work on, ranked by their home's tables.
         home = cat.profiles.get(c.home)
         if home is None:
@@ -196,8 +143,6 @@ def _derive(cat) -> tuple[ProfileDef, ...]:
                               work_kind=c.work_kind, side=c.side,
                               capabilities=tuple(c.capabilities), template=c.template,
                               description=c.description))
-    out += [ProfileDef(hid, name, purpose, "helper", helper=True, group=group, variant_of=lead)
-            for hid, name, purpose, lead, group in _HELPERS]
     rank = {g: i for i, g in enumerate(GROUPS)}
     return tuple(sorted(out, key=lambda d: (ORDER.index(d.id) if d.id in ORDER else len(ORDER),
                                             rank.get(d.group, len(GROUPS)))))
@@ -269,21 +214,11 @@ PROFILES: Sequence[ProfileDef] = _Profiles()
 BY_ID: MutableMapping[str, ProfileDef] = _ById()
 
 
-# Returns: The definition of profile_id: the profile BY_ID has, else Haskap's own helper of
-#   that id (SYSTEM_HELPERS), else None. Read by the code that runs helpers (the delegation
-#   roster and the dispatch checks), never by a page or a setting.
-def definition(profile_id) -> ProfileDef | None:
-    d = BY_ID.get(profile_id)
-    if d is None and isinstance(profile_id, str) and profile_id in SYSTEM_HELPERS:
-        return SYSTEM_HELPERS[profile_id][1]
-    return d
-
-
 # Returns the built-in profile a custom agent's (or Haskap's own capability agent's) tables are
 # read by (its home: its template,
 # else one chosen from its capabilities, custom.home_of), for the tables keyed by built-in
-# profile id (reviewer sets, search defaults, demand); any other id as it is. A lead variant
-# is not mapped: it has rows of its own. What it may do never comes from this.
+# profile id (reviewer sets, search defaults, demand); any other id as it is. What it may do
+# never comes from this.
 def base_of(profile_id: str) -> str:
     from harness.catalog import custom
 
@@ -297,25 +232,13 @@ def base_of(profile_id: str) -> str:
 
 # The profiles that judge work as a reviewer does, the Evaluator's included: held to the same
 # independence.
-REVIEWER_PROFILES = frozenset({"reviewer-security", "reviewer-architecture", "lead-reviewer",
-                               "reviewer-helper", "evaluator"})
+REVIEWER_PROFILES = frozenset({"reviewer-security", "reviewer-architecture", "evaluator"})
 
 
 # Tells whether a profile judges work as a reviewer does (REVIEWER_PROFILES), a custom
-# agent by the profile it runs as (base_of). Moved from harness.agents.chain, which
-# re-exports it.
+# agent by the profile it runs as (base_of).
 def reviewer_profile(profile: str) -> bool:
     return profile in REVIEWER_PROFILES or base_of(profile) in REVIEWER_PROFILES
-
-
-# Tells whether an agent's turns answer a person at the conversation (Haskap,
-# agent id "spec", or a profile whose mode is interactive) rather than run unattended. The
-# entry check (harness.agents.chain.evaluate) and the dispatch gate
-# (harness.runtime.dispatch_gate) both ask this. Moved from harness.agents.chain, which
-# re-exports it.
-def interactive(agent_id: str, profile: str = "") -> bool:
-    d = definition(profile)
-    return agent_id == "spec" or (d is not None and d.mode == "interactive")
 
 
 # Raised by save() for a selection that cannot be saved. problems is the validate() list
@@ -442,8 +365,7 @@ def _write(profiles: dict, settings: dict | None = None) -> None:
 
 # Returns the person's global agent-profile settings object ({} when none). Holds
 # spread_reviewers (see spread_reviewers()), each agent's Spread pill (spread_agents,
-# spread_agent(); an earlier general switch, spread_models, is dropped: drop_spread_general())
-# and the built-in guests' rosters (guest_roster()).
+# spread_agent()) and the built-in guests' rosters (guest_roster()).
 def settings() -> dict:
     s = _read().get("settings")
     return dict(s) if isinstance(s, dict) else {}
@@ -460,39 +382,6 @@ def spread_reviewers() -> bool:
     if handed in ("0", "1"):
         return handed == "1"
     return bool(settings().get("spread_reviewers", False))
-
-
-# Returns the current choice for SPREAD_REVIEWERS_ENV.
-def spread_reviewers_handoff() -> str:
-    return "1" if spread_reviewers() else "0"
-
-
-# Sets the spread-reviewers choice, preserving every profile and other setting.
-# Errors: OSError through _keep_damaged and _write.
-# Side effects: Holds the profiles lock; copies an unparseable file aside first.
-def set_spread_reviewers(on: bool) -> None:
-    with _locked():
-        _keep_damaged()
-        s = settings()
-        s["spread_reviewers"] = bool(on)
-        _write(profiles_raw(), s)
-
-
-# Drops the general Spread models switch an earlier build kept ("spread_models"; there is none
-# now: each agent's pill is the only setting, harness.haskap_agents.spread). Saved off, it first
-# turns the pill of every agent in ``agent_ids`` off; saved on, the pills are kept as they are.
-# Nothing is written when it is not there. Errors: OSError through _keep_damaged and _write.
-def drop_spread_general(agent_ids) -> None:
-    with _locked():
-        _keep_damaged()
-        s = settings()
-        if "spread_models" not in s:
-            return
-        if not s.pop("spread_models"):
-            flags = dict(s["spread_agents"]) if isinstance(s.get("spread_agents"), dict) else {}
-            flags.update({str(a): False for a in agent_ids})
-            s["spread_agents"] = flags
-        _write(profiles_raw(), s)
 
 
 # Returns whether agent ``agent_id`` ("haskap", a guest's or a custom agent's id) takes part in
@@ -721,13 +610,11 @@ def clear(profile_id: str) -> bool:
 #   entry not eligible now, "skip"), "status" and "effective" (None when nothing is saved).
 # Errors: KeyError for an unknown profile id.
 def view(profile_id: str, rts=None) -> dict:
-    from harness.catalog import agent_settings
     from harness.providers import availability
 
     d = BY_ID[profile_id]
     cfg = get(profile_id)
-    out = {**d.view(), "saved": cfg.view() if cfg else None, "chain": [],
-           "agent_settings": agent_settings.profile_view(profile_id)}
+    out = {**d.view(), "saved": cfg.view() if cfg else None, "chain": []}
     if cfg:
         for i, sel in enumerate(cfg.chain()):
             a = availability.of(sel, d.needs, profile=profile_id, rts=rts)

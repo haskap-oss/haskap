@@ -15,7 +15,7 @@
   const MAP = {background:'--bg', ink:'--ink', accent:'--accent', panel:'--panel', dim:'--dim', border:'--line'};
   const HEX=/^#[0-9a-f]{6}$/i;
   const FONTS = {geist:'Geist,system-ui,sans-serif', serif:'"Instrument Serif",Georgia,serif', system:'system-ui,sans-serif', mono:'ui-monospace,SFMono-Regular,Menlo,monospace'};
-  const FONT_LABELS={geist:'Geist',serif:'Instrument Serif',system:'System',mono:'System monospace'},FONT_STYLES={serif:'italic'};
+  const FONT_LABELS={geist:'Geist',serif:'Instrument Serif',system:T('System'),mono:T('System monospace')},FONT_STYLES={serif:'italic'};
   for(const font of Array.isArray(window.HaskapFontCatalog)?window.HaskapFontCatalog:[]){
     if(!font||!/^[a-z][a-z0-9_-]*$/.test(font.id)||typeof font.family!=='string'||/[;{}]/.test(font.family))continue;
     FONTS[font.id]=font.family;FONT_LABELS[font.id]=String(font.label||font.id);FONT_STYLES[font.id]=font.style==='italic'?'italic':'normal';
@@ -30,14 +30,14 @@
   const ORDERS = {welcome:['intro','setup','suggestions'], run:['status','tabs']};
   // The choices a theme's shape is made of, with the words Settings shows for them.
   const CHOICES = {
-    material:{opal:'Opal glass',flat:'Flat',solid:'Solid',outlined:'Outlined'},
-    corners:{sharp:'Sharp',slight:'Slight',rounded:'Rounded',pill:'Pill'},
-    borders:{none:'None',subtle:'Subtle',strong:'Strong'},
-    shadows:{none:'None',soft:'Soft',deep:'Deep',hard:'Hard edge'},
-    density:{compact:'Compact',comfortable:'Comfortable',spacious:'Spacious'},
+    material:{opal:T('Opal glass'),flat:T('Flat'),solid:T('Solid'),outlined:T('Outlined')},
+    corners:{sharp:T('Sharp'),slight:T('Slight'),rounded:T('Rounded'),pill:T('Pill')},
+    borders:{none:T('None'),subtle:T('Subtle'),strong:T('Strong')},
+    shadows:{none:T('None'),soft:T('Soft'),deep:T('Deep'),hard:T('Hard edge')},
+    density:{compact:T('Compact'),comfortable:T('Comfortable'),spacious:T('Spacious')},
     // On a Flat theme: the composer on the page's own color, or raised a step lighter.
-    composer:{page:'Same as the page',raised:'Raised'},
-    displayWeight:{400:'Regular',500:'Medium',600:'Semibold',700:'Bold',800:'Extra bold'}
+    composer:{page:T('Same as the page'),raised:T('Raised')},
+    displayWeight:{400:T('Regular'),500:T('Medium'),600:T('Semibold'),700:T('Bold'),800:T('Extra bold')}
   };
   const STYLE_DEFAULT={material:'opal',corners:'rounded',borders:'subtle',shadows:'soft',composer:'page'};
   // The page's own colors (index.html :root), as a palette: what an empty palette means.
@@ -51,33 +51,36 @@
   // (variantColors), so an accent that would be hard to read is darkened or lightened.
   const V=(id,name,accent,tint)=>({id,name,...(accent?{accent}:{}),...(tint?{tint}:{})});
   const BUILTIN = [
-    {id:'pearl',name:'Opal',about:'Pearl glass by day, smoky glass by night. Haskap’s original look.',colors:{light:{},dark:pal(BASE.dark,['#242628','#F0F2F1','#B8CCC2','#303336','#C0C6C3','#4B5350']).dark},style:{...STYLE_DEFAULT},text:{},
-      variants:[V('base','Mineral'),V('blue','Blue',['#2F5D8A','#9CC3E6']),V('rose','Rose',['#9A3B5A','#E8A3B8']),V('warm','Warm pearl',null,'warm')]},
-    {id:'ocean',family:'Opal',name:'Ocean',about:'Sea-blue glass by day, blue-black glass by night.',colors:pal(['#EAF2F7','#203541','#315C73','#F2F8FC','#516772','#C7D8E2'],['#11151B','#EDF1F7','#ACC4E5','#1C2430','#B2C0D2','#394A60']),style:{...STYLE_DEFAULT},text:{},
-      variants:[V('base','Sea'),V('teal','Teal',['#0E6B6B','#7FD6D0']),V('coral','Coral',['#A2412A','#F4A58A']),V('cool','Cooler',null,'cool')]},
-    {id:'graphite',name:'Graphite',about:'Plain white or near-black, light borders, a round composer and a clean sans.',colors:pal(['#FFFFFF','#0D0D0D','#0D0D0D','#F7F7F7','#5D5D5D','#E3E3E3'],['#212121','#ECECEC','#ECECEC','#2A2A2A','#B4B4B4','#3D3D3D']),style:{material:'flat',corners:'pill',borders:'subtle',shadows:'soft',composer:'raised'},text:{bodyFont:'inter',displayFont:'inter',displayWeight:600,fontSize:15},
-      variants:[V('base','Black and white'),V('green','Green',['#0F7B5F','#4FD1A5']),V('blue','Blue',['#2563EB','#7AA7FF']),V('orange','Orange',['#C2410C','#FB923C'])]},
-    {id:'parchment',name:'Parchment',about:'Warm cream, serif headings and a clay accent on soft surfaces.',colors:pal(['#F4F1EA','#2B2A27','#A3492A','#FBF9F4','#615D55','#DDD6C8'],['#262624','#F2F0E8','#D97757','#30302E','#BDB9AE','#4A4843']),style:{material:'solid',corners:'rounded',borders:'subtle',shadows:'soft'},text:{bodyFont:'dmsans',displayFont:'newsreader',displayWeight:500,fontSize:15},
-      variants:[V('base','Clay'),V('olive','Olive',['#5B6B2A','#B5C77A']),V('ink','Ink blue',['#2E4A7D','#9DB4E6']),V('cool','Cooler',null,'cool')]},
-    {id:'swiss',name:'Swiss',about:'Square corners, black rules, a signal red and a bold sans.',colors:pal(['#FFFFFF','#000000','#C8001A','#F2F2F2','#474747','#000000'],['#000000','#FFFFFF','#FF4D4D','#121212','#C2C2C2','#FFFFFF']),style:{material:'flat',corners:'sharp',borders:'strong',shadows:'none'},text:{bodyFont:'inter',displayFont:'spacegrotesk',displayWeight:700},
-      variants:[V('base','Red'),V('blue','Blue',['#0047BB','#5C9DFF']),V('green','Green',['#00704A','#3DDC97'])]},
-    {id:'terminal',name:'Terminal',about:'Square corners and monospace: dark green on pale paper by day, green on black by night.',colors:pal(['#F3F7F1','#0F2A12','#1E7A32','#FFFFFF','#3D5A3F','#B9CDB7'],['#0B0F0B','#D2F5CE','#4ADE6B','#111811','#93BD8E','#2B3D2A']),style:{material:'outlined',corners:'sharp',borders:'subtle',shadows:'none'},text:{bodyFont:'jetbrainsmono',displayFont:'ibmplexmono',displayWeight:600,fontSize:13,density:'compact'},
-      variants:[V('base','Green'),V('amber','Amber',['#8A5A00','#FFB000']),V('cyan','Cyan',['#006D77','#5CE1E6'])]},
-    {id:'paper',name:'Paper',about:'Ink on off-white paper: flat, barely rounded, serif text.',colors:pal(['#FAF8F2','#1A1A1A','#1D3E8F','#F3F0E7','#55514A','#D8D2C4'],['#1B1A18','#ECE8DF','#A3B8F5','#24231F','#B3AEA3','#46433D']),style:{material:'flat',corners:'slight',borders:'subtle',shadows:'none'},text:{bodyFont:'sourceserif',displayFont:'sourceserif',displayWeight:600,fontSize:15,density:'spacious'},
-      variants:[V('base','Blue ink'),V('red','Red ink',['#9B1C1C','#F28B82']),V('green','Green ink',['#1F5E3A','#8FD3A6']),V('sepia','Sepia',null,'warm')]},
-    {id:'poster',name:'Poster',about:'Bold color, thick outlines, hard shadows and round buttons.',colors:pal(['#FFF3D6','#1B1035','#C21A5C','#FFFFFF','#4F4366','#1B1035'],['#1B1035','#FFF3D6','#FF7AB0','#2A1C4F','#D2C7E6','#FFF3D6']),style:{material:'solid',corners:'pill',borders:'strong',shadows:'hard'},text:{bodyFont:'outfit',displayFont:'outfit',displayWeight:800},
-      variants:[V('base','Pink'),V('blue','Blue',['#1D4ED8','#7FB0FF']),V('green','Green',['#0F7A3E','#5EE08F']),V('orange','Orange',['#B4430B','#FF9A5A'])]},
-    {id:'blueprint',name:'Blueprint',about:'Drafting lines: blue ink on pale paper by day, white lines on blueprint blue by night.',colors:pal(['#EEF4FB','#0B2545','#1F5FBF','#F8FBFF','#3E5675','#9DB7D9'],['#0B2545','#E8F1FF','#8FC1FF','#123360','#B4C8E6','#4C78B0']),style:{material:'outlined',corners:'slight',borders:'subtle',shadows:'none'},text:{bodyFont:'dmsans',displayFont:'ibmplexmono',displayWeight:600},
-      variants:[V('base','Blue'),V('red','Red pencil',['#B42318','#FF8A80']),V('green','Green',['#13715B','#6EE7C5']),V('cool','Cooler',null,'cool')]},
-    {id:'neon',name:'Neon',about:'Electric color: vivid accents on white by day, glowing on deep violet-black by night.',colors:pal(['#FAF7FF','#1A0B2E','#A3127A','#FFFFFF','#4E4366','#DCD3F0'],['#0D0A1A','#F2EEFF','#FF4FD8','#17122B','#B9B0D9','#3A2F66']),style:{material:'solid',corners:'rounded',borders:'strong',shadows:'deep'},text:{bodyFont:'jakarta',displayFont:'spacegrotesk',displayWeight:700},
-      variants:[V('base','Magenta'),V('cyan','Cyan',['#007C91','#3DF2FF']),V('lime','Lime',['#4D7C0F','#B6FF3B']),V('orange','Orange',['#B8430B','#FF8A3D'])]}
+    {id:'pearl',name:'Opal',about:T('Pearl glass by day, smoky glass by night. Haskap’s original look.'),colors:{light:{},dark:pal(BASE.dark,['#242628','#F0F2F1','#B8CCC2','#303336','#C0C6C3','#4B5350']).dark},style:{...STYLE_DEFAULT},text:{},
+      variants:[V('base',T('Mineral')),V('blue',T('Blue'),['#2F5D8A','#9CC3E6']),V('rose',T('Rose'),['#9A3B5A','#E8A3B8']),V('warm',T('Warm pearl'),null,'warm')]},
+    {id:'ocean',family:'Opal',name:'Ocean',about:T('Sea-blue glass by day, blue-black glass by night.'),colors:pal(['#EAF2F7','#203541','#315C73','#F2F8FC','#516772','#C7D8E2'],['#11151B','#EDF1F7','#ACC4E5','#1C2430','#B2C0D2','#394A60']),style:{...STYLE_DEFAULT},text:{},
+      variants:[V('base',T('Sea')),V('teal',T('Teal'),['#0E6B6B','#7FD6D0']),V('coral',T('Coral'),['#A2412A','#F4A58A']),V('cool',T('Cooler'),null,'cool')]},
+    {id:'graphite',name:'Graphite',about:T('Plain white or near-black, light borders, a round composer and a clean sans.'),colors:pal(['#FFFFFF','#0D0D0D','#0D0D0D','#F7F7F7','#5D5D5D','#E3E3E3'],['#212121','#ECECEC','#ECECEC','#2A2A2A','#B4B4B4','#3D3D3D']),style:{material:'flat',corners:'pill',borders:'subtle',shadows:'soft',composer:'raised'},text:{bodyFont:'inter',displayFont:'inter',displayWeight:600,fontSize:15},
+      variants:[V('base',T('Black and white')),V('green',T('Green'),['#0F7B5F','#4FD1A5']),V('blue',T('Blue'),['#2563EB','#7AA7FF']),V('orange',T('Orange'),['#C2410C','#FB923C'])]},
+    {id:'parchment',name:'Parchment',about:T('Warm cream, serif headings and a clay accent on soft surfaces.'),colors:pal(['#F4F1EA','#2B2A27','#A3492A','#FBF9F4','#615D55','#DDD6C8'],['#262624','#F2F0E8','#D97757','#30302E','#BDB9AE','#4A4843']),style:{material:'solid',corners:'rounded',borders:'subtle',shadows:'soft'},text:{bodyFont:'dmsans',displayFont:'newsreader',displayWeight:500,fontSize:15},
+      variants:[V('base',T('Clay')),V('olive',T('Olive'),['#5B6B2A','#B5C77A']),V('ink',T('Ink blue'),['#2E4A7D','#9DB4E6']),V('cool',T('Cooler'),null,'cool')]},
+    {id:'swiss',name:'Swiss',about:T('Square corners, black rules, a signal red and a bold sans.'),colors:pal(['#FFFFFF','#000000','#C8001A','#F2F2F2','#474747','#000000'],['#000000','#FFFFFF','#FF4D4D','#121212','#C2C2C2','#FFFFFF']),style:{material:'flat',corners:'sharp',borders:'strong',shadows:'none'},text:{bodyFont:'inter',displayFont:'spacegrotesk',displayWeight:700},
+      variants:[V('base',T('Red')),V('blue',T('Blue'),['#0047BB','#5C9DFF']),V('green',T('Green'),['#00704A','#3DDC97'])]},
+    {id:'terminal',name:'Terminal',about:T('Square corners and monospace: dark green on pale paper by day, green on black by night.'),colors:pal(['#F3F7F1','#0F2A12','#1E7A32','#FFFFFF','#3D5A3F','#B9CDB7'],['#0B0F0B','#D2F5CE','#4ADE6B','#111811','#93BD8E','#2B3D2A']),style:{material:'outlined',corners:'sharp',borders:'subtle',shadows:'none'},text:{bodyFont:'jetbrainsmono',displayFont:'ibmplexmono',displayWeight:600,fontSize:13,density:'compact'},
+      variants:[V('base',T('Green')),V('amber',T('Amber'),['#8A5A00','#FFB000']),V('cyan',T('Cyan'),['#006D77','#5CE1E6'])]},
+    {id:'paper',name:'Paper',about:T('Ink on off-white paper: flat, barely rounded, serif text.'),colors:pal(['#FAF8F2','#1A1A1A','#1D3E8F','#F3F0E7','#55514A','#D8D2C4'],['#1B1A18','#ECE8DF','#A3B8F5','#24231F','#B3AEA3','#46433D']),style:{material:'flat',corners:'slight',borders:'subtle',shadows:'none'},text:{bodyFont:'sourceserif',displayFont:'sourceserif',displayWeight:600,fontSize:15,density:'spacious'},
+      variants:[V('base',T('Blue ink')),V('red',T('Red ink'),['#9B1C1C','#F28B82']),V('green',T('Green ink'),['#1F5E3A','#8FD3A6']),V('sepia',T('Sepia'),null,'warm')]},
+    {id:'poster',name:'Poster',about:T('Bold color, thick outlines, hard shadows and round buttons.'),colors:pal(['#FFF3D6','#1B1035','#C21A5C','#FFFFFF','#4F4366','#1B1035'],['#1B1035','#FFF3D6','#FF7AB0','#2A1C4F','#D2C7E6','#FFF3D6']),style:{material:'solid',corners:'pill',borders:'strong',shadows:'hard'},text:{bodyFont:'outfit',displayFont:'outfit',displayWeight:800},
+      variants:[V('base',T('Pink')),V('blue',T('Blue'),['#1D4ED8','#7FB0FF']),V('green',T('Green'),['#0F7A3E','#5EE08F']),V('orange',T('Orange'),['#B4430B','#FF9A5A'])]},
+    {id:'blueprint',name:'Blueprint',about:T('Drafting lines: blue ink on pale paper by day, white lines on blueprint blue by night.'),colors:pal(['#EEF4FB','#0B2545','#1F5FBF','#F8FBFF','#3E5675','#9DB7D9'],['#0B2545','#E8F1FF','#8FC1FF','#123360','#B4C8E6','#4C78B0']),style:{material:'outlined',corners:'slight',borders:'subtle',shadows:'none'},text:{bodyFont:'dmsans',displayFont:'ibmplexmono',displayWeight:600},
+      variants:[V('base',T('Blue')),V('red',T('Red pencil'),['#B42318','#FF8A80']),V('green',T('Green'),['#13715B','#6EE7C5']),V('cool',T('Cooler'),null,'cool')]},
+    {id:'neon',name:'Neon',about:T('Electric color: vivid accents on white by day, glowing on deep violet-black by night.'),colors:pal(['#FAF7FF','#1A0B2E','#A3127A','#FFFFFF','#4E4366','#DCD3F0'],['#0D0A1A','#F2EEFF','#FF4FD8','#17122B','#B9B0D9','#3A2F66']),style:{material:'solid',corners:'rounded',borders:'strong',shadows:'deep'},text:{bodyFont:'jakarta',displayFont:'spacegrotesk',displayWeight:700},
+      variants:[V('base',T('Magenta')),V('cyan',T('Cyan'),['#007C91','#3DF2FF']),V('lime',T('Lime'),['#4D7C0F','#B6FF3B']),V('orange',T('Orange'),['#B8430B','#FF8A3D'])]}
   ];
   const BUILTINS=Object.fromEntries(BUILTIN.map(t=>[t.id,t]));
   // Themes Haskap no longer offers, each to the nearest one it does (a saved choice moves there).
   // Opal Smoke is now Opal's dark mode and Opal Midnight Opal Ocean's.
   const RETIRED={original:'pearl',smoke:'pearl',midnight:'ocean',plum:'ocean',sand:'parchment',forest:'pearl',slate:'ocean',rose:'pearl',amber:'parchment',mono:'paper',contrast:'swiss'};
-  const themeName=t=>t?(t.family?t.family+' · '+t.name:t.name):'Custom';
+  const themeName=t=>t?(t.family?t.family+' · '+t.name:t.name):T('Custom');
   const clone = value => JSON.parse(JSON.stringify(value));
+  // A right-to-left page: the sidebar's 'left' (the grid's first column) is drawn on the right,
+  // the next tile is to the left, and a menu lines up with its opener's right edge.
+  const mirrored=()=>document.documentElement?.dir==='rtl';
   const defaults = () => ({version:2, theme:'pearl', variant:'base', hidden:[], savedThemes:[], colors:{light:{},dark:{}}, style:{...STYLE_DEFAULT}, text:{}, material:{}, layout:{sidebar:'left',composer:'bottom',welcome:[...ORDERS.welcome],run:[...ORDERS.run]}});
   function cleanColors(src){const out={light:{},dark:{}};for(const scheme of ['light','dark'])for(const key of COLORS){const value=src?.[scheme]?.[key];if(typeof value==='string'&&HEX.test(value))out[scheme][key]=value.toUpperCase();}return out;}
   function cleanNumbers(src,keys){const out={};for(const key of keys){const value=src?.[key];if(typeof value==='number'&&Number.isFinite(value))out[key]=Math.min(LIMITS[key][1],Math.max(LIMITS[key][0],value));}return out;}
@@ -157,18 +160,18 @@
   .appearance-studio section{min-width:0}
   .appearance-studio h3{font-size:15px;font-weight:600;margin:0}.appearance-studio p{color:var(--dim);font-size:13px;line-height:1.6;margin:0;max-width:65ch}
   .as-field{display:grid;gap:8px;min-width:0;font-size:13px}.as-field > span{font-weight:500;display:flex;gap:8px}.as-field input[type=range]{width:100%;accent-color:var(--accent-fill)}
-  .as-value{color:var(--dim);font-variant-numeric:tabular-nums;font-weight:400;margin-left:auto}
+  .as-value{color:var(--dim);font-variant-numeric:tabular-nums;font-weight:400;margin-inline-start:auto}
   .as-inline{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
   .as-layout-hidden{display:none!important}
   .as-arranging .as-layout-ghost{animation:none!important;outline:1px dashed var(--faint)!important;outline-offset:3px}.as-layout-ghost>*:not([data-appearance-handle]){opacity:.38;filter:grayscale(1);pointer-events:none}
-  .as-visibility-menu{position:fixed;z-index:1100;min-width:220px;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);overflow:auto;padding:6px;background:var(--raised);border:1px solid var(--line);border-radius:var(--r-box);box-shadow:var(--shadow-md)}.as-visibility-menu button{display:block;width:100%;text-align:left;border:0;background:none;padding:10px 12px;border-radius:min(7px,var(--r-cap));min-height:40px;font-size:13px}.as-visibility-menu button:hover,.as-visibility-menu button:focus-visible{background:var(--panel)}
+  .as-visibility-menu{position:fixed;z-index:1100;min-width:220px;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);overflow:auto;padding:6px;background:var(--raised);border:1px solid var(--line);border-radius:var(--r-box);box-shadow:var(--shadow-md)}.as-visibility-menu button{display:block;width:100%;text-align:start;border:0;background:none;padding:10px 12px;border-radius:min(7px,var(--r-cap));min-height:40px;font-size:13px}.as-visibility-menu button:hover,.as-visibility-menu button:focus-visible{background:var(--panel)}
   .as-state{font-size:12px;color:var(--dim);min-height:20px}
-  .as-region-grabbable,.as-shell-grabbable{position:relative;touch-action:pan-y}.as-region-drag{display:inline-flex!important;position:absolute;right:0;top:0;width:24px!important;min-width:24px;max-width:100%;min-height:28px!important;height:28px;padding:4px!important;border:0!important;border-radius:min(6px,var(--r-cap));background:transparent!important;color:var(--dim);justify-self:start;align-self:start;opacity:0;visibility:hidden;touch-action:none;user-select:none;-webkit-user-drag:none;cursor:grab;z-index:5;pointer-events:none;box-shadow:none!important}.as-region-drag svg{pointer-events:none;width:13px;height:18px;fill:currentColor}.as-arranging .as-region-drag{opacity:.75;visibility:visible;pointer-events:auto}.as-arranging .as-region-grabbable,.as-arranging .as-shell-grabbable{touch-action:none;user-select:none;cursor:grab}.as-is-dragging,.as-is-dragging *{cursor:grabbing!important}.as-arranging .as-region-grabbable *,.as-arranging .as-shell-grabbable *{user-select:none!important;-webkit-user-select:none!important;-webkit-user-drag:none!important;cursor:grab}.as-drag-origin{opacity:.25}.as-drag-preview{opacity:.92;box-shadow:var(--shadow-md);overflow:hidden}.as-region-drag:focus-visible{opacity:1}.as-region-drag:active{cursor:grabbing}.as-drop-region{outline:2px solid var(--accent);outline-offset:5px}.side>.as-shell-drag{top:13px;right:9px}.composer>.as-shell-drag{top:13px;right:28px}
-  .as-grip-holder{position:absolute;top:0;right:0;width:24px;height:28px;list-style:none}.as-arrange-done{position:fixed;right:24px;bottom:24px;z-index:1100;border-radius:var(--r-pill);padding:0 22px;min-height:42px;background:color-mix(in srgb,var(--accent-fill) 55%,transparent);color:var(--on-accent);border:1.5px solid var(--accent-fill);text-shadow:0 1px 2px color-mix(in srgb,var(--accent-fill) 70%,#000);font-weight:650;box-shadow:0 4px 14px color-mix(in srgb,var(--accent-fill) 22%,transparent);transition:background-color .15s}.as-arrange-done:hover,.as-arrange-done:focus-visible{background:var(--accent-fill)}
+  .as-region-grabbable,.as-shell-grabbable{position:relative;touch-action:pan-y}.as-region-drag{display:inline-flex!important;position:absolute;inset-inline-end:0;top:0;width:24px!important;min-width:24px;max-width:100%;min-height:28px!important;height:28px;padding:4px!important;border:0!important;border-radius:min(6px,var(--r-cap));background:transparent!important;color:var(--dim);justify-self:start;align-self:start;opacity:0;visibility:hidden;touch-action:none;user-select:none;-webkit-user-drag:none;cursor:grab;z-index:5;pointer-events:none;box-shadow:none!important}.as-region-drag svg{pointer-events:none;width:13px;height:18px;fill:currentColor}.as-arranging .as-region-drag{opacity:.75;visibility:visible;pointer-events:auto}.as-arranging .as-region-grabbable,.as-arranging .as-shell-grabbable{touch-action:none;user-select:none;cursor:grab}.as-is-dragging,.as-is-dragging *{cursor:grabbing!important}.as-arranging .as-region-grabbable *,.as-arranging .as-shell-grabbable *{user-select:none!important;-webkit-user-select:none!important;-webkit-user-drag:none!important;cursor:grab}.as-drag-origin{opacity:.25}.as-drag-preview{opacity:.92;box-shadow:var(--shadow-md);overflow:hidden}.as-region-drag:focus-visible{opacity:1}.as-region-drag:active{cursor:grabbing}.as-drop-region{outline:2px solid var(--accent);outline-offset:5px}.side>.as-shell-drag{top:13px;inset-inline-end:9px}.composer>.as-shell-drag{top:13px;inset-inline-end:28px}
+  .as-grip-holder{position:absolute;top:0;inset-inline-end:0;width:24px;height:28px;list-style:none}.as-arrange-done{position:fixed;inset-inline-end:24px;bottom:24px;z-index:1100;border-radius:var(--r-pill);padding:0 22px;min-height:42px;background:color-mix(in srgb,var(--accent-fill) 55%,transparent);color:var(--on-accent);border:1.5px solid var(--accent-fill);text-shadow:0 1px 2px color-mix(in srgb,var(--accent-fill) 70%,#000);font-weight:650;box-shadow:0 4px 14px color-mix(in srgb,var(--accent-fill) 22%,transparent);transition:background-color .15s}.as-arrange-done:hover,.as-arrange-done:focus-visible{background:var(--accent-fill)}
   .as-arranging .as-region-grabbable,.as-arranging .as-shell-grabbable{animation:as-wiggle .25s ease-in-out infinite alternate;outline:1px dashed var(--line);outline-offset:3px;transform-origin:50% 50%}.as-arranging .as-shell-grabbable .as-region-grabbable{animation:none}
   @keyframes as-wiggle{from{transform:rotate(-.2deg)}to{transform:rotate(.2deg)}}
   @media(prefers-reduced-motion:reduce){.as-arranging .as-region-grabbable,.as-arranging .as-shell-grabbable{animation:none;transform:none}}
-  @media(max-width:860px){.side>.as-shell-drag{display:none!important}.composer>.as-shell-drag{right:20px}}
+  @media(max-width:860px){.side>.as-shell-drag{display:none!important}.composer>.as-shell-drag{inset-inline-end:20px}}
   /* The theme tiles: each a small Haskap drawn in that theme's colors, corners, material and heading font. */
   .as-theme-heading{display:flex;align-items:baseline;justify-content:space-between;gap:16px;margin-bottom:14px}.as-theme-current{font-size:12px;color:var(--dim)}
   .as-theme-previews{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:16px 12px}
@@ -186,11 +189,11 @@
   .as-theme-mini-content{display:flex;flex:1;min-width:0;flex-direction:column;gap:4px}
   .as-theme-aa{display:block;font-family:var(--tp-display);font-style:var(--tp-display-style,normal);font-weight:var(--tp-display-weight,400);font-size:17px;line-height:1.05;color:var(--tp-ink);white-space:nowrap;overflow:hidden}
   .as-theme-text-line{display:block;height:3px;border-radius:var(--tp-r);opacity:.45;background:var(--tp-ink)}
-  .as-theme-accent-line{display:block;width:46%;height:7px;border-radius:var(--tp-rb);margin:1px 0 1px auto;background:var(--tp-accent)}
+  .as-theme-accent-line{display:block;width:46%;height:7px;border-radius:var(--tp-rb);margin-block:1px;margin-inline:auto 0;background:var(--tp-accent)}
   .as-theme-composer{display:block;height:13px;margin-top:auto;border-radius:var(--tp-rc);border:1px solid var(--tp-line);background:var(--tp-panel)}
   .as-theme-preview[data-material=flat] .as-theme-composer{background:var(--tp-bg)}
   .as-theme-preview[data-material=outlined] .as-theme-composer{background:transparent}
-  .as-theme-name{font-size:12px;color:var(--ink);text-align:left;overflow-wrap:anywhere}.as-theme-tile[aria-pressed=true] .as-theme-name,.as-theme-tile[aria-checked=true] .as-theme-name{font-weight:600}
+  .as-theme-name{font-size:12px;color:var(--ink);text-align:start;overflow-wrap:anywhere}.as-theme-tile[aria-pressed=true] .as-theme-name,.as-theme-tile[aria-checked=true] .as-theme-name{font-weight:600}
   .as-theme-mine,.as-theme-built{display:flex;flex-direction:column;gap:6px;min-width:0}
   .as-variants{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-height:20px}
   .as-variant-dot{width:20px;height:20px;min-width:20px;min-height:20px;padding:0;border-radius:min(50%,var(--r-cap));border:1px solid var(--line);background:linear-gradient(135deg,var(--vd-b) 0 45%,var(--vd-a) 45%);box-shadow:none}
@@ -371,14 +374,14 @@
   }
   function grip(label){
     const button=make('button','as-region-drag');button.type='button';button.draggable=false;
-    button.setAttribute('aria-label','Drag '+label);button.dataset.appearanceHandle='true';
+    button.setAttribute('aria-label',T('Drag {name}',{name:label}));button.dataset.appearanceHandle='true';
     const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 16 20');svg.setAttribute('aria-hidden','true');
     for(const x of [5,11])for(const y of [4,10,16]){const dot=document.createElementNS('http://www.w3.org/2000/svg','circle');dot.setAttribute('cx',x);dot.setAttribute('cy',y);dot.setAttribute('r','1.3');svg.append(dot);}button.append(svg);return button;
   }
   function cancelHold(){if(hold){clearTimeout(hold.timer);hold=null;}}
   function enter(){cancelHold();editing=true;document.documentElement.classList.add('as-arranging');decorate();
-    let done=document.querySelector('.as-arrange-done');if(!done){done=make('button','as-arrange-done','Done');done.type='button';done.setAttribute('aria-label','Finish arranging workspace');done.onclick=()=>exit();document.body.append(done);}
-    if(status)status.textContent='Arrange workspace. Drag any part of a section, or use a grip’s arrow keys. Press Escape or Done to finish.';
+    let done=document.querySelector('.as-arrange-done');if(!done){done=make('button','as-arrange-done',T('Done'));done.type='button';done.setAttribute('aria-label',T('Finish arranging workspace'));done.onclick=()=>exit();document.body.append(done);}
+    if(status)status.textContent=T('Arrange workspace. Drag any part of a section, or use a grip’s arrow keys. Press Escape or Done to finish.');
   }
   function focusWorkspaceHeader(){const header=document.querySelector('.hdr');header?.setAttribute('tabindex','-1');header?.focus();}
   function exit(){closeVisibilityMenu(false);cancelHold();editing=false;cancelPointer();document.documentElement.classList.remove('as-arranging');document.querySelector('.as-arrange-done')?.remove();decorate();focusWorkspaceHeader();}
@@ -430,7 +433,8 @@
       const coordinate=drag.shell==='sidebar'?event.clientX:event.clientY;
       // A quiet center band keeps a moving surface from flipping under the pointer.
       if(coordinate>span*.44&&coordinate<span*.56)return;
-      const position=drag.shell==='sidebar'?(coordinate<span/2?'left':'right'):(coordinate<span/2?'top':'bottom');
+      // layout.sidebar names the inline side ('left' is the start: the right edge on a right-to-left page).
+      const position=drag.shell==='sidebar'?((coordinate<span/2)!==mirrored()?'left':'right'):(coordinate<span/2?'top':'bottom');
       if(prefs.layout[drag.shell]!==position){prefs.layout[drag.shell]=position;apply();}
       return;
     }
@@ -448,7 +452,7 @@
   function finishPointer(event){
     if(!drag||drag.pointerId===undefined||event.pointerId!==drag.pointerId)return;
     const current=drag;cancelPointer(false);
-    if(current.moved)persist('Layout saved.');
+    if(current.moved)persist(T('Layout saved.'));
     current.handle.focus();
     if(!current.moved&&current.corner)openVisibilityMenu(current.id||current.shell,current.handle);
   }
@@ -459,19 +463,19 @@
     if(id==='sidebar'&&hidden&&document.body.classList.contains('nav-open'))document.querySelector('#scrim')?.click?.();
     focusWorkspaceHeader();closeVisibilityMenu(false);
     if(hidden&&!HIDEABLE.includes(id))return;
-    prefs.hidden=hidden?[...new Set([...prefs.hidden,id])]:prefs.hidden.filter(value=>value!==id);persist((labelOf[id]||id)+(hidden?' hidden.':' shown.'));const announcement=document.querySelector('#announce');if(announcement)announcement.textContent=(labelOf[id]||id)+(hidden?' hidden. It stays greyed out while you arrange and is hidden when you press Done; arrange again to show it.':' shown.');
+    prefs.hidden=hidden?[...new Set([...prefs.hidden,id])]:prefs.hidden.filter(value=>value!==id);const name=labelOf[id]||id;persist(hidden?T('{name} hidden.',{name}):T('{name} shown.',{name}));const announcement=document.querySelector('#announce');if(announcement)announcement.textContent=hidden?T('{name} hidden. It stays greyed out while you arrange and is hidden when you press Done; arrange again to show it.',{name}):T('{name} shown.',{name});
     document.querySelector('[data-appearance-region="'+id+'"] .as-region-drag')?.focus();
   }
   function openVisibilityMenu(id,opener){
     closeVisibilityMenu(false);document.querySelectorAll('.as-visibility-menu').forEach(m=>uiMenuClose(m,{now:true}));menuOpener=opener;opener?.setAttribute('aria-expanded','true');
-    const menu=make('div','as-visibility-menu');menu.setAttribute('role','menu');menu.setAttribute('aria-label','Workspace visibility');visibilityMenu=menu;
+    const menu=make('div','as-visibility-menu');menu.setAttribute('role','menu');menu.setAttribute('aria-label',T('Workspace visibility'));visibilityMenu=menu;
     const item=(text,action)=>{const button=make('button',null,text);button.type='button';button.setAttribute('role','menuitem');button.onclick=action;menu.append(button);return button;};
     // Only while arranging, from a section's grip: Hide it, or Show it when it is hidden (greyed out).
-    if(id&&editing&&HIDEABLE.includes(id))prefs.hidden.includes(id)?item('Show '+labelOf[id],()=>setHidden(id,false)):item('Hide '+labelOf[id],()=>setHidden(id,true));
-    if(editing&&prefs.hidden.length>1)item('Show all hidden sections',()=>{closeVisibilityMenu(false);prefs.hidden=[];persist('All workspace sections shown.');const announcement=document.querySelector('#announce');if(announcement)announcement.textContent='All workspace sections shown.';focusWorkspaceHeader();});
+    if(id&&editing&&HIDEABLE.includes(id))prefs.hidden.includes(id)?item(T('Show {name}',{name:labelOf[id]}),()=>setHidden(id,false)):item(T('Hide {name}',{name:labelOf[id]}),()=>setHidden(id,true));
+    if(editing&&prefs.hidden.length>1)item(T('Show all hidden sections'),()=>{closeVisibilityMenu(false);prefs.hidden=[];persist(T('All workspace sections shown.'));const announcement=document.querySelector('#announce');if(announcement)announcement.textContent=T('All workspace sections shown.');focusWorkspaceHeader();});
     if(!menu.children.length){closeVisibilityMenu();return;}
     menu.onkeydown=event=>{const buttons=Array.from(menu.children),index=buttons.indexOf(document.activeElement),next=event.key==='ArrowDown'?(index+1)%buttons.length:event.key==='ArrowUp'?(index+buttons.length-1)%buttons.length:event.key==='Home'?0:event.key==='End'?buttons.length-1:null;if(next!==null){event.preventDefault();buttons[next].focus();}else if(event.key==='Tab')closeVisibilityMenu();};
-    document.body.append(menu);const rect=opener.getBoundingClientRect();menu.style.left=Math.max(8,Math.min(rect.left,(window.innerWidth||1000)-260))+'px';menu.style.top=Math.max(8,Math.min(rect.bottom+8,(window.innerHeight||800)-menu.getBoundingClientRect().height-8))+'px';uiMenuOpen(menu,opener);menu.children[0].focus();
+    document.body.append(menu);const rect=opener.getBoundingClientRect(),rtl=mirrored(),mw=menu.offsetWidth||252;menu.style.left=Math.max(8,Math.min(rtl?rect.right-mw:rect.left,(window.innerWidth||1000)-(rtl?mw+8:260)))+'px';menu.style.top=Math.max(8,Math.min(rect.bottom+8,(window.innerHeight||800)-menu.getBoundingClientRect().height-8))+'px';uiMenuOpen(menu,opener);menu.children[0].focus();
   }
   function decorate(){
     apply();
@@ -483,8 +487,8 @@
       const holder=Array.from(region.children).find(n=>n.dataset?.appearanceHandle==='true');let handle=holder?.dataset.appearanceGripHolder?holder.firstChild:holder;
       if(!handle){handle=grip(labelOf[id]);if(region.tagName.toLowerCase()==='ol'){const wrap=make('li','as-grip-holder');wrap.dataset.appearanceHandle='true';wrap.dataset.appearanceGripHolder='true';wrap.setAttribute('role','presentation');wrap.append(handle);region.prepend(wrap);}else region.prepend(handle);}
       handle.onpointerdown=event=>beginPointer(event,{group,id,corner:true},handle);
-      handle.setAttribute('aria-haspopup','menu');handle.setAttribute('aria-label','Options for '+labelOf[id]);handle.onclick=event=>{if(event.detail===0&&editing)openVisibilityMenu(id,handle);};
-      handle.title='Click for visibility options. Drag to reorder '+labelOf[id]+'. Or focus this grip and press Arrow Up or Arrow Down.';
+      handle.setAttribute('aria-haspopup','menu');handle.setAttribute('aria-label',T('Options for {name}',{name:labelOf[id]}));handle.onclick=event=>{if(event.detail===0&&editing)openVisibilityMenu(id,handle);};
+      handle.title=T('Click for visibility options. Drag to reorder {name}. Or focus this grip and press Arrow Up or Arrow Down.',{name:labelOf[id]});
       handle.ondragstart=e=>e.preventDefault();
       handle.onkeydown=e=>{if(!editing)return;const delta=e.key==='ArrowUp'?-1:e.key==='ArrowDown'?1:0;if(!delta)return;e.preventDefault();move(group,id,prefs.layout[group].indexOf(id)+delta);handle.focus();};
 
@@ -492,17 +496,17 @@
     for(const [kind,selector]of [['sidebar','.side'],['composer','.composer']]){
       const surface=document.querySelector(selector);if(!surface)continue;surface.classList.add('as-shell-grabbable');prepareHold(surface);
       let handle=Array.from(surface.children).find(n=>n.dataset?.appearanceShell===kind);
-      if(!handle){handle=grip(kind==='sidebar'?'sidebar':'composer');handle.classList.add('as-shell-drag');handle.dataset.appearanceShell=kind;surface.prepend(handle);}
+      if(!handle){handle=grip(kind==='sidebar'?T('sidebar'):T('composer'));handle.classList.add('as-shell-drag');handle.dataset.appearanceShell=kind;surface.prepend(handle);}
       handle.onpointerdown=event=>beginPointer(event,{shell:kind,corner:true},handle);
-      handle.setAttribute('aria-haspopup','menu');handle.setAttribute('aria-label','Options for '+labelOf[kind]);handle.onclick=event=>{if(event.detail===0&&editing)openVisibilityMenu(kind,handle);};
-      handle.title=kind==='sidebar'?'Drag to the left or right edge. Keyboard: Arrow Left or Arrow Right.':'Drag above or below the conversation. Keyboard: Arrow Up or Arrow Down.';
+      handle.setAttribute('aria-haspopup','menu');handle.setAttribute('aria-label',T('Options for {name}',{name:labelOf[kind]}));handle.onclick=event=>{if(event.detail===0&&editing)openVisibilityMenu(kind,handle);};
+      handle.title=kind==='sidebar'?T('Drag to the left or right edge. Keyboard: Arrow Left or Arrow Right.'):T('Drag above or below the conversation. Keyboard: Arrow Up or Arrow Down.');
       handle.ondragstart=e=>e.preventDefault();
-      handle.onkeydown=e=>{if(!editing)return;const position=kind==='sidebar'?({ArrowLeft:'left',ArrowRight:'right'})[e.key]:({ArrowUp:'top',ArrowDown:'bottom'})[e.key];if(!position)return;e.preventDefault();prefs.layout[kind]=position;persist('Layout saved.');handle.focus();};
+      handle.onkeydown=e=>{if(!editing)return;const position=kind==='sidebar'?(mirrored()?{ArrowLeft:'right',ArrowRight:'left'}:{ArrowLeft:'left',ArrowRight:'right'})[e.key]:({ArrowUp:'top',ArrowDown:'bottom'})[e.key];if(!position)return;e.preventDefault();prefs.layout[kind]=position;persist(T('Layout saved.'));handle.focus();};
     }
   }
-  const labelOf={intro:'Welcome introduction',setup:'Setup steps',suggestions:'Prompt suggestions',status:'Run status',tabs:'Run tabs',sidebar:'Sidebar',composer:'Composer'};
-  function move(group,id,target){const list=prefs.layout[group],from=list.indexOf(id),to=typeof target==='number'?target:list.indexOf(target);if(from<0||to<0||to>=list.length)return;list.splice(from,1);list.splice(to,0,id);persist(labelOf[id]+' moved to position '+(to+1)+'.');}
-  function persist(message='Saved on this browser.'){prefs=validate(prefs);let saved=true;try{localStorage.setItem(KEY,JSON.stringify(prefs));}catch(_){saved=false;}decorate();if(status)status.textContent=saved?message:'Applied for this visit. This browser is not keeping settings.';try{document.dispatchEvent(new CustomEvent('haskap-appearance'));}catch(_){}}
+  const labelOf={intro:T('Welcome introduction'),setup:T('Setup steps'),suggestions:T('Prompt suggestions'),status:T('Run status'),tabs:T('Run tabs'),sidebar:T('Sidebar'),composer:T('Composer')};
+  function move(group,id,target){const list=prefs.layout[group],from=list.indexOf(id),to=typeof target==='number'?target:list.indexOf(target);if(from<0||to<0||to>=list.length)return;list.splice(from,1);list.splice(to,0,id);persist(T('{name} moved to position {n}.',{name:labelOf[id],n:to+1}));}
+  function persist(message=T('Saved on this browser.')){prefs=validate(prefs);let saved=true;try{localStorage.setItem(KEY,JSON.stringify(prefs));}catch(_){saved=false;}decorate();if(status)status.textContent=saved?message:T('Applied for this visit. This browser is not keeping settings.');try{document.dispatchEvent(new CustomEvent('haskap-appearance'));}catch(_){}}
   // ---- Themes: the built-in ones, then the person's own.
   const savedOf=id=>prefs.savedThemes.find(x=>x.id===id)||null;
   // Returns: the whole theme record for id (built-in or saved), or null.
@@ -511,7 +515,7 @@
     if(builtin)return {...clone(builtin),label:themeName(builtin),builtin:true,background:{effect:'off'},material:{}};
     const mine=savedOf(id);return mine?{...clone(mine),label:mine.name,builtin:false}:null;
   }
-  function labelOf_(id){return id==='custom'?'Custom':(resolve(id)?.label||'Custom');}
+  function labelOf_(id){return id==='custom'?T('Custom'):(resolve(id)?.label||T('Custom'));}
   // The look in use, as a theme record (for "start from what I have now").
   function currentLook(){const t=resolve(prefs.theme);const background=window.HaskapBackdrop?.get?cleanBackground(window.HaskapBackdrop.get()):{effect:'off'};
     return {name:t?t.label:'Custom',colors:clone(prefs.colors),style:clone(prefs.style),text:clone(prefs.text),material:Object.fromEntries(Object.entries(prefs.material).filter(([k])=>k!=='sidebarWidth')),background};}
@@ -525,9 +529,9 @@
     Object.assign(prefs,lookOf(t));prefs.theme=id;prefs.variant=v?v.id:'base';if(width!==undefined)prefs.material.sidebarWidth=width;
     if(v)prefs.colors=variantColors(BUILTINS[id],v.id);
     const label=t.label+(v&&v.id!=='base'?' · '+v.name:'');
-    persist(label+' theme applied.');
+    persist(T('{name} theme applied.',{name:label}));
     try{window.HaskapBackdrop?.apply?.({effect:'off',image:'',item:'',name:'',values:{},...(t.background||{})});}catch(_){}
-    if(!quiet)announce(label+' theme applied.');
+    if(!quiet)announce(T('{name} theme applied.',{name:label}));
     return true;
   }
   function newThemeId(){return 'st-'+(Date.now().toString(36)+Math.random().toString(36).slice(2,8));}
@@ -537,7 +541,7 @@
     const theme=cleanTheme({...record,id:record.id||newThemeId()});if(!theme)return '';
     const at=prefs.savedThemes.findIndex(x=>x.id===theme.id);
     if(at>=0)prefs.savedThemes[at]=theme;else prefs.savedThemes=[...prefs.savedThemes,theme].slice(-24);
-    persist(theme.name+' theme saved.');choose(theme.id,true);changedThemes();return theme.id;
+    persist(T('{name} theme saved.',{name:theme.name}));choose(theme.id,true);changedThemes();return theme.id;
   }
   // Deletes the person's theme id (its own background picture too, never one kept in Yours, an
   // img-y- key); the theme in use goes back to
@@ -546,19 +550,19 @@
     prefs.savedThemes=prefs.savedThemes.filter(x=>x.id!==id);
     if(theme.background?.image&&!theme.background.image.startsWith('img-y-'))try{window.HaskapBackdrop?.images?.remove(theme.background.image);}catch(_){}
     if(prefs.theme===id)choose('pearl',true);
-    persist(theme.name+' theme deleted.');announce(theme.name+' theme deleted.');changedThemes();return true;}
+    persist(T('{name} theme deleted.',{name:theme.name}));announce(T('{name} theme deleted.',{name:theme.name}));changedThemes();return true;}
   // Copies theme id (built-in or saved) as a new theme of the person's own, not applied.
   // Returns: the copy's id, or ''.
   async function duplicateTheme(id){const t=resolve(id);if(!t||prefs.savedThemes.length>=24)return '';
     const copy={...clone(t),id:newThemeId(),name:(t.label+' copy').slice(0,40)};
     if(copy.background?.image&&!copy.background.image.startsWith('img-y-')){const key='img-'+copy.id.slice(3);try{if(await window.HaskapBackdrop?.images?.copy(copy.background.image,key))copy.background.image=key;else copy.background={effect:'off'};}catch(_){copy.background={effect:'off'};}}
     const theme=cleanTheme(copy);if(!theme)return '';
-    prefs.savedThemes=[...prefs.savedThemes,theme];persist(theme.name+' saved.');announce(theme.name+' saved.');changedThemes();return theme.id;}
+    prefs.savedThemes=[...prefs.savedThemes,theme];persist(T('{name} saved.',{name:theme.name}));announce(T('{name} saved.',{name:theme.name}));changedThemes();return theme.id;}
   // The themes, in order: built-in, then the person's own.
   function themes(){
     const out=BUILTIN.map(t=>({id:t.id,name:themeName(t),family:t.family||'',about:t.about,builtin:true,background:paletteOf(t.colors,mode()).background,accent:paletteOf(t.colors,mode()).accent,
       variants:t.variants.map(v=>({id:v.id,name:v.name,accent:paletteOf(variantColors(t,v.id),mode()).accent,background:paletteOf(variantColors(t,v.id),mode()).background}))}));
-    for(const t of prefs.savedThemes)out.push({id:t.id,name:t.name,family:'',about:'One of your themes.',builtin:false,background:paletteOf(t.colors,mode()).background,accent:paletteOf(t.colors,mode()).accent});
+    for(const t of prefs.savedThemes)out.push({id:t.id,name:t.name,family:'',about:T('One of your themes.'),builtin:false,background:paletteOf(t.colors,mode()).background,accent:paletteOf(t.colors,mode()).accent});
     return out;
   }
   // The small radii a tile draws with, for each corner style: [lines, button, composer].
@@ -585,29 +589,29 @@
   function tile(id,opts={}){
     const t=resolve(id);if(!t)return null;
     const button=make('button','as-theme-tile');button.type='button';button.dataset.themeId=id;
-    button.setAttribute('aria-label',(opts.verb||'Use')+' '+t.label+' theme');
+    button.setAttribute('aria-label',opts.verb?opts.verb+' '+t.label+' theme':T('Use {name} theme',{name:t.label}));
     button.append(preview(t),make('span','as-theme-name',t.label));
     return button;
   }
   function field(label){const wrap=make('label','as-field');wrap.append(make('span',null,label));return wrap;}
-  function range(label,key,value,suffix){const wrap=field(label),head=wrap.firstChild,out=make('output','as-value',prefs.material[key]===undefined?'Default':value+suffix),input=make('input');head.append(out);input.type='range';input.min=LIMITS[key][0];input.max=LIMITS[key][1];input.step=2;input.value=value;input.setAttribute('aria-label',label);input.oninput=()=>{const n=Number(input.value);prefs.material[key]=n;out.textContent=n+suffix;input.setAttribute('aria-valuetext',n+suffix);persist();};wrap.append(input);return wrap;}
-  const BACKGROUND_NAMES={off:'None',aurora:'Aurora',silk:'Silk',tide:'Tide',fog:'Fog',clouds:'Clouds',northern:'Northern lights',shader:'Your shader',code:'Your code',video:'Your video',image:'Your picture'};
+  function range(label,key,value,suffix){const wrap=field(label),head=wrap.firstChild,out=make('output','as-value',prefs.material[key]===undefined?T('Default'):value+suffix),input=make('input');head.append(out);input.type='range';input.min=LIMITS[key][0];input.max=LIMITS[key][1];input.step=2;input.value=value;input.setAttribute('aria-label',label);input.oninput=()=>{const n=Number(input.value);prefs.material[key]=n;out.textContent=n+suffix;input.setAttribute('aria-valuetext',n+suffix);persist();};wrap.append(input);return wrap;}
+  const BACKGROUND_NAMES={off:T('None'),aurora:T('Aurora'),silk:T('Silk'),tide:T('Tide'),fog:T('Fog'),clouds:T('Clouds'),northern:T('Northern lights'),shader:T('Your shader'),code:T('Your code'),video:T('Your video'),image:T('Your picture')};
   // The name Settings shows for background b: one of the person's own by the name it was given.
-  const backgroundName=b=>['shader','code','video','image'].includes(b?.effect)&&b.name?b.name:(BACKGROUND_NAMES[b?.effect]||'None');
+  const backgroundName=b=>['shader','code','video','image'].includes(b?.effect)&&b.name?b.name:(BACKGROUND_NAMES[b?.effect]||T('None'));
   // Settings, Voice and look: every theme as a tile (built-in first, then the person's own with
   // Edit, Duplicate and Delete under each), Create a theme, the background, the sidebar's width
   // and Reset appearance. Choosing a tile applies that theme at once, on this browser.
   function mount(container){host=make('div','appearance-studio');host.dataset.part='appearance-studio';container.append(host);
     const tiles=[];
     const wizard=()=>window.HaskapThemeWizard;
-    const overview=make('section','as-overview'),heading=make('div','as-theme-heading'),currentTheme=make('span','as-theme-current');heading.append(make('h3',null,'Choose a theme'),currentTheme);overview.append(heading);
-    const previews=make('div','as-theme-previews');previews.setAttribute('role','group');previews.setAttribute('aria-label','Themes');previews.id='theme-tiles';
-    const keys=(button,id)=>{button.onkeydown=event=>{const index=tiles.findIndex(item=>item.id===id);const to=event.key==='ArrowRight'?Math.min(tiles.length-1,index+1):event.key==='ArrowLeft'?Math.max(0,index-1):event.key==='Home'?0:event.key==='End'?tiles.length-1:null;if(to===null)return;event.preventDefault();tiles[to].button.focus();};};
+    const overview=make('section','as-overview'),heading=make('div','as-theme-heading'),currentTheme=make('span','as-theme-current');heading.append(make('h3',null,T('Choose a theme')),currentTheme);overview.append(heading);
+    const previews=make('div','as-theme-previews');previews.setAttribute('role','group');previews.setAttribute('aria-label',T('Themes'));previews.id='theme-tiles';
+    const keys=(button,id)=>{button.onkeydown=event=>{const index=tiles.findIndex(item=>item.id===id);const step=event.key==='ArrowRight'?(mirrored()?-1:1):event.key==='ArrowLeft'?(mirrored()?1:-1):0,to=step?Math.min(tiles.length-1,Math.max(0,index+step)):event.key==='Home'?0:event.key==='End'?tiles.length-1:null;if(to===null)return;event.preventDefault();tiles[to].button.focus();};};
     const dots=[];
     for(const t of BUILTIN){const box=make('div','as-theme-built');box.dataset.themeId=t.id;
       const button=tile(t.id);button.id='theme-'+t.id;button.onclick=()=>{choose(t.id,false,prefs.theme===t.id?prefs.variant:'base');updateTheme();};keys(button,t.id);tiles.push({id:t.id,button});
       // The theme's variants: one dot each, its accent on its background.
-      const row=make('div','as-variants');row.setAttribute('role','group');row.setAttribute('aria-label',themeName(t)+' variants');
+      const row=make('div','as-variants');row.setAttribute('role','group');row.setAttribute('aria-label',T('{name} variants',{name:themeName(t)}));
       for(const v of t.variants){const cols=paletteOf(variantColors(t,v.id),mode());const dot=make('button','as-variant-dot');dot.type='button';dot.id='variant-'+t.id+'-'+v.id;dot.dataset.theme=t.id;dot.dataset.variant=v.id;
         dot.setAttribute('aria-label',themeName(t)+' · '+v.name);dot.title=v.name;setVar(dot,'--vd-a',cols.accent);setVar(dot,'--vd-b',cols.background);
         dot.onclick=()=>{choose(t.id,false,v.id);updateTheme();};dots.push(dot);row.append(dot);}
@@ -616,17 +620,17 @@
       const mine=make('div','as-theme-mine');mine.dataset.themeId=t.id;
       const button=tile(t.id);button.id='theme-'+t.id;button.onclick=()=>{choose(t.id);updateTheme();};keys(button,t.id);tiles.push({id:t.id,button});
       const manage=make('div','as-theme-manage');
-      const edit=make('button','link small','Edit');edit.type='button';edit.id='as-edit-'+t.id;edit.setAttribute('aria-label','Edit '+t.name+' theme');edit.onclick=()=>wizard()?.open({edit:t.id});
-      const dup=make('button','link small','Duplicate');dup.type='button';dup.id='as-duplicate-'+t.id;dup.setAttribute('aria-label','Duplicate '+t.name+' theme');dup.onclick=async()=>{const copy=await duplicateTheme(t.id);if(status)status.textContent=copy?t.name+' copied.':'You have 24 themes already: delete one to copy another.';};
-      const del=make('button','link small','Delete');del.type='button';del.id='as-delete-'+t.id;del.setAttribute('aria-label','Delete '+t.name+' theme');
+      const edit=make('button','link small',T('Edit'));edit.type='button';edit.id='as-edit-'+t.id;edit.setAttribute('aria-label',T('Edit {name} theme',{name:t.name}));edit.onclick=()=>wizard()?.open({edit:t.id});
+      const dup=make('button','link small',T('Duplicate'));dup.type='button';dup.id='as-duplicate-'+t.id;dup.setAttribute('aria-label',T('Duplicate {name} theme',{name:t.name}));dup.onclick=async()=>{const copy=await duplicateTheme(t.id);if(status)status.textContent=copy?T('{name} copied.',{name:t.name}):T('You have 24 themes already: delete one to copy another.');};
+      const del=make('button','link small',T('Delete'));del.type='button';del.id='as-delete-'+t.id;del.setAttribute('aria-label',T('Delete {name} theme',{name:t.name}));
       del.setAttribute('aria-haspopup','dialog');
       // Delete asks in a pop-up (settings_kit.js setPop), like every other confirmation.
       del.onclick=()=>{
-        const s=setPop('Delete the theme “'+t.name+'”?',{part:'theme-delete-pop'});
-        s.body.append(make('p',null,'It is deleted from this browser. You can’t get it back, but you can make it again.'));
-        if(prefs.theme===t.id)s.body.append(make('p','set-d','It is the theme in use: Opal · Pearl takes its place.'));
-        const no=make('button',null,'Keep it'),yes=make('button','danger','Delete');no.type=yes.type='button';
-        yes.id='as-delete-yes-'+t.id;yes.setAttribute('aria-label','Delete '+t.name+' for good');
+        const s=setPop(T('Delete the theme “{name}”?',{name:t.name}),{part:'theme-delete-pop'});
+        s.body.append(make('p',null,T('It is deleted from this browser. You can’t get it back, but you can make it again.')));
+        if(prefs.theme===t.id)s.body.append(make('p','set-d',T('It is the theme in use: Opal · Pearl takes its place.')));
+        const no=make('button',null,T('Keep it')),yes=make('button','danger',T('Delete'));no.type=yes.type='button';
+        yes.id='as-delete-yes-'+t.id;yes.setAttribute('aria-label',T('Delete {name} for good',{name:t.name}));
         no.onclick=()=>{s.close();del.focus();};yes.onclick=()=>{s.close();deleteTheme(t.id);};
         s.foot.append(no,yes);setTimeout(()=>no.focus(),0);
       };
@@ -634,27 +638,27 @@
     }
     overview.append(previews);
     const actions=make('div','as-theme-actions');
-    const create=make('button','primary','Create a theme');create.type='button';create.id='as-create-theme';create.setAttribute('aria-haspopup','dialog');create.onclick=()=>wizard()?.open({});
-    const copy=make('button',null,'Change this theme');copy.type='button';copy.id='as-customize-theme';copy.setAttribute('aria-haspopup','dialog');copy.onclick=()=>wizard()?.open(BUILTINS[prefs.theme]?{from:prefs.theme}:savedOf(prefs.theme)?{edit:prefs.theme}:{fromCurrent:true});
+    const create=make('button','primary',T('Create a theme'));create.type='button';create.id='as-create-theme';create.setAttribute('aria-haspopup','dialog');create.onclick=()=>wizard()?.open({});
+    const copy=make('button',null,T('Change this theme'));copy.type='button';copy.id='as-customize-theme';copy.setAttribute('aria-haspopup','dialog');copy.onclick=()=>wizard()?.open(BUILTINS[prefs.theme]?{from:prefs.theme}:savedOf(prefs.theme)?{edit:prefs.theme}:{fromCurrent:true});
     // Describe a theme: a small pop-up of its own where Haskap's model makes one from a few words
     // (page/theme_wizard.js openDescribe); Create a theme stays manual.
-    const describe=make('button',null,'Describe a theme');describe.type='button';describe.id='as-describe-theme';describe.setAttribute('aria-haspopup','dialog');describe.onclick=()=>wizard()?.openDescribe();
+    const describe=make('button',null,T('Describe a theme'));describe.type='button';describe.id='as-describe-theme';describe.setAttribute('aria-haspopup','dialog');describe.onclick=()=>wizard()?.openDescribe();
     actions.append(create,describe,copy);overview.append(actions);host.append(overview);
     // The background in use, changed in a pop-up of its own (page/theme_wizard.js).
-    const bg=make('div','as-row as-background-row'),bgText=make('div','as-grow'),bgName=make('span');bgText.append(make('b',null,'Background'),bgName);
-    const bgButton=make('button',null,'Change background');bgButton.type='button';bgButton.id='as-change-background';bgButton.setAttribute('aria-haspopup','dialog');bgButton.onclick=()=>wizard()?.openBackground();
+    const bg=make('div','as-row as-background-row'),bgText=make('div','as-grow'),bgName=make('span');bgText.append(make('b',null,T('Background')),bgName);
+    const bgButton=make('button',null,T('Change background'));bgButton.type='button';bgButton.id='as-change-background';bgButton.setAttribute('aria-haspopup','dialog');bgButton.onclick=()=>wizard()?.openBackground();
     bg.append(bgText,bgButton);host.append(bg);
     // A background that is heavy on this computer is said (never refused).
     const bgWarn=make('p','set-d');bgWarn.style.margin='2px 0 0';bgWarn.id='as-background-heavy';bgWarn.hidden=true;bgText.append(bgWarn);
-    const paintBackground=()=>{const b=window.HaskapBackdrop?.get?.();bgName.textContent=b?backgroundName(b)+(b.effect!=='off'&&b.paused?' (paused)':''):'None';
-      const st=window.HaskapBackdrop?.state?.();bgWarn.hidden=!(st&&st.heavy&&b&&b.effect!=='off');bgWarn.textContent='This background is heavy on this computer; on battery it may drain faster.';};
+    const paintBackground=()=>{const b=window.HaskapBackdrop?.get?.();bgName.textContent=b?backgroundName(b)+(b.effect!=='off'&&b.paused?' '+T('(paused)'):''):T('None');
+      const st=window.HaskapBackdrop?.state?.();bgWarn.hidden=!(st&&st.heavy&&b&&b.effect!=='off');bgWarn.textContent=T('This background is heavy on this computer; on battery it may drain faster.');};
     setTimeout(paintBackground,1500);
     paintBackground();if(window.HaskapBackdrop?.subscribe){const off=window.HaskapBackdrop.subscribe(()=>{if(host&&!host.isConnected){off();return;}paintBackground();});}
-    const layout=make('div','as-row');layout.append(range('Sidebar width','sidebarWidth',prefs.material.sidebarWidth??246,' px'));host.append(layout);
-    function updateTheme(){const vt=BUILTINS[prefs.theme],vv=vt&&vt.variants.find(x=>x.id===prefs.variant);currentTheme.textContent='In use: '+labelOf_(prefs.theme)+(vv&&vv.id!=='base'?' · '+vv.name:'');for(const d of dots)d.setAttribute('aria-pressed',String(d.dataset.theme===prefs.theme&&d.dataset.variant===prefs.variant));for(const item of tiles)item.button.setAttribute('aria-pressed',String(prefs.theme===item.id));copy.textContent=BUILTINS[prefs.theme]?'Change a copy of this theme':savedOf(prefs.theme)?'Edit this theme':'Save this look as a theme';}
+    const layout=make('div','as-row');layout.append(range(T('Sidebar width'),'sidebarWidth',prefs.material.sidebarWidth??246,' px'));host.append(layout);
+    function updateTheme(){const vt=BUILTINS[prefs.theme],vv=vt&&vt.variants.find(x=>x.id===prefs.variant);currentTheme.textContent=T('In use: {name}',{name:labelOf_(prefs.theme)+(vv&&vv.id!=='base'?' · '+vv.name:'')});for(const d of dots)d.setAttribute('aria-pressed',String(d.dataset.theme===prefs.theme&&d.dataset.variant===prefs.variant));for(const item of tiles)item.button.setAttribute('aria-pressed',String(prefs.theme===item.id));copy.textContent=BUILTINS[prefs.theme]?T('Change a copy of this theme'):savedOf(prefs.theme)?T('Edit this theme'):T('Save this look as a theme');}
     updateTheme();
-    const foot=make('div','as-inline'),reset=make('button',null,'Reset appearance');reset.type='button';reset.id='as-reset';reset.onclick=()=>{const keep=prefs.savedThemes;prefs=defaults();prefs.savedThemes=keep;exit();try{localStorage.setItem(KEY,JSON.stringify(prefs));}catch(_){}window.HaskapBackdrop?.reset?.();decorate();try{document.dispatchEvent(new CustomEvent('haskap-appearance'));}catch(_){}rebuild();status.textContent='Opal · Pearl and the original layout are back. Your own themes are kept.';};
-    foot.append(reset);status=make('div','as-state');status.setAttribute('role','status');status.textContent='Changes apply at once and stay on this browser.';host.append(foot,status);
+    const foot=make('div','as-inline'),reset=make('button',null,T('Reset appearance'));reset.type='button';reset.id='as-reset';reset.onclick=()=>{const keep=prefs.savedThemes;prefs=defaults();prefs.savedThemes=keep;exit();try{localStorage.setItem(KEY,JSON.stringify(prefs));}catch(_){}window.HaskapBackdrop?.reset?.();decorate();try{document.dispatchEvent(new CustomEvent('haskap-appearance'));}catch(_){}rebuild();status.textContent=T('Opal · Pearl and the original layout are back. Your own themes are kept.');};
+    foot.append(reset);status=make('div','as-state');status.setAttribute('role','status');status.textContent=T('Changes apply at once and stay on this browser.');host.append(foot,status);
     const mine=host;
     // Redrawn in place when themes are saved, deleted or light and dark swap.
     function rebuild(){if(host!==mine||!mine.isConnected)return;const prior=mine,message=status?.textContent;mount(container);container.insertBefore(host,prior);prior.remove();if(message&&status)status.textContent=message;}

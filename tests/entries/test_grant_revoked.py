@@ -171,7 +171,7 @@ def test_the_run_step_records_each_revocation_as_a_strict_event(tmp_path, monkey
         return entry_run.Outcome(status="completed")
 
     monkeypatch.setattr(entry_run, "run_entry", run_entry)
-    monkeypatch.setattr(entry_step, "_risk_checker", lambda run_dir, config: object())
+    monkeypatch.setattr(entry_step, "_risk_checker", lambda run_dir: object())
     monkeypatch.setenv(broker.SOCKET_ENV, "/tmp/x.sock")
     fake = SimpleNamespace(state=SimpleNamespace(ledger=Ledger(run_usd_ceiling=5.0)),
                            base_url="http://127.0.0.1:4321")

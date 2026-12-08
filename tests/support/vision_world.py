@@ -1,8 +1,7 @@
 # tests/support/vision_world.py
-# Purpose: What the picture tests share: pictures made on the spot, provider routes and a conversation with pictures.
-# Used by: tests/research_vision/test_vision_attachments.py, tests/research_vision/test_vision_routing.py,
-#   tests/support/planner_world.py, tests/support/demo_scenarios.py, tests/ui/test_glm_ui.py and
-#   5 other test modules.
+# Purpose: What the picture tests share: pictures made on the spot, attachments and provider routes.
+# Used by: tests/research_vision (test_vision_routing, test_vision_no_glm_images,
+#   test_vision_tool_results, test_planner_sees_attachments) and tests/support/planner_world.py.
 # Nothing here calls a provider. Routes are harness.providers.accounts.Route values built directly
 # (connected or not, permitted or not), so a test says exactly which connections exist; the
 # models are scripted or are loopback stand-ins.
@@ -13,8 +12,7 @@ import io
 from pathlib import Path
 
 from harness import providers
-from harness.decide import attachments as att
-from harness.decide import spec_session
+from harness.documents import attachments as att
 from harness.providers import accounts
 
 LIMITS = att.Limits(worker_seconds=120)
@@ -65,32 +63,3 @@ def routes(*ready: str, **unusable: tuple[str, str]) -> dict[str, accounts.Route
             out[a.id] = accounts.Route(a, False, False, "not_connected",
                                        f"no {a.name} key is saved")
     return out
-
-
-# ------------------------------------------------------------- conversation
-
-# Saves a conversation where Haskap runs on `planner` with the given allowance.
-# Returns: the session.
-def conversation(tickets: Path, *, planner: str = "anthropic/claude-sonnet-5",
-                 objective: str = "Fix the broken layout shown in my screenshot",
-                 repo: Path | None = None, allowance: float = 2.0) -> spec_session.Session:
-    s = spec_session.Session(session_id="spec-00000000d001", objective=objective,
-                             repo_path=str(repo or ""),
-                             planner={"model": planner, "route": planner.split("/", 1)[0],
-                                      "allowance_usd": allowance})
-    spec_session.save(s, tickets)
-    return s
-
-
-# Sends a human message with these attachments as the server sends one: checked sendable, saved
-# as a turn, bound to the conversation.
-# Returns: the session.
-# Errors: through attachments.check_sendable when an attachment cannot be sent.
-def send(tickets: Path, s: spec_session.Session, text: str, *attachments: dict,
-         reader: str = "planner", sees_images: bool = True) -> spec_session.Session:
-    recs = att.check_sendable(tickets, [a["id"] for a in attachments], [], LIMITS, reader=reader,
-                              sees_images=sees_images)
-    spec_session.append(s, "human", text, attachments=tuple(r["id"] for r in recs))
-    spec_session.save(s, tickets)
-    att.bind(tickets, recs, s.session_id, s.turns[-1].ts)
-    return s

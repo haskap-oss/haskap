@@ -23,7 +23,6 @@
 
 from __future__ import annotations
 
-import dataclasses
 import json
 import urllib.error
 import urllib.request
@@ -32,14 +31,12 @@ import pytest
 
 from harness import providers
 from harness.providers import accounts, availability, connections
-from harness.runtime import agent_profiles as ap
 from harness.runtime import provider_keys
 from harness.runtime import proxy as proxy_mod
 from harness.runtime.proxy import Proxy
 from tests.support import zai_standin
 
 GLM = {"route": "glm", "model": "glm/glm-5.3"}
-PLAN = {"route": "glm-coding", "model": "glm-coding/glm-5.3"}
 API_KEY = zai_standin.KEY + "-padded-to-length"
 CHINA_KEY = "zai-china-standin-key-000000000005"
 PLAN_KEY = "zai-plan-key-" + "b" * 24
@@ -82,28 +79,6 @@ def sites(home, monkeypatch):
         assert s.violations == [], s.violations
 
 
-# Provides use(marked), which swaps the adapter registry so the GLM API is marked unsupported
-# (as in the version that switched it off) or not; restored after the test. Function scope.
-@pytest.fixture
-def switched_off(monkeypatch):
-    current = providers._ADAPTERS
-
-    # Replaces providers._ADAPTERS with the GLM API marked unsupported, or puts it back.
-    def use(marked: bool) -> None:
-        adapters = tuple(dataclasses.replace(
-            a, unsupported="Haskap does not offer a GLM API key connection.")
-            if a.id == "glm" and marked else a for a in current)
-        monkeypatch.setattr(providers, "_ADAPTERS", adapters)
-    return use
-
-
-# Returns every connection as connected and usable (the routes a run's setup would see).
-def _ready_routes() -> dict:
-    from harness.workflow.agents import static_routes
-
-    return static_routes()
-
-
 # Posts `body` to the proxy's /chat/completions with the run token and returns the HTTP status.
 def _post(base: str, token: str, body: dict) -> int:
     req = urllib.request.Request(base + "/chat/completions", data=json.dumps(body).encode(),
@@ -118,22 +93,6 @@ def _post(base: str, token: str, body: dict) -> int:
 
 
 # ------------------------------------------------------------------ offered and connected
-
-
-# The GLM card holds the GLM Coding Plan and the GLM API; both are in the connection list and
-# offered in the pickers; a GLM API model is available, and so is the Coding Plan's.
-def test_the_glm_api_is_offered_beside_the_coding_plan(home):
-    assert providers.supported("glm")
-    assert [r["id"] for c in providers.cards() if c["id"] == "glm" for r in c["routes"]] \
-        == ["glm-coding", "glm"]
-    listed = {c["id"]: c for c in connections.connections()}
-    assert listed["glm"]["kind"] == providers.API and "glm-coding" in listed
-    rts = _ready_routes()
-    for pid in ("builder", "lead-builder", "reviewer-security", "planner"):
-        offered = {o["route"] for o in availability.options(pid, rts)}
-        assert {"glm", "glm-coding"} <= offered, (pid, offered)
-    assert availability.of(GLM, ("tool_calls",), rts=rts)["available"] is True
-    assert availability.of(PLAN, ("tool_calls",), rts=rts)["available"] is True
 
 
 # Its two regions are the endpoints docs.z.ai and docs.bigmodel.cn give; it has no model list
@@ -231,77 +190,7 @@ def test_its_models_are_the_pinned_list_each_priced_from_z_ais_page():
         assert (p.rates.input, p.rates.output) == (usd_in, usd_out), (mid, p.rates)
 
 
-# Through the production path (run_traced_role, the SDK, the egress proxy, the run's ledger), a
-# role on the GLM API runs on Z.ai's stand-in with the GLM API key and is charged the pinned
-# prices for the usage Z.ai reported, within the run's cap.
-def test_a_role_on_the_glm_api_runs_and_is_charged_its_pinned_prices(glm_api, tmp_path, config):
-    from tests.support.glm_fixture import FINISH, RoleRun
-
-    prompt, completion, cached = zai_standin.USAGE
-    glm_api.replies = [{"finish": FINISH}]
-    run = RoleRun(tmp_path, config, ceiling=3.0)
-    assert run.error is None and run.out is not None, run.error
-    [sent] = glm_api.posts
-    assert sent["key"] == glm_api.key and sent["body"]["model"] == "glm-5.3"
-    [row] = run.rows()
-    assert row["status"] == 200 and row["provider"] == "glm", row
-    # GLM-5.3: $1.40 input, $0.26 cached input, $4.40 output per 1M tokens.
-    want = ((prompt - cached) * 1.40 + cached * 0.26 + completion * 4.40) / 1_000_000
-    assert run.ledger.usd == pytest.approx(want, rel=1e-6), (run.ledger.usd, want)
-    assert 0 < run.ledger.usd <= 3.0 and dict(run.ledger.inflight) == {}
-    for f in run.files():
-        assert glm_api.key.encode() not in f.read_bytes(), f
-
-
-# Under a cap too small for one request at the pinned prices, the request is refused before it
-# is sent: Z.ai's stand-in receives nothing and nothing is charged.
-def test_a_request_the_cap_cannot_cover_is_refused_unsent(glm_api, tmp_path, config):
-    from tests.support.glm_fixture import FINISH, RoleRun
-
-    glm_api.replies = [{"finish": FINISH}]
-    run = RoleRun(tmp_path, config, ceiling=0.000001)
-    assert run.out is None and run.error is not None
-    assert glm_api.posts == [], "nothing reached Z.ai"
-    assert run.ledger.usd == 0.0
-
-
-# A saved GLM API backup is a paid route: the run asks for a spending allowance for it.
-def test_a_saved_glm_api_backup_is_a_paid_route_that_asks_an_allowance():
-    from harness.agents import chain
-
-    params = {"agents": {"builder": {"profile": "builder", "chain": [
-        {"route": "claude-code", "model": "anthropic/claude-sonnet-5"}, GLM]}}}
-    summary = chain.routing_summary({"parameters": params})
-    assert {"agent": "builder", **GLM} in summary["possible_api_routes"], summary
-    assert summary["requires_allowance"] is True
-
-
 # ------------------------------------------------------------------ saved before
-
-
-# A GLM API key and a model choice saved before, while the connection was switched off, stay
-# as they were saved (the key never sent, the choice "unsupported"); in this version the same
-# saved key makes the connection ready and the same choice is available and used first.
-def test_a_key_and_a_choice_saved_before_work_again(home, switched_off):
-    provider_keys.save("glm", API_KEY)
-    ap.save("builder", GLM, [{"route": "anthropic", "model": "anthropic/claude-sonnet-5"}],
-            rts=_ready_routes())
-    switched_off(True)
-    off = {**_ready_routes(), "glm": accounts.routes()["glm"]}
-    assert off["glm"].state == "unsupported"
-    assert ap.view("builder", off)["chain"][0]["kind"] == "unsupported"
-    switched_off(False)
-
-    assert provider_keys.saved_key("ZAI_API_KEY") == API_KEY, "the saved key is untouched"
-    r = accounts.routes()["glm"]
-    assert (r.state, r.usable) == ("ready", True), r
-    view = ap.view("builder", _ready_routes())
-    assert view["saved"]["primary"] == GLM and view["chain"][0]["available"] is True, view
-    st = availability.agent_status("builder", ap.get("builder").chain(),
-                                   availability.Context("run"), rts=_ready_routes())
-    assert (st["index"], st["route"]) == (0, "glm"), st
-    rts = accounts.routes()
-    assert "unused_keys" not in connections.route_entry(rts["glm-coding"], rts)
 
 
 # The Coding Plan's key is never saved as the GLM API key, nor the GLM API key as the plan's,
@@ -327,26 +216,10 @@ def test_the_coding_plan_key_and_the_glm_api_key_are_never_saved_as_each_other(h
 # Settings' Paid web search sends one; research's own paid search (Kimi's) never uses its key.
 def test_its_web_search_is_paid_and_never_researchs_own():
     from harness.providers.search import routes
-    from harness.providers.search import search as search_mod
 
     r = routes.route_for("glm")
     assert r.billing == routes.API and r.status == routes.DISCONNECTED, r
     assert routes.paid_choice()[0] is None
-    backend = search_mod.choose_backend({"ZAI_API_KEY": API_KEY}, {"glm"})
-    assert isinstance(backend, search_mod.UnavailableSearch)
-
-
-# The GLM adapters' default settings stay within what Z.ai accepts: a temperature in 0..1 and
-# an output limit no GLM model exceeds.
-def test_a_glm_model_with_no_settings_of_its_own_gets_settings_z_ai_accepts():
-    from harness.catalog import enforcement
-    from harness.workflow.v4 import ADAPTER_DEFAULTS
-
-    most = min(enforcement.model_info(m)["max_output"] for m in enforcement.known_models()
-               if m.startswith("glm/"))
-    for adapter in ("glm", "glm-coding"):
-        d = ADAPTER_DEFAULTS[adapter]
-        assert 0 <= d["temperature"] <= 1 and 0 < d["max_output_tokens"] <= most, adapter
 
 
 # Records naming the GLM API read as before: its name, connection label, model info, pinned
@@ -359,5 +232,5 @@ def test_records_that_name_the_glm_api_read_as_before():
     assert providers.adapter("glm").name == "GLM API"
     assert connection_of("glm") == "GLM API"
     assert model_info("glm/glm-5.3")["name"] == "GLM-5.3"
-    assert prices.snapshot_for(["glm/glm-5.3"]), "its pinned prices price a run"
+    assert prices.price_of("glm/glm-5.3") is not None, "its prices price a run"
     assert availability.entry_label(GLM) == "GLM-5.3 · GLM API (API)"

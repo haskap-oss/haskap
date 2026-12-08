@@ -1,14 +1,13 @@
 # tests/installation/test_toolchain_discovery.py
 # Purpose: Checks that the pinned runtimes ./setup.sh installs are found by the
-#   server and by a sandboxed run, wherever the data root is, and after the
-#   checkout moves.
+#   server wherever the data root is, and after the checkout moves.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # The installers run for real (harness.install.install_component) against a local
 # stand-in download host serving small packages built here, with this test's own
 # pins: each download is checked against them, unpacked under install_root() with
 # its marker, and then must be found by the same lookups the Model providers
-# cards, `harness setup status` and the sandbox use. One that does not match its
+# cards and `harness setup status` use. One that does not match its
 # pin is never found.
 
 from __future__ import annotations
@@ -16,10 +15,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import io
-import json
-import os
 import shutil
-import sys
 import tarfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -28,7 +24,7 @@ from pathlib import Path
 import pytest
 
 from harness import install, paths
-from harness.runtime import sandbox, toolchains
+from harness.runtime import toolchains
 
 NODE_SCRIPT = "#!/bin/sh\necho v0.0.0-standin\n"
 TAG = toolchains.platform_tag()
@@ -152,37 +148,6 @@ def test_what_setup_installs_is_found_where_the_server_and_the_provider_cards_lo
     # A second install finds it done and downloads nothing.
     ok, line = install.install_component("codex")
     assert ok and "is installed" in line
-
-
-# Checks that inside the sandbox the data root shows only toolchains (bound back
-# read-only) and the pinned Node is the `node` on PATH.
-@pytest.mark.skipif(not sandbox.available()[0], reason="no sandbox here")
-def test_a_sandboxed_run_finds_node_inside_the_hidden_data_root(pins, monkeypatch, tmp_path):
-    from tests.support import testroot
-
-    checkout = Path(__file__).resolve().parents[2] / ".pytest_cache" / f"haskap-test-tc-{os.getpid()}-{tmp_path.name}"
-    checkout.mkdir(parents=True)
-    # Removed with the test run's root (its marker names the run), after
-    # everything that still uses it during teardown.
-    testroot.own_external(checkout)
-    _layout(monkeypatch, tmp_path, HASKAP_HOME=checkout / "haskap-data")
-    assert install.install_component("node")[0]
-    b = sandbox.Binds()
-    sandbox.add_interpreter(b)
-    sandbox.hide_haskap_places(b)
-    toolchains.bind(b)
-    out = tmp_path / "out"
-    out.mkdir()
-    b.add_rw(out)
-    probe = ("import json, os, subprocess, sys; r = {'node': subprocess.run(['node'], capture_output=True,"
-             " text=True).stdout, 'listing': sorted(os.listdir(sys.argv[1]))};"
-             " open(sys.argv[2], 'w').write(json.dumps(r))")
-    code = sandbox.run_supervised([sys.executable, "-I", "-c", probe, str(paths.data_dir()),
-                                   str(out / "r.txt")], b, cwd=out)
-    assert code == 0
-    r = json.loads((out / "r.txt").read_text())
-    assert r["node"].strip() == "v0.0.0-standin"
-    assert r["listing"] == ["toolchains"]          # nothing else of the data root
 
 
 # Checks that after the checkout folder moves and HASKAP_HOME follows it, Codex is

@@ -14,7 +14,8 @@
 
 from __future__ import annotations
 
-from harness.record.saved_workflows import RUN_ONLY, strip_run_only  # noqa: F401
+from harness.record.saved_workflows import strip_run_only
+from harness.ui.words import tr, tr_n
 
 # Haskap's own agents are made by Haskap OSS; a person's are by their GitHub user.
 MAKER = "@haskap-oss"
@@ -94,19 +95,27 @@ def trash_answer(action: str, aid: str = "", body: dict | None = None) -> tuple[
     do = {"trash": agent_trash.trash, "restore": agent_trash.restore,
           "purge": agent_trash.purge}.get(action)
     if do is None:
-        return 404, {"ok": False, "error": "no such action"}
+        return 404, {"ok": False, "error": tr("no such action")}
     if action == "purge" and (body or {}).get("confirm") is not True:
-        return 400, {"ok": False, "error": "Deleting permanently needs your confirmation."}
+        return 400, {"ok": False, "error": tr("Deleting permanently needs your confirmation.")}
     try:
         return 200, {"ok": True, "item": do(aid)}
     except agent_trash.TrashRefused as exc:
         return 409, {"ok": False, "error": str(exc)}
 
 
-# Haskap's checks on every workflow, when it names none of its own.
+# Haskap's checks on every workflow, when it names none of its own (the page is given them
+#   through tr, in _default_checks).
 DEFAULT_CHECKS = ("Every step runs in its own sandbox, with Haskap's command check and limits",
                   "What each step made is checked before the next one starts",
                   "You approve the result")
+
+
+# Returns: DEFAULT_CHECKS in the language in force.
+def _default_checks() -> list[str]:
+    return [tr("Every step runs in its own sandbox, with Haskap's command check and limits"),
+            tr("What each step made is checked before the next one starts"),
+            tr("You approve the result")]
 
 
 # Returns: An agent's model line from its profile view (``v``, agent_profiles.view): its first
@@ -116,13 +125,14 @@ def _model_line(v: dict | None) -> str:
     rows = [f"{c.get('name') or c.get('model')} · {c.get('route_name') or c.get('route')}"
             for c in ((v or {}).get("chain") or [])]
     if not rows:
-        return "No model chosen yet"
+        return tr("No model chosen yet")
     more = len(rows) - 1
-    return rows[0] + (f"; then {more} backup" + ("s" if more > 1 else "") if more else "")
+    return tr_n(more, "{model}; then {n} backup", "{model}; then {n} backups",
+                model=rows[0]) if more else rows[0]
 
 
 # A guest's model, in words, when the person emptied its list: it is chosen in the conversation
-# it joins.
+# it joins. (These three are given to the page through tr, in _guest_model.)
 GUEST_MODEL = "Another model family than Haskap's, chosen when you invite it"
 # A guest's model when its default list is empty: no plan or local model is connected.
 GUEST_NONE = "No plan or local model connected yet"
@@ -149,10 +159,12 @@ def _roster(aid: str, options=None) -> list[dict]:
 def _guest_model(rows: list[dict], default: bool = False, api_only: bool = False) -> str:
     if not rows:
         if default:
-            return GUEST_API_ONLY if api_only else GUEST_NONE
-        return GUEST_MODEL
+            return tr("Not on your API keys by default; connect a plan or local model") \
+                if api_only else tr("No plan or local model connected yet")
+        return tr("Another model family than Haskap's, chosen when you invite it")
     more = len(rows) - 1
-    return f"{rows[0]['name']} · {rows[0]['plan']}" + (f"; then {more} more" if more else "")
+    first = f"{rows[0]['name']} · {rows[0]['plan']}"
+    return tr("{model}; then {n} more", model=first, n=more) if more else first
 
 
 # Returns: Whether ``aid``'s roster follows what is connected (spread.follows_default); False
@@ -194,21 +206,23 @@ def _guest_runs(g) -> list[dict]:
             how = " and ".join(use for entry, use in researcher.USES if entry == eid)
             e = registry.get(eid)
             if e is None:
-                rows.append({"text": eid, "detail": "not listed in this catalog"})
+                rows.append({"text": eid, "detail": tr("not listed in this catalog")})
                 continue
             c = catalog_view.credit(e)
             rows.append({"name": str(c.get("name") or eid), "repo": str(c.get("repo") or ""),
                          "pinned_url": str(c.get("pinned_url") or c.get("repo") or ""),
-                         "detail": f"its {how} · {c.get('licence_short') or c.get('licence')}",
+                         "detail": tr("its {use} · {licence}", use=how,
+                                      licence=c.get("licence_short") or c.get("licence")),
                          "problem": catalog_view.not_installed(e)
                          if install.platform_key() in e.manifest.platforms else ""})
         return rows
     src = groupchat.source_of(g)
     if src.get("missing"):
-        return [{"text": g.entry, "detail": "not listed in this catalog"}]
+        return [{"text": g.entry, "detail": tr("not listed in this catalog")}]
     return [{"name": str(src.get("name") or g.entry), "repo": str(src.get("repo") or ""),
              "pinned_url": str(src.get("pinned_url") or src.get("repo") or ""),
-             "detail": f"its {g.skill} skill · {src.get('licence_short') or src.get('licence')}"}]
+             "detail": tr("its {skill} skill · {licence}", skill=g.skill,
+                          licence=src.get("licence_short") or src.get("licence"))}]
 
 
 # Returns: The line of what guest ``g`` needs to search the web, as a catalog card's feature needs
@@ -235,8 +249,9 @@ def _custom_runs(a) -> list[dict]:
     from harness.catalog.enforcement import CAPABILITIES_SELECTABLE as caps
 
     names = [caps[c].label if c in caps else str(c) for c in a.capabilities]
-    return [{"text": "Its own instructions",
-             "detail": ("with " + ", ".join(names)) if names else "with no tools"}]
+    return [{"text": tr("Its own instructions"),
+             "detail": tr("with {tools}", tools=", ".join(names)) if names
+             else tr("with no tools")}]
 
 
 # Returns: The skills custom agent ``a`` carries, as View agent's Skills row shows them: one
@@ -290,11 +305,11 @@ def library(state) -> dict:
         views = {}
     agents = [{
         "id": "haskap", "name": "Haskap", "by": MAKER, "version": 0,
-        "does": ("Talks with you about what you want, then makes the plan and the workflow that "
-                 "runs it, from the catalog's open-source projects; nothing starts until you "
-                 "say so."),
+        "does": tr("Talks with you about what you want, then makes the plan and the workflow "
+                   "that runs it, from the catalog's open-source projects; nothing starts until "
+                   "you say so."),
         "model": _model_line(views.get("spec")),
-        "runs": [{"text": "Plans with every catalog entry"}],
+        "runs": [{"text": tr("Plans with every catalog entry")}],
         "joins": False, "handle": "", "profile": "spec", "own": False,
         "deletable": False, "roster": _roster("haskap"), "follows_default": False,
         "spread": _pill("haskap")}]
@@ -416,7 +431,8 @@ def card_of(r: dict, you: str = "@you") -> dict:
                  for n in nodes if n.get("type") in ("entry", "agent", "extracted")]
     kind = r.get("kind") or "saved"
     return {
-        "id": str(r.get("id")), "name": str(r.get("name") or doc.get("name") or "A workflow"),
+        "id": str(r.get("id")),
+        "name": str(r.get("name") or doc.get("name") or tr("A workflow")),
         "by": you, "does": str(r.get("description") or doc.get("description") or ""),
         "model": "", kind: True, "inputs": list(r.get("inputs") or []),
         "asks": [str(i.get("name")) for i in r.get("inputs") or []],
@@ -425,21 +441,21 @@ def card_of(r: dict, you: str = "@you") -> dict:
         "steps": steps,
         "checks": list(r.get("checks") or []) or [
             str(n.get("label") or n.get("id")) for n in nodes if n.get("type") == "check"]
-        or list(DEFAULT_CHECKS),
+        or _default_checks(),
         "delivers": list(r.get("delivers") or [])
-        or ["What the last step makes, after your approval"], "graph": graph}
+        or [tr("What the last step makes, after your approval")], "graph": graph}
 
 
 # Returns: {"files": [{"name", "file"}]}: every agent of the person's, each as its own export
 #   file (harness.catalog.custom.export_agent: structure and words only).
 def export_all() -> dict:
     from harness.catalog import custom
-    from harness.workflow import custom_workflows as cw
 
     files = []
     for a in (custom.listing().get("agents") or {}).values():
         try:
-            files.append({"name": cw.file_name(a.name, "agent"), "file": custom.export_agent(a.id)})
+            files.append({"name": custom.file_name(a.name, "agent"),
+                          "file": custom.export_agent(a.id)})
         except Exception:  # noqa: BLE001,S112 - one that cannot be exported is left out
             continue
     return {"files": files}
@@ -459,7 +475,7 @@ IMPORTED_DIR = "imported-workflows"
 # of a step, tests that must pass, the reviewers' models), that hold a project's own memory
 # (notes) or that name the person's Library items for one run. A saved or exported workflow
 # never holds them: they are left out, and said (harness.record.saved_workflows.RUN_ONLY,
-# strip_run_only, imported at the top).
+# strip_run_only).
 
 
 # Returns: Every imported workflow record ({"id", "workflow", "imported_at", "inputs"?}), oldest
@@ -499,7 +515,7 @@ def _listed() -> list[dict]:
 #   the inputs each asks for each time in the file's "inputs" (one list per workflow, in order)
 #   when any asks for one.
 def export_workflows(state) -> dict:
-    from harness.workflow import custom_workflows as cw
+    from harness.catalog import custom
 
     docs, said = [], []
     for doc in _listed_docs(state):
@@ -513,7 +529,7 @@ def export_workflows(state) -> dict:
             and all(r["workflow"].get("name") == d.get("name") for r, d in zip(rows, docs,
                                                                                 strict=True)):
         file["inputs"] = asks
-    return {"name": cw.file_name("workflows", "workflows"), "file": file, "left_out": said}
+    return {"name": custom.file_name("workflows", "workflows"), "file": file, "left_out": said}
 
 
 # Reads an import file of workflows and, with ``confirm``, keeps them. The file must be exactly
@@ -531,38 +547,40 @@ def import_workflows(body: dict) -> tuple[int, dict]:
     from harness.ui import custom_routes
 
     if body.get(custom_routes._TOO_LARGE):
-        return 413, {"ok": False, "problems": ["The file is larger than 256 KB."]}
+        return 413, {"ok": False, "problems": [tr("The file is larger than 256 KB.")]}
     doc = body.get("file")
     if not isinstance(doc, dict) or doc.get("format") != WORKFLOWS_FORMAT:
-        return 422, {"ok": False, "problems": ["This is not a Haskap workflows file."]}
+        return 422, {"ok": False, "problems": [tr("This is not a Haskap workflows file.")]}
     extra = sorted(set(doc) - {"format", "version", "workflows", "inputs"})
     if extra:
-        return 422, {"ok": False, "problems": [f"A workflows file cannot hold {k!r}."
-                                               for k in extra]}
+        return 422, {"ok": False, "problems": [tr("A workflows file cannot hold {key}.",
+                                                  key=repr(k)) for k in extra]}
     if doc.get("version") != WORKFLOWS_VERSION:
         return 422, {"ok": False, "problems": [
-            f"Only version {WORKFLOWS_VERSION} of a workflows file is read."]}
+            tr("Only version {n} of a workflows file is read.", n=WORKFLOWS_VERSION)]}
     wfs = doc.get("workflows")
     if not isinstance(wfs, list) or not 1 <= len(wfs) <= MAX_WORKFLOWS:
         return 422, {"ok": False, "problems": [
-            f"The file must hold 1 to {MAX_WORKFLOWS} workflows."]}
+            tr("The file must hold 1 to {n} workflows.", n=MAX_WORKFLOWS)]}
     asks = doc.get("inputs") if doc.get("inputs") is not None else [[]] * len(wfs)
     if not isinstance(asks, list) or len(asks) != len(wfs):
         return 422, {"ok": False, "problems": [
-            "The file's inputs must be one list per workflow, in order."]}
+            tr("The file's inputs must be one list per workflow, in order.")]}
     good, problems, said, given = [], [], [], []
     for i, w in enumerate(wfs, 1):
         if not isinstance(w, dict):
-            problems.append(f"Workflow {i} is not an object.")
+            problems.append(tr("Workflow {n} is not an object.", n=i))
             continue
         got, why = saved_workflows.check_inputs(asks[i - 1])
         if why:
-            problems += [f"Workflow {i} ({w.get('name') or 'no name'}): {p}" for p in why]
+            problems += [tr("Workflow {n} ({name}): {problem}", n=i,
+                            name=w.get("name") or tr("no name"), problem=p) for p in why]
             continue
         clean, gone = strip_run_only(w)
         data, _sha, found = planner.checked(clean)
         if found:
-            problems += [f"Workflow {i} ({w.get('name') or 'no name'}): {p}" for p in found]
+            problems += [tr("Workflow {n} ({name}): {problem}", n=i,
+                            name=w.get("name") or tr("no name"), problem=p) for p in found]
             continue
         # Kept as checked, without the run's fields its check put back as their defaults.
         good.append(strip_run_only(data)[0])
@@ -570,9 +588,9 @@ def import_workflows(body: dict) -> tuple[int, dict]:
         said +=[f"{data['name']}, {x}" for x in gone]
     if problems:
         return 422, {"ok": False, "problems": problems}
-    lines = ["Each is listed on the Workflows tab. Nothing runs from an import."]
+    lines = [tr("Each is listed on the Workflows tab. Nothing runs from an import.")]
     if said:
-        lines.insert(0, "Left out, as a run sets them: " + "; ".join(said) + ".")
+        lines.insert(0, tr("Left out, as a run sets them: {what}.", what="; ".join(said)))
     if body.get("confirm") is not True:
         return 200, {"ok": True, "preview": {"names": [w["name"] for w in good], "lines": lines}}
     made = [saved_workflows.add_imported(w, got)["id"] for w, got in zip(good, given,

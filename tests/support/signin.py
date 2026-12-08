@@ -277,11 +277,29 @@ class Tunnel:
         served.close(self.sock)
 
 
+# Makes a device certificate (harness.access.device_certs) in this test's settings folder, for
+# requests that stand in for the HTTPS gateway: after the TLS handshake required that
+# certificate, the gateway passes its SHA-256 on in remote_access.CERT_HEADER.
+# Returns: {CERT_HEADER: the certificate's fingerprint}.
+def device_cert_header(name: str = "Test device") -> dict:
+    import secrets
+
+    from cryptography.hazmat.primitives.serialization import pkcs12
+
+    from harness.access import device_certs
+    from harness.runtime import remote_access
+
+    made = device_certs.make(f"{name} {secrets.token_hex(3)}")
+    cert = pkcs12.load_pkcs12(made.p12, made.password.encode()).cert.certificate
+    return {remote_access.CERT_HEADER: device_certs.fingerprint(cert)}
+
+
 # What the HTTPS gateway does for a browser on another device, for a browser test on this one: each
 # request to the gateway's port goes to the UI with the remote-access address as its Host (and
 # Origin, when the browser sent one) and the gateway's forwarding headers (X-Forwarded-For
-# `client`, X-Forwarded-Proto https), and the answer comes back as it is. TLS is the real gateway's
-# business, not this stand-in's. State: `forwarded` counts the requests relayed.
+# `client`, X-Forwarded-Proto https, and a device certificate's fingerprint, device_cert_header),
+# and the answer comes back as it is. TLS is the real gateway's business, not this stand-in's.
+# State: `forwarded` counts the requests relayed.
 class Gateway:
     # Starts the relay on a free loopback port for UI port `target_port` and remote address `origin`.
     def __init__(self, target_port: int, origin: str, *, client: str = "203.0.113.7") -> None:
@@ -292,6 +310,7 @@ class Gateway:
         host = urlsplit(origin).netloc
         outer = self
         self.forwarded = 0
+        device = device_cert_header("Gateway stand-in")
 
         # The relay's request handler: GET, POST, PUT and DELETE go to `_relay`.
         class H(BaseHTTPRequestHandler):
@@ -306,7 +325,7 @@ class Gateway:
                 headers = {k: v for k, v in self.headers.items()
                            if k.lower() not in ("host", "origin", "connection", "content-length")}
                 headers.update({"Host": host, "X-Forwarded-For": client,
-                                "X-Forwarded-Proto": "https"})
+                                "X-Forwarded-Proto": "https", **device})
                 if self.headers.get("Origin"):
                     headers["Origin"] = origin
                 conn = http.client.HTTPConnection("127.0.0.1", target_port, timeout=60)

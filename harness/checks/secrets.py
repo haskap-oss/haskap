@@ -1,15 +1,10 @@
 # harness/checks/secrets.py
 # Purpose: Pattern and entropy scan for secret-shaped strings in diffs and in plain text.
-# Used by: harness.decide.checks (re-exports scan_secrets, used by harness.pipeline),
-#   harness.decide.archive (scan_lines), harness.record.redaction (_COMPILED).
-#   Also harness.checks.candidate (scan_secrets).
-#   Moved from harness.decide.checks.secrets, kept there as a re-export of this module for the old
-#   system until it is deleted.
+# Used by: harness.checks.candidate, harness.record.redaction.
 # scan_secrets reads a unified diff and scans only added lines: a diff that removes a
-# secret should not be blocked for containing one. harness.pipeline runs it on every
-# candidate's full gate diff (what would ship, not one round's delta); a finding makes the
-# secrets_scan check false, which fails the gate when secrets_scan is a required check.
-# scan_lines scans every line of a text (archived artifacts, harness.decide.archive).
+# secret should not be blocked for containing one; a finding makes the secrets_scan check
+# false, which fails the gate when secrets_scan is a required check. scan_lines scans every
+# line of a text.
 # Detection is limited to the patterns below plus an entropy test for generic
 # assignments; a secret in another shape is not found. No model is involved, so no builder
 # or reviewer text can change the result.
@@ -121,20 +116,6 @@ def _added_lines(patch: str) -> list[tuple[str, int, str]]:
         elif not raw.startswith("-"):
             new_lineno += 1
     return out
-
-
-# Scans every line of a text that is not a diff (a span file, an audit log), with the same
-#   patterns and entropy test as scan_secrets.
-# Returns: At most one finding per line.
-def scan_lines(
-    text: str, *, file: str = "<text>", entropy_threshold: float = 4.0
-) -> list[SecretFinding]:
-    findings: list[SecretFinding] = []
-    for line_no, text_line in enumerate(text.splitlines(), 1):
-        finding = _match_line(text_line, file, line_no, entropy_threshold)
-        if finding is not None:
-            findings.append(finding)
-    return findings
 
 
 # Returns: The finding for the first pattern that matches the line, or None. Only

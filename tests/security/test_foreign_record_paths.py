@@ -13,8 +13,6 @@
 
 from __future__ import annotations
 
-import json
-import subprocess
 import sys
 from pathlib import Path
 
@@ -52,89 +50,6 @@ def watched():
     yield start
     _WATCH.clear()
     _SEEN.clear()
-
-
-# Runs git in `cwd` and returns its stripped stdout; raises CalledProcessError
-# on failure.
-def _git(cwd: Path, *args: str) -> str:
-    return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
-
-
-# Creates another installation's data under tmp_path: a ticket and a working
-# copy with a candidate branch and a copy id; returns their paths and the base
-# and head commits.
-def _other_installation(tmp_path: Path) -> dict:
-    data = tmp_path / "livetest" / "checkout" / "haskap-data"
-    ticket = data / "tickets" / "0044-T-1.md"
-    ticket.parent.mkdir(parents=True)
-    ticket.write_text("# T-1: the live task\n")
-    copy = data / "copies" / "notes-webapp-0142d85a5a"
-    copy.mkdir(parents=True)
-    _git(copy, "init", "-q", "-b", "main")
-    (copy / "a.txt").write_text("a\n")
-    _git(copy, "add", "-A")
-    _git(copy, "commit", "-q", "-m", "base")
-    base = _git(copy, "rev-parse", "HEAD")
-    _git(copy, "checkout", "-q", "-b", "harness/run-x-r4/26064c3a95")
-    (copy / "a.txt").write_text("b\n")
-    _git(copy, "commit", "-qam", "candidate")
-    head = _git(copy, "rev-parse", "HEAD")
-    (copy / ".git" / "haskap-copy-id").write_text("0" * 32 + "\n")
-    return {"data": data, "ticket": ticket, "copy": copy, "base": base, "head": head}
-
-
-# Writes a run's records into `where` naming the other installation's ticket,
-# working copy and candidate, as a copied run would; returns the run folder.
-def _copied_run(where: Path, other: dict) -> Path:
-    from harness.record import events
-    from tests.support import audit_fixture as af
-
-    run = af.write(where / "run-ffd48107b0fa",
-                   af.run_start(ticket_path=str(other["ticket"]), ticket_sha256="x", objective=""),
-                   events.WorkingCopy(path=str(other["copy"]), origin=str(other["data"] / "projects" / "p"),
-                                      base_sha=other["base"], reused=False))
-    (run / "working-state").mkdir(parents=True)
-    index = [{"kind": "copy", "path": str(other["copy"]), "origin": str(other["data"] / "projects" / "p"),
-              "base": other["base"], "copy_id": "0" * 32, "empty_base": False},
-             {"kind": "candidate", "branch": "harness/run-x-r4/26064c3a95", "commit": other["head"],
-              "base": other["base"], "candidate_id": "candidate-a-b4", "round": 4}]
-    (run / "working-state" / "index.jsonl").write_text("".join(json.dumps(r) + "\n" for r in index))
-    return run
-
-
-# Boundary: the resume preview's ticket. recorded_file rejects the other
-# installation's ticket path, the preview returns a refusal naming that data
-# root, and nothing there is opened.
-def test_the_ticket_of_another_installation_is_not_read(tmp_path, watched):
-    from harness.paths import recorded_file
-    from harness.record import resume_preview
-
-    other = _other_installation(tmp_path)
-    run = _copied_run(tmp_path / "copy" / "runs", other)
-    seen = watched(other["data"])
-    start = json.loads((run / "audit.jsonl").read_text().splitlines()[0])
-    assert recorded_file(start["ticket_path"]) == ""
-    got = resume_preview._ticket(start)
-    assert got.get("refusal") and "another Haskap installation's data" in got["refusal"], got
-    assert str(other["data"]) in got["refusal"]
-    assert seen == []
-
-
-# Boundary: workcopy_state. The other installation's working copy is reported
-# missing with the reason, restoring it is refused, and no git, listing or open
-# happens there.
-def test_the_working_copy_of_another_installation_is_not_verified_there(tmp_path, watched):
-    from harness.runtime import workcopy_state
-
-    other = _other_installation(tmp_path)
-    run = _copied_run(tmp_path / "copy" / "runs", other)
-    seen = watched(other["data"])
-    st = workcopy_state.status(run)
-    assert st["state"] == "missing", st
-    assert "another Haskap installation's data" in st["reason"]
-    assert st["recorded_path"] == str(other["copy"])
-    assert "another Haskap installation's data" in workcopy_state.restorable(run)
-    assert seen == [], seen        # no git, no listing, no open in the live copy
 
 
 # A ticket in this installation's own root (even one named haskap-data), a
@@ -199,17 +114,3 @@ def test_a_link_from_our_folder_into_theirs_is_theirs(tmp_path, monkeypatch):
         == str(tmp_path / "real" / "haskap-data")
 
 
-# Boundary: the checks. The execution evidence lists no git repositories, starting again is
-# refused, and nothing there is touched. (The old run page, which also read it as a record with
-# no origin, went with it, M13 S4.)
-def test_the_checks_do_not_follow_it_either(tmp_path, watched):
-    from harness.decide import execution_evidence
-    from harness.runtime import newer_base
-
-    other = _other_installation(tmp_path)
-    run = _copied_run(tmp_path / "copy" / "runs", other)
-    seen = watched(other["data"])
-    audit = [json.loads(line) for line in (run / "audit.jsonl").read_text().splitlines()]
-    assert execution_evidence._git_repos(audit, None) == []
-    assert "another Haskap installation's data" in newer_base.start_again_refusal(run, audit)
-    assert seen == [], seen

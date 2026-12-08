@@ -11,14 +11,14 @@
 #     harness setup link            a new setup link for the running Haskap
 #     harness setup recover-owner   a recovery link: a new password for the existing owner
 #     harness setup stop
-#     harness setup install NAME... (node, codex, kimi-code, claude-code, pnpm, chrome, cad,
+#     harness setup install NAME... (node, codex, kimi-code, claude-code, chrome,
 #                                     documents, git; a catalog entry as entry:<id>, the
 #                                     popular ones: entries:popular, or every entry:
 #                                     entries:all)
 #
 # `run` first builds Haskap's own git when this computer's is too old (harness.runtime.own_git),
 # stops, saying what to do, when something required is missing; installs
-# the runtimes, Google Chrome, the CAD tools, the document readers (harness.install) and the
+# the runtimes, Google Chrome, the document readers (harness.install) and the
 # popular catalog entries with those Haskap's own agents need (harness.setup_sizes.popular, their
 # total size said first), unless --required-only (Haskap starts without them); the other entries are
 # installed later, from the Catalog, when Haskap asks to, or with `install entry:<id>` (`install
@@ -67,7 +67,7 @@ def register(subparsers) -> None:
                         "of catalog entries across the shelves that run on a model connection "
                         "alone, what Haskap's own agents need, and voice input), medium (also the "
                         "everyday entries, the document readers and tool search) or full (every "
-                        "entry, the CAD and writing tools); what is installed already is kept")
+                        "entry); what is installed already is kept")
     r.set_defaults(func=cmd_run)
 
     s = sub.add_parser("status", help="what is installed, what is set up, and whether Haskap "
@@ -671,6 +671,11 @@ def _run(args: argparse.Namespace) -> int:
         _say("")
         _say(why)
     rec = install.running(port)
+    # The desktop app's earlier version of Haskap (its own folder, this same Haskap home): an
+    # upgrade replaces it, once it is idle, rather than starting a second one beside it.
+    if rec and not args.restart and desktop_host.kind() == desktop_host.NATIVE_LINUX \
+            and install.from_elsewhere(int(rec["pid"])):
+        args.restart = True
     if rec and args.restart:
         if install.busy(int(rec["pid"])):
             _say("")

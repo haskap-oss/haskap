@@ -9,7 +9,8 @@
 #   is the only reader; agents you invite get only the kinds Settings both keeps and shares
 #   (project facts by default); "don't use memory" turns it off for a conversation and a run,
 #   leaving a project out turns it off for that project, and Remember between runs off turns it
-#   off everywhere; a version 1 settings file is migrated keeping what each project was given.
+#   off everywhere.
+#   A message asks to remember, and recall finds a fact, in the person's language too.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ import pytest
 
 from harness import memory
 from harness.memory import settings as ms
-from harness.memory.store import Fact, SqliteStore
+from harness.memory.store import Fact, SqliteStore, words
 
 
 @pytest.fixture
@@ -96,10 +97,19 @@ def _host_run(tmp_path, monkeypatch, *, note: str = "keep the greeting short",
     return w
 
 
-def _bwrap():
-    from tests.host.test_host_jail import _bwrap_works
+# Returns: Whether bubblewrap can start a sandbox here (the host run's jail needs it).
+def _bwrap() -> bool:
+    import shutil
+    import subprocess
 
-    return _bwrap_works()
+    bw = shutil.which("bwrap")
+    if not bw:
+        return False
+    try:
+        return subprocess.run([bw, "--ro-bind", "/", "/", "--unshare-net", "true"],
+                              capture_output=True, timeout=20, check=False).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
 
 
 @pytest.mark.skipif(not _bwrap(), reason="the sandbox the tests run in cannot start here")
@@ -492,62 +502,6 @@ def test_memory_is_on_by_default_and_a_project_can_be_left_out():
     assert not ms.save(kinds={"claims": True})["ok"]
 
 
-# The settings file of version 1 (the setting for new projects, each project's own On or Off,
-# "guests") is read once as version 2, keeping what each project was given.
-def _v1(doc: dict) -> dict:
-    from harness.runtime import private_json
-
-    private_json.write_json(private_json.config_dir() / ms.NAME, {"version": 1, **doc})
-    now = ms.current()
-    saved = json.loads((private_json.config_dir() / ms.NAME).read_text())
-    assert saved["version"] == 2 and "default_on" not in saved and "guests" not in saved
-    assert saved["left_out"] == sorted(now["left_out"])
-    return now
-
-
-def test_migration_on_for_new_projects_leaves_out_the_projects_switched_off(monkeypatch):
-    monkeypatch.setattr(memory, "known_projects", lambda tickets_root=None: {"/k": {}})
-    now = _v1({"default_on": True, "projects": {"/a": False, "/b": True, "*": True},
-               "guests": "facts", "kinds": {"checks": False}})
-    assert now["on"] is True and now["left_out"] == {"/a"}
-    assert ms.is_on("/b") and ms.is_on("/k") and ms.is_on("/new") and not ms.is_on("/a")
-    assert now["kinds"]["checks"] is False and ms.shares_on() == (
-        "test_command", "build", "protected_paths")
-    assert now["migrated"]["everywhere_was_off"] is False
-
-
-def test_migration_off_for_new_projects_with_none_switched_on_is_off(monkeypatch):
-    monkeypatch.setattr(memory, "known_projects", lambda tickets_root=None: {"/k": {}})
-    now = _v1({"default_on": False, "projects": {"/a": False}, "guests": "facts"})
-    assert now["on"] is False and now["left_out"] == {"/a"}
-    assert not ms.is_on("/k")
-    # Turned on again later, the project switched off stays out.
-    ms.save(on=True)
-    assert ms.is_on("/k") and not ms.is_on("/a")
-
-
-def test_migration_off_for_new_projects_keeps_only_those_switched_on(monkeypatch):
-    monkeypatch.setattr(memory, "known_projects",
-                        lambda tickets_root=None: {"/k": {}, "/b": {}, "*": {}})
-    now = _v1({"default_on": False, "projects": {"/a": False, "/b": True, "/c": True,
-                                                 "*": False},
-               "guests": "facts_and_decisions", "kinds": {"decision": False}})
-    assert now["on"] is True and now["left_out"] == {"/a", "/k"}
-    assert ms.is_on("/b") and ms.is_on("/c") and not ms.is_on("/k") and not ms.is_on("/a")
-    # Everywhere's own switch is gone (its notes now go with every project): said once.
-    assert "*" not in now["left_out"] and now["migrated"]["everywhere_was_off"] is True
-    # Facts and decisions: every kind kept, never one that is not.
-    assert ms.shares_on() == ("test_command", "build", "protected_paths", "checks", "remembered")
-    assert ms.share_choice() == "all"
-
-
-def test_migration_reads_a_broken_file_as_the_defaults(monkeypatch):
-    monkeypatch.setattr(memory, "known_projects", lambda tickets_root=None: {})
-    now = _v1({"default_on": "yes", "projects": ["/a"], "guests": "everything"})
-    assert now["on"] is True and now["left_out"] == frozenset()
-    assert ms.share_choice() == "facts"
-
-
 def test_recall_ranks_the_facts_a_request_is_about_first(tmp_path, db):
     proj = _project(tmp_path)
     db.put(_fact(proj, "build", "Build files: Cargo.toml"))
@@ -614,3 +568,45 @@ def test_the_memory_api_views_and_changes_only_known_projects(tmp_path, monkeypa
                         lambda root=None: tmp_path / "agents")
     assert agents_routes.post(h, f"/api/agents/c/{conv.id}/memory", {"use": False})
     assert h.out[-1] == (200, {"ok": True, "memory": False})
+
+
+# A message asks to remember in the person's language too ("记住", "merk dir"), each word only
+# as a whole word ("Linie" does not hold "nie"); English is read as before.
+@pytest.mark.parametrize("text, asks", [
+    ("Please remember that we deploy with make ship.", True),
+    ("We deploy with make ship.", False),
+    ("Merk dir: wir deployen mit make ship.", True),
+    ("Die Linie ist rot.", False),
+    ("Souviens-toi que nous déployons avec make ship.", True),
+    ("N’oubliez pas les tests.", True),
+    ("请记住我们用 make ship 部署。", True),
+    ("我们用 make ship 部署。", False),
+    ("make ship でデプロイすることを覚えておいて", True),
+    ("make ship로 배포한다는 걸 기억해 줘", True),
+    ("याद रखना कि हम make ship से डिप्लॉय करते हैं", True),
+    ("Recuerda que desplegamos con make ship.", True),
+    ("Lembre-se: usamos make ship.", True),
+])
+def test_asking_to_remember_in_the_persons_language(text, asks):
+    assert memory.asks_to_remember(text) is asks
+
+
+def test_remember_keeps_the_persons_words_in_their_language(tmp_path, db):
+    proj = _project(tmp_path)
+    conv = _planner(tmp_path, proj, "请记住：我们用 make ship 部署。")
+    ok_text, err = conv.remember({"text": "我们用 make ship 部署"})
+    assert not err, ok_text
+    assert [f.text for f in db.facts(proj)] == ["我们用 make ship 部署"]
+
+
+# Recall matches words of any script: a Chinese or German request finds the fact it is about;
+# an English one as before.
+def test_recall_in_other_languages(tmp_path, db):
+    proj = _project(tmp_path)
+    zh = db.put(_fact(proj, "remembered", "部署前先运行登录测试"))
+    de = db.put(_fact(proj, "remembered", "Die Datenbank-Migration läuft über make migrate"))
+    en = db.put(_fact(proj, "test_command", "The tests pass with: pytest tests/login"))
+    assert [f.id for f in db.recall(proj, "登录测试失败了", limit=1)] == [zh.id]
+    assert [f.id for f in db.recall(proj, "Wie läuft die Migration?", limit=1)] == [de.id]
+    assert [f.id for f in db.recall(proj, "the login tests fail", limit=1)] == [en.id]
+    assert {"café", "cafe"} <= words("Café")

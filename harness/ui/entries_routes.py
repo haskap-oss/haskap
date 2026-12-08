@@ -55,42 +55,44 @@ from urllib.parse import unquote
 
 from harness.entries import tiers
 from harness.entries.tiers import risk_tier
+from harness.runtime.language import shown
+from harness.ui.words import N_, catalog_text, tr, tr_known, tr_n, translator
 
 # Each kind of connection, in the person's words.
-CONNECTION_WORDS = {"api_key": "API key", "openrouter": "OpenRouter", "local": "Local model",
-                    "claude_sub": "Claude plan", "chatgpt_sub": "ChatGPT plan",
-                    "kimi_sub": "Kimi Code plan", "glm_sub": "GLM Coding Plan",
-                    "copilot_sub": "GitHub Copilot plan"}
+CONNECTION_WORDS = {"api_key": N_("API key"), "openrouter": N_("OpenRouter"), "local": N_("Local model"),
+                    "claude_sub": N_("Claude plan"), "chatgpt_sub": N_("ChatGPT plan"),
+                    "kimi_sub": N_("Kimi Code plan"), "glm_sub": N_("GLM Coding Plan"),
+                    "copilot_sub": N_("GitHub Copilot plan")}
 # How an entry's requests reach a connection, by its route there.
-ROUTE_WORDS = {"proxy": "Through Haskap's model proxy, counted against your limits",
-               "native": "As the plan's own client",
-               "rehost": "Re-hosted: answered by the plan's own client, with this entry's tools",
-               "translated": ("Translated by Haskap's proxy into Chat Completions, which that "
-                              "connection speaks"),
-               "unsupported": "Does not work on this connection"}
+ROUTE_WORDS = {"proxy": N_("Through Haskap's model proxy, counted against your limits"),
+               "native": N_("As the plan's own client"),
+               "rehost": N_("Re-hosted: answered by the plan's own client, with this entry's tools"),
+               "translated": (N_("Translated by Haskap's proxy into Chat Completions, which that "
+                              "connection speaks")),
+               "unsupported": N_("Does not work on this connection")}
 # What each control is, and how each way of delivering it reads.
 CONTROL_WORDS = {
-    "pause": ("Pause and stop", {
-        "proxy-hold-and-stop": "Its model requests are held and the whole sandbox is stopped."}),
-    "resume": ("Resume", {"restart": "It starts again from a clean copy of the work.",
-                          "session": "It continues its own session."}),
-    "search": ("Web search", {"blocked": "It has no web search.",
-                              "recorded": "Every search it makes is recorded in the run's "
+    "pause": (N_("Pause and stop"), {
+        "proxy-hold-and-stop": N_("Its model requests are held and the whole sandbox is stopped.")}),
+    "resume": (N_("Resume"), {"restart": N_("It starts again from a clean copy of the work."),
+                          "session": N_("It continues its own session.")}),
+    "search": (N_("Web search"), {"blocked": N_("It has no web search."),
+                              "recorded": N_("Every search it makes is recorded in the run's "
                                           "Activity with its query and results. There is no "
-                                          "search limit."}),
-    "risky_commands": ("Haskap's command check", {
-        "hooks": "Every command is checked before it runs, through its own hooks.",
-        "environment-shim": "Every command is checked before it runs, through the command layer "
-                            "it is set up to use.",
-        "execve-audit": "Every program it starts is checked by the system.",
-        "no-commands": "It runs no commands."}),
-    "result_checks": ("Checks on results", {
-        "by-output-kind": "What it made is checked by what kind of result it is."}),
-    "approval": ("Your approval", {
-        "settings-mode": "Your approval mode, chosen by the send button, decides; real-world "
-                         "actions always ask."}),
-    "credit": ("Credit", {"graph-node": "The project, its pinned version and licence are shown "
-                                        "on the run's graph."}),
+                                          "search limit.")}),
+    "risky_commands": (N_("Haskap's command check"), {
+        "hooks": N_("Every command is checked before it runs, through its own hooks."),
+        "environment-shim": N_("Every command is checked before it runs, through the command layer "
+                            "it is set up to use."),
+        "execve-audit": N_("Every program it starts is checked by the system."),
+        "no-commands": N_("It runs no commands.")}),
+    "result_checks": (N_("Checks on results"), {
+        "by-output-kind": N_("What it made is checked by what kind of result it is.")}),
+    "approval": (N_("Your approval"), {
+        "settings-mode": N_("Your approval mode, chosen by the send button, decides; real-world "
+                         "actions always ask.")}),
+    "credit": (N_("Credit"), {"graph-node": N_("The project, its pinned version and licence are shown "
+                                        "on the run's graph.")}),
 }
 # Risk tiers in words (harness.entries.tiers: the word first, "Low" ... "Very high").
 RISK_WORDS = tiers.RISK_WORDS
@@ -108,10 +110,13 @@ RISK_SENTENCES, RISK_CHARS, RISK_LONG = 3, 340, 180
 #   manifest's risk.reasons) as plain sentences, trimmed (RISK_SENTENCES, RISK_CHARS,
 #   RISK_LONG) and without their asides (_ASIDE).
 def risk_about(tier: str, reasons) -> str:
-    said = RISK_WORDS.get(tier, RISK_WORDS["R3"]).split(":", 1)[-1].strip()
+    # (In the person's language: the tier's sentence, and each reason from the catalog's own
+    # words, harness.ui.words.catalog_text.)
+    said = re.split(r"[:：]", tr_known(RISK_WORDS.get(tier, RISK_WORDS["R3"])), maxsplit=1)[-1]
+    said = said.strip()
     out = [said[:1].upper() + said[1:]]
     for r in reasons or ():
-        text, was = " ".join(str(r).split()), None
+        text, was = catalog_text(r), None
         while text != was:     # an aside inside an aside: "(AIDE exec()s each script ...)"
             text, was = _ASIDE.sub("", text), text
         text = text.strip()
@@ -222,8 +227,9 @@ def _signin_of(e) -> dict | None:
 
 
 # Returns: For each kind of connection, whether m works on it on this computer: [{"id", "name",
-#   "works", "why" ("" when it works), "how", "search" (search_of, or None for an entry that
-#   does not search)}]; [] for an entry that calls no model.
+#   "works", "why" ("" when it works; the support rules' reason in the person's language),
+#   "how", "search" (search_of, or None for an entry that does not search)}]; [] for an entry
+#   that calls no model.
 def support_of(m) -> list[dict]:
     from harness.entries import support
 
@@ -246,9 +252,10 @@ def support_of(m) -> list[dict]:
         route = m.models.connections.get(c, "unsupported") if m.models is not None else "host"
         why = support.refusal(m, c, "local")
         how = "translated" if route == "rehost" and c in support.TRANSLATED else route
-        words = (f"Through its host agent ({hosts})" if route == "host"
-                 else ROUTE_WORDS.get(how, ""))
-        out.append({"id": c, "name": CONNECTION_WORDS.get(c, c), "works": not why, "why": why,
+        words = (tr("Through its host agent ({hosts})", hosts=hosts) if route == "host"
+                 else tr_known(ROUTE_WORDS.get(how, "")) if how in ROUTE_WORDS else "")
+        out.append({"id": c, "name": tr_known(CONNECTION_WORDS.get(c, c)), "works": not why,
+                    "why": shown(why),
                     "how": words, "search": search_of(m, c, rts) if searches else None})
     return out
 
@@ -280,6 +287,7 @@ def card(e) -> dict:
         packs,
         search_service,
         services,
+        sizes,
     )
     from harness.haskap_agents.catalog_view import pinned_url
     from harness.ui import catalog_needs
@@ -301,8 +309,10 @@ def card(e) -> dict:
     on = {p.id: services.choice(m.id, p.id)["on"] for p in m.entry_points
           if getattr(p, "service", False) and getattr(p, "service_accounts", ())}
     ways = search_service.ways() if m.network.search == "haskap" else {"plans": ()}
-    return {"id": m.id, "name": m.name, "summary": " ".join(m.summary.split()),
-            "outcome": m.outcome, "shelf": m.shelf, "group": m.group or "", "kind": m.kind,
+    # (Its summary and outcome in the person's language: the catalog's own words.)
+    return {"id": m.id, "name": m.name, "summary": catalog_text(m.summary),
+            "outcome": catalog_text(m.outcome), "shelf": m.shelf, "group": m.group or "",
+            "kind": m.kind,
             "area": lic["area"],
             # How many model requests a run of it may make, for its View workflow.
             "request_limit": request_limit_of(m),
@@ -312,9 +322,10 @@ def card(e) -> dict:
                        "area": lic["area"], "authors": m.upstream.authors,
                        "tag": m.upstream.tag, "licence_short": areas.licence_short(m),
                        "pinned_url": pinned_url(m.upstream)},
-            "risk": {"tier": tier, "name": tiers.risk_name(tier),
-                     "words": RISK_WORDS.get(tier, ""),
-                     "reasons": list(m.risk.reasons) + ([billed] if billed else []),
+            "risk": {"tier": tier, "name": tiers.risk_name_shown(tier),
+                     "words": tr_known(RISK_WORDS[tier]) if tier in RISK_WORDS else "",
+                     "reasons": [catalog_text(r) for r in m.risk.reasons]
+                     + ([billed] if billed else []),
                      "about": risk_about(tier, m.risk.reasons) + (" " + billed if billed
                                                                   else "")},
             # Why Install is off on this computer before it is pressed ("" when it can be
@@ -329,7 +340,7 @@ def card(e) -> dict:
             "works_best": works_best(m),
             "installed": installed, "install_command": f"harness entries install {m.id}",
             "removable": install.removable(e),
-            "size": st["size"], "install": st["job"] if not installed else None,
+            "size": sizes.shown(st["size"]), "install": st["job"] if not installed else None,
             "support": sup, "needs_model": _protocol(m) != "none",
             # Its images: who pays for them, or what to connect (None: it makes none).
             "images": images_of(m),
@@ -377,7 +388,8 @@ _NEED_SEEN: dict[str, tuple[float, str]] = {}
 
 # Returns: Why this computer cannot give sandbox need ``need``, when installing an entry would
 #   not change that ("" otherwise): a missing Xvfb that the entry's install brings, or a
-#   container image its install fetches, is not a reason to turn Install off.
+#   container image its install fetches, is not a reason to turn Install off. Its English
+#   (matched here by its words), keeping its saying (harness.entries.needs.problem).
 def _need_blocks(need: str) -> str:
     import time
 
@@ -406,11 +418,12 @@ def _blocking(m) -> list[tuple[str, str]]:
 
 
 # Returns: The words of each need of ``m``'s sandbox this computer cannot give ("a virtual
-#   display"), for its card's "Needs ..." badge; [] when it can give them all.
+#   display"), in the person's language, for its card's "Needs ..." badge; [] when it can give
+#   them all.
 def cannot_give(m) -> list[str]:
     from harness.entries import needs
 
-    return [needs._WHAT.get(n, n) for n, _why in _blocking(m)]
+    return [tr_known(needs._WHAT[n]) if n in needs._WHAT else n for n, _why in _blocking(m)]
 
 
 # Returns: {"install_block" (why Install is off here, short: "Not available on Mac (Apple
@@ -424,12 +437,13 @@ def install_block(m) -> dict:
     here = install.platform_key()
     if here not in m.platforms:
         words = PLATFORM_WORDS.get(here, here)
-        return {"install_block": f"Not available on {words} yet",
-                "install_block_why": f"Haskap can't run {m.name} on {words} yet."}
+        return {"install_block": tr("Not available on {platform} yet", platform=words),
+                "install_block_why": tr("Haskap can't run {name} on {platform} yet.",
+                                        name=m.name, platform=words)}
     for need, why in _blocking(m)[:1]:
-        what = needs._WHAT.get(need, need)
-        return {"install_block": f"Needs {what}, which this computer can't give",
-                "install_block_why": f"{m.name} {why}."}
+        what = tr_known(needs._WHAT[need]) if need in needs._WHAT else need
+        return {"install_block": tr("Needs {what}, which this computer can't give", what=what),
+                "install_block_why": tr("{name} {why}.", name=m.name, why=shown(why))}
     return {"install_block": "", "install_block_why": ""}
 
 
@@ -439,7 +453,7 @@ def install_block(m) -> dict:
 def works_best(m) -> list[dict]:
     out = []
     if m.compute.gpu == "optional":
-        out.append({"kind": "gpu", "text": "Uses a GPU when there is one; slower without"})
+        out.append({"kind": "gpu", "text": tr("Uses a GPU when there is one; slower without")})
     pack = m.pack
     for c in (pack.companions if pack is not None else ()):
         from harness.entries import licence_accept, registry
@@ -448,15 +462,18 @@ def works_best(m) -> list[dict]:
         # (One used for one feature is that feature's optional line: companion_needs.)
         if other is None or pack.companion_uses.get(c):
             continue
-        accept = (" with its licence accepted"
-                  if licence_accept.holder(other).manifest.install.accept else "")
-        out.append({"kind": "companion", "entry": other.id, "name": other.manifest.name,
-                    "text": f"The {other.manifest.name} entry, installed{accept}"})
+        name = other.manifest.name
+        text = (tr("The {name} entry, installed with its licence accepted", name=name)
+                if licence_accept.holder(other).manifest.install.accept
+                else tr("The {name} entry, installed", name=name))
+        out.append({"kind": "companion", "entry": other.id, "name": name, "text": text})
     tools = m.optional_tools
     if tools is not None:
         names = list(tools.names)
-        listed = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " or " + names[-1]
-        out.append({"kind": "tools", "text": f"Your own {listed}, where installed. "
+        listed = names[0] if len(names) == 1 else tr("{list} or {last}",
+                                                     list=", ".join(names[:-1]), last=names[-1])
+        out.append({"kind": "tools",
+                    "text": tr("Your own {programs}, where installed.", programs=listed) + " "
                     + " ".join(tools.without.split()), "how": " ".join(tools.how.split())})
     return out
 
@@ -473,7 +490,8 @@ def _terms_name(held) -> str:
 
     lic = str(getattr(getattr(held.manifest, "upstream", None), "licence", "") or "")
     named = areas.shown(lic) if lic else ""
-    return f"the {named}" if named and named != lic else f"the {held.manifest.name} licence"
+    return tr("the {terms}", terms=named) if named and named != lic \
+        else tr("the {name} licence", name=held.manifest.name)
 
 
 #   id, linked to its card), "companion" (its name).
@@ -492,14 +510,20 @@ def companion_needs(m) -> list[dict]:
         met = (all(install.own_installed(x) is not None for x in given)
                and licence_accept.accepted(other))
         name = other.manifest.name
+        # (Its terms by their own name: the Steam Subscriber Agreement, Unity's Terms of
+        # Service, the Android SDK License.)
+        text = (tr("{use} needs {name}, installed with {terms} accepted", use=use, name=name,
+                   terms=_terms_name(held)) if asks
+                else tr("{use} needs {name}, installed", use=use, name=name))
+        brought = ""
+        for x in given:
+            brought = tr("{list} and {last}", list=brought, last=x.manifest.name) if brought \
+                else x.manifest.name
         out.append({"kind": "companion", "entry": other.id, "companion": name,
-                    "text": f"{use} needs {name}, installed"
-                    # (Its terms by their own name: the Steam Subscriber Agreement, Unity's
-                    # Terms of Service, the Android SDK License.)
-                    + (f" with {_terms_name(held)} accepted" if asks else ""),
-                    "without": f"{m.name} works without it", "accounts": [], "met": met,
-                    "state": "", "setup": "",
-                    "done": f"✓ {use}: {' and '.join(x.manifest.name for x in given)} installed"
+                    "text": text,
+                    "without": tr("{name} works without it", name=m.name), "accounts": [],
+                    "met": met, "state": "", "setup": "",
+                    "done": tr("✓ {use}: {names} installed", use=use, names=brought)
                     if met else ""})
     return out
 
@@ -514,10 +538,12 @@ def billed_words(m) -> str:
              if i in accounts.ACCOUNTS and accounts.ACCOUNTS[i].billed]
     if not names:
         return ""
-    said = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
-    one = len(names) == 1
-    return (f"{said} {'is' if one else 'are'} {accounts.BILLED_WORDS}, when it uses "
-            f"{'it' if one else 'them'}.")
+    said = names[0] if len(names) == 1 else tr("{list} and {last}", list=", ".join(names[:-1]),
+                                               last=names[-1])
+    # (accounts.BILLED_WORDS, said in the whole sentence.)
+    return tr_n(len(names), "{names} is billed to your account, outside your spending limit, "
+                "when it uses it.", "{names} are billed to your account, outside your spending "
+                "limit, when it uses them.", names=said)
 
 
 # Returns: {"title", "accepted", "name" (whose licence it is: the vendor program's the entry needs,
@@ -563,17 +589,18 @@ def catalog() -> dict:
     shelves = []
     for s in shelf_defs.SHELVES:
         on = [c for c in cards if c["shelf"] == s.id]
-        groups = [{"id": g.id, "title": g.title,
+        groups = [{"id": g.id, "title": tr_known(g.title),
                    "entries": catalog_needs.order((c["id"] for c in on if c["group"] == g.id),
                                                   needy)}
                   for g in s.groups] or [{"id": "", "title": "",
                                           "entries": catalog_needs.order(
                                               (c["id"] for c in on), needy)}]
-        shelves.append({"id": s.id, "title": s.title, "short": s.short, "blurb": s.blurb,
+        shelves.append({"id": s.id, "title": tr_known(s.title), "short": tr_known(s.short),
+                        "blurb": tr_known(s.blurb),
                         "count": len(on),
                         "groups": groups,
                         "entries": [i for g in groups for i in g["entries"]]})
-    left = [{**x, "size": sizes.words(x["bytes"])} for x in leftovers.found()]
+    left = [{**x, "size": shown(sizes.words(x["bytes"]))} for x in leftovers.found()]
     from harness.entries import registry
 
     try:
@@ -597,20 +624,22 @@ def graph_page(entry_id: str, point: str = "") -> tuple[int, dict]:
 
     good, bad = _entries()
     if entry_id in bad:
-        return 422, {"error": f"This entry could not be read: {bad[entry_id][:300]}"}
+        return 422, {"error": tr("This entry could not be read: {why}",
+                                 why=bad[entry_id][:300])}
     e = good.get(entry_id)
     if e is None:
-        return 404, {"error": "There is no such entry in the catalog."}
+        return 404, {"error": tr("There is no such entry in the catalog.")}
     m = e.manifest
     if m.graph is None:
-        return 404, {"error": "Its graph is not drawn yet."}
+        return 404, {"error": tr("Its graph is not drawn yet.")}
     try:
         g = entry_graph.graph_object(m, point)
     except KeyError:
-        return 400, {"error": f"{m.name} has no entry point called {point[:80]!r}."}
+        return 400, {"error": tr("{name} has no entry point called {point}.", name=m.name,
+                                 point=repr(point[:80]))}
     drawn = point or m.entry_points[0].id
     return 200, {**g, "entry_point": drawn,
-                 "entry_points": [{"id": p.id, "summary": " ".join(p.summary.split()),
+                 "entry_points": [{"id": p.id, "summary": catalog_text(p.summary),
                                    "own": p.id in m.graph.entry_points}
                                   for p in m.entry_points]}
 
@@ -624,29 +653,31 @@ def compute_of(m) -> list[dict]:
     if _protocol(m) == "none":
         # No connection to check against: the compute and sandbox rules alone.
         missing = [n for n in m.sandbox.needs if n not in support.AVAILABLE_NEEDS]
-        local_why = ("Its adapter does not run it on this computer." if not m.compute.local
-                     else f"It needs {', '.join(missing)}, which is not built yet." if missing
+        local_why = (tr("Its adapter does not run it on this computer.") if not m.compute.local
+                     else tr("It needs {needs}, which is not built yet.",
+                             needs=", ".join(missing)) if missing
                      else "")
-        machine_why = ("Its adapter does not run it on a machine." if not m.compute.machine
+        machine_why = (tr("Its adapter does not run it on a machine.") if not m.compute.machine
                       else "" if "machine" in support.AVAILABLE_COMPUTE
-                      else "Running a whole entry on a machine is not built yet.")
+                      else tr("Running a whole entry on a machine is not built yet."))
     else:
         refusals = {c: support.refusal(m, c, "local") for c in support.CONNECTIONS}
         working = [c for c, why in refusals.items() if not why]
         # When every connection refuses it for the same reason (a piece this computer lacks,
         # such as the virtual display), that reason is the one said, not a vaguer one.
+        # (Each reason is its English kept with its saying: said in the person's language.)
         reasons = set(refusals.values())
-        local_why = ("" if working else next(iter(reasons)).rstrip(".") + "."
-                     if len(reasons) == 1 else "It does not work on any connection here yet.")
+        local_why = ("" if working else shown(next(iter(reasons))).rstrip(".") + "."
+                     if len(reasons) == 1 else tr("It does not work on any connection here yet."))
         # The support rules' own reason, on a connection it works on here.
-        machine_why = (support.refusal(m, working[0], "machine") if working
-                      else "It does not work on any connection here yet.")
-    local = {"id": "local", "kind": "this_pc", "name": "This PC", "available": not local_why,
+        machine_why = (shown(support.refusal(m, working[0], "machine")) if working
+                      else tr("It does not work on any connection here yet."))
+    local = {"id": "local", "kind": "this_pc", "name": tr("This PC"), "available": not local_why,
              "why": local_why}
     if m.compute.gpu == "required":
-        local["note"] = "Needs a GPU: Haskap checks this computer has one when the run starts."
+        local["note"] = tr("Needs a GPU: Haskap checks this computer has one when the run starts.")
     elif m.compute.gpu == "optional":
-        local["note"] = "Uses a GPU when there is one; slower without."
+        local["note"] = tr("Uses a GPU when there is one; slower without.")
     machines = []
     try:
         from harness.compute import resources, settings
@@ -654,34 +685,36 @@ def compute_of(m) -> list[dict]:
 
         if incus.local_socket() is not None:
             machines.append({"id": "this-pc", "kind": "machine",
-                             "name": "This PC, in an Incus instance",
+                             "name": tr("This PC, in an Incus instance"),
                              "available": not machine_why, "why": machine_why})
         for r in resources.list_resources(settings.defaults()):
             if r.get("id") == "local":
                 continue
-            why = machine_why or placement.problem(str(r.get("id")))
+            why = machine_why or shown(placement.problem(str(r.get("id"))))
             item = {"id": str(r.get("id")), "kind": "machine",
                     "name": str(r.get("label") or r.get("name") or r.get("id")),
                     "available": not why, "why": why}
             if m.compute.gpu == "required" and not r.get("gpu_present"):
-                item.update(available=False, why="It needs a GPU, and that machine has none.")
+                item.update(available=False,
+                            why=tr("It needs a GPU, and that machine has none."))
             machines.append(item)
     except Exception:  # noqa: BLE001 - the machines are listed when they can be read
         machines = []
     if not machines:
-        machines.append({"id": "machine", "kind": "machine", "name": "A machine",
-                         "available": False, "why": machine_why or "No machine is added.",
-                         "note": "Add one in Settings, Machines."})
+        machines.append({"id": "machine", "kind": "machine", "name": tr("A machine"),
+                         "available": False, "why": machine_why or tr("No machine is added."),
+                         "note": tr("Add one in Settings, Machines.")})
     return [local, *machines]
 
 
 # Returns: How ``m``'s commands are checked, in words: its risky_commands delivery, and for a
 #   skill pack that asks for it, the exec check over its host's whole sandbox too.
 def command_check(m) -> str:
-    text = CONTROL_WORDS["risky_commands"][1].get(m.controls.get("risky_commands", ""), "")
+    text = tr_known(CONTROL_WORDS["risky_commands"][1].get(m.controls.get("risky_commands", ""),
+                                                           "") or "")
     if m.pack is not None and m.pack.exec_check:
-        text += (" Every program started in its sandbox, its tools' own commands too, is "
-                 "also checked by the system before it runs.")
+        text += " " + tr("Every program started in its sandbox, its tools' own commands too, is "
+                         "also checked by the system before it runs.")
     return text
 
 
@@ -694,25 +727,32 @@ def graph_of(m) -> list[dict]:
     outs = sorted({o.kind for ep in m.entry_points for o in ep.outputs})
     ins = sorted({i.kind for ep in m.entry_points for i in ep.inputs})
     version = m.upstream.tag or m.upstream.commit[:12]
+    sandbox = {"rw": tr("Runs in its own sandbox with no network of its own, working on a copy "
+                        "of your files."),
+               "ro": tr("Runs in its own sandbox with no network of its own, reading your files "
+                        "only."),
+               "none": tr("Runs in its own sandbox with no network of its own, without your "
+                          "files.")}[m.sandbox.workspace]
     return [
-        {"id": "task", "title": "Your request",
-         "text": "What you give it: " + (", ".join(ins) if ins else "your task") + "."},
-        {"id": "sandbox", "title": f"{m.name} {version}, unmodified",
-         "text": ("Runs in its own sandbox with no network of its own"
-                  + {"rw": ", working on a copy of your files.", "ro": ", reading your files only.",
-                     "none": ", without your files."}[m.sandbox.workspace])},
-        {"id": "commands", "title": "Haskap's command check",
+        {"id": "task", "title": tr("Your request"),
+         "text": tr("What you give it: {inputs}.", inputs=", ".join(ins)) if ins else
+         tr("What you give it: your task.")},
+        {"id": "sandbox", "title": tr("{name} {version}, unmodified", name=m.name,
+                                      version=version),
+         "text": sandbox},
+        {"id": "commands", "title": tr("Haskap's command check"),
          "text": command_check(m)},
-        {"id": "models", "title": "Your connection, through Haskap",
-         "text": ("Its model requests go out only through Haskap, on the connection you choose, "
-                  "within your limits." if _protocol(m) != "none" else
-                  "It calls no model.")},
-        {"id": "checks", "title": "Haskap's checks on the result",
-         "text": "What it made (" + ", ".join(outs) + ") is checked by its kind."},
-        {"id": "approval", "title": "Your approval",
-         "text": CONTROL_WORDS["approval"][1].get(c.get("approval", ""), "")},
-        {"id": "credit", "title": "Credit",
-         "text": f"{m.upstream.repo} at {version}, {areas.licence_line(m)}."},
+        {"id": "models", "title": tr("Your connection, through Haskap"),
+         "text": (tr("Its model requests go out only through Haskap, on the connection you "
+                     "choose, within your limits.") if _protocol(m) != "none" else
+                  tr("It calls no model."))},
+        {"id": "checks", "title": tr("Haskap's checks on the result"),
+         "text": tr("What it made ({kinds}) is checked by its kind.", kinds=", ".join(outs))},
+        {"id": "approval", "title": tr("Your approval"),
+         "text": tr_known(CONTROL_WORDS["approval"][1].get(c.get("approval", ""), "") or "")},
+        {"id": "credit", "title": tr("Credit"),
+         "text": tr("{repo} at {version}, {licence}.", repo=m.upstream.repo, version=version,
+                    licence=areas.licence_line(m))},
     ]
 
 
@@ -722,12 +762,13 @@ def graph_of(m) -> list[dict]:
 def entry_page(entry_id: str) -> tuple[int, dict]:
     good, bad = _entries()
     if entry_id in bad:
-        return 422, {"error": f"This entry could not be read: {bad[entry_id][:300]}"}
+        return 422, {"error": tr("This entry could not be read: {why}",
+                                 why=bad[entry_id][:300])}
     from harness.entries import registry
 
     e = good.get(registry.current(entry_id))
     if e is None:
-        return 404, {"error": "There is no such entry in the catalog."}
+        return 404, {"error": tr("There is no such entry in the catalog.")}
     from harness.entries import kinds as artifacts
     from harness.entries import support
 
@@ -738,18 +779,19 @@ def entry_page(entry_id: str) -> tuple[int, dict]:
         return {"name": p.name, "kind": p.kind, "kind_name": k.name if k else p.kind,
                 "required": p.required}
 
-    controls = [{"id": cid, "name": words[0],
+    t = translator()
+    controls = [{"id": cid, "name": t(words[0]),
                  "how": (command_check(m) if cid == "risky_commands"
-                         else words[1].get(m.controls.get(cid, ""), ""))}
+                         else t(words[1].get(m.controls.get(cid, ""), "")))}
                 for cid, words in CONTROL_WORDS.items()]
     return 200, {**card(e),
-                 "entry_points": [{"id": p.id, "summary": p.summary,
+                 "entry_points": [{"id": p.id, "summary": catalog_text(p.summary),
                                    "inputs": [port(i) for i in p.inputs],
                                    "outputs": [port(o) for o in p.outputs],
                                    "timeout_s": p.timeout_s} for p in m.entry_points],
                  "controls": controls, "graph": graph_of(m), "compute": compute_of(m),
                  "needs": list(m.sandbox.needs), "memory_mb": m.compute.memory_mb,
-                 "tested_live_on": [CONNECTION_WORDS.get(c, c) for c in m.tests.live],
+                 "tested_live_on": [t(CONNECTION_WORDS.get(c, c)) for c in m.tests.live],
                  # The cells it does not support on purpose, each with its plain reason (its
                  # manifest's exceptions), and what else it declares it refuses (a second
                  # connection, the platforms it runs on): harness.entries.support.
@@ -765,14 +807,14 @@ def _save_request_limit(handler, body) -> tuple[int, dict]:
     if handler._caller().sandboxed:
         return 403, {"ok": False, "error": "not for a sandboxed process"}
     if not isinstance(body, dict) or "value" not in body:
-        return 400, {"ok": False, "error": "Send the limit as an object with its value."}
+        return 400, {"ok": False, "error": tr("Send the limit as an object with its value.")}
     eid = body.get("entry") or ""
     if eid:
         e = _entries()[0].get(eid) if isinstance(eid, str) else None
         if e is None:
-            return 404, {"ok": False, "error": "There is no such entry in the catalog."}
+            return 404, {"ok": False, "error": tr("There is no such entry in the catalog.")}
         if request_limit_of(e.manifest) is None:
-            return 422, {"ok": False, "error": f"{e.manifest.name} calls no model."}
+            return 422, {"ok": False, "error": tr("{name} calls no model.", name=e.manifest.name)}
     out = request_limit.save(body["value"], entry=eid, confirmed=body.get("confirm") is True)
     if out["ok"] and eid:
         out["request_limit"] = request_limit_of(e.manifest)
@@ -813,9 +855,10 @@ def request_limit_of(m) -> dict | None:
 # Returns: m's exceptions as its page shows them: [{"connection", "compute", "why"}], the
 #   connection and compute in words.
 def exceptions_of(m) -> list[dict]:
-    where = {"local": "This PC", "machine": "A machine"}
-    return [{"connection": CONNECTION_WORDS.get(x.connection, x.connection),
-             "compute": [where[c] for c in x.compute], "why": " ".join(x.reason.split())}
+    where = {"local": N_("This PC"), "machine": N_("A machine")}
+    t = translator()
+    return [{"connection": t(CONNECTION_WORDS.get(x.connection, x.connection)),
+             "compute": [t(where[c]) for c in x.compute], "why": catalog_text(x.reason)}
             for x in m.exceptions]
 
 
@@ -892,14 +935,14 @@ def get(handler, path: str, query: dict) -> bool:
     if m:
         eid = unquote(m.group(1))
         if not _ENTRY.match(eid):
-            handler._json(404, {"error": "There is no such entry in the catalog."})
+            handler._json(404, {"error": tr("There is no such entry in the catalog.")})
             return True
         handler._json(*graph_page(eid, (query.get("entry_point") or [""])[0]))
         return True
     if path.startswith("/api/catalog/"):
         eid = unquote(path[len("/api/catalog/"):])
         if not _ENTRY.match(eid):
-            handler._json(404, {"error": "There is no such entry in the catalog."})
+            handler._json(404, {"error": tr("There is no such entry in the catalog.")})
             return True
         handler._json(*entry_page(eid))
         return True
@@ -925,7 +968,7 @@ def get(handler, path: str, query: dict) -> bool:
             n = int((query.get("n") or [""])[0])
             k = int((query.get("s") or ["0"])[0])
         except ValueError:
-            handler._json(400, {"error": "Say which result (n) and slide (s)."})
+            handler._json(400, {"error": tr("Say which result (n) and slide (s).")})
             return True
         if m.group(2) == "result-slides":
             handler._json(*result_view.slides_of(run_dir, n))
@@ -950,7 +993,7 @@ def get(handler, path: str, query: dict) -> bool:
         try:
             n = int((query.get("n") or [""])[0])
         except ValueError:
-            handler._json(400, {"error": "Say which result (n)."})
+            handler._json(400, {"error": tr("Say which result (n).")})
             return True
         status, data, ctype, _name = result_view.file_of(run_dir, n)
         if status != 200:
@@ -975,7 +1018,7 @@ def post(handler, path: str, body: dict) -> bool:
 
         eid = unquote(m.group(1))
         if not _ENTRY.match(eid):
-            handler._json(404, {"error": "There is no such entry in the catalog."})
+            handler._json(404, {"error": tr("There is no such entry in the catalog.")})
             return True
         # One this computer cannot run (its platform, a display, container or browser it
         # cannot give) is refused before anything downloads, as its card says.
@@ -1003,9 +1046,13 @@ def post(handler, path: str, body: dict) -> bool:
 
         eid = unquote(m.group(1))
         if not _ENTRY.match(eid):
-            handler._json(404, {"error": "There is no such entry in the catalog."})
+            handler._json(404, {"error": tr("There is no such entry in the catalog.")})
             return True
-        handler._json(*install_queue.uninstall(eid, runs_using(handler.state, eid)))
+        status, out = install_queue.uninstall(eid, runs_using(handler.state, eid))
+        from harness.entries import sizes
+
+        handler._json(status, {**out, "size": sizes.shown(out["size"])} if "size" in out
+                      else out)
         return True
     m = re.match(r"^/api/catalog/([^/]+)/remove-leftover$", path)
     if m:
@@ -1032,7 +1079,7 @@ def post(handler, path: str, body: dict) -> bool:
             return True
         n = body.get("n") if isinstance(body, dict) else None
         if not isinstance(n, int) or isinstance(n, bool):
-            handler._json(400, {"error": "Say which result (n)."})
+            handler._json(400, {"error": tr("Say which result (n).")})
             return True
         handler._json(*result_view.frame_for(run_dir, n))
         return True
@@ -1051,7 +1098,7 @@ def post(handler, path: str, body: dict) -> bool:
             return True
         port = body.get("port") if isinstance(body, dict) else None
         if not isinstance(port, int) or isinstance(port, bool):
-            handler._json(400, {"error": "Say which port."})
+            handler._json(400, {"error": tr("Say which port.")})
             return True
         if m.group(2):
             handler._json(200, {"closed": previews.close_preview(port)})

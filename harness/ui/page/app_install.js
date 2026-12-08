@@ -41,17 +41,18 @@ function appInstallMB(bytes){ return (bytes / 1e6).toFixed(bytes < 10e6 ? 1 : 0)
 // or before the first, a moving bar with the installer's last line.
 function appInstallProgress(job){
   const box = el('span', 'app-install-progress');
-  const bar = el('progress'); bar.setAttribute('aria-label', 'Install progress');
+  const bar = el('progress'); bar.setAttribute('aria-label', T('Install progress'));
   const words = el('span', 'dim small');
-  const p = job.progress, last = (job.lines || []).slice(-1)[0] || 'Installing…';
+  const p = job.progress, last = (job.lines || []).slice(-1)[0] || T('Installing…');
   if (p && p.total > 0 && p.done < p.total) {
     bar.max = p.total; bar.value = p.done;
-    words.textContent = 'Downloading ' + p.name + ': ' + appInstallMB(p.done) + ' of ' + appInstallMB(p.total)
-      + ' (' + Math.floor(100 * p.done / p.total) + '%) · ' + appInstallMB(p.all) + ' downloaded in all';
+    words.textContent = T('Downloading {name}: {done} of {total} ({percent}%)', {name: p.name, done: appInstallMB(p.done),
+      total: appInstallMB(p.total), percent: Math.floor(100 * p.done / p.total)}) + ' · ' + T('{all} downloaded in all', {all: appInstallMB(p.all)});
   } else if (p && p.total === 0 && p.done > 0) {
-    words.textContent = 'Downloading ' + p.name + ': ' + appInstallMB(p.done) + ' · ' + appInstallMB(p.all) + ' downloaded in all';
+    words.textContent = T('Downloading {name}: {done}', {name: p.name, done: appInstallMB(p.done)}) + ' · '
+      + T('{all} downloaded in all', {all: appInstallMB(p.all)});
   } else {
-    words.textContent = last + (p && p.all ? ' · ' + appInstallMB(p.all) + ' downloaded in all' : '');
+    words.textContent = last + (p && p.all ? ' · ' + T('{all} downloaded in all', {all: appInstallMB(p.all)}) : '');
   }
   box.append(bar, words);
   return box;
@@ -61,7 +62,7 @@ function appInstallProgress(job){
 // then follows the job; done(job) runs when it ends (to read the components again).
 function appInstallControl(c, done){
   const box = el('span', 'app-install'); box.dataset.component = c.id;
-  const go = el('button', 'ghost small', 'Install'); go.type = 'button'; go.id = 'app-install-' + c.id;
+  const go = el('button', 'ghost small', T('Install')); go.type = 'button'; go.id = 'app-install-' + c.id;
   const said = el('span', 'dim small'); said.setAttribute('role', 'status');
   const paint = job => {
     if (job.error) { said.textContent = job.error; return; }
@@ -69,19 +70,20 @@ function appInstallControl(c, done){
     if (job.state === 'running') {
       go.disabled = true;
       if (mine) said.replaceChildren(appInstallProgress(job));
-      else said.textContent = 'Another install is running.';
-    } else if (mine && job.state === 'installed') { go.hidden = true; said.textContent = 'Installed. ' + (job.result || ''); }
-    else if (mine) { go.disabled = false; go.textContent = 'Try again';
-      said.textContent = ({cancelled: 'The install was stopped.', timed_out: 'The install took too long and was stopped.'}[job.state] || 'Not installed: ') + (job.result || ''); }
+      else said.textContent = T('Another install is running.');
+    } else if (mine && job.state === 'installed') { go.hidden = true; said.textContent = T('Installed.') + ' ' + (job.result || ''); }
+    else if (mine) { go.disabled = false; go.textContent = T('Try again');
+      const why = {cancelled: T('The install was stopped.'), timed_out: T('The install took too long and was stopped.')}[job.state];
+      said.textContent = why ? why + (job.result || '') : T('Not installed: {error}', {error: job.result || ''}); }
   };
   go.onclick = async () => {
-    go.disabled = true; said.textContent = 'Starting…';
+    go.disabled = true; said.textContent = T('Starting…');
     let r;
     try { r = await post('/api/install', {component: c.id}); } catch (e) { r = reachError(e); }
     if (r.error) { go.disabled = false; said.textContent = r.error; return; }
     paint(r);
     const job = await appInstallWait(paint);
-    if (!job) { go.disabled = false; said.textContent = 'Could not read the install’s progress. Reopen this page to see whether it finished.'; }
+    if (!job) { go.disabled = false; said.textContent = T('Could not read the install’s progress. Reopen this page to see whether it finished.'); }
     if (done) done(job);
   };
   box.append(go, said);
@@ -95,17 +97,17 @@ async function drawAppInstall(page){
   try { inst = await api('/api/install'); } catch (e) { return; }
   if (!inst || !inst.app_install || !inst.app_install.available) return;
   const card = el('section', 'pcard'); card.id = 'system-tools';
-  card.append(el('h3', null, 'Tools on this Mac'), el('p', 'dim',
-    'Haskap installs these into its own data folder, from the versions it pins, after checking each download’s checksum or signature. Nothing is installed outside the data folder and no administrator password is asked for. Installs wait while a run or conversation is under way.'));
+  card.append(el('h3', null, T('Tools on this Mac')), el('p', 'dim',
+    T('Haskap installs these into its own data folder, from the versions it pins, after checking each download’s checksum or signature. Nothing is installed outside the data folder and no administrator password is asked for. Installs wait while a run or conversation is under way.')));
   const list = el('ul', 'wz-parts'); list.id = 'system-tools-list';
-  const log = el('pre'); log.id = 'system-tools-log'; log.hidden = true; log.setAttribute('aria-label', 'Install output');
+  const log = el('pre'); log.id = 'system-tools-log'; log.hidden = true; log.setAttribute('aria-label', T('Install output'));
   const draw = data => {
     list.replaceChildren();
     for (const c of data.components || []) {
       if (c.required) continue;
       const ok = c.state === 'ready', li = el('li', ok ? 'ok' : 'opt');
       li.append(el('span', 'wz-mark', ok ? '✓' : '–'), el('b', null, c.name),
-        el('span', 'dim', c.feature + (ok ? '' : c.detail ? '. ' + c.detail : '. Not installed')));
+        el('span', 'dim', c.feature + (ok ? '' : c.detail ? '. ' + c.detail : '. ' + T('Not installed'))));
       if (appInstallable(data, c)) li.append(appInstallControl(c, refresh));
       list.append(li);
     }

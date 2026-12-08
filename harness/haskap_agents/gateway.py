@@ -14,7 +14,7 @@
 #     OpenAI key speaks its Responses API; OpenRouter, a local model's server and the Kimi
 #     Platform are translated.
 #   * Claude Code (proprietary: non-free, harness.entries.areas) only on an Anthropic key,
-#     a declared exception (docs/entries.md, "Free and non-free entries"): Anthropic's API
+#     a declared exception (docs/guides/entries.md, "Free and non-free entries"): Anthropic's API
 #     speaks only Messages, and the proxy translates to Chat Completions only, so Codex's
 #     Responses requests have no way to it. Claude Code is its LLM-gateway client, the setup
 #     Claude Code documents for gateways (ANTHROPIC_BASE_URL, ANTHROPIC_AUTH_TOKEN).

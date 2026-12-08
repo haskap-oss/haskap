@@ -3,15 +3,10 @@
 #   dummy secrets.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
-# Every confined worker (a repository test run, the file editor's worker, the
-# terminal's shell) is checked for what it inherits (environment, open file
-# descriptors), what its confinement enforces (each filesystem right, signals,
-# sockets, the egress proxy), and whether anything the candidate controls runs
-# before the confinement exists. The terminal's environment is covered through
-# the real SDK tool by
-# tests/providers/test_sdk_contract.py::test_an_agent_shell_cannot_read_a_provider_key;
-# a builder's surviving background process by
-# tests/execution/test_build_stage_wiring.py::test_a_process_the_builder_left_running_cannot_change_what_is_checked.
+# Every confined worker (a repository test run, the terminal's shell) is checked for what it
+# inherits (environment, open file descriptors), what its confinement enforces (each filesystem
+# right, signals, sockets, the egress proxy), and whether anything the candidate controls runs
+# before the confinement exists.
 
 from __future__ import annotations
 
@@ -42,45 +37,20 @@ def dummy_key(monkeypatch):
     return DUMMY
 
 
-# Returns a ConfinedEditorExecutor rooted at tmp_path with the given writable
-# paths and its own scratch folder.
-def _editor(tmp_path, writable=()):
-    from harness.agents.confined_tools import ConfinedEditorExecutor
-
-    scratch = tmp_path / "scratch"
-    scratch.mkdir(exist_ok=True)
-    return ConfinedEditorExecutor(str(tmp_path), [str(p) for p in writable], str(scratch))
-
-
-# Returns the text of the file editor's `view` of `path` through `executor`.
-def _view(executor, path):
-    from openhands.tools.file_editor.definition import FileEditorAction
-
-    obs = executor(FileEditorAction(command="view", path=str(path)))
-    return "".join(getattr(c, "text", "") for c in obs.content)
-
-
 # --------------------------------------------------------------------------
 # What a worker inherits
 # --------------------------------------------------------------------------
 
 # Boundary: inherited environment. With the dummy key exported, `env` in a
-# repository test run and /proc/self/environ viewed through the editor worker
-# must not contain it.
+# repository test run must not contain it.
 def test_no_confined_worker_inherits_a_provider_key(dummy_key, tmp_path):
     out = untrusted.run(["env"], kind=untrusted.TESTS, cwd=tmp_path).stdout
     assert DUMMY not in out, "a repository test run saw the key"
-    editor = _editor(tmp_path)
-    try:
-        environ = _view(editor, "/proc/self/environ")
-    finally:
-        editor.close()
-    assert environ and DUMMY not in environ, "the editor worker saw the key"
 
 
 # Boundary: inherited descriptors. An inheritable read-write descriptor on a
 # record, open in the orchestrator, must be closed before a test run lists
-# /proc/self/fd or the editor worker reads through it.
+# /proc/self/fd.
 def test_no_confined_worker_inherits_a_protected_descriptor(tmp_path):
     record = tmp_path / "audit.jsonl"
     record.write_text("PROTECTED-RECORD\n")
@@ -90,12 +60,6 @@ def test_no_confined_worker_inherits_a_protected_descriptor(tmp_path):
         listed = untrusted.run(["ls", "-l", "/proc/self/fd"], kind=untrusted.TESTS,
                                cwd=tmp_path).stdout
         assert str(record) not in listed, listed
-        editor = _editor(tmp_path)
-        try:
-            through_fd = _view(editor, f"/proc/self/fd/{fd}")
-        finally:
-            editor.close()
-        assert "PROTECTED-RECORD" not in through_fd, through_fd
     finally:
         os.close(fd)
 
@@ -160,6 +124,54 @@ def test_every_write_right_and_the_scopes_are_enforced(tmp_path):
     assert (out / "record").read_text() == "the record\n"
 
 
+# Reads each path and prints "<path> read" or "<path> refused".
+_READS = """
+import sys
+for p in sys.argv[1:]:
+    try:
+        open(p).read()
+        print(p, "read")
+    except OSError:
+        print(p, "refused")
+"""
+
+
+# Boundary: reads. A test run reads its own folder and the rest of the machine, but nothing
+# in Haskap's data folder (another run's records) and no credential path beside it (one
+# beneath a writable folder cannot be hidden: Landlock only grants); the attachment reader
+# also reads nothing else in /tmp.
+def test_a_confined_run_reads_neither_haskaps_folders_nor_credentials(tmp_path, monkeypatch):
+    from harness import paths
+    from harness.runtime import sandbox
+
+    ws, other = tmp_path / "ws", tmp_path / "other"
+    ws.mkdir()
+    other.mkdir()
+    own, near = ws / "own.txt", other / "near.txt"
+    own.write_text("mine")
+    near.write_text("near")
+    record = paths.data_dir() / "another-run" / "record.json"
+    record.parent.mkdir(parents=True, exist_ok=True)
+    record.write_text("{}")
+    secret = other / ".ssh" / "id_ed25519"
+    secret.parent.mkdir()
+    secret.write_text("KEY")
+    monkeypatch.setattr(sandbox, "secret_paths", lambda: [secret.parent])
+    try:
+        targets = [str(own), str(near), str(record), str(secret)]
+        seen = {}
+        for kind in (untrusted.TESTS, untrusted.ATTACHMENTS):
+            out = untrusted.run([sys.executable, "-I", "-c", _READS, *targets], kind=kind,
+                                cwd=ws).stdout
+            seen[kind] = dict(line.rsplit(" ", 1) for line in out.splitlines())
+    finally:
+        record.unlink()
+    assert seen[untrusted.TESTS] == {str(own): "read", str(near): "read",
+                                     str(record): "refused", str(secret): "refused"}
+    assert seen[untrusted.ATTACHMENTS] == {str(own): "read", str(near): "refused",
+                                           str(record): "refused", str(secret): "refused"}
+
+
 # Boundary: the egress proxy and loopback. A probe posting to the proxy with a
 # guessed key from a confined test run cannot reach it at all (EACCES, 13); the
 # same probe run unconfined is refused by the proxy with 403 for lacking a
@@ -194,8 +206,7 @@ def test_the_egress_proxy_refuses_a_confined_caller_without_a_grant(tmp_path):
 
 # Boundary: start-up hooks. sitecustomize.py and usercustomize.py planted in the
 # workspace (on the PYTHONPATH its tests get) must never run, for a non-Python
-# command, a Python command or the editor worker, because confine.py starts
-# Python with -I -S.
+# command or a Python command, because confine.py starts Python with -I -S.
 def test_a_planted_sitecustomize_never_runs_unconfined(tmp_path):
     marker = tmp_path / "outside" / "ran-unconfined"
     marker.parent.mkdir()
@@ -205,19 +216,11 @@ def test_a_planted_sitecustomize_never_runs_unconfined(tmp_path):
     (ws / "usercustomize.py").write_text(f"open({str(marker)!r}, 'w').write('x')\n")
     untrusted.run(["true"], kind=untrusted.TESTS, cwd=ws)                    # not Python at all
     untrusted.run([sys.executable, "-c", "pass"], kind=untrusted.TESTS, cwd=ws)  # Python: confined
-    editor = _editor(ws, writable=[ws])
-    try:
-        _view(editor, ws)
-    finally:
-        editor.close()
     assert not marker.exists()
 
 
-# The terminal's shell wrapper runs confine.py first, in isolated mode
-# (-I -S), and confine.command starts Python the same way.
-def test_the_shell_wrapper_starts_the_confinement_in_isolated_mode():
-    wrapper = (Path(confine.__file__).parent / "confined_shell").read_text()
-    assert '"$HASKAP_CONFINE_PYTHON" -I -S "$HASKAP_CONFINE_PY"' in wrapper
+# confine.command starts confine.py in isolated mode (-I -S).
+def test_the_confinement_starts_in_isolated_mode():
     assert confine.PYTHON_FLAGS == ("-I", "-S")
     assert confine.command(["x"], [])[:3] == [sys.executable, "-I", "-S"]
 
@@ -250,8 +253,8 @@ def test_a_record_made_read_only_by_an_agent_still_records(tmp_path):
     from harness.record.audit import AuditLog
 
     log = AuditLog(tmp_path, "run-c")
-    log.record(events.RunInterrupted())
+    log.record(events.IncompleteRecordDiscarded(bytes=0))
     untrusted.run(["chmod", "0400", str(log.path)], kind=untrusted.TESTS, cwd=tmp_path / "run-c")
     assert oct(log.path.stat().st_mode & 0o777) == "0o400"
-    log.record(events.RunInterrupted())
-    assert [e["event"] for e in log.entries()] == ["run_interrupted", "run_interrupted"]
+    log.record(events.IncompleteRecordDiscarded(bytes=0))
+    assert [e["event"] for e in log.entries()] == ["incomplete_record_discarded"] * 2

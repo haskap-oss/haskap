@@ -18,7 +18,6 @@ from pathlib import Path
 
 import pytest
 
-from harness.decide import spec_session
 from harness.runtime import notifications as store
 from tests.support import signin
 from tests.support.browser import CHROME, Page
@@ -57,12 +56,21 @@ def _poll(page):
     return page.js("await notifPoll(); return 1")
 
 
+# Saves a conversation with Haskap asking `objective`, with Haskap's question. Returns: its id.
 def _conversation(server, objective):
-    s = spec_session.Session(session_id=spec_session.new_session_id(), objective=objective)
-    spec_session.append(s, "human", objective, request_id="r-" + s.session_id)
-    spec_session.append(s, "spec", "Which file should change?")
-    spec_session.save(s, server["state"].tickets_root)
-    return s.session_id
+    import secrets
+
+    from harness.haskap_agents import conversation
+
+    cid = "planner-" + secrets.token_hex(8)
+    folder = conversation.store()
+    folder.mkdir(parents=True, exist_ok=True)
+    doc = {"id": cid, "kind": "planner", "version": 1, "request": objective,
+           "messages": [{"who": "person", "text": objective, "at": 1.0},
+                        {"who": "planner", "text": "Which file should change?", "at": 2.0}],
+           "runs": [], "created": 1.0, "updated": 2.0, "state": "open"}
+    (folder / f"{cid}.json").write_text(json.dumps(doc), encoding="utf-8")
+    return cid
 
 
 def test_the_bell_its_count_its_panel_and_the_title_while_away(ui, tmp_path):  # noqa: F811
@@ -127,11 +135,11 @@ def test_no_card_for_the_open_conversation_and_a_done_card_goes(ui, tmp_path):  
     elsewhere = _conversation(ui, "Fix the login bug")
     page = _open(ui, tmp_path)
     try:
-        page.js(f"open('session', {here!r}); await until(() => view.kind === 'session' && view.id === {here!r}); return 1")
+        page.js(f"open('planner', {here!r}); await until(() => view.kind === 'planner' && view.id === {here!r}); return 1")
         a = store.record("done", "Haskap answered", "Plan the onboarding redesign", "Conversation",
-                         conversation=here, open={"kind": "session", "id": here}, part="turn-toast")
+                         conversation=here, open={"kind": "planner", "id": here}, part="turn-toast")
         q = store.record("question", "A question for you", "Haskap is waiting for your answer.",
-                         "Conversation · Plan the onboarding redesign", conversation=here, key=f"s:{here}:ask", action="Answer")
+                         "Conversation · Plan the onboarding redesign", conversation=here, key=f"planner:{here}:ask", action="Answer")
         _poll(page)
         page.js("await until(async () => { await notifPoll(); return NOTIF.items.length === 2 && NOTIF.items.every(i => i.read); }); return 1")
         assert page.js(CARDS) == [], "nothing pops up about the open conversation"
@@ -139,7 +147,7 @@ def test_no_card_for_the_open_conversation_and_a_done_card_goes(ui, tmp_path):  
         assert by[a["id"]]["read"] and by[q["id"]]["read"] and not by[q["id"]]["done"], by
         # From another conversation: a Done card, with its 20 s bar; hovering holds it.
         b = store.record("done", "Haskap answered", "Fix the login bug", "Conversation",
-                         conversation=elsewhere, open={"kind": "session", "id": elsewhere}, part="turn-toast")
+                         conversation=elsewhere, open={"kind": "planner", "id": elsewhere}, part="turn-toast")
         cards = page.js("await until(async () => { await notifPoll(); return document.querySelector('#toasts > .toast'); }); " + CARDS)
         assert [(c["id"], c["kind"], c["part"], c["life"], c["bar"]) for c in cards] == [(b["id"], "done", "turn-toast", "20000", True)], cards
         assert cards[0]["text"].startswith("Haskap answered\nFix the login bug"), cards
@@ -149,9 +157,9 @@ def test_no_card_for_the_open_conversation_and_a_done_card_goes(ui, tmp_path):  
         assert not next(i for i in store.view()["items"] if i["id"] == b["id"])["read"]
         # Clicking a card opens its conversation and reads it.
         c = store.record("done", "Haskap answered", "Fix the login bug", "Conversation",
-                         conversation=elsewhere, open={"kind": "session", "id": elsewhere})
+                         conversation=elsewhere, open={"kind": "planner", "id": elsewhere})
         page.js("const t = await until(async () => { await notifPoll(); return document.querySelector('#toasts > .toast'); });"
-                f" t.click(); await until(() => view.kind === 'session' && view.id === {elsewhere!r}); return 1")
+                f" t.click(); await until(() => view.kind === 'planner' && view.id === {elsewhere!r}); return 1")
         page.js(f"await until(async () => (await api('/api/notifications')).items.find(i => i.id === {c['id']!r}).read); return 1")
         assert not page.errors, page.errors
     finally:

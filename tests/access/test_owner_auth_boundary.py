@@ -38,7 +38,7 @@ def test_a_gateway_on_loopback_gains_nothing_from_loopback(auth):
     for headers in ({"X-Forwarded-For": "203.0.113.9"}, {"Forwarded": "for=203.0.113.9"},
                     {"X-Real-IP": "203.0.113.9"}, {"Host": "localhost"},
                     {"Host": f"127.0.0.1:{w.port}"}, {"X-Forwarded-For": "127.0.0.1"}):
-        st, body, _ = call(w.base, "/api/sessions", headers=headers)
+        st, body, _ = call(w.base, "/api/conversations", headers=headers)
         assert (st, body) == (401, LOCKED), headers
 
 
@@ -167,7 +167,7 @@ def demo(tmp_path, monkeypatch):
 # code reaches the person only on the simulated mailbox page (no email is sent).
 def test_the_demo_signs_a_person_in_through_its_mailbox_page_only(demo):
     base = demo["base"]
-    assert call(base, "/api/sessions")[:2] == (401, LOCKED)
+    assert call(base, "/api/conversations")[:2] == (401, LOCKED)
     assert call(base, "/api/auth/status")[1]["ready"] is True
     st, pending, _ = call(base, "/api/auth/sign-in", method="POST",
                           body={"email": demo["owner_email"],
@@ -182,7 +182,7 @@ def test_the_demo_signs_a_person_in_through_its_mailbox_page_only(demo):
                        body={"pending": pending["pending"], "binding": pending["binding"],
                              "code": code})
     assert st == 200
-    assert call(base, "/api/sessions", session=done["session"])[0] == 200
+    assert call(base, "/api/conversations", session=done["session"])[0] == 200
 
 
 # Proves the gateway's own entry (the last of X-Forwarded-For) is the client: a caller

@@ -143,7 +143,7 @@ def test_cards_turn_install_off_without_listing_where_they_run(journey, tmp_path
 
 @pytest.fixture
 def planned(monkeypatch, tmp_path):
-    from harness.haskap_agents import planner
+    from harness.haskap_agents import conversation, planner
     from harness.ui import host_runs
     from tests.support import vendor_standin
 
@@ -173,7 +173,7 @@ def planned(monkeypatch, tmp_path):
             "plan": [{"n": i + 1, "entry": e, "entry_point": registry.get(e).manifest.entry_points[0].id,
                       "does": d} for i, (e, d) in enumerate(STEPS)]}
     monkeypatch.setattr(planner, "get", lambda cid: view if cid == CID else (_ for _ in ()).throw(
-        planner.conversation.AgentError("no such conversation")))
+        conversation.AgentError("no such conversation")))
     return view
 
 

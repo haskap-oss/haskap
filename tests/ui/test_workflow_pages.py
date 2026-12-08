@@ -12,23 +12,19 @@
 # Real mouse clicks and keys throughout.
 # The Kimi Code key path is one the provider rules keep Haskap from using; the
 # module-scoped, autouse lift_kimi_key fixture lifts it against stand-ins only
-# (docs/providers-policy.md).
+# (docs/models/providers-policy.md).
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 
-from harness.decide import spec_session
 from harness.runtime import confine
 from tests.journeys.test_ui_journey import CAN, CHROME, WHY
 
 # The dormant path the provider rules keep Haskap from using, exercised
-# against stand-ins only (docs/providers-policy.md).
+# against stand-ins only (docs/models/providers-policy.md).
 from tests.support.policy_lift import lift_kimi_key  # noqa: F401
 from tests.support.shots import shots_folder
-from tests.ui.test_settings_ui import TICKET
 
 SHOTS = shots_folder("workflow-pages")
 
@@ -45,7 +41,7 @@ INERT = """
   return {
     pointer: all.filter(e => getComputedStyle(e).cursor === 'pointer' && !acts(e) && !e.closest('a,button,label'))
                 .map(e => e.tagName + '.' + e.className),
-    tabbable: all.filter(e => e.tabIndex >= 0 && !acts(e) && !e.matches('[data-part=agent-setting]')).map(e => e.tagName + '#' + e.id),
+    tabbable: all.filter(e => e.tabIndex >= 0 && !acts(e)).map(e => e.tagName + '#' + e.id),
     buttons: [...root.querySelectorAll('button')].filter(b => !b.onclick && b.type !== 'submit').map(b => b.textContent),
     // The Workflows list's search and category filter (#workflow-filters) only filter the cards.
     radios: [...root.querySelectorAll('[role=radio],[role=radiogroup],input,select')].filter(e => !e.closest('#workflow-filters')).length,
@@ -63,19 +59,6 @@ def _page(journey, tmp_path):
     page = Page(tmp_path / "chrome")
     _signed_in(page, journey)
     return page
-
-
-# Writes the shared ticket and a ready task session for `objective`.
-# Returns: the session id.
-def _task(journey, objective: str) -> str:
-    tickets = Path(journey["state"].tickets_root)
-    tickets.mkdir(parents=True, exist_ok=True)
-    sid = spec_session.new_session_id()
-    path = tickets / f"0001-{sid[-6:]}.md"
-    path.write_text(TICKET)
-    spec_session.save(spec_session.Session(session_id=sid, objective=objective, status="ready",
-                                           ticket_path=str(path)), tickets)
-    return sid
 
 
 # At 1280x900 and 390x844, a Help section opens at its own address with its heading

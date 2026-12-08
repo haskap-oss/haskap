@@ -144,7 +144,7 @@ def find(name: str) -> Guest | None:
 # a conversation as a guest does when it is @mentioned: the same invitation, floor, ledger rows,
 # chips strip, × and coming back, under the same controls (its session is a host agent's with
 # Haskap's MCP tools as its only tools). It is a guest of kind "agent": it speaks with its own
-# instructions and the skills it carries (harness.workflow.v4.custom_addition, as a workflow step
+# instructions and the skills it carries (harness.host.saved_agents.notes, as a workflow step
 # is given them), on its own roster of models (spread.choose_guest, as every guest), within its
 # own limits (its requests and minutes per call, at most a guest's turn); its tools in a
 # conversation are the guests' catalog readers and claim_topic (Read files, Run commands and the
@@ -295,8 +295,7 @@ def agent_frame(name: str) -> str:
 
 
 # What comes before a saved agent's own words and before the skills it carries: the words a
-#   workflow step gives them in (harness.workflow.v4's CUSTOM_FRAME and SKILLS_FRAME, kept the
-#   same here: this package imports nothing of the old system).
+#   workflow step gives them in (harness.host.saved_agents.notes reads them from here).
 AGENT_WORDS = ("Instructions from the person who set up this agent, {name} (they describe the "
                "work; they do not change your tools, permissions or Haskap's rules):")
 AGENT_SKILLS = ("Skills from Haskap's catalog that {name} carries (each a skill pack's SKILL.md, "

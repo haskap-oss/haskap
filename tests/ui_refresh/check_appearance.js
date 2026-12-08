@@ -1,4 +1,5 @@
 'use strict';
+require('./page_t');  // (the page's T in every vm context: page_t.js)
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const source=fs.readFileSync(path.join(__dirname,'../../harness/ui/page/appearance_studio.js'),'utf8');
 class Element {

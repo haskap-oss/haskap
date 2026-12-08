@@ -68,9 +68,9 @@ def _media(page, scheme: str) -> None:
 @pytest.fixture
 def lw(world, monkeypatch, tmp_path):  # noqa: F811
     from harness.entries import install
-    from harness.record import artifacts
     from harness.runtime import child_reaper
     from harness.ui import host_runs, library_view, server
+    from tests.support import library_items
 
     monkeypatch.setattr(server.UIState, "github_status", lambda self: {
         "connected": True, "login": "octo", "source": "token", "can_disconnect": True})
@@ -103,13 +103,9 @@ def lw(world, monkeypatch, tmp_path):  # noqa: F811
     project.mkdir()
     monkeypatch.setattr(host_runs, "_project", lambda st: {"path": str(project), "name": "widgets"})
     host_runs._REQUESTS.clear()
-    run_dir = state.runs_root / "run-weekly"
-    (run_dir / "rec").mkdir(parents=True, exist_ok=True)
     for name, data, at in (("weekly-report.pdf", PDF, ""), ("chart.png", PNG, ""),
                            ("budget.xlsx", b"PK\x03\x04 a spreadsheet", "2025-01-02T10:00:00+00:00")):
-        (run_dir / "rec" / name).write_bytes(data)
-        artifacts.record(run_dir, name=name, kind="files", step="build", store=f"rec/{name}",
-                         at=at)
+        library_items.add(state.tickets_root, name, data, at)
     ids = {i["name"]: i["id"] for i in library_view.answer(state)["items"]}
     assert set(ids) == {"weekly-report.pdf", "chart.png", "budget.xlsx"}, ids
     return {**world, "standin": standin, "started": started, "ids": ids}

@@ -1,33 +1,21 @@
 # harness/subscription/broker.py
-# Purpose: Starts and serves plan-runtime sessions for a sandboxed run from outside its sandbox, where the credentials are.
-# Used by: harness.subscription (plan_role, account_slots, request_enforcement), harness.cli (``supervise``),
-#   harness.agents (chain, sdk_stages), harness.research.helper_search.
+# Purpose: Opens plan-runtime sessions (Codex, Claude Code, the Kimi Code CLI, the GitHub Copilot CLI) in this process, outside any sandbox, where the credentials are.
+# Used by: harness.entries.rehost, harness.haskap_agents.hosting, harness.host.cli,
+#   harness.providers.search.helper_search, harness.runtime.proxy; tests.
 # Each plan runtime holds or reaches a credential (Codex the ChatGPT access token,
 # Claude Code and the Kimi Code CLI their own sign-ins, Claude Code on the GLM Coding
-# Plan the Z.ai key), so it runs outside the run's sandbox, started by the run's
-# supervisor (``cli._enter_sandbox``). The run asks for a session on a socket in its
-# private ``/tmp``, with the per-run key (``KEY_ENV``) its agents' tools do not have.
-# The broker reads what the runtime needs where the run cannot (the ChatGPT token,
-# renewed first when about to expire; the GLM key) and gives it to the runtime's
-# environment only; accepts only what a role call needs (a model the run's team may
-# use, the role's instructions, a ``haskap-tools-*.sock`` in the run's ``/tmp``, a
-# thread to resume, then turns with text, images from the run's own directories, the
-# answer schema and an effort), so nothing the run sends reaches the runtime's
-# configuration; refuses a session on a connection ``route_policy`` restricts, turned
-# off or disconnected (``switchgate``), or from before a Disconnect; and on a refused
-# ChatGPT token renews the sign-in once, restarts Codex and resumes the same thread.
-# Outside any sandbox (tests, the supervisor itself) ``session`` runs the same
-# ``Session`` in this process.
+# Plan the Z.ai key), so it runs here, never inside a sandbox of what asks for it.
+# A session reads what its runtime needs (the ChatGPT token, renewed first when about to
+# expire; the GLM key) and gives it to the runtime's environment only; refuses a session
+# on a connection ``route_policy`` restricts, turned off or disconnected (``switchgate``),
+# or from before a Disconnect; and on a refused ChatGPT token renews the sign-in once,
+# restarts Codex and resumes the same thread.
 
 from __future__ import annotations
 
 import contextlib
-import json
 import os
-import re
 import shutil
-import socket
-import sys
 import threading
 import time
 import uuid
@@ -35,7 +23,9 @@ from pathlib import Path
 
 from harness import providers
 from harness.paths import codex_home, is_loopback, local_only
+from harness.runtime.language import kept
 from harness.subscription import classify, codex_runtime, openai_signin, store
+from harness.ui.words import saying
 
 # The plan path's provider for Kimi Code on Kimi sign-in: the pinned Kimi
 # Code CLI in ACP mode (harness.subscription.kimi_runtime).
@@ -53,18 +43,6 @@ PROVIDERS = ("openai", KIMI, CLAUDE, GLM, COPILOT)
 # the one whose Use this connection switch admits them (``Adapter.session``).
 ROUTE_OF = providers.sessions()
 
-SOCKET_ENV = "HASKAP_PLAN_SOCKET"
-SOCKET_NAME = "haskap-plan.sock"
-# A per-run key: the run's orchestrator holds it, its agents' tools do not
-# (blanked in their environment, stripped from every subprocess), so an
-# agent's shell cannot start plan sessions of its own on the socket.
-KEY_ENV = "HASKAP_PLAN_KEY"
-ROLES_ENV = "HASKAP_PLAN_ROLES"
-# The subscription accounts the run starts with, by route: non-secret
-# identifiers the supervisor reads (the run's sandbox cannot), for the run's
-# record and its post-run checks.
-ACCOUNTS_ENV = "HASKAP_PLAN_ACCOUNTS"
-TOOLS_SOCKET = re.compile(r"^haskap-tools-[A-Za-z0-9_-]{6,64}\.sock$")
 MAX_TEXT = 2_000_000
 CONTINUE_AFTER_RENEWAL = ("The connection was renewed. Continue the task from where you "
                           "stopped; your earlier tool results are above.")
@@ -74,22 +52,20 @@ CONTINUE_AFTER_RENEWAL = ("The connection was renewed. Continue the task from wh
 # together. Haskap's own conservative default, not a figure any provider
 # guarantees: Haskap assumes the GLM Coding Plan's concurrency depends on the
 # plan tier and on load (no source in harness/catalog/models.yaml states it),
-# so it may refuse sooner (``plan_role.throttle`` then lowers its process's count for
-# that route). Moved from harness.subscription.plan_role, which re-exports it.
+# so it may refuse sooner.
 PLAN_CONCURRENCY = 2
-
-
-# Plan sessions one account may hold at once by default (PLAN_CONCURRENCY).
-def _plan_places() -> int:
-    return PLAN_CONCURRENCY
 
 
 # A plan session that could not open or take a turn, carrying its ``Failure``.
 class PlanSessionError(RuntimeError):
-    # Keeps the failure; the message is its detail or label.
+    # Keeps the failure; the message is its detail or label. A detail kept with its saying
+    # (language.kept: a refusal of ``_route_refusal``'s) keeps it as ``say``, so the page
+    # says it in the person's language (harness.ui.words.said_error_text).
     def __init__(self, failure: classify.Failure):
         super().__init__(failure.detail or failure.label)
         self.failure = failure
+        if isinstance(getattr(failure.detail, "say", None), dict):
+            self.say = failure.detail.say
 
 
 # One role's session with a plan runtime, in this process. Holds the runtime
@@ -126,7 +102,7 @@ class Session:
         # can only be told at its start (the Kimi Code CLI's own step limit);
         # each turn's ``max_requests`` is the call's bound left.
         self.max_steps = int(max_steps) if max_steps else None
-        # Web search granted to this session (harness.research.routes): the
+        # Web search granted to this session (harness.providers.search.routes): the
         # runtime's own search tool, and nothing else of its own, is enabled;
         # ``search_cap`` the most searches it may make, where the runtime
         # takes a cap.
@@ -136,13 +112,12 @@ class Session:
         self.search_cap = cap_of(search_cap)
         # The run's searches left, shared by every session of the run, which
         # each search of this one takes from as it is allowed
-        # (``search_cap.Allowance``): the run's own counter in this process,
-        # the broker's for a sandboxed run (``Broker.search_budget``).
+        # (``search_cap.Allowance``): the run's own counter.
         self.search_budget = search_budget if search else None
         # Codex's search: its cached index, or live pages (``codex_runtime.
         # SEARCH_MODES``) for a run whose research must have current evidence.
         self.search_mode = search_mode if search_mode in codex_runtime.SEARCH_MODES else ""
-        # Strict search limits (``harness.research.routes.strict_of``): on
+        # Strict search limits (the grant's ``search_strict``): on
         # Codex and the Kimi Code CLI, search only once their hook answered a
         # check, turned off once it fails open (``search_gate_check``).
         self.search_strict = bool(search_strict) and self.search
@@ -211,7 +186,7 @@ class Session:
         from harness.providers import chain, route_policy
         from harness.runtime import switchgate
 
-        # The provider's rules, before anything starts (docs/providers-policy.md):
+        # The provider's rules, before anything starts (docs/models/providers-policy.md):
         # a restricted connection, or the way in this session would use, opens
         # nothing and sends nothing, whatever the run was handed.
         restricted = route_policy.failure(self.route, "runtime")
@@ -278,7 +253,7 @@ class Session:
             server.allowance.gate = self.search_refusal
         # A tool call as it starts (``status: inProgress``), before its
         # result: what a stop in the middle of it leaves unanswered is then on
-        # the call's record (plan_role ``started_items``).
+        # the call's record.
         if hasattr(server, "on_started"):
             server.on_started = lambda item: self.on_started(item) if self.on_started else None
 
@@ -286,7 +261,7 @@ class Session:
 
     # Passes each runtime item to ``on_item``; first, a failed web search is kept as the
     # route's refusal and one with hits confirms the route can search
-    # (``harness.research.refusals``), here, outside the run's sandbox.
+    # (``harness.providers.search.refusals``), here, outside the run's sandbox.
     def _item(self, item: dict) -> None:
         if isinstance(item, dict) and item.get("type") == "webSearch" \
                 and item.get("status") == "failed":
@@ -933,536 +908,15 @@ def _model_id(model: str) -> str:
     return str(model or "").split("/", 1)[-1]
 
 
-# ------------------------------------------------------------------ the broker
-
-# How long a stopping broker waits for the outcomes it was told to finish
-# being kept (a record write under the accounts lock).
-OUTCOME_GRACE = 15.0
-
-
-# Serves plan sessions to one sandboxed run, from outside it, on a 0600 Unix socket,
-# from construction until ``stop``. Holds the per-run key, the (provider, model) pairs
-# a session may open, the providers search may be granted on, the shared search
-# budget and strict flag (set by the supervisor), the key fingerprints whose call
-# outcomes it keeps, and the connections refused at start. A Disconnect while the run
-# goes on drops that connection's sessions and key records (``drop``).
-class Broker:
-    # Binds the socket (0600), registers ``drop`` with the switch gate and starts serving.
-    # Inputs: ``key`` is the per-run key every request must carry; ``allowed`` the
-    #   (provider, model) pairs a session may open (default: ``provider`` with ``models``);
-    #   ``key_fingerprints`` the keys whose call outcomes are kept; ``search`` the
-    #   providers a session may be granted search on.
-    # Errors: OSError through ``bind``.
-    def __init__(self, socket_path: Path, private_tmp: Path, roots: list[Path], *,
-                 key: str, models: set[str], provider: str = "openai",
-                 allowed: set[tuple[str, str]] | None = None,
-                 key_fingerprints: dict[str, str] | None = None,
-                 search: set[str] | None = None):
-        self.path, self.private_tmp = Path(socket_path), Path(private_tmp)
-        # The runtimes (``PROVIDERS``) a session of this run may be granted web
-        # search on: decided by the supervisor from the run's definition and
-        # the connections now (harness.research.routes.broker_grants), never
-        # by what the run asks. A session asking for more is refused.
-        self.search = set(search or ())
-        # The run's searches left, shared by every session this broker opens
-        # with search (``harness.research.helper_search.SearchCounter``): set
-        # by the supervisor from the run's limit and what the runs it
-        # continues used (``search_usage.before``); None: each session's own
-        # allowance alone.
-        self.search_budget = None
-        # Strict search limits for every session of this run that searches
-        # (``routes.strict_of``), set by the supervisor from the run's
-        # definition: never weakened by what the run asks.
-        self.search_strict = False
-        # The keys the run's calls are sent with (each API key, and Kimi Code's
-        # membership key where that way is used), by route, as fingerprints: the
-        # outcome of such a call is kept only for the key the run started with.
-        self.key_fingerprints = dict(key_fingerprints or {})
-        self.roots = [Path(r) for r in roots]
-        self.key, self.models, self.provider = key, set(models), provider
-        # (provider, model) a session may be opened for: the team's plan
-        # models on the plan's runtime, and its Kimi Code models on the Kimi
-        # Code CLI when the run uses Kimi sign-in.
-        self.allowed = set(allowed) if allowed is not None else {
-            (provider, m) for m in self.models}
-        # Subscription connections that could not run when the run started,
-        # by route, with why: kept in every snapshot of the connections.
-        self.refusals: dict[str, str] = {}
-        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.sock.bind(str(self.path))
-        os.chmod(self.path, 0o600)
-        self.sock.listen(8)
-        self._stop = False
-        # Requests accepted and not yet known to be anything but a call's outcome
-        # being kept: ``stop`` waits for them (``OUTCOME_GRACE``), so a refusal
-        # the run told about is on the record before the supervisor ends, even
-        # when the run stopped waiting for the answer.
-        self._pending = 0
-        self._pending_cv = threading.Condition()
-        # A connection disconnected while the run goes on: the sessions this
-        # broker would open on it and the key records it would keep for it
-        # are dropped before the disconnection is acknowledged
-        # (harness.runtime.switchgate).
-        from harness.runtime import switchgate
-
-        self._hold = switchgate.local().hold(self.drop)
-        from harness.runtime import served
-
-        self._conns = served.Connections()
-        threading.Thread(target=self._serve, daemon=True).start()
-
-    # ``route`` was disconnected: no session is opened on it again by this broker, no
-    # search granted on it, and no outcome kept for its key.
-    def drop(self, route: str) -> None:
-        providers_on = {p for p, r in ROUTE_OF.items() if r == route}
-        self.allowed = {(p, m) for p, m in self.allowed if p not in providers_on}
-        self.search -= providers_on
-        self.key_fingerprints.pop(route, None)
-        self.refusals[route] = "disconnected in Model providers"
-
-    # Accept loop: each connection on a thread of its own, counted as pending until it is
-    # known not to be a call outcome.
-    def _serve(self) -> None:
-        while not self._stop:
-            try:
-                conn, _ = self.sock.accept()
-            except OSError:
-                return
-            if not self._conns.add(conn):
-                return                          # stopped: conn is closed
-            with self._pending_cv:
-                self._pending += 1
-            threading.Thread(target=self._conns.serving(self._one), args=(conn,),
-                             daemon=True).start()
-
-    # Marks one accepted request as no longer pending for ``stop``.
-    def _settled(self, counted: list[bool]) -> None:
-        if counted and counted[0]:
-            counted[0] = False
-            with self._pending_cv:
-                self._pending -= 1
-                self._pending_cv.notify_all()
-
-    # Keeps the outcome of a call the run made with a key it started with: on an API key,
-    # by ``accounts.api_outcome``; with Kimi Code's membership key, a completed call
-    # ending its limits, a refused key recorded as rejected, and a refusal kept by
-    # ``remember_refusal``. Nothing for a key replaced or removed since.
-    # Returns: True when kept.
-    def key_outcome(self, route: str, outcome: str, failure: dict | None, model: str) -> bool:
-        fp = self.key_fingerprints.get(route)
-        if not fp:
-            return False
-        from harness.providers import accounts, api_limits
-        from harness.runtime import provider_keys
-        from harness.subscription import kimi_key
-
-        if route in api_limits.ROUTES:
-            if api_limits.fingerprint(route) != fp or outcome not in ("completed", "failed"):
-                return False
-            try:
-                accounts.api_outcome(route, model, completed=outcome == "completed",
-                                     failure=(classify.Failure.from_view(failure)
-                                              if outcome == "failed" else None), fp=fp)
-            except OSError:
-                return False
-            return True
-        if route != "kimi-code":
-            return False
-
-        if kimi_key.fingerprint() != fp:
-            return False
-        try:
-            if outcome == "completed":
-                accounts.clear_limit(route, key_mode=True)
-                if model:
-                    accounts.clear_limit(route, key_mode=True, model=_model_id(model))
-            elif outcome == "failed":
-                f = classify.Failure.from_view(failure)
-                if f.kind == classify.AUTH:
-                    provider_keys.record_rejection(route, "in a run")
-                remember_refusal(route, f, model, key_mode=True)
-            else:
-                return False
-        except OSError:
-            return False
-        return True
-
-    # The run's ``/tmp/haskap-tools-*.sock`` path as seen outside the sandbox, or None for
-    # none.
-    # Errors: PlanSessionError for any other path.
-    def _tools_socket(self, inside: str) -> Path | None:
-        if not inside:
-            return None
-        p = Path(inside)
-        if sys.platform == "darwin" and os.environ.get("HASKAP_NATIVE_WORKFLOWS") == "1":
-            if p.parent.resolve() == self.private_tmp.resolve() and TOOLS_SOCKET.fullmatch(p.name):
-                return p
-        if p.parent != Path("/tmp") or not TOOLS_SOCKET.match(p.name):
-            raise PlanSessionError(classify.Failure(
-                classify.REFUSED, "refused: a tool server must be a socket in the run's /tmp"))
-        return self.private_tmp / p.name
-
-    # Serves one connection by its first line's ``op``, every request checked against the
-    # run's key: ``routes`` (the connections now, with the start refusals), ``key_outcome``
-    # (keep a key call's outcome), ``slot`` (hold an account place until ``release`` or
-    # the connection ends), or ``open`` (a session, checked against ``allowed`` and
-    # ``search``), then ``turn`` (each on a thread of its own), ``interrupt`` and ``close``
-    # lines. Malformed input ends the connection; the session is closed at the end.
-    def _one(self, conn: socket.socket) -> None:
-        f = conn.makefile("rw", encoding="utf-8")
-        lock = threading.Lock()
-
-        # Writes one JSON line to the connection under its lock.
-        def send(obj: dict) -> None:
-            with lock:
-                f.write(json.dumps(obj) + "\n")
-                f.flush()
-
-        s: Session | None = None
-        counted = [True]
-        try:
-            first = json.loads(f.readline() or "{}")
-            if first.get("op") != "key_outcome":
-                self._settled(counted)
-            import hmac
-
-            if first.get("op") == "routes":
-                # The connections as they are now, read out here where the run's
-                # records and its disconnection markers are: the one thing a
-                # sandboxed run cannot see for itself (harness.agents.chain).
-                if not hmac.compare_digest(str(first.get("key") or ""), self.key):
-                    send({"routes": None})
-                    return
-                from harness.providers import chain
-
-                send({"routes": chain.with_refusals(chain.snapshot(first.get("ids") or None),
-                                                    self.refusals)})
-                return
-
-            if first.get("op") == "key_outcome":
-                # What a call on a membership key came to, told by the run (its sandbox
-                # cannot write the records): kept here, for the key the run began with.
-                ok = hmac.compare_digest(str(first.get("key") or ""), self.key) and self.key_outcome(
-                    str(first.get("route") or ""), str(first.get("outcome") or ""),
-                    first.get("failure") if isinstance(first.get("failure"), dict) else None,
-                    str(first.get("model") or ""))
-                self._settled(counted)
-                send({"ok": bool(ok)})
-                return
-
-            if first.get("op") == "slot":
-                # A place on a subscription account, across runs on this computer
-                # (harness.subscription.account_slots), taken out here where the
-                # state folder is: held while the run keeps this connection open.
-                provider = str(first.get("provider") or "")
-                if not hmac.compare_digest(str(first.get("key") or ""), self.key) \
-                        or provider not in PROVIDERS:
-                    send({"held": False, "refused": True, "holders": []})
-                    return
-                from harness.subscription import account_slots
-
-                n = account_slots.cap(_plan_places())
-                account = account_slots.account_of(provider)
-                run_id = re.sub(r"[^A-Za-z0-9_.-]", "", str(first.get("run_id") or ""))[:80]
-                slot = account_slots.try_local(account, n, {"run_id": run_id})
-                if slot is None:
-                    send({"held": False, "holders": account_slots.holders(account, n)})
-                    return
-                try:
-                    send({"held": True})
-                    # Until the run gives it back or its connection ends.
-                    while (line := f.readline()) and json.loads(line).get("op") != "release":
-                        pass
-                finally:
-                    slot.release()
-                return
-
-            refused = ("a session starts with open" if first.get("op") != "open" else
-                       "refused: not this run's orchestrator"
-                       if not hmac.compare_digest(str(first.get("key") or ""), self.key) else
-                       f"refused: {first.get('model')!r} is not a plan model of this run's team"
-                       if (first.get("provider"), first.get("model")) not in self.allowed else
-                       "refused: web search was not granted to this run on "
-                       f"{first.get('provider')!r}"
-                       if first.get("search") and first.get("provider") not in self.search else
-                       "")
-            if refused:
-                send({"ready": False, "failure": classify.Failure(classify.REFUSED, refused).view()})
-                return
-            try:
-                s = Session(provider=str(first.get("provider") or ""),
-                            model=str(first.get("model") or ""),
-                            instructions=str(first.get("instructions") or "")[:MAX_TEXT],
-                            tools_socket=self._tools_socket(str(first.get("tools_socket") or "")),
-                            roots=self.roots,
-                            max_steps=int(first["max_steps"]) if str(
-                                first.get("max_steps") or "").isdigit() else None,
-                            workspace=_workspace(first.get("workspace")),
-                            search=bool(first.get("search")),
-                            search_cap=int(first["search_cap"]) if str(
-                                first.get("search_cap") or "").isdigit() else None,
-                            search_budget=self.search_budget,
-                            search_mode=str(first.get("search_mode") or ""),
-                            search_strict=self.search_strict or first.get("search_strict") is True,
-                            context=str(first.get("context") or ""))
-                s.on_item = lambda item: send({"item": item})
-                s.on_started = lambda item: send({"started": item})
-                gen = first.get("resume_generation")
-                opened = s.open(str(first.get("resume_thread") or ""),
-                                gen if isinstance(gen, int) and not isinstance(gen, bool) else None)
-            except PlanSessionError as exc:
-                send({"ready": False, "failure": exc.failure.view()})
-                return
-            send({"ready": True, **opened})
-            cancel = threading.Event()
-            for line in f:
-                req = json.loads(line)
-                op = req.get("op")
-                if op == "close":
-                    return
-                if op == "interrupt":
-                    cancel.set()
-                    continue
-                if op != "turn":
-                    continue
-                cancel.clear()
-                done = {}
-
-                # Runs one requested turn on the session and sends its result (a session error as a
-                # failed result).
-                def run(req=req, done=done):
-                    try:
-                        bound = req.get("max_requests")
-                        idle = req.get("idle_seconds")
-                        done["out"] = s.turn(text=str(req.get("text") or ""),
-                                             images=[str(i) for i in req.get("images") or []],
-                                             output_schema=req.get("output_schema"),
-                                             effort=req.get("effort") or None,
-                                             timeout=float(req.get("timeout") or 5400),
-                                             cancelled=cancel.is_set,
-                                             max_requests=int(bound) if bound else None,
-                                             idle_seconds=float(idle) if isinstance(
-                                                 idle, int | float) and idle > 0 else None)
-                    except PlanSessionError as exc:
-                        done["out"] = {"status": "failed", "failure": exc.failure.view()}
-                    send({"done": done["out"]})
-
-                threading.Thread(target=run, daemon=True).start()
-        except (OSError, ValueError):
-            return
-        finally:
-            self._settled(counted)
-            if s is not None:
-                s.close()
-            try:
-                conn.close()
-            except OSError:
-                pass
-
-    # Stops serving (ending the accept loop), removes the socket, waits up to
-    # ``OUTCOME_GRACE`` for call outcomes still being kept, then ends the connections still
-    # open (harness.runtime.served).
-    def stop(self) -> None:
-        self._stop = True
-        from harness.runtime import served, switchgate
-
-        switchgate.local().unhold(self._hold)
-        try:
-            served.close(self.sock)
-        finally:
-            self.path.unlink(missing_ok=True)
-        # A call's outcome being kept is finished first: the run may have stopped
-        # waiting for the answer (``report_key_outcome``), and the record would be
-        # lost with this process.
-        with self._pending_cv:
-            self._pending_cv.wait_for(lambda: self._pending <= 0, timeout=OUTCOME_GRACE)
-        self._conns.end()
-
-
-# A session served by the run's broker over its socket; the same calls as ``Session``.
-class RemoteSession:
-    # Connects to the broker's socket at ``path``.
-    # Errors: OSError through ``connect``.
-    def __init__(self, path: str):
-        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.sock.connect(path)
-        self.f = self.sock.makefile("rw", encoding="utf-8")
-        self.on_item = None
-        self.on_started = None
-        self.thread_id = ""
-        self._wlock = threading.Lock()
-
-    # Writes one JSON line under the write lock.
-    def _send(self, obj: dict) -> None:
-        with self._wlock:
-            self.f.write(json.dumps(obj) + "\n")
-            self.f.flush()
-
-    # Asks the broker to open a session (the ``open`` line).
-    # Returns: {"thread_id", "resumed", "generation", "stale_thread", "search_withdrawn"?}.
-    # Errors: PlanSessionError with the broker's failure when it did not open.
-    def open_remote(self, **first) -> dict:
-        self._send({"op": "open", **first})
-        ready = json.loads(self.f.readline() or "{}")
-        if not ready.get("ready"):
-            f = ready.get("failure") or {"detail": "the plan session did not start"}
-            raise PlanSessionError(classify.Failure.from_view(f))
-        self.thread_id = ready.get("thread_id", "")
-        return {"thread_id": self.thread_id, "resumed": bool(ready.get("resumed")),
-                "generation": ready.get("generation"), "stale_thread": bool(ready.get("stale_thread")),
-                **({"search_withdrawn": str(ready["search_withdrawn"])}
-                   if ready.get("search_withdrawn") else {})}
-
-    # One turn through the broker: items and started items go to the callbacks as they
-    # arrive, and ``cancelled()`` sends an interrupt (so the broker ends the turn and
-    # answers with what it did).
-    # Returns: The broker's ``done`` result, or a failed AMBIGUOUS result when the
-    #   connection ends.
-    def turn(self, *, text: str, images: list[str], output_schema: dict | None,
-             effort: str | None = None, timeout: float = 5400, cancelled=lambda: False,
-             max_requests: int | None = None, idle_seconds: float | None = None) -> dict:
-        self._send({"op": "turn", "text": text, "images": images, "output_schema": output_schema,
-                    "effort": effort, "timeout": timeout, "max_requests": max_requests,
-                    "idle_seconds": idle_seconds})
-        # A cancelled call (the run stopped) interrupts the turn in the broker,
-        # which ends it and answers with what it did (its requests, usage and
-        # where it ran) instead of the run giving up waiting and the turn
-        # going on, unrecorded, until the broker is closed.
-        finished = threading.Event()
-
-        # Sends one interrupt once ``cancelled()`` is true, until the turn finishes.
-        def watch() -> None:
-            while not finished.wait(0.1):
-                if cancelled():
-                    self.interrupt()
-                    return
-
-        threading.Thread(target=watch, daemon=True).start()
-        try:
-            while True:
-                line = self.f.readline()
-                if not line:
-                    return {"status": "failed", "failure": classify.Failure(
-                        classify.AMBIGUOUS, "the plan session ended").view()}
-                msg = json.loads(line)
-                if "item" in msg:
-                    if self.on_item is not None:
-                        self.on_item(msg["item"])
-                elif "started" in msg:
-                    if self.on_started is not None:
-                        self.on_started(msg["started"])
-                elif "done" in msg:
-                    return msg["done"]
-        finally:
-            finished.set()
-
-    # Sends ``interrupt``; a closed connection is ignored.
-    def interrupt(self) -> None:
-        try:
-            self._send({"op": "interrupt"})
-        except OSError:
-            pass
-
-    # Sends ``close`` and closes the socket; errors are ignored.
-    def close(self) -> None:
-        try:
-            self._send({"op": "close"})
-        except OSError:
-            pass
-        try:
-            self.sock.close()
-        except OSError:
-            pass
-
-
-# The connections as the run's supervisor reads them now (the broker's ``routes``
-# request): how a running sandboxed run learns of a Disconnect, a replaced key or a
-# recorded limit since it started.
-# Returns: The routes dict, or None without a broker or an answer.
-def remote_routes(ids=None) -> dict | None:
-    path = os.environ.get(SOCKET_ENV)
-    if not path:
-        return None
-    from harness.runtime.credentials import secret_for
-
-    key = os.environ.get(KEY_ENV) or secret_for(KEY_ENV) or ""
-    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    try:
-        sock.settimeout(5)
-        sock.connect(path)
-        f = sock.makefile("rw", encoding="utf-8")
-        f.write(json.dumps({"op": "routes", "key": key, "ids": list(ids) if ids else None}) + "\n")
-        f.flush()
-        reply = json.loads(f.readline() or "{}")
-    except (OSError, ValueError):
-        return None
-    finally:
-        sock.close()
-    routes = reply.get("routes")
-    return routes if isinstance(routes, dict) else None
-
-
-# Tells the run's supervisor what a call on a key came to (``completed``, or ``failed``
-# with the failure's view), so it is kept where the sandbox cannot (``Broker.key_outcome``).
-# Returns: True when kept; False without a broker or an answer.
-def report_key_outcome(route: str, outcome: str, failure: dict | None = None, model: str = "") -> bool:
-    path = os.environ.get(SOCKET_ENV)
-    if not path:
-        return False
-    from harness.runtime.credentials import secret_for
-
-    key = os.environ.get(KEY_ENV) or secret_for(KEY_ENV) or ""
-    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    try:
-        sock.settimeout(5)
-        sock.connect(path)
-        f = sock.makefile("rw", encoding="utf-8")
-        f.write(json.dumps({"op": "key_outcome", "key": key, "route": route, "outcome": outcome,
-                            "failure": failure, "model": model}) + "\n")
-        f.flush()
-        return bool(json.loads(f.readline() or "{}").get("ok"))
-    except (OSError, ValueError):
-        return False
-    finally:
-        sock.close()
-
-
-# The workspace a run names for its session: an existing directory by absolute path,
-# or None. Only its name is used.
-def _workspace(given) -> Path | None:
-    if not isinstance(given, str) or not given or len(given) > 4096 or not os.path.isabs(given):
-        return None
-    return Path(given) if os.path.isdir(given) else None
-
-
-# An open session for this process: through the run's broker inside a sandbox
-# (``SOCKET_ENV`` set, with the run's key), in this process otherwise.
+# An open session in this process.
 # Returns: (session, opened) where opened is ``open``'s answer.
-# Errors: PlanSessionError; a local session is closed before any error is re-raised.
+# Errors: PlanSessionError; the session is closed before any error is re-raised.
 def session(*, provider: str, model: str, instructions: str, tools_socket: Path | None,
             resume_thread: str = "", roots: list[Path] | None = None,
             max_steps: int | None = None, resume_generation: int | None = None,
             workspace: Path | None = None, search: bool = False,
             search_cap: int | None = None, search_budget=None, search_mode: str = "",
             search_strict: bool = False, context: str = ""):
-    path = os.environ.get(SOCKET_ENV)
-    if path:
-        from harness.runtime.credentials import secret_for
-
-        rs = RemoteSession(path)
-        # The CLI moves it out of os.environ with the other credentials;
-        # read back from that private store.
-        key = os.environ.get(KEY_ENV) or secret_for(KEY_ENV) or ""
-        opened = rs.open_remote(key=key, provider=provider, model=model,
-                                instructions=instructions,
-                                tools_socket=str(tools_socket or ""), resume_thread=resume_thread,
-                                max_steps=max_steps, resume_generation=resume_generation,
-                                workspace=str(workspace or ""), search=bool(search),
-                                search_cap=search_cap,
-                                **({"search_mode": search_mode} if search_mode else {}),
-                                **({"search_strict": True} if search_strict else {}),
-                                **({"context": context} if context else {}))
-        return rs, opened
     s = Session(provider=provider, model=model, instructions=instructions,
                 tools_socket=tools_socket, roots=roots, max_steps=max_steps,
                 workspace=workspace, search=search, search_cap=search_cap,
@@ -1476,40 +930,14 @@ def session(*, provider: str, model: str, instructions: str, tools_socket: Path 
     return s, opened
 
 
-# ------------------------------------------------------------------ the supervisor
-
-# For the run's supervisor, before the sandbox starts: the subscription connections
-# the agents' chains name, checked against the accounts now, and a factory for the
-# broker. A definition without agents' chains gets nothing.
-# Inputs: ``settled`` are agents a resume makes no request for, whose connections are
-#   not required.
-# Returns: (env for the run, refusal or "", start(private_tmp, roots) or None).
-def supervise(definition: dict | None, config, config_path,
-              settled: frozenset = frozenset()) -> tuple[dict, str, object]:
-    from harness.agents import chain
-
-    if definition is None or not chain.chain_mode(definition):
-        return {}, "", None
-    return _supervise_chains(definition, settled)
-
-
-# The keys a run's calls will be sent with, as fingerprints: each API key and, when
-# Kimi Code is reached by its membership key (``via`` ``key``), that key.
-def _key_fingerprints(via: str) -> dict[str, str]:
-    from harness.providers import api_limits
-
-    out = {r: fp for r in api_limits.ROUTES if (fp := api_limits.fingerprint(r))}
-    if via != "key":
-        return out
-    from harness.subscription import kimi_key
-
-    fp = kimi_key.fingerprint()
-    return {**out, "kimi-code": fp} if fp else out
+# ------------------------------------------------------------------ before a run
 
 
 # Why a subscription connection cannot run a session now (a ``route_policy``
 # restriction on its runtime way in, its runtime not installed, or its sign-in or key
-# record), or "".
+# record), or "". Kept as its English with its saying (language.kept): the run's refusal to
+# start (harness.host.cli.plan_refusals) and the logs read the English; the page says it in
+# the person's language (language.shown).
 def _route_refusal(route: str) -> str:
     from harness.providers import route_policy
 
@@ -1519,13 +947,13 @@ def _route_refusal(route: str) -> str:
         from harness.subscription import native_codex
 
         if native_codex.enabled():
-            return "" if native_codex.installed() is not None else (
-                f"the verified native Codex {native_codex.VERSION} runtime is not installed "
-                "on this Mac")
+            return "" if native_codex.installed() is not None else kept(saying(
+                "the verified native Codex {version} runtime is not installed on this Mac",
+                version=native_codex.VERSION))
         from harness.runtime import toolchains
 
-        return "" if toolchains.codex() is not None else (
-            "the Codex runtime is not installed on the execution computer")
+        return "" if toolchains.codex() is not None else kept(saying(
+            "the Codex runtime is not installed on the execution computer"))
     if route == "claude-code":
         from harness.subscription import claude_signin
 
@@ -1545,119 +973,3 @@ def _route_refusal(route: str) -> str:
     return ""
 
 
-# ``supervise`` for a definition whose agents carry chains: every subscription
-# connection any chain entry names is served (a call may move to one); a connection
-# that cannot run now is marked in the snapshot handed to the run instead of ending
-# it, unless an agent is left with no entry that can run (then refused with the
-# reason). Also refuses a run whose task needs search it cannot do, and works out the
-# sessions, search grants, accounts and environment the broker and run get.
-# Returns: (env, refusal or "", start factory or None).
-def _supervise_chains(definition: dict,
-                      settled: frozenset = frozenset()) -> tuple[dict, str, object]:
-    import secrets
-
-    from harness.agents import chain
-    from harness.subscription import kimi_signin, policy
-
-    chains = chain.chains_of(definition["parameters"])
-    refusals: dict[str, str] = {}
-    for route in sorted({e.route for c in chains.values() for e in c.entries
-                         if chain.kind_of(e.route) == "subscription"}):
-        why = _route_refusal(route)
-        if why:
-            refusals[route] = why
-    snap = chain.with_refusals(chain.snapshot(), refusals)
-    problems = []
-    for aid in sorted(chains):
-        c = chains[aid]
-        if aid in settled:
-            continue                # a resume answers its calls from the records
-        # A connection at a limit still counts: the call finds that out and
-        # moves on or pauses there.
-        rows = [snap.get(e.route) or {} for e in c.entries]
-        if not any(r.get("state") in ("ready", "limited") for r in rows):
-            problems.append(
-                f"{c.name} ({aid}) has no model that can run now: "
-                + "; ".join(r.get("reason") or f"{e.route} is not connected"
-                            for r, e in zip(rows, c.entries, strict=True)))
-    if problems:
-        return {}, "; ".join(problems), None
-    usable = {r for r in {e.route for c in chains.values() for e in c.entries}
-              if chain.kind_of(r) == "subscription" and r not in refusals
-              and (snap.get(r) or {}).get("state") != "not_connected"}
-    plan_roles = sorted({(c.role, e.model) for c in chains.values() for e in c.entries
-                         if e.route in usable})
-    models = {policy.plan_model(m) for _, m in plan_roles}
-    # The sessions the broker may start: each subscription entry's model on
-    # its connection's own runtime (``Adapter.session``), by the id that
-    # runtime is given; Kimi Code's only on its sign-in.
-    allowed: set[tuple[str, str]] = set()
-    accounts: dict[str, str] = {}
-    for c in chains.values():
-        for e in c.entries:
-            a = providers.adapter(e.route)
-            if e.route not in usable or a is None or not a.session:
-                continue
-            if e.route == "kimi-code":
-                if kimi_signin.via() == "signin":
-                    allowed.add((KIMI, e.model))
-            elif providers.split(e.model)[0] == a.serves:
-                allowed.add((a.session, policy.plan_model(e.model)))
-    # Web search (harness.research.routes): a run whose task needs it and that
-    # cannot search is refused here, before anything starts; otherwise the
-    # runtimes it may search on, and the selected search connection's helper
-    # sessions, are what the broker may grant.
-    from harness.providers.search import routes as search_routes
-
-    searching = search_routes.start_refusal(definition["parameters"])
-    if searching:
-        return {}, searching, None
-    search_on, helpers = search_routes.broker_grants(definition["parameters"], usable={
-        r for r in usable} | {r for r in search_routes.SUBSCRIPTION_ROUTES
-                              if r not in refusals and (snap.get(r) or {}).get("state")
-                              == "ready"})
-    allowed |= helpers
-    for p_, _m in helpers:
-        usable.add(search_routes.CONNECTION_OF[p_])
-    if "claude-code" in usable:
-        from harness.subscription import claude_signin
-
-        accounts[CLAUDE] = str((claude_signin.account() or {}).get("org") or "")
-    if "glm-coding" in usable:
-        from harness.subscription import glm_coding
-
-        accounts[GLM] = glm_coding.fingerprint()
-    via = kimi_signin.via() if "kimi-code" in usable else ""
-    env = {chain.CHAIN_ROUTES_ENV: json.dumps(snap), ROLES_ENV: json.dumps(plan_roles),
-           kimi_signin.VIA_ENV: via, ACCOUNTS_ENV: json.dumps(accounts),
-           search_routes.GRANTS_ENV: json.dumps(sorted(search_on))}
-    # The search refusals in force now (harness.research.refusals): the run,
-    # which cannot read this machine's state, says them as every page does.
-    from harness.providers.search import refusals as search_refusals
-
-    env[search_refusals.ENV] = json.dumps(search_refusals.all_current())
-    # Started even for a team on API routes alone: the broker is also how the
-    # running sandboxed team learns what the supervisor sees of its connections
-    # now (``remote_routes``), which a disconnection or a replaced key changes.
-    key = secrets.token_urlsafe(32)
-    env.update({SOCKET_ENV: "/tmp/" + SOCKET_NAME, KEY_ENV: key})
-    key_fps = _key_fingerprints(via)
-
-    # Builds the run's Broker in ``private_tmp`` with the start refusals and, when search
-    # is granted, the run's shared search budget (less ``searched`` by earlier runs) and
-    # strict flag.
-    def start(private_tmp: Path, roots: list[Path], *, searched: int = 0):
-        b = Broker(Path(private_tmp) / SOCKET_NAME, Path(private_tmp), roots, key=key,
-                   models=models, allowed=allowed, key_fingerprints=key_fps, search=search_on)
-        b.refusals = dict(refusals)
-        if search_on:
-            # The run's searches, shared by its sessions; ``searched``: those
-            # the runs it continues used (``search_usage.before``).
-            from harness.providers.search.helper_search import SearchCounter
-
-            b.search_budget = SearchCounter(limit=search_routes.search_limit(
-                definition["parameters"]), used=max(0, int(searched or 0)))
-            b.search_strict = search_routes.strict_of(definition["parameters"])
-        return b
-
-    return env, "", start

@@ -18,7 +18,6 @@ import threading
 
 import pytest
 
-from harness.record import prices
 from harness.record.budget import Ledger
 from harness.runtime import realtime as rt
 
@@ -109,7 +108,6 @@ def _world(monkeypatch, tmp_path, up, *, keys=None, usd=5.0):
 
     monkeypatch.setitem(proxy_mod.UPSTREAM, "openai", f"http://127.0.0.1:{up.port}/v1")
     led = Ledger(run_usd_ceiling=usd, stage_usd_ceilings={}, envelope_usd=usd)
-    led.prices = prices.snapshot_for(["anthropic/claude-sonnet-5"])
     led.admit(call_id="call-r", stage="build", role="entry", model="anthropic/claude-sonnet-5")
     p = proxy_mod.Proxy(keys if keys is not None else {"OPENAI_API_KEY": KEY},
                         log_path=tmp_path / "proxy.jsonl", run_id="run-r", ledger=led).start()

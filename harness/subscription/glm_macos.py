@@ -14,11 +14,10 @@
 # configuration, emptied HOME, temp and work directories). The CLI is the same
 # verified official build and argument checks the Mac's Claude subscription uses
 # (native_claude), and like it the session's tools run only behind Haskap's
-# ToolServer, behind the verified native boundary (leased worker slots on staged
-# workspaces only where the optional helper is installed). So GLM is offered and
-# started only when the Mac's native workflow sandbox is ready
-# (``macos_sandbox.available``: every same-user Seatbelt control, or the optional
-# worker identity boundary where it is installed), and refused otherwise. Every launch's finished policy is checked with
+# ToolServer, behind the verified native boundary. So GLM is offered and started
+# only when the Mac's native workflow sandbox is ready (``macos_sandbox.available``:
+# every same-user Seatbelt control), checked again by ``command`` before every
+# launch, and refused otherwise. Every launch's finished policy is checked with
 # ``macos_net.verify_profile``; any problem refuses the start.
 
 from __future__ import annotations
@@ -44,8 +43,7 @@ def applies() -> bool:
 
 
 # Returns: (True, "") when the Mac's native workflow sandbox is ready (the same gate
-#   native Claude workflows' tools run behind: Seatbelt controls plus the worker
-#   identity boundary with staged workspaces), else (False, why). When the Mac
+#   native Claude workflows' tools run behind: every same-user Seatbelt control), else (False, why). When the Mac
 #   launcher's startup check left native workflows off as NOT READY, why is that
 #   check's plain reason (``macos_sandbox.startup_refusal``) rather than NOT_NATIVE.
 def readiness() -> tuple[bool, str]:
@@ -135,7 +133,8 @@ def environment(profile: cc.Profile, the_gate) -> dict[str, str]:
 # as the verified official CLI under the GLM session's Seatbelt policy, carrying the
 # named variables of ``env`` (values stay in the environment, never the command line).
 # Returns: the full command line (macos_seatbelt's supervisor).
-# Errors: claude_code.Unavailable when the CLI is not the verified build, the arguments
+# Errors: claude_code.Unavailable while the sandbox is NOT READY (``readiness``'s reason),
+#   when the CLI is not the verified build, the arguments
 #   are not Haskap's fixed workflow shape, or the finished policy grants network beyond
 #   the gate (``macos_net.verify_profile``).
 def command(argv: list[str], *, profile: cc.Profile, the_gate, sockets=(),
@@ -146,6 +145,9 @@ def command(argv: list[str], *, profile: cc.Profile, the_gate, sockets=(),
 
     if profile.route != "glm-coding" or not profile.confined_network or the_gate is None:
         raise cc.Unavailable("the GLM Seatbelt launch needs the GLM profile and its gate")
+    ok, why = readiness()
+    if not ok:
+        raise cc.Unavailable(why)
     found = native_claude.verified()
     args = native_claude.checked_args(argv, profile=profile, sockets=sockets)
     writable, kwargs = _grants(profile, the_gate, found, sockets)

@@ -8,7 +8,8 @@
 #   again; an agent joins in at most once per event; leaving by × on the chip, by "@critic you
 #   can go" and by "everyone can go", each a quiet line; @critic brings it back with what it
 #   knew; and an idle agent only raises the corner notification, never a chat message nor
-#   anything in Haskap's context.
+#   anything in Haskap's context. Asking for more replies, letting agents go and a topic's
+#   words are read in the person's language too.
 # Used by: pytest (scripts/run_tests.py collects it). Stand-ins only: Haskap's and the agents'
 #   sessions are tests.haskap_agents' fake host sessions (their tools called over the real MCP
 #   socket); no model is contacted.
@@ -300,6 +301,28 @@ def test_leaving_by_the_chip_by_you_can_go_and_by_everyone_can_go(tmp_path):
                         "@critic can you go through the plan?") == ([], False)
 
 
+# The person asks for more replies or lets agents go in their own language too; words that only
+# look alike do not ("Gehen wir die Liste durch"), and a topic leaves out another language's
+# small words ("der" says nothing about "Fehlermodi der API").
+def test_more_replies_leaving_and_topics_in_the_persons_language():
+    here = {"guests": [{"id": "critic", "name": "Critic"}, {"id": "tester", "name": "Tester"}]}
+    assert floor.leaves(here, "@Critic danke, du kannst gehen. Und jetzt?") == (["critic"], False)
+    assert floor.without_leaves("@Critic danke, du kannst gehen. Und jetzt?") == "Und jetzt?"
+    assert floor.leaves(here, "@critic 谢谢，可以走了") == (["critic"], False)
+    assert floor.leaves(here, "@tester もう大丈夫です") == (["tester"], False)
+    assert floor.leaves(here, "大家可以走了") == (["critic", "tester"], True)
+    assert floor.leaves(here, "Ihr könnt alle gehen") == (["critic", "tester"], True)
+    assert floor.leaves(here, "Gehen wir die Liste durch") == ([], False)
+    assert floor.leaves(here, "@critic 这个计划可以吗？") == ([], False)
+    assert floor.asks_for_more("Was meint ihr alle dazu?") and floor.asks_for_more("大家怎么看？")
+    assert not floor.asks_for_more("Was meint der Kritiker?")
+    assert not floor.asks_for_more("你觉得这个计划怎么样？")
+    assert floor.about("Fehlermodi der API", "Die Fehler im Stream")
+    assert not floor.about("Fehlermodi der API", "Was ist mit der Leistung?")
+    assert floor.overlaps("失败模式", "失败模式与流") and not floor.overlaps("失败模式", "接口设计")
+    assert floor._stems("the failures") == floor._stems("failure")
+
+
 def test_at_critic_brings_it_back_with_what_it_knew(tmp_path):
     cid, op, made = _world(
         tmp_path,
@@ -380,8 +403,6 @@ def _saved_agent(**fields):
 # and Haskap does not reply), × sends it away, and @login-auditor (its handle, as the
 # composer's @ list types it) brings it back with what it knew.
 def test_a_saved_agent_is_mentioned_speaks_with_its_own_instructions_and_leaves(tmp_path):
-    from harness.workflow import v4
-
     a = _saved_agent()
     cid, op, made = _world(
         tmp_path,
@@ -396,9 +417,8 @@ def test_a_saved_agent_is_mentioned_speaks_with_its_own_instructions_and_leaves(
     s = made[1]
     told = s.kw["instructions"]
     assert told.startswith("# Login Auditor, in a Haskap conversation")
-    assert "Look for timing leaks first." in told and v4.CUSTOM_FRAME.format(name=a.name) in told
-    # (The same words a workflow step gives its instructions and skills in.)
-    assert groupchat.AGENT_SKILLS == v4.SKILLS_FRAME and groupchat.AGENT_WORDS == v4.CUSTOM_FRAME
+    assert "Look for timing leaks first." in told
+    assert groupchat.AGENT_WORDS.format(name=a.name) in told
     assert "give_verdict" not in s.listed and {"claim_topic", "list_entries"} <= set(s.listed)
     assert (s.calls[0]["max_requests"], s.calls[0]["timeout"]) == (7, 300.0)
     assert "The person asks you:\n@Login Auditor look over the fix" in s.texts[0]

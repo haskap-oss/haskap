@@ -1,25 +1,8 @@
 # tests/compute/test_compute_api.py
-# Purpose: Checks Settings and typed compute approvals with a real local measurement bound to its run.
+# Purpose: Checks that a machine's facts give the hardware a step is fitted to.
 # Used by: pytest focused compute runs; no machine or provider is contacted.
 
 from __future__ import annotations
-
-from harness.record import interruptions
-from tests.planning.test_team_tree_ui import world  # noqa: F401
-
-
-def _request(run_dir, command):
-    return interruptions.request(
-        run_dir,
-        agent="research",
-        conversation_id="step:measure",
-        question="Run this measurement with 4096 MB?",
-        kind="approval",
-        approval_kind="compute",
-        details={"memory_mb": 4096, "minutes": 1, "reason": "The measured arrays need more room.",
-                 "command": command, "outputs": ["metrics.json"]},
-        request_id="request-local-compute",
-    )
 
 
 def test_a_machines_facts_expose_hardware_for_generic_fitting():

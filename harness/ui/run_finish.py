@@ -25,10 +25,13 @@
 #   as last read: {"number", "url", "repo", "branch", "base", "head_sha", "phase" (pending |
 #   draft | review | ready | failed | changes | conflict | merged | closed | fixing), "checks":
 #   {"total", "done", "failed": [{"name", "url", "summary"}]}, "changes": [{"who", "body",
-#   "url"}], "unknowns", "all_ok", "read_at", "next_at", "interval", "error", "errors",
-#   "merged_by" (you | standing), "standing" (the request's words), "fix_run", "follow_up"}.
-# Settings: <config dir>/finish.json {"open_pr": bool} (When you approve, open a pull request;
-#   on unless turned off).
+#   "url"}], "comments" (open review comments, read while it is ready, waits for a review or is
+#   asked for changes: [{"who", "path", "line", "body", "url"}]), "methods" and "message" (the
+#   Ready card's merge), "unknowns", "all_ok", "read_at", "next_at", "interval", "error",
+#   "errors", "merged_by" (you | standing), "standing" (the request's words), "fix_run",
+#   "follow_up"}.
+# Settings: <config dir>/finish.json {"open_pr": bool (When you approve, open a pull request;
+#   on unless turned off), "merge_methods": {repository: the merge method last used there}}.
 #
 # Routes: POST /api/entry-runs/<id>/finish {"action": approve | merge | fix | leave | rerun |
 #   schedule | switch | retry_open, ...}; GET and POST /api/finish-settings.
@@ -42,6 +45,8 @@ import re
 import threading
 import time
 from pathlib import Path
+
+from harness.ui.words import tr
 
 SETTINGS = "finish.json"
 INTENT = "finish.json"
@@ -120,6 +125,17 @@ def _now() -> float:
     return time.time()
 
 
+# Returns: The language in force (harness.runtime.language), "en" when it cannot be read: a
+#   sentence kept for later is kept per language.
+def _language() -> str:
+    try:
+        from harness.runtime import language
+
+        return language.current()
+    except Exception:  # noqa: BLE001 - English as written
+        return "en"
+
+
 # ------------------------------------------------------------------ settings
 
 # Returns: The finish settings: {"open_pr": whether Approve opens the pull request}.
@@ -130,16 +146,41 @@ def settings() -> dict:
     return {"open_pr": not (isinstance(got, dict) and got.get("open_pr") is False)}
 
 
+# Returns: The merge method last used on repository ``full`` ("" when none).
+def remembered_method(full: str) -> str:
+    from harness.runtime import private_json
+
+    got = _read(private_json.config_dir() / SETTINGS)
+    by = got.get("merge_methods") if isinstance(got, dict) else None
+    return str(by.get(full) or "") if isinstance(by, dict) else ""
+
+
+# Keeps ``method`` as the one to offer first on repository ``full``.
+def remember_method(full: str, method: str) -> None:
+    from harness.runtime import private_json
+
+    with private_json.locked("finish.lock"):
+        got = _read(private_json.config_dir() / SETTINGS)
+        got = got if isinstance(got, dict) else {"version": 1}
+        by = got.get("merge_methods") if isinstance(got.get("merge_methods"), dict) else {}
+        private_json.write_json(private_json.config_dir() / SETTINGS,
+                                {**got, "merge_methods": {**by, full: method}})
+
+
 # Saves the finish settings from body {"open_pr": bool}.
 # Returns: (200, {"ok", "settings"}) or (400, {"error"}).
 def save_settings(body) -> tuple[int, dict]:
     from harness.runtime import private_json
 
     if not isinstance(body, dict) or not isinstance(body.get("open_pr"), bool):
-        return 400, {"error": "Say whether Approve opens a pull request."}
+        return 400, {"error": tr("Say whether Approve opens a pull request.")}
     with private_json.locked("finish.lock"):
+        got = _read(private_json.config_dir() / SETTINGS)
+        keep = {"merge_methods": got["merge_methods"]} if isinstance(got, dict) and isinstance(
+            got.get("merge_methods"), dict) else {}
         private_json.write_json(private_json.config_dir() / SETTINGS,
-                                {"version": 1, "open_pr": body["open_pr"], "saved_at": _now()})
+                                {"version": 1, "open_pr": body["open_pr"], "saved_at": _now(),
+                                 **keep})
     return 200, {"ok": True, "settings": settings()}
 
 
@@ -189,7 +230,8 @@ def _cap(text: str) -> str:
 # Returns: "a", "a and b", "a, b and c".
 def _and(items: list[str]) -> str:
     items = [x for x in items if x]
-    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1] \
+    return items[0] if len(items) == 1 else tr("{items} and {last}", items=", ".join(items[:-1]),
+                                               last=items[-1]) \
         if items else ""
 
 
@@ -203,9 +245,9 @@ def _title(v: dict) -> str:
 def _step_name(v: dict, nid: str) -> str:
     s = next((x for x in v.get("flow") or [] if x.get("id") == nid), None)
     if s:
-        return "your decision" if s.get("type") == "person" else str(s.get("entry")
-                                                                     or s.get("label") or nid)
-    return {"check": "Haskap's checks"}.get(nid, nid)
+        return tr("your decision") if s.get("type") == "person" else str(s.get("entry")
+                                                                         or s.get("label") or nid)
+    return tr("Haskap's checks") if nid == "check" else nid
 
 
 # Returns: What a decision the run waits for is: {"kind": "step", "next" (the step it goes on
@@ -259,7 +301,25 @@ def _check_name(check: str) -> str:
     # Split and joined, not str.replace: the UI's read-only AST test takes any .replace() call
     # for Path.replace.
     name = " ".join("".join(str(check or "").split("required_check:")).split("_")).strip()
-    return {"build": "the build", "tests": "tests", "lint": "the lint"}.get(name, name)
+    return tr("the build") if name == "build" else tr("tests") if name == "tests" \
+        else tr("the lint") if name == "lint" else name
+
+
+# Returns: {"fixes": {"number", "kind" (check | review | comments | conflict, or "" when not
+#   recorded), "name" (the failed check's), "who" (the reviewer), "n" (how many comments)}} for
+#   a round that fixes a pull request (Fix it), else {}.
+def _fixes(state, rid: str, folder: Path) -> dict:
+    from harness.host import publish
+
+    started = _read(_ui(state, rid) / "started.json")
+    got = started.get("fixes") if isinstance(started, dict) else None
+    if isinstance(got, dict) and got.get("number"):
+        return {"fixes": {"number": int(got["number"]), "kind": str(got.get("kind") or ""),
+                          "name": str(got.get("name") or ""), "who": str(got.get("who") or ""),
+                          "n": int(got.get("n") or 0)}}
+    fu = publish.follow_up_of(_read(Path(folder) / "host" / "run.json") or {})
+    return {"fixes": {"number": int(fu["number"]), "kind": ""}} if fu and fu.get("number") \
+        else {}
 
 
 # Returns: The Done card's facts of run ``folder`` (view ``v``): {"title", "changed": {"files",
@@ -269,7 +329,7 @@ def _check_name(check: str) -> str:
 def summary(folder: Path, v: dict) -> dict:
     try:
         st = (Path(folder) / "audit.jsonl").stat()
-        sig = f"{st.st_size}:{st.st_mtime_ns}"
+        sig = f"{st.st_size}:{st.st_mtime_ns}:{_language()}"
     except OSError:
         sig = ""
     got = _SUMMARY.get(str(folder))
@@ -302,7 +362,7 @@ def _summary(folder: Path, v: dict) -> dict:
         if not isinstance(f, dict) or f.get("check") in ("human_approval", "reviewer_consensus"):
             continue
         (ok if f.get("passed") else bad).append(_check_name(str(f.get("check"))))
-    review = ""
+    review, review_bad = "", False
     latest: dict[tuple, dict] = {}
     for r in _audit(folder):
         if r.get("event") == "host_result_check":
@@ -313,50 +373,58 @@ def _summary(folder: Path, v: dict) -> dict:
             who = str(r.get("model") or "").split("/")[-1]
             found = [str(i.get("finding")) for i in r.get("items") or ()
                      if isinstance(i, dict) and i.get("finding")]
-            name = f"Reviewer ({who})" if who else "The reviewer"
+            name = tr("Reviewer ({model})", model=who) if who else tr("The reviewer")
             if status == "passed":
-                review = name + " passed it" + (
-                    f" with one small suggestion: {_first(found[0], 200)}" if len(found) == 1
-                    else f" with {len(found)} small suggestions, the first: {_first(found[0], 160)}"
-                    if found else ".")
-                review = review if review.endswith(".") else review.rstrip(".") + "."
+                first = _first(found[0], 200 if len(found) == 1 else 160) if found else ""
+                # (A suggestion's own closing full stop is the sentence's.)
+                said = first.removesuffix(".")
+                review = tr("{reviewer} passed it with one small suggestion: {suggestion}.",
+                            reviewer=name, suggestion=said) if len(found) == 1 else tr(
+                    "{reviewer} passed it with {n} small suggestions, the first: {suggestion}.",
+                    reviewer=name, n=len(found), suggestion=said) if found else tr(
+                    "{reviewer} passed it.", reviewer=name)
+                review_bad = "did not pass" in first
             elif status in ("failed", "blocked"):
-                review = name + " did not pass it" + (f": {_first(found[0], 200)}"
-                                                      if found else "") + "."
+                review = tr("{reviewer} did not pass it: {finding}.", reviewer=name,
+                            finding=_first(found[0], 200)) if found else tr(
+                    "{reviewer} did not pass it.", reviewer=name)
+                review_bad = True
             elif status == "not_reviewed":
-                review = "No model of another family was connected to review it."
+                review = tr("No model of another family was connected to review it.")
+                review_bad = False
             continue
-        name = _step_name(v, str(r.get("node") or "")) if check == "findings" else {
-            "quotes": "the quotations", "measure": "the measurement"}.get(check, check)
+        name = _step_name(v, str(r.get("node") or "")) if check == "findings" \
+            else tr("the quotations") if check == "quotes" \
+            else tr("the measurement") if check == "measure" else check
         (ok if status == "passed" else bad).append(name)
     reviews = record.get("reviews") if isinstance(record.get("reviews"), dict) else {}
     if not review and reviews:
         said = [(" ".join(role.split("_")), r.get("verdict"), str(r.get("model") or ""))
                 for role, r in reviews.items() if isinstance(r, dict)]
         if said and all(x[1] == "pass" for x in said):
-            review = ("Reviewers passed it." if len(said) > 1
-                      else f"Reviewer ({said[0][2].split('/')[-1]}) passed it.")
+            review = (tr("Reviewers passed it.") if len(said) > 1
+                      else tr("Reviewer ({model}) passed it.", model=said[0][2].split("/")[-1]))
         elif said:
-            review = _and([f"the {x[0]} {'passed' if x[1] == 'pass' else 'blocked'} it"
-                           for x in said])
+            review = _and([tr("the {role} passed it", role=x[0]) if x[1] == "pass"
+                           else tr("the {role} blocked it", role=x[0]) for x in said])
             review = _cap(review) + "."
     ok, bad = list(dict.fromkeys(ok)), list(dict.fromkeys(bad))
     # The checks a person knows by name first (the tests, the build, a check step's entry), the
     # gate's own bookkeeping last; past three, the rest are counted.
     ok.sort(key=lambda x: x in QUIET_CHECKS)
     if len(ok) > 3:
-        ok = ok[:2] + [f"{len(ok) - 2} other checks"]
+        ok = ok[:2] + [tr("{n} other checks", n=len(ok) - 2)]
     checks = ""
     if ok:
-        checks = _cap(_and(ok)) + " passed."
+        checks = tr("{checks} passed.", checks=_cap(_and(ok)))
     if bad:
-        checks += (" " if checks else "") + _cap(_and(bad)) + " did not pass."
+        checks += (" " if checks else "") + tr("{checks} did not pass.", checks=_cap(_and(bad)))
     if not checks:
-        checks = "Haskap's checks passed." if any(
+        checks = tr("Haskap's checks passed.") if any(
             r.get("event") == "host_step" and r.get("node_type") == "check"
             and r.get("outcome") == "passed" for r in _audit(folder)) else ""
     return {"title": _title(v), "changed": changed, "made": made[:6], "checks": checks,
-            "review": review, "all_passed": not bad and "did not pass" not in review}
+            "review": review, "all_passed": not bad and not review_bad}
 
 
 # ------------------------------------------------------------------ the finish card
@@ -371,11 +439,31 @@ def _pr_part(pr: dict, watch: dict) -> dict:
             "checks": {"total": int(checks.get("total") or 0),
                        "done": int(checks.get("done") or 0)},
             "failed": (checks.get("failed") or [None])[0],
+            "failed_list": list(checks.get("failed") or [])[:3],
+            "failed_count": len(checks.get("failed") or []),
             "changes": (watch.get("changes") or [None])[0],
+            "comments": list(watch.get("comments") or [])[:1],
+            "comments_count": len(watch.get("comments") or []),
             "unknowns": list(watch.get("unknowns") or []),
             "follow_up": bool(pr.get("follow_up")), "read": bool(watch.get("read_at")),
             "merged_by": watch.get("merged_by") or "", "standing": watch.get("standing") or "",
-            "error": watch.get("error") or ""}
+            "error": watch.get("error") or "", **_merge_part(pr, watch)}
+
+
+# Returns: What the Ready card offers for the merge: {"methods" (the ones the repository allows,
+#   by id: the page names each), "method" (the one offered first), "message" ({"title", "body"},
+#   what a merge commit or squash carries)}.
+def _merge_part(pr: dict, watch: dict) -> dict:
+    from harness.github.publishing import MERGE_METHODS
+    from harness.host import change_message
+
+    ids = [m for m in watch.get("methods") or [] if m in MERGE_METHODS] or list(MERGE_METHODS)
+    msg = watch.get("message") if isinstance(watch.get("message"), dict) else {}
+    return {"methods": ids, "method": _first_method(str(pr.get("repo") or ""), ids),
+            # (Its paragraphs on one line each: the card's box wraps them; the merge wraps them
+            # again at 72 characters, as git shows a message.)
+            "message": {"title": str(msg.get("title") or ""),
+                        "body": change_message.unwrap(str(msg.get("body") or ""))}}
 
 
 # Returns: The finish card of run ``rid`` (view ``v``), or None while the run is not at its
@@ -391,7 +479,7 @@ def finish_of(state, rid: str, folder: Path, v: dict) -> dict | None:
     dec = decision_of(v)
     base = {"title": _title(v), "open_pr": settings()["open_pr"]}
     if dec and dec["kind"] == "finish" and (v.get("can") or {}).get("decide"):
-        return {"stage": "done", **base, **summary(folder, v)}
+        return {"stage": "done", **base, **summary(folder, v), **_fixes(state, rid, folder)}
     last = _last_decision(folder)
     if v.get("state") == "ended" and last == "reject":
         why = _approval_not_applied(folder)
@@ -542,8 +630,18 @@ def failure_of(folder: Path, v: dict) -> dict | None:
     reason = why[0] if why else _first((bad or {}).get("detail") or v.get("detail") or "", 300)
     # (The title names the step already: "step build failed: X" says X.)
     reason = re.sub(r"^step \S+ (failed|stopped|blocked): ", "", reason)
-    title = (f"{_cap(name)} failed" if name and name != "Haskap's checks"
-             else "Haskap's checks did not pass" if name else "It stopped before it finished")
+    if why and _language() != "en":
+        # The same reason in the language in force (harness.host.needs_you.reasons says the
+        # last step that failed or stopped as tr("step {node} failed: {detail}")): its detail.
+        own = [r for r in steps if r.get("node_type") in ("entry", "agent", "extracted")]
+        last = own[-1] if own else {}
+        said = _first(last.get("detail"), 200)
+        if reason in (tr("step {node} failed: {detail}", node=last.get("node"), detail=said),
+                      tr("step {node} stopped: {detail}", node=last.get("node"), detail=said)):
+            reason = said
+    title = (tr("{step} failed", step=_cap(name)) if name and name != tr("Haskap's checks")
+             else tr("Haskap's checks did not pass") if name
+             else tr("It stopped before it finished"))
     # What Fix it and try again gives Haskap to find a fix from: the failed step's whole detail
     # (its tool's last words) and the run's model.
     from harness.ui import fix_hints
@@ -581,14 +679,17 @@ def retries_of(folder: Path, v: dict) -> list[dict]:
             sent[nxt] = sent.get(nxt, 0) + 1
             cap = next((int(e["max"]) for e in edges if str(e.get("from")) == nid
                         and str(e.get("to")) == nxt and isinstance(e.get("max"), int)), 0)
-            what = _first(r.get("detail") or "", 160).rstrip(".") or f"{_step_name(v, nid)} sent it back"
+            what = _first(r.get("detail") or "", 160).rstrip(".") \
+                or tr("{step} sent it back", step=_step_name(v, nid))
             out.append({"at": str(r.get("ts") or ""), "tone": "bad",
-                        "text": f"✗ {what} · sent back to {_step_name(v, nxt)}"
-                                + (f" (try {sent[nxt]} of {cap})" if cap else "")})
+                        "text": tr("✗ {what} · sent back to {step} (try {n} of {most})",
+                                   what=what, step=_step_name(v, nxt), n=sent[nxt], most=cap)
+                        if cap else tr("✗ {what} · sent back to {step}", what=what,
+                                       step=_step_name(v, nxt))})
             waiting[nid] = nxt
         elif nid in waiting and how in ("accept", "passed", "completed"):
             out.append({"at": str(r.get("ts") or ""), "tone": "",
-                        "text": f"✓ {_step_name(v, waiting.pop(nid))} fixed it"})
+                        "text": tr("✓ {step} fixed it", step=_step_name(v, waiting.pop(nid)))})
         seen.add(nid)
     return out
 
@@ -717,6 +818,27 @@ def _changes_part(reviews: list[dict]) -> list[dict]:
             for w, r in latest.items() if r.get("state") == "CHANGES_REQUESTED"]
 
 
+# The most open line comments the card is given (it quotes the first and counts the rest).
+MAX_COMMENTS_SHOWN = 20
+
+
+# Returns: The pull request's open review comments, each thread by its first comment, oldest
+#   first: [{"who", "path", "line", "body", "url"}] (body cut to 300 characters); [] when GitHub
+#   does not list them (one GraphQL request: harness.github.feedback.read). Quoted on the card
+#   as what GitHub says, never followed.
+def _comments_part(client, full: str, read: dict) -> list[dict]:
+    from harness.github import feedback
+
+    try:
+        fb = feedback.read(client, full, read["raw"], [], [])
+    except Exception:  # noqa: BLE001 - comments that cannot be read are not said
+        return []
+    return [{"who": str(i.get("author") or ""), "path": str(i.get("path") or ""),
+             "line": i.get("line"), "body": _first(i.get("summary") or "", 300),
+             "url": str(i.get("url") or "")}
+            for i in fb["items"] if i.get("kind") == "thread"][:MAX_COMMENTS_SHOWN]
+
+
 # Reads run ``rid``'s pull request from GitHub and keeps what it found (watch.json): its phase,
 # checks, reviews and mergeability, when to read it next, and the ledger's record of it; then
 # honours a standing "merge it when it's green". Nothing is posted to GitHub here but that merge.
@@ -751,15 +873,28 @@ def poll(state, rid: str, *, now: float | None = None, client=None) -> dict:
         watch.update(error=str(exc)[:300], errors=errors, next_at=now + wait, interval=wait)
         _write(folder / "host" / publish.PUBLISH / publish.WATCH, watch)
         return watch
+    comments = _comments_part(client, str(pr["repo"]), read) \
+        if phase in ("ready", "review", "changes") else []
     changed = phase != old.get("phase")
     cap = WAIT_POLL if phase in WAITING else MAX_POLL
     wait = FIRST_POLL if changed else min(cap, float(old.get("interval") or FIRST_POLL) * 1.5)
     watch.update(phase=phase, base=read["pr"].get("base") or "", checks=_checks_part(read),
-                 changes=_changes_part(reviews), mergeable=read["pr"].get("mergeable"),
+                 changes=_changes_part(reviews), comments=comments,
+                 mergeable=read["pr"].get("mergeable"),
                  unknowns=[p["unknown"] for p in pre if p["ok"] is None and p.get("unknown")],
                  all_ok=all(p["ok"] is True for p in pre), read_at=now, next_at=now + wait,
                  interval=wait, error="", errors=0,
                  pr_head=str(read["pr"].get("head_sha") or ""))
+    if phase == "ready":
+        # What the Ready card offers: the methods the repository allows, and the message a merge
+        # commit or squash carries (harness.host.change_message.merge_text).
+        from harness.host import change_message
+
+        with contextlib.suppress(GitHubError):
+            if changed or not watch.get("methods"):
+                watch["methods"] = _allowed(client, str(pr["repo"]))
+        with contextlib.suppress(Exception):
+            watch["message"] = change_message.merge_text(folder, int(pr["number"]))
     _write(folder / "host" / publish.PUBLISH / publish.WATCH, watch)
     _note_ledger(state, rid, watch)
     if phase == "ready" and watch["all_ok"]:
@@ -823,13 +958,27 @@ def merge_request(cid: str) -> dict | None:
         return None
 
 
-# Returns: The merge method to use on repository full: the first one it allows.
-def _method(client, full: str) -> str:
+# Returns: The merge methods repository full allows (GitHub's settings; one it does not show
+#   is offered), in GitHub's order.
+def _allowed(client, full: str) -> list[str]:
     from harness.github.client import merge_methods
     from harness.github.publishing import MERGE_METHODS
 
     allowed = merge_methods(client.repo(full))
-    return next((m for m in MERGE_METHODS if allowed.get(m) is not False), MERGE_METHODS[0])
+    return [m for m in MERGE_METHODS if allowed.get(m) is not False] or [MERGE_METHODS[0]]
+
+
+# Returns: The merge method to offer first among ``allowed`` on repository full: the one last
+#   used there, else the first.
+def _first_method(full: str, allowed: list[str]) -> str:
+    last = remembered_method(full)
+    return last if last in allowed else allowed[0]
+
+
+# Returns: The merge method to use on repository full: the one last used there when it is still
+#   allowed, else the first one it allows.
+def _method(client, full: str) -> str:
+    return _first_method(full, _allowed(client, full))
 
 
 # Merges run rid's pull request because a standing request asked for it, once every merge
@@ -879,7 +1028,7 @@ def approve(state, rid: str) -> tuple[int, dict]:
     from harness.ui import host_runs
 
     if _folder(state, rid) is None:
-        return 404, {"error": "There is no such run."}
+        return 404, {"error": tr("There is no such run.")}
     code, out = host_runs.decide(state, rid, {"decision": "approve"})
     if code != 202:
         return code, out
@@ -933,6 +1082,13 @@ def open_pr(state, rid: str) -> bool:
     if pub.get("why") or not pub.get("github"):
         _set_intent(state, rid, error=str(pub.get("why") or "it cannot be published"))
         return False
+    # The commit carries a message about the change: drafted once by Haskap's model, kept for
+    # a retry (harness.host.change_message); none drafted, the plain one.
+    from harness.host import change_message
+
+    with contextlib.suppress(Exception):
+        change_message.ensure(state, folder)
+        pub = publish.view(folder, git_base=_git_base(state))
     d = pub.get("draft") or {}
     req = {"action": "open_pr", "confirm": True, "commit": pub["commit"],
            "request_id": str(intent.get("request_id") or f"card-open-{rid}"),
@@ -957,32 +1113,45 @@ def open_pr(state, rid: str) -> bool:
 # exactly what the card said GitHub does not show.
 # Returns: (200, {"ok", "words"}) or (404 | 409, {"error"}).
 @_per_run
-def merge(state, rid: str) -> tuple[int, dict]:
+def merge(state, rid: str, body: dict | None = None) -> tuple[int, dict]:
     from harness.github.client import GitHubError
+    from harness.github.publishing import MERGE_METHODS
     from harness.host import publish
 
+    body = body if isinstance(body, dict) else {}
     folder = _folder(state, rid)
     pr = _pr_rec(folder) if folder is not None else None
     if pr is None:
-        return 404, {"error": "This run has no pull request."}
+        return 404, {"error": tr("This run has no pull request.")}
+    asked = str(body.get("method") or "")
+    if asked and asked not in MERGE_METHODS:
+        return 400, {"error": tr("Choose how to merge it.")}
+    title = " ".join(str(body.get("title") or "").split())
+    message = str(body.get("message") or "")
+    if asked != "rebase" and "title" in body and not title:
+        return 400, {"error": tr("Give the merge commit a title.")}
     watch = publish.watched(folder)
+    full = str(pr["repo"])
     try:
         client, token = _github(state)
+        method = asked or _method(client, full)
         publish.act(folder, {"action": "merge", "confirm": True,
                              "commit": publish.view(folder, git_base=_git_base(state))["commit"],
                              "request_id": f"card-merge-{str(pr.get('head_sha'))[:12]}",
-                             "method": _method(client, str(pr["repo"])),
-                             "head": pr.get("head_sha"),
+                             "method": method, "head": pr.get("head_sha"),
+                             **({"title": title, "message": message} if title else {}),
                              "acknowledge_unknown": list(watch.get("unknowns") or [])},
                     client=client, token=token, git_base=_git_base(state), by="the person")
     except GitHubError as exc:
         _set_intent(state, rid, merge_error=str(exc)[:600])
         return 409, {"error": str(exc), "recovery": exc.recovery, "kind": exc.kind}
+    with contextlib.suppress(Exception):    # the next merge offers it first; never the merge's
+        remember_method(full, method)
     watch.update(phase="merged", merged_by="you")
     _write(folder / "host" / publish.PUBLISH / publish.WATCH, watch)
     _set_intent(state, rid, merge_error="")
     _note_ledger(state, rid, watch)
-    return 200, {"ok": True, "words": f"Merged #{pr.get('number')}."}
+    return 200, {"ok": True, "words": tr("Merged #{number}.", number=pr.get("number"))}
 
 
 # Returns: run folder's workflow with ``note`` given to node ``node`` (else the first step that
@@ -1005,19 +1174,21 @@ def with_note(wf: dict, note: str, node: str = "") -> dict:
 # The new run is recorded on the conversation, so it is that conversation's next round.
 # Returns: (202, {"run_id"}) or (404 | 409 | 422 | 500, {"error"}).
 def relaunch(state, rid: str, *, note: str = "", node: str = "", model: str = "",
-             follow: dict | None = None, start_ref: str = "", goal: str = "") -> tuple[int, dict]:
+             follow: dict | None = None, start_ref: str = "", goal: str = "",
+             fixes: dict | None = None) -> tuple[int, dict]:
     from harness.host import graph
     from harness.ui import host_runs
 
     folder = _folder(state, rid)
     if folder is None:
-        return 404, {"error": "There is no such run."}
+        return 404, {"error": tr("There is no such run.")}
     old = _ui(state, rid)
     rec = _read(old / "started.json")
     wf = _read(folder / "host" / "workflow.json") or _read(old / "workflow.json")
     settings_ = _read(folder / "host" / "run.json") or {}
     if not isinstance(rec, dict) or not isinstance(wf, dict):
-        return 409, {"error": "This run cannot be started again: its records cannot be read."}
+        return 409, {"error": tr("This run cannot be started again: its records cannot be "
+                                 "read.")}
     keep = ("entry", "entry_point", "works_on", "model", "second_model", "compute", "max_usd",
             "memory", "search", "memory_notes", "test_command", "plan", "modifiers")
     new = host_runs.new_run_id()
@@ -1028,6 +1199,8 @@ def relaunch(state, rid: str, *, note: str = "", node: str = "", model: str = ""
         record["model"] = model
     if follow:
         record["follow_up"] = follow
+        # (What its Done card says it fixes: the pull request, and what GitHub said there.)
+        record["fixes"] = {"number": follow.get("number"), **(fixes or {})}
     works = str(rec.get("works_on") or "")
     repo = ""
     try:
@@ -1040,7 +1213,8 @@ def relaunch(state, rid: str, *, note: str = "", node: str = "", model: str = ""
             repo = str(settings_.get("repo") or "")
     except OSError as exc:
         _failed_start(ui)
-        return 500, {"error": f"The round could not be prepared: {type(exc).__name__}."}
+        return 500, {"error": tr("The round could not be prepared: {error}.",
+                                 error=type(exc).__name__)}
     compute = str(record.get("compute") or "local")
     extra: tuple[str, ...] = ()
     if follow:
@@ -1084,10 +1258,10 @@ def fix(state, rid: str) -> tuple[int, dict]:
     folder = _folder(state, rid)
     pr = _pr_rec(folder) if folder is not None else None
     if pr is None:
-        return 404, {"error": "This run has no pull request."}
+        return 404, {"error": tr("This run has no pull request.")}
     watch = publish.watched(folder)
     if watch.get("phase") == "fixing":
-        return 409, {"error": "A round to fix it is already under way."}
+        return 409, {"error": tr("A round to fix it is already under way.")}
     full, n = str(pr["repo"]), int(pr["number"])
     try:
         client, token = _github(state)
@@ -1098,8 +1272,8 @@ def fix(state, rid: str) -> tuple[int, dict]:
         return 409, {"error": str(exc), "recovery": exc.recovery}
     head = str(read["pr"].get("head_sha") or "")
     if head != str(pr.get("head_sha") or ""):
-        return 409, {"error": f"Someone else pushed to #{n} since Haskap did, so it is not "
-                              "changed from here. Read it on GitHub."}
+        return 409, {"error": tr("Someone else pushed to #{number} since Haskap did, so it is "
+                                 "not changed from here. Read it on GitHub.", number=n)}
     items = [i for i in fb["items"] if i.get("selectable") is not False]
     asked = _changes_part(reviews)
     extra = "\n".join(f"Review by @{x['who']} asking for changes: {x['body']}"
@@ -1120,7 +1294,7 @@ def fix(state, rid: str) -> tuple[int, dict]:
             "=======, >>>>>>>) hold both versions. Resolve each so both changes fit together, "
             "keeping what each meant, and remove the markers.")
     if not items and not extra:
-        return 409, {"error": f"GitHub shows nothing to fix on #{n} now."}
+        return 409, {"error": tr("GitHub shows nothing to fix on #{number} now.", number=n)}
     note = feedback.words(n, head, items, note=extra, cap=MAX_FIX_NOTE) if items else (
         f"Address this feedback from GitHub on pull request #{n} (commit {head[:12]}).\n\n"
         + extra)
@@ -1128,11 +1302,23 @@ def fix(state, rid: str) -> tuple[int, dict]:
     follow = {"run_id": rid, "repo": full, "branch": pr.get("branch"), "number": n,
               "url": pr.get("url"), "head_sha": head, "base_branch": read["pr"].get("base"),
               **({"merge_base": merge_base} if merge_base else {})}
-    what = (items[0].get("name") if items and items[0].get("name") else
-            f"{asked[0]['who']}'s review" if asked else "the conflict")
+    # What it fixes, first in this order: a failed check, a review asking for changes, comments
+    # on lines, the conflict (the round's goal says it; its Done card words it).
+    checks = [i for i in items if i.get("kind") in ("check", "status") and i.get("name")]
+    threads = [i for i in items if i.get("kind") == "thread"]
+    if checks:
+        fixes = {"kind": "check", "name": str(checks[0]["name"])[:120]}
+        what = str(checks[0]["name"])
+    elif asked:
+        fixes, what = {"kind": "review", "who": asked[0]["who"]}, f"{asked[0]['who']}'s review"
+    elif threads:
+        fixes = {"kind": "comments", "who": str(threads[0].get("author") or ""), "n": len(threads)}
+        what = "the review comments"
+    else:
+        fixes, what = {"kind": "conflict"}, "the conflict"
     code, out = relaunch(state, rid, note=note, follow=follow,
                          start_ref=str(applied.get("commit") or ""),
-                         goal=f"Fix #{n}: {what}")
+                         goal=f"Fix #{n}: {what}", fixes=fixes)
     if code == 202:
         watch.update(phase="fixing", fix_run=out["run_id"])
         _write(folder / "host" / publish.PUBLISH / publish.WATCH, watch)
@@ -1177,7 +1363,7 @@ def switch(state, rid: str, model: str) -> tuple[int, dict]:
 
     folder = _folder(state, rid)
     if folder is None:
-        return 404, {"error": "There is no such run."}
+        return 404, {"error": tr("There is no such run.")}
     why = run_changes.model_refusal(model)
     if why:
         return 400, {"error": why}
@@ -1202,9 +1388,9 @@ def schedule(state, rid: str, at) -> tuple[int, dict]:
     from harness.ui import clock, host_runs
 
     if _folder(state, rid) is None:
-        return 404, {"error": "There is no such run."}
+        return 404, {"error": tr("There is no such run.")}
     if not isinstance(at, int | float) or isinstance(at, bool) or at < _now() - 60:
-        return 400, {"error": "Choose when it goes on."}
+        return 400, {"error": tr("Choose when it goes on.")}
     code, v = host_runs.view(state, rid)
     if code != 200:
         return code, v
@@ -1260,15 +1446,15 @@ def act(state, rid: str, body) -> tuple[int, dict]:
     if action == "approve":
         return approve(state, rid)
     if action == "merge":
-        return merge(state, rid)
+        return merge(state, rid, body)
     if action == "fix":
         return fix(state, rid)
     if action == "leave":
         if _folder(state, rid) is None:
-            return 404, {"error": "There is no such run."}
+            return 404, {"error": tr("There is no such run.")}
         _set_intent(state, rid, left_at=_now())
         _unschedule(state, rid)
-        return 200, {"ok": True, "words": "Left as it is."}
+        return 200, {"ok": True, "words": tr("Left as it is.")}
     if action == "rerun":
         note = str(body.get("note") or "")[:MAX_FIX_NOTE]
         with _run_lock(rid):
@@ -1277,10 +1463,10 @@ def act(state, rid: str, body) -> tuple[int, dict]:
             again = live_again(state, rid)
             if again:
                 return 202, {"run_id": again, "repeated": True,
-                             "words": "It is already being tried again."}
+                             "words": tr("It is already being tried again.")}
             code, out = relaunch(state, rid, note=note, node=str(body.get("node") or ""))
         if code == 202:
-            out = {**out, "words": out.get("words") or "Trying it again as a new round."}
+            out = {**out, "words": out.get("words") or tr("Trying it again as a new round.")}
         return code, out
     if action == "schedule":
         return schedule(state, rid, body.get("at"))
@@ -1289,11 +1475,11 @@ def act(state, rid: str, body) -> tuple[int, dict]:
     if action == "retry_open":
         intent = _intent(state, rid)
         if not intent.get("open_pr"):
-            return 409, {"error": "Approve did not ask for a pull request."}
+            return 409, {"error": tr("Approve did not ask for a pull request.")}
         _set_intent(state, rid, error="", recovery="")
         return (200, {"ok": True}) if open_pr(state, rid) else (
-            409, {"error": _intent(state, rid).get("error") or "It is not open yet."})
-    return 400, {"error": "Choose what to do."}
+            409, {"error": _intent(state, rid).get("error") or tr("It is not open yet.")})
+    return 400, {"error": tr("Choose what to do.")}
 
 
 # ------------------------------------------------------------------ the watcher
@@ -1444,7 +1630,7 @@ def get(handler, path: str, query: dict) -> bool:
         aid = str((got[0] if isinstance(got, list) and got else got) or "")
         data = screen(handler.state, m.group(1), aid)
         if data is None:
-            handler._json(404, {"error": "There is no picture of its screen."})
+            handler._json(404, {"error": tr("There is no picture of its screen.")})
         else:
             handler._send(200, data, "image/png")
         return True

@@ -20,8 +20,9 @@
 #   Files from the person's Library (an entry point's "library" input, manifest.LIBRARY_INPUT)
 #   are named in its task with what each is and bound read-only in its jail, outside every
 #   place it writes, whatever its adapter binds.
-# Used by: harness.loop (the adapter step), harness.cli (`harness entries run`),
-#   tests/entries.
+# Used by: harness.entries.step (a host workflow's entry step), harness.host.{graph,cli,
+#   extracted}, harness.entries.{senders,setup}, harness.extract.{wire,fidelity},
+#   harness.machines.vm_guest, tests/entries.
 #
 # The same code runs every entry: an adapter only says what to start and how to read
 # its exit (harness.entries.contract.Runner). What the entry may reach is decided by the
@@ -43,8 +44,9 @@ from pathlib import Path
 
 from adapters._shared import outputs as collect_outputs
 from harness.entries import broker, proxy_grant_ttl, registry, risk_service, support
-from harness.entries.manifest import workspace_of
 from harness.entries.contract import Connection, Outcome, RunContext, Runner
+from harness.entries.manifest import workspace_of
+from harness.entries.refusals import EntryRefused, refused_as
 from harness.runtime import (
     execve_guard,
     file_lock,
@@ -89,13 +91,9 @@ def _restore_missing_source(entry) -> None:
         upstream.restore_from(entry.source_dir)
     except Exception as exc:
         raise EntryRefused(
-            f"{entry.manifest.name}'s pinned source is missing and could not be fetched again "
-            f"({exc}); run `python -m harness.cli entries install {entry.id}` while online "
-            "to restore it") from exc
-
-
-class EntryRefused(ValueError):
-    pass
+            "{name}'s pinned source is missing and could not be fetched again ({error}); run "
+            "`python -m harness.cli entries install {id}` while online to restore it",
+            name=entry.manifest.name, error=str(exc), id=entry.id) from exc
 
 
 # Returns: The (host, port) of the target URL from the run's inputs, or None when the
@@ -242,12 +240,12 @@ def load_runner(entry: registry.Entry) -> Runner:
     spec = importlib.util.spec_from_file_location(
         f"haskap_entry_{entry.id.replace('-', '_')}", path)
     if spec is None or spec.loader is None or not path.is_file():
-        raise EntryRefused(f"{entry.manifest.name}'s adapter has no runner.py")
+        raise EntryRefused("{name}'s adapter has no runner.py", name=entry.manifest.name)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     runner = getattr(module, "RUNNER", None)
     if runner is None:
-        raise EntryRefused(f"{path} defines no RUNNER")
+        raise EntryRefused("{path} defines no RUNNER", path=str(path))
     return runner
 
 
@@ -347,17 +345,19 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
     emit = on_event or (lambda _e: None)
     entry = registry.get(entry_id, base)
     if entry is None:
-        raise EntryRefused(f"no catalog entry {entry_id!r}")
+        raise EntryRefused("no catalog entry “{id}”", id=entry_id)
     m = entry.manifest
     if capabilities is not None and m.kind != "host-agent":
         # A saved agent's capabilities narrow a host agent's own tools, and nothing else's.
-        raise EntryRefused(f"{m.name} is not a host agent, so a saved agent cannot run on it")
+        raise EntryRefused("{name} is not a host agent, so a saved agent cannot run on it",
+                           name=m.name)
     why = support.refusal(m, connection, "machine" if machine else "local")
     if why:
-        raise EntryRefused(why)
+        raise refused_as(why)
     point = next((p for p in m.entry_points if p.id == entry_point_id), None)
     if point is None:
-        raise EntryRefused(f"{m.name} has no entry point {entry_point_id!r}")
+        raise EntryRefused("{name} has no entry point “{point}”", name=m.name,
+                           point=entry_point_id)
     second_connection = _second_refusal(m, provider, connection, second,
                                         "machine" if machine else "local", entry_point_id)
     pack, skills, workdir = None, (), None
@@ -366,7 +366,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         # (harness.host.workspace_skills): offered to a host agent as a pack's skills are.
         why = support.workspace_skills_refusal(m, "machine" if machine else "local")
         if why:
-            raise EntryRefused(why)
+            raise refused_as(why)
         skills = tuple((str(n), Path(p)) for n, p in workspace_skills)
     if m.kind == "skill-pack":
         # A skill pack runs as a run of its host entry on this connection, the pack's skills
@@ -385,7 +385,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             workdir = packs.prepare_workdir(pack, scratch)
             brief = packs.brief(pack, outputs_dir, workdir, point)
         except ValueError as exc:
-            raise EntryRefused(str(exc)) from exc
+            raise refused_as(exc) from exc
         if brief and inputs.get("task") is not None:
             scratch.mkdir(parents=True, exist_ok=True)
             briefed = scratch / "pack-task.md"
@@ -404,7 +404,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             try:
                 packs.prepare_checkout(pack)
             except (ValueError, OSError) as exc:
-                raise EntryRefused(str(exc)) from exc
+                raise refused_as(exc) from exc
     # Files from the person's Library (its input manifest.LIBRARY_INPUT: a folder of read-only
     # copies harness.host.graph staged outside the working copy): named in the task, each with
     # what it is, and bound read-only in its jail (below, after its runner's plan).
@@ -427,12 +427,12 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
     if _vm is not None:
         # In this Mac's Linux VM: its Linux build, installed there (the first run installs it).
         if runner is not None:
-            raise EntryRefused(f"{m.name} runs in this Mac's Linux VM, where only its own "
-                               "adapter's runner prepares it")
+            raise EntryRefused("{name} runs in this Mac's Linux VM, where only its own "
+                               "adapter's runner prepares it", name=m.name)
         try:
             installed = _vm.installed(entry, emit)
         except ValueError as exc:
-            raise EntryRefused(str(exc)) from exc
+            raise refused_as(exc) from exc
     else:
         m_install = m.install
         # A pinned program that is not there is refused as such, before any source is fetched.
@@ -441,12 +441,12 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             _restore_missing_source(entry)
         installed = install.installed(entry)
     if installed is None:
-        raise EntryRefused(install.not_installed(entry))
+        raise refused_as(install.not_installed(entry))
     runner = runner or load_runner(entry)
     if capabilities is not None and not getattr(runner, "narrows_to_capabilities", False):
         # Its tools cannot be narrowed to the agent's capabilities: it never runs one.
-        raise EntryRefused(f"{m.name} cannot give a saved agent only the tools its "
-                           "capabilities name")
+        raise EntryRefused("{name} cannot give a saved agent only the tools its "
+                           "capabilities name", name=m.name)
     for d in (outputs_dir, scratch):
         d.mkdir(parents=True, exist_ok=True)
     # An entry that calls no model holds no grant and has no way to the proxy.
@@ -605,15 +605,17 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 ctx, extra=(*((library,) if library is not None else ()),
                             *(p for _n, p in workspace_skills))))
         except ValueError as exc:
-            raise EntryRefused(f"{m.name} cannot run this: {exc}") from exc
+            raise EntryRefused("{name} cannot run this: {error}", name=m.name,
+                                   error=getattr(exc, "say", None) or str(exc)) from exc
         if library is not None and library not in plan.ro:
             # Its Library files: read-only at the path the task names, whatever its runner
             # binds (never one of its writable places: the copies are outside them).
             from dataclasses import replace as _replace_library
 
             if any(library == Path(w) or Path(w) in library.parents for w in plan.rw):
-                raise EntryRefused(f"{m.name} would be able to change its files from your "
-                                   "Library: they must be outside every place it writes")
+                raise EntryRefused("{name} would be able to change its files from your "
+                                   "Library: they must be outside every place it writes",
+                                   name=m.name)
             plan = _replace_library(plan, ro=(*plan.ro, library))
         if routes_of and tool_tokens:
             # Its tools' routes: the run's proxy as each one's address, the run's grant on that
@@ -670,7 +672,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             try:
                 proxy_state.name_models(grant_id, plan.model_names, bare)
             except ValueError as exc:
-                raise EntryRefused(f"{m.name} cannot run this: {exc}") from exc
+                raise EntryRefused("{name} cannot run this: {error}", name=m.name,
+                                   error=getattr(exc, "say", None) or str(exc)) from exc
         if plan.plan_rehosted and grant_id:
             # Its agent reaches the plan re-hosted (OpenCode on it, where the plan's own client
             # cannot go): its grant is re-hosted there, as the agent's own run's would be.
@@ -682,8 +685,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 and support.relayed_on_machine(m, connection) \
                 and not plan.plan_rehosted \
                 and not getattr(proxy_state, "set_relay", lambda _g: False)(grant_id):
-            raise EntryRefused(f"{m.name} cannot reach its plan from a machine: its grant "
-                               "could not be relayed")
+            raise EntryRefused("{name} cannot reach its plan from a machine: its grant "
+                               "could not be relayed", name=m.name)
         if plan.gemini_client and grant_id:
             # Its agent's model client speaks Gemini's API (a hosted Gemini CLI): its Gemini
             # requests are the run's model's, on the run's provider.
@@ -695,8 +698,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
 
             plan = _replace(plan, meter_bound=limit.number or request_limit.NO_LIMIT)
         if plan.agent_jails and machine:
-            raise EntryRefused(f"{m.name}'s agents each run in a jail of their own, which "
-                               "Haskap gives only on this computer so far")
+            raise EntryRefused("{name}'s agents each run in a jail of their own, which "
+                               "Haskap gives only on this computer so far", name=m.name)
         # The connections of agents in jails of their own leave through those jails alone;
         # the orchestrator's way out carries only the rest (none at all when it is left
         # with nothing to reach).
@@ -775,13 +778,14 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         exposed_at = None
         if exposed:
             if not getattr(point, "exposes", False) or not m.sandbox.preview:
-                raise EntryRefused(f"{m.name}'s {point.id} exposes no port to this computer")
+                raise EntryRefused("{name}'s {point} exposes no port to this computer",
+                                   name=m.name, point=point.id)
             if not machine and _vm is None and not sys.platform.startswith("linux"):
-                raise EntryRefused(f"{m.name}'s {point.id} serves this computer from a jail on "
+                raise EntryRefused("{name}'s {point} serves this computer from a jail on "
                                    "Linux: on this computer, on a machine or in this Mac's "
-                                   "Linux VM")
+                                   "Linux VM", name=m.name, point=point.id)
             if not 1024 <= exposed <= 65535 or exposed in tuple(plan.preview_exclude):
-                raise EntryRefused(f"{m.name} cannot expose port {exposed}")
+                raise EntryRefused("{name} cannot expose port {port}", name=m.name, port=exposed)
             exposed_at = inbound.exposed(exposed)
             from dataclasses import replace as _replace_exposed
 
@@ -799,8 +803,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             # One of its project's own local servers on this computer, which its task picked
             # (manifest network.local_ports).
             if plan.local_port not in getattr(m.network, "local_ports", ()):
-                raise EntryRefused(f"{m.name} may reach only the local servers its manifest "
-                                   f"names, not port {plan.local_port}")
+                raise EntryRefused("{name} may reach only the local servers its manifest "
+                                   "names, not port {port}", name=m.name, port=plan.local_port)
             target_addr = ("127.0.0.1", int(plan.local_port))
             emit({"event": "adapter_control", "control": "local_server",
                   "port": int(plan.local_port), "grant_id": grant_id,
@@ -921,8 +925,9 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                     # (Its exposed port has no other way there; a preview alone is said.)
                     if exposed_at is not None:
                         exposed_at.close()
-                        raise EntryRefused(f"{m.name}'s {point.id} cannot reach its jail on "
-                                           f"the machine from this computer: {exc}") from exc
+                        raise EntryRefused("{name}'s {point} cannot reach its jail on the "
+                                           "machine from this computer: {error}", name=m.name,
+                                           point=point.id, error=str(exc)) from exc
                     preview_dial = None
                     emit({"event": "adapter_control", "control": "preview_unavailable",
                           "reason": f"{m.name}'s live preview cannot be served on this "
@@ -1010,7 +1015,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 try:
                     stack.enter_context(inbound.serve(inbound_at, scratch / inbound.DIR, emit))
                 except OSError as exc:
-                    raise EntryRefused(f"{m.name}: {exc}") from exc
+                    raise EntryRefused("{name}: {error}", name=m.name, error=str(exc)) from exc
             if exposed_at is not None:
                 # Its exposed port, served while it runs through its preview's bridge (on a
                 # machine, the one here that joins the bridge's connections home).
@@ -1046,7 +1051,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 try:
                     broker_path = _vm.broker(request, tmp)
                 except ValueError as exc:
-                    raise EntryRefused(f"{m.name}: {exc}") from exc
+                    raise EntryRefused("{name}: {error}", name=m.name,
+                                       error=getattr(exc, "say", None) or str(exc)) from exc
             exited = _launch_and_wait(request, broker_path,
                                       _KeepAlive(proxy_state,
                                                  [*second_grants, *tool_grants, *searching]),
@@ -1196,7 +1202,7 @@ def _in_mac_vm(asked: dict) -> Outcome | None:
                   "reason": f"{entry.manifest.name} {why}: it runs in this Mac's Linux VM"})
             return run_entry(**{**asked, "_vm": vm})
     except vm_session.VmRefused as exc:
-        raise EntryRefused(str(exc)) from exc
+        raise refused_as(exc) from exc
 
 
 # A skill pack's optional data set larger than this is fetched only once the person says yes.
@@ -1405,7 +1411,7 @@ def _agent_jails(stack, specs, grant_of: dict, tmp: Path, emit, proxy_port: int,
     for spec in specs:
         host = registry.get(spec.host, base)
         if host is None:
-            raise EntryRefused(f"its agent {spec.host} is not a catalog entry here")
+            raise EntryRefused("its agent {host} is not a catalog entry here", host=spec.host)
         hm = host.manifest
         gated = _through_gate(hm, spec.connection)
         relay = stack.enter_context(_way_out(hm, spec.connection, gated, tmp, emit,
@@ -1496,10 +1502,11 @@ def _write_accounts_env(m, plan, scratch: Path) -> Path | None:
     home = Path(dict(plan.env).get("HOME") or scratch).resolve()
     target = (home / m.pack.accounts_env).resolve()
     if Path(scratch).resolve() not in target.parents:
-        raise EntryRefused(f"{m.name}'s keys would be written outside the run's own folder")
+        raise EntryRefused("{name}'s keys would be written outside the run's own folder",
+                           name=m.name)
     if any("\n" in v or "\r" in v for v in keys.values()):
-        raise EntryRefused(f"a saved key of {m.name}'s accounts is not one line; connect it "
-                           "again on its page")
+        raise EntryRefused("a saved key of {name}'s accounts is not one line; connect it "
+                           "again on its page", name=m.name)
     target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | file_lock.NOFOLLOW, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
@@ -1525,8 +1532,9 @@ def with_routes(name: str, plan, routes, tokens: dict, client_env=()):
     routed = {k: v for k, v in routed.items() if k not in client_env}
     clash = sorted(k for k, v in routed.items() if k in plan.env and plan.env[k] != v)
     if clash:
-        raise EntryRefused(f"{name} cannot run this: its host sets {', '.join(clash)} itself, "
-                           "which its tools read as their own route to their provider")
+        raise EntryRefused("{name} cannot run this: its host sets {names} itself, which its "
+                           "tools read as their own route to their provider", name=name,
+                           names=", ".join(clash))
     return replace(plan, env={**routed, **dict(plan.env), **tools_only})
 
 
@@ -1683,13 +1691,15 @@ def _input_hosts(m, pack, plan) -> tuple[str, ...]:
         return ()
     nets = [m.network, *([pack.manifest.network] if pack is not None else [])]
     if not any(getattr(n, "input_hosts", False) for n in nets):
-        raise EntryRefused(f"{m.name} may reach only its own hosts, not ones its run names")
+        raise EntryRefused("{name} may reach only its own hosts, not ones its run names",
+                           name=m.name)
     bad = [h for h in hosts if not _HOST.match(h) or h in MODEL_HOSTS]
     if bad:
-        raise EntryRefused(f"{m.name} cannot reach {', '.join(bad)}: only plain host names, "
-                           "never a model provider's (its model requests go through Haskap)")
+        raise EntryRefused("{name} cannot reach {hosts}: only plain host names, never a "
+                           "model provider's (its model requests go through Haskap)",
+                           name=m.name, hosts=", ".join(bad))
     if len(hosts) + len(m.network.hosts) > MAX_HOSTS:
-        raise EntryRefused(f"{m.name} may reach at most {MAX_HOSTS} hosts")
+        raise EntryRefused("{name} may reach at most {n} hosts", name=m.name, n=MAX_HOSTS)
     return hosts
 
 
@@ -1745,8 +1755,9 @@ def _account_patterns(m, pack, plan, requested: tuple[str, ...] = ()
         owner = next((a for a in sorted(mine) if any(
             way_out.covers(d, p) for d in way_out.ACCOUNT_PATTERNS.get(a, ()))), "")
         if not owner:
-            raise EntryRefused(f"{m.name} may reach hosts named as {p} only on the account "
-                               "whose service makes them, which is not connected")
+            raise EntryRefused("{name} may reach hosts named as {pattern} only on the account "
+                               "whose service makes them, which is not connected",
+                               name=m.name, pattern=p)
         patterns.append(p)
         names.append(owner)
     for a in sorted(by_account & mine):
@@ -1813,18 +1824,20 @@ def _second_refusal(m, provider: str, connection: str, second, compute: str,
         raise EntryRefused("a second connection names its route and model")
     why = support.second_refusal(m, entry_point, compute)
     if why:
-        raise EntryRefused(why)
+        raise refused_as(why)
     if route == provider:
-        raise EntryRefused(f"its second connection ({route}) is the run's own connection")
+        raise EntryRefused("its second connection ({route}) is the run's own connection",
+                           route=route)
     kind = support.connection_of(route)
     if _through_gate(m, kind) and _through_gate(m, connection):
         raise EntryRefused("both connections would use one plan's own sign-in")
     try:
         why = support.refusal(m, kind, compute)
     except ValueError as exc:
-        raise EntryRefused(str(exc)) from exc
+        raise refused_as(exc) from exc
     if why:
-        raise EntryRefused(f"its second connection: {why}")
+        raise EntryRefused("its second connection: {why}",
+                           why=getattr(why, "say", None) or str(why))
     return kind
 
 

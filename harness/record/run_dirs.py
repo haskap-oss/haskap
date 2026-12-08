@@ -1,13 +1,12 @@
 # harness/record/run_dirs.py
 # Purpose: Finds the run folders under a list of run roots (a live root and its archive), and one
-#   run by its id; tells whether a run is still going.
+#   run by its id; tells whether a run is still going (a host run, by its own folder).
 # Used by: harness.ui.conversation_list, harness.ui.conversation_care, harness.ui.run_naming,
-#   harness.ui.entries_routes, harness.ui.library_view, harness.context.project_index,
-#   harness.context.project_sources, harness.record.library.
+#   harness.ui.entries_routes, harness.record.library (is_running).
 #
-# Moved out of the old run page (harness.ui.reader) for the code the new system keeps: the
-# sidebar, the Library, project context and the catalog's run routes read the run folders, never
-# a run's view. Read only, and no model, SDK or network library is imported.
+# The sidebar, Trash and the catalog's run routes read the run folders here; the Library asks
+# whether a host run is still going. Read only, and no model, SDK or network library is
+# imported (is_running reads a host run's folder through harness.host.runs).
 
 from __future__ import annotations
 
@@ -51,25 +50,26 @@ def find_run(roots: Sequence[tuple[str, Path]], run_id: str) -> tuple[str, Path]
     return None
 
 
-# Returns: Whether the run in run_dir may still be going, read from its records alone: False
-#   once its audit log records its end (run_end) or a Haskap window recorded its process gone
-#   (run_orphaned), or its heartbeat ended or went silent (operations.liveness says LOST); True
-#   otherwise, also when its audit log cannot be read: a run that may be using a file is never
-#   taken for one that is not. (The run page's view also ended a run at a terminal outcome
-#   recorded just before run_end; here it is still going until run_end, the safe side for a
-#   delete it holds back.)
+# The states of a host run (harness.host.runs.describe) in which it is still going: a process
+# drives it, or it stopped at a safe point and goes on when the person answers or resumes it.
+GOING = ("running", "waiting", "paused")
+
+
+# Returns: Whether the run in run_dir may still be going, read from its own folder: a host run
+#   (harness.host.runs.describe) while a live process drives it, or while it waits for the
+#   person's decision or is paused (it goes on from there); not once it ended, nor when it was
+#   interrupted (no process drives it and it did not stop at a safe point: nothing uses its
+#   files until the person resumes it). A host run whose folder cannot be read yet (a start
+#   still making it) is taken as going: a run that may be using a file is never taken for one
+#   that is not. Any other folder is a record of the deleted loop engine: nothing drives it.
 def is_running(run_dir: Path) -> bool:
-    from harness.record import heartbeat, operations
-    from harness.record.jsonl import read_jsonl
+    run_dir = Path(run_dir)
+    if not (run_dir / "host").is_dir():
+        return False
+    from harness.host import runs
 
     try:
-        rows = read_jsonl(Path(run_dir) / "audit.jsonl")
+        found = runs.describe(run_dir)
     except (OSError, ValueError):
         return True
-    if any(r.get("event") in ("run_end", "run_orphaned") for r in rows):
-        return False
-    beat = heartbeat.read(Path(run_dir))
-    if beat is None:
-        return True
-    return operations.liveness(heartbeat_age=beat["age"],
-                               heartbeat_ended=beat["ended"]) != operations.LOST
+    return found is None or found["state"] in GOING

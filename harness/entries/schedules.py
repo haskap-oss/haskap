@@ -14,13 +14,16 @@
 #   and during which run) with Turn off or on (turn_job, through its adapter, as its own pause
 #   and resume do).
 # Used by: harness.ui.server (UIState's run-control loop, every TICK_SECONDS),
-#   harness.ui.entry_setup_routes (jobs_view, turn_job), tests/entries/test_entry_schedules.py,
-#   tests/entries/test_entry_services.py.
+#   harness.ui.entry_setup_routes (jobs_view, turn_job), tests/entries/test_entry_services.py,
+#   tests/entries/test_entry_setup.py.
 
 from __future__ import annotations
 
 import time
 from datetime import datetime
+
+from harness.entries.refusals import EntryRefused
+from harness.ui.words import saying
 
 # How often the run-control loop asks.
 TICK_SECONDS = 60.0
@@ -132,9 +135,10 @@ def _follow(state, e, point: str, doc: dict, now: float) -> None:
         left = round(want["max_usd"] - services._spent(doc), 2)
         if doc.get("limit_said") != run:
             doc["limit_said"] = run
-            services._event(doc, "limit", f"{services.short_name(e)}'s scheduled jobs paused at "
-                            f"their ${want['max_usd']:.2f} spending limit. Raise it on its page "
-                            "to let them run.", run, now)
+            services._event(doc, "limit", saying(
+                "{name}'s scheduled jobs paused at their ${limit} spending limit. Raise it on its "
+                "page to let them run.", name=services.short_name(e),
+                limit=f"{want['max_usd']:.2f}"), run, now)
         if left >= 0.01:
             code, _got = host_runs.resume(state, run, {
                 "max_usd": round(float(d.get("spent_usd") or 0) + left, 2)})
@@ -159,16 +163,18 @@ def _start(state, e, point: str, jobs: list, doc: dict, now: float) -> tuple[str
     if left < 0.01:
         if doc.get("skipped_for") != first:
             doc["skipped_for"] = first
-            services._event(doc, "skipped", f"Skipped at {at}: {name}'s scheduled jobs reached "
-                            f"their ${want['max_usd']:.2f} spending limit. Raise it on its page.",
-                            "", now)
+            services._event(doc, "skipped", saying(
+                "Skipped at {at}: {name}'s scheduled jobs reached their ${limit} spending limit. "
+                "Raise it on its page.", at=at, name=name, limit=f"{want['max_usd']:.2f}"),
+                "", now)
         return (e.id, "", "its scheduled jobs reached their spending limit")
     model = _model_for(state, e.id)
     if not model:
         if doc.get("skipped_for") != first:
             doc["skipped_for"] = first
-            services._event(doc, "skipped", f"Skipped at {at}: no connection can run "
-                            f"{name}'s scheduled jobs. Connect one in Settings, Models.", "", now)
+            services._event(doc, "skipped", saying(
+                "Skipped at {at}: no connection can run {name}'s scheduled jobs. Connect one in "
+                "Settings, Models.", at=at, name=name), "", now)
         return (e.id, "", "no connection it works on can run it now")
     status, got = host_runs.start(state, e.id, {
         "entry_point": point, "model": model, "works_on": "nothing", "purpose": "scheduled",
@@ -180,8 +186,9 @@ def _start(state, e, point: str, jobs: list, doc: dict, now: float) -> tuple[str
         doc["skipped_for"] = ""
     elif status not in (200, 202) and doc.get("skipped_for") != first:
         doc["skipped_for"] = first
-        services._event(doc, "skipped", f"Skipped at {at}: {got.get('error') or status}", "",
-                        now)
+        services._event(doc, "skipped", saying(
+            "Skipped at {at}: {why}", at=at,
+            why=got.get("error_en") or got.get("error") or status), "", now)
     return (e.id, run, "" if status in (200, 202) else str(got.get("error") or status))
 
 
@@ -281,5 +288,5 @@ def turn_job(entry, job_id: str, on: bool) -> str:
     home = setup.home_path(entry)
     fn = getattr(setup._adapter_module(entry), "home_turn_job", None) if home else None
     if fn is None:
-        raise ValueError("it keeps no scheduled jobs here")
+        raise EntryRefused("it keeps no scheduled jobs here")
     return str(fn(home, str(job_id or ""), bool(on)))

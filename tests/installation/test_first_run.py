@@ -10,17 +10,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
-
 ROOT = Path(__file__).resolve().parents[2]
-
-# Autouse fixture (per test): disables the CLI's sandbox re-entry so preflight runs
-# in this process, where the monkeypatches apply. The sandboxed path is checked in
-# tests/security/test_boundaries.py.
-@pytest.fixture(autouse=True)
-def _in_process(monkeypatch):
-    from harness import cli
-    monkeypatch.setattr(cli, "_enter_sandbox", lambda *a, **k: None)
 
 
 # ---------------------------------------------------- make setup

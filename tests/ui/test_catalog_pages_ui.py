@@ -346,7 +346,7 @@ def test_view_graph_opens_the_entrys_graph_over_the_catalog(journey, tmp_path):
               repo: s.querySelector('[data-part=entry-credit-line] a').href,
               about: s.innerText.includes('Haskap around it'),
               box: s.querySelector('[data-part=entry-graph-box]').getBoundingClientRect().height,
-              want: Math.min(innerHeight * 0.68, 720),
+              body: (b => ({{top: b.scrollTop, over: b.scrollHeight - b.clientHeight}}))(s.querySelector('.body')),
               side: !!side && !side.hidden && side.getClientRects().length > 0,
               preview: host.classList.contains('g-preview'), nodes: nodes.map(n => n.dataset.node), inView,
               fit: host.dataset.fit, own: nodes.filter(n => n.dataset.node.startsWith('own:')).every(seen),
@@ -356,7 +356,9 @@ def test_view_graph_opens_the_entrys_graph_over_the_catalog(journey, tmp_path):
         assert "MIT · run unmodified · https://github.com/htdt/godogen" in got["credit"]
         assert got["repo"] == "https://github.com/htdt/godogen"
         assert not got["about"] and got["preview"] and got["tall"] and got["side"], got
-        assert abs(got["box"] - got["want"]) <= 2, got
+        # The graph takes the rest of the pop-up: the body has nothing to scroll, so nothing above
+        # the graph is hidden.
+        assert got["box"] >= 300 and got["body"]["top"] == 0 and got["body"]["over"] <= 1, got
         for n in ("haskap:uses", "own:publish", "own:builder", "own:judge", "haskap:check-each",
                   "haskap:approve", "haskap:produces"):
             assert n in got["nodes"], n

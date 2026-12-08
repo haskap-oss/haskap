@@ -9,7 +9,7 @@
 //   screen), whose pop-up opens upward from it, right-aligned to it, about 420px wide: a small
 //   "Approval" heading and one row per mode (icon, name, a line under it, a tick on the current
 //   one), saving a choice at once (page/approval_modes.js, the one place the mode is chosen). Nothing is drawn under the
-//   composer. In the bar, left to right: Attach, the model, the box's note, the approval mode,
+//   composer. In the bar, from the start (left to right; mirrored on a right-to-left page): Attach, the model, the box's note, the approval mode,
 //   the round button. Spread models is not here: it is set only on Agents and workflows (each
 //   agent's pill in its View agent, and the button for all, page/myagents.js).
 // Used by: index.html (the page's own composer: HaskapComposer.attach on #box), and any page that
@@ -50,7 +50,7 @@
 .box .send .cmp-mic{display:none;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 .box .send[data-mode=voice] .cmp-mic{display:block}
 .box.cmp-voice .send{display:none}
-.cmp-voice-ctl{display:inline-flex;gap:8px;margin-left:auto}
+.cmp-voice-ctl{display:inline-flex;gap:8px;margin-inline-start:auto}
 .cmp-voice-btn{width:40px;min-width:40px;height:40px;min-height:40px;padding:0;border-radius:min(50%,var(--r-cap));border:0;display:grid;place-items:center;transition:background .15s,transform .08s;cursor:pointer}
 .cmp-voice-btn:active{transform:scale(.94)}
 .cmp-voice-btn svg{width:18px;height:18px;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -75,36 +75,36 @@
 .cmp-wave-said:empty{display:none}
 @keyframes cmpWave{0%,100%{height:6px}50%{height:22px}}
 @media (prefers-reduced-motion:reduce){.cmp-wave > i{animation:none;height:12px}}
-.cmp-mention{position:absolute;left:0;right:0;bottom:calc(100% + 8px);z-index:40;display:grid;padding:4px;max-height:330px;overflow:auto;
+.cmp-mention{position:absolute;inset-inline-start:0;inset-inline-end:0;bottom:calc(100% + 8px);z-index:40;display:grid;padding:4px;max-height:330px;overflow:auto;
   background:var(--raised);border:1px solid var(--line);border-radius:min(14px,var(--r-cap));box-shadow:var(--shadow-md)}
 .cmp-mention-opt{display:grid;grid-template-columns:18px auto 1fr;align-items:center;gap:10px;min-height:32px;padding:0 10px;border:0;border-radius:min(6px,var(--r-cap));
-  background:transparent;color:var(--ink);text-align:left;font-size:14px;font-weight:400;justify-content:stretch;cursor:pointer}
+  background:transparent;color:var(--ink);text-align:start;font-size:14px;font-weight:400;justify-content:stretch;cursor:pointer}
 .cmp-mention-opt svg{width:16px;height:16px;fill:none;stroke:var(--accent);stroke-width:1.8;stroke-linecap:round}
 .cmp-mention-opt[aria-selected=true]{background:var(--accent-soft);box-shadow:inset 2px 0 0 var(--accent)}
 .cmp-mention-opt:hover{background:var(--accent-soft)}
 .cmp-mention-name{color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cmp-mention-by{justify-self:end;color:var(--link);font-size:12.5px;font-weight:500;white-space:nowrap}
 .cmp-mention-opt:has(.cmp-mention-need){padding-top:7px;row-gap:3px}
-.cmp-mention-need{grid-column:2/-1;padding:0 0 7px;font-size:12.5px;line-height:1.4;text-align:left;white-space:normal;overflow-wrap:anywhere;color:color-mix(in srgb,var(--accent) 65%,var(--ink))}
+.cmp-mention-need{grid-column:2/-1;padding:0 0 7px;font-size:12.5px;line-height:1.4;text-align:start;white-space:normal;overflow-wrap:anywhere;color:color-mix(in srgb,var(--accent) 65%,var(--ink))}
 .cmp-mention-none{padding:8px 10px;color:var(--ink);font-size:13px}
 .box-bar .cmp-model{font-weight:500;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* The round button (or voice mode's two) is always at the right end of the box: the approval chip,
    when it is shown, is what takes the free space before it; hidden or not there, the button does. */
-.box-bar .send{margin-left:auto}
+.box-bar .send{margin-inline-start:auto}
 .box-bar .cmp-model[hidden],.box-bar .cmp-approval[hidden]{display:none}
-.box-bar .cmp-approval{margin-left:auto;display:inline-flex;align-items:center;gap:5px;font-weight:500;white-space:nowrap;flex:none}
+.box-bar .cmp-approval{margin-inline-start:auto;display:inline-flex;align-items:center;gap:5px;font-weight:500;white-space:nowrap;flex:none}
 .box-bar .cmp-approval svg{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.box-bar .cmp-approval:not([hidden]) ~ .send,.box-bar .cmp-approval:not([hidden]) ~ .cmp-voice-ctl{margin-left:0}
-@media (max-width:420px){.box-bar .cmp-approval .cmp-approval-word{display:none}.box-bar .cmp-approval{padding-left:8px;padding-right:8px}}
-.cmp-model-menu{position:absolute;left:0;bottom:calc(100% + 8px);z-index:41;min-width:min(340px,100%);max-width:100%;padding:10px 12px;display:grid;gap:8px;
+.box-bar .cmp-approval:not([hidden]) ~ .send,.box-bar .cmp-approval:not([hidden]) ~ .cmp-voice-ctl{margin-inline-start:0}
+@media (max-width:420px){.box-bar .cmp-approval .cmp-approval-word{display:none}.box-bar .cmp-approval{padding-inline-start:8px;padding-inline-end:8px}}
+.cmp-model-menu{position:absolute;inset-inline-start:0;bottom:calc(100% + 8px);z-index:41;min-width:min(340px,100%);max-width:100%;padding:10px 12px;display:grid;gap:8px;
   background:var(--raised);border:1px solid var(--line);border-radius:min(14px,var(--r-cap));box-shadow:var(--shadow-md);font-size:13px;color:var(--ink)}
 .cmp-model-menu:empty{display:none}
-.cmp-approval-menu{left:auto;right:0;width:min(420px,calc(100vw - 16px));min-width:0;max-width:none;padding:6px;gap:2px;
+.cmp-approval-menu{inset-inline-start:auto;inset-inline-end:0;width:min(420px,calc(100vw - 16px));min-width:0;max-width:none;padding:6px;gap:2px;
   max-height:min(72vh,560px);overflow:auto}
 .cmp-apm-head{padding:6px 10px 4px;font-size:12px;font-weight:500;color:var(--dim)}
 .cmp-apm-list{display:grid;gap:2px}
 .cmp-apm-opt{display:grid;grid-template-columns:18px minmax(0,1fr) 16px;align-items:start;gap:12px;padding:9px 10px;border:0;border-radius:min(9px,var(--r-cap));
-  background:transparent;color:var(--ink);text-align:left;font:inherit;font-size:13.5px;font-weight:400;justify-content:stretch;cursor:pointer;min-height:0}
+  background:transparent;color:var(--ink);text-align:start;font:inherit;font-size:13.5px;font-weight:400;justify-content:stretch;cursor:pointer;min-height:0}
 .cmp-apm-opt:hover{background:color-mix(in srgb,var(--accent-soft) 55%,transparent)}
 .cmp-apm-opt:focus-visible{outline:2px solid var(--link);outline-offset:-2px}
 .cmp-apm-opt[aria-selected=true]{background:var(--accent-soft)}
@@ -119,7 +119,7 @@
 /* The attach menu above Attach: Upload files, From Library. */
 .cmp-attach-menu{min-width:200px;padding:4px;gap:2px}
 .cmp-attach-opt{display:flex;align-items:center;gap:10px;min-height:34px;padding:0 10px;border:0;border-radius:min(8px,var(--r-cap));background:transparent;
-  color:var(--ink);font:inherit;font-size:13.5px;font-weight:400;text-align:left;justify-content:flex-start;cursor:pointer}
+  color:var(--ink);font:inherit;font-size:13.5px;font-weight:400;text-align:start;justify-content:flex-start;cursor:pointer}
 .cmp-attach-opt:hover,.cmp-attach-opt:focus-visible{background:var(--accent-soft)}
 .cmp-attach-opt svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 `;
@@ -176,6 +176,8 @@
     if (!send.querySelector('.cmp-mic')) send.append(icon(WAVE, 'cmp-mic'));
     let voice = null, voiceOn = false, wave = null, ctl = null, place = '', said = null, observer = null;
     let busy = false;
+    // The round button's last voice tooltip: replaced by Send's when it turns back into the arrow.
+    let voiceTitle = '';
     const voiceWanted = opts.voice !== false;
 
     // The one round button: voice while the box is empty (and nothing runs), else the arrow.
@@ -187,9 +189,10 @@
       // button, greyed, as the empty box always does: it never turns into the arrow there.
       const talk = voiceWanted && empty && !busy && !!window.HaskapVoice;
       send.dataset.mode = talk ? 'voice' : 'send';
-      send.setAttribute('aria-label', talk ? 'Voice' : 'Send');
-      if (talk) { send.title = 'Voice: talk instead of typing; what you say goes into the box, nothing is sent by itself'; send.disabled = !!input.readOnly; }
-      else if (send.title.startsWith('Voice')) send.title = 'Send (Enter). Shift+Enter for a new line';
+      send.setAttribute('aria-label', talk ? T('Voice') : T('Send'));
+      // (A locked box keeps its own reason as the button's title: what to do first.)
+      if (talk) { if (!input.readOnly) send.title = voiceTitle = T('Voice: talk instead of typing; what you say goes into the box, nothing is sent by itself'); send.disabled = !!input.readOnly; }
+      else if (voiceTitle && send.title === voiceTitle) send.title = T('Send (Enter). Shift+Enter for a new line');
       paintReady();
     }
 
@@ -200,21 +203,21 @@
     function paintReady() {
       const st = ready.state;
       send.dataset.voiceReady = st;
-      if (send.dataset.mode === 'voice')
-        send.title = st === 'preparing' || st === 'none' ? 'Voice: ' + (ready.detail || 'Getting voice ready…')
-          : 'Voice: talk instead of typing; what you say goes into the box, nothing is sent by itself';
+      if (send.dataset.mode === 'voice' && !input.readOnly)
+        send.title = voiceTitle = st === 'preparing' || st === 'none' ? T('Voice: {detail}', {detail: ready.detail || T('Getting voice ready…')})
+          : T('Voice: talk instead of typing; what you say goes into the box, nothing is sent by itself');
       const ring = ctl && ctl.querySelector('[data-voice-btn=call]');
       if (ring) {
         ring.disabled = st === 'preparing';
-        const words = st === 'preparing' ? (ready.detail || 'Getting voice ready…')
-          : st === 'none' ? 'Download a speech model in Settings first' : 'Start a voice call';
-        ring.setAttribute('aria-label', words); ring.title = st === 'ready' || st === 'unknown' ? 'Start a voice call with Haskap' : words;
+        const words = st === 'preparing' ? (ready.detail || T('Getting voice ready…'))
+          : st === 'none' ? T('Download a speech model in Settings first') : T('Start a voice call');
+        ring.setAttribute('aria-label', words); ring.title = st === 'ready' || st === 'unknown' ? T('Start a voice call with Haskap') : words;
         ring.dataset.ready = st;
       }
       if (wave) {
         let go = wave.querySelector('.cmp-voice-go');
         if (st === 'none' && !go) {
-          go = make('a', 'cmp-voice-go', 'Open Settings to download a speech model');
+          go = make('a', 'cmp-voice-go', T('Open Settings to download a speech model'));
           go.href = (window.HaskapVoice && window.HaskapVoice.settingsAddress) || '#settings/look/voice';
           go.dataset.part = 'composer-voice-settings'; go.onclick = () => endVoice(); wave.append(go);
         } else if (st !== 'none' && go) go.remove();
@@ -230,13 +233,13 @@
         voice = window.HaskapVoice.attach(input, {onText: () => { input.dispatchEvent(new Event('input', {bubbles: true})); }});
         voice.el.hidden = true; voice.el.dataset.part = 'composer-voice'; box.append(voice.el);
       }
-      voiceOn = true; box.classList.add('cmp-voice'); place = input.placeholder; input.placeholder = 'Listening…';
+      voiceOn = true; box.classList.add('cmp-voice'); place = input.placeholder; input.placeholder = T('Listening…');
       ctl = make('span', 'cmp-voice-ctl'); ctl.dataset.part = 'composer-voice-controls';
       const mute = make('button', 'cmp-voice-btn cmp-voice-mute'); mute.type = 'button'; mute.dataset.voiceBtn = 'mute';
-      mute.setAttribute('aria-pressed', 'false'); mute.setAttribute('aria-label', 'Mute the microphone'); mute.title = 'Mute the microphone';
+      mute.setAttribute('aria-pressed', 'false'); mute.setAttribute('aria-label', T('Mute the microphone')); mute.title = T('Mute the microphone');
       mute.append(icon(MIC_OFF));
       const end = make('button', 'cmp-voice-btn cmp-voice-end'); end.type = 'button'; end.dataset.voiceBtn = 'end';
-      end.setAttribute('aria-label', 'End voice'); end.title = 'End voice'; end.append(icon(['M7 7l10 10', 'M17 7L7 17']));
+      end.setAttribute('aria-label', T('End voice')); end.title = T('End voice'); end.append(icon(['M7 7l10 10', 'M17 7L7 17']));
       mute.onclick = () => toggleMute(mute); end.onclick = () => endVoice();
       ctl.append(mute);
       // A voice call with Haskap and its guests (page/voice_call.js), between Mute and End: in a
@@ -244,7 +247,7 @@
       // said there go into the chat; dictation here ends first.
       if (opts.call && opts.call.available()) {
         const ring = make('button', 'cmp-voice-btn cmp-voice-call'); ring.type = 'button'; ring.dataset.voiceBtn = 'call';
-        ring.setAttribute('aria-label', 'Start a voice call'); ring.title = 'Start a voice call with Haskap';
+        ring.setAttribute('aria-label', T('Start a voice call')); ring.title = T('Start a voice call with Haskap');
         ring.append(icon(PHONE));
         ring.onclick = () => {
           if (ready.state === 'preparing') return;
@@ -255,14 +258,15 @@
       }
       ctl.append(end); send.after(ctl);
       wave = make('div', 'cmp-wave'); wave.dataset.part = 'composer-listening'; wave.setAttribute('role', 'status');
-      wave.setAttribute('aria-label', 'Listening');
+      wave.setAttribute('aria-label', T('Listening'));
       for (let i = 0; i < 5; i++) wave.append(make('i'));
       said = make('span', 'cmp-wave-said'); wave.append(said);
       inner.prepend(wave);
       paintReady();
       // What voice.js says (no microphone, not installed, writing…) shows beside the wave.
-      const src = voice.el.querySelector('.vc-said');
-      if (src) { observer = new MutationObserver(() => { said.textContent = /^Listening/.test(src.textContent) ? '' : src.textContent; });
+      // (Its "Listening… N s" shows only while it records, when its level meter is shown.)
+      const src = voice.el.querySelector('.vc-said'), meter = voice.el.querySelector('.vc-meter');
+      if (src) { observer = new MutationObserver(() => { said.textContent = meter && !meter.hidden ? '' : src.textContent; });
         observer.observe(src, {childList: true, characterData: true, subtree: true}); }
       voice.toggle();
       end.focus();
@@ -270,8 +274,8 @@
     function toggleMute(b) {
       const on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', String(on));
       b.textContent = ''; b.append(icon(on ? MIC : MIC_OFF));
-      b.setAttribute('aria-label', on ? 'Unmute the microphone' : 'Mute the microphone'); b.title = b.getAttribute('aria-label');
-      input.placeholder = on ? 'Muted' : 'Listening…';
+      b.setAttribute('aria-label', on ? T('Unmute the microphone') : T('Mute the microphone')); b.title = b.getAttribute('aria-label');
+      input.placeholder = on ? T('Muted') : T('Listening…');
       if (wave) wave.classList.toggle('cmp-paused', on);
       // Muting ends this recording (its words go in); unmuting starts the next.
       if (voice) { if (on) voice.stop(); else voice.toggle(); }
@@ -296,25 +300,25 @@
     let mention = null;
     function closeMention() { if (mention) { uiMenuClose(mention.bar); mention = null; } }
     async function openMention() {
-      const m = /(^|\s)@([\w-]*)$/.exec(input.value.slice(0, input.selectionStart));
+      const m = /(^|\s)@([\p{L}\p{M}\p{N}_-]*)$/u.exec(input.value.slice(0, input.selectionStart));
       if (!m) { closeMention(); return; }
       const q = m[2].toLowerCase();
       const all = await (opts.mentions || defaultMentions)();
       // Typing (or a pick) may have moved on while the list was read.
-      if (!/(^|\s)@([\w-]*)$/.test(input.value.slice(0, input.selectionStart)) || document.activeElement !== input) {
+      if (!/(^|\s)@([\p{L}\p{M}\p{N}_-]*)$/u.test(input.value.slice(0, input.selectionStart)) || document.activeElement !== input) {
         closeMention(); return;
       }
       const hits = all.filter(j => handleOf(j.name).toLowerCase().startsWith(q) || String(j.handle || '').toLowerCase().startsWith(q));
       if (!mention) {
         const lb = make('div', 'cmp-mention'); lb.setAttribute('role', 'listbox'); lb.dataset.part = 'composer-mentions';
-        lb.setAttribute('aria-label', 'Agents that join conversations'); lb.id = 'cmp-mention-' + Math.random().toString(36).slice(2, 8);
+        lb.setAttribute('aria-label', T('Agents that join conversations')); lb.id = 'cmp-mention-' + Math.random().toString(36).slice(2, 8);
         inner.prepend(lb); mention = {bar: lb, i: 0};
         input.setAttribute('aria-controls', lb.id);
         uiMenuOpen(lb, input, {from: 'bottom'});
       }
       mention.hits = hits; mention.i = Math.min(mention.i, Math.max(0, hits.length - 1));
       const lb = mention.bar; lb.textContent = '';
-      if (!hits.length) { lb.append(make('div', 'cmp-mention-none', all.some(j => j.person) ? 'No one by that name' : 'No agent by that name joins conversations')); return; }
+      if (!hits.length) { lb.append(make('div', 'cmp-mention-none', all.some(j => j.person) ? T('No one by that name') : T('No agent by that name joins conversations'))); return; }
       hits.forEach((h, i) => {
         const o = make('button', 'cmp-mention-opt'); o.type = 'button'; o.setAttribute('role', 'option'); o.tabIndex = -1;
         o.setAttribute('aria-selected', String(i === mention.i)); o.dataset.mention = String(i); o.title = h.does || '';
@@ -329,7 +333,7 @@
     }
     function pickMention(h) {
       const pos = input.selectionStart;
-      const before = input.value.slice(0, pos).replace(/@[\w-]*$/, '@' + String(h.handle || handleOf(h.name)).toLowerCase() + ' ');
+      const before = input.value.slice(0, pos).replace(/@[\p{L}\p{M}\p{N}_-]*$/u, '@' + String(h.handle || handleOf(h.name)).toLowerCase() + ' ');
       input.value = before + input.value.slice(pos); input.focus(); input.selectionStart = input.selectionEnd = before.length;
       closeMention(); input.dispatchEvent(new Event('input', {bubbles: true}));
     }
@@ -344,7 +348,7 @@
           mention.i = (mention.i + (e.key === 'ArrowDown' ? 1 : -1) + mention.hits.length) % mention.hits.length;
           openMention(); e.preventDefault(); e.stopImmediatePropagation(); return;
         }
-        if (e.key === 'Enter' || e.key === 'Tab') { pickMention(mention.hits[mention.i]); e.preventDefault(); e.stopImmediatePropagation(); return; }
+        if ((e.key === 'Enter' && !imeBusy(e)) || e.key === 'Tab') { pickMention(mention.hits[mention.i]); e.preventDefault(); e.stopImmediatePropagation(); return; }
       }
       if (mention && e.key === 'Escape') { closeMention(); e.preventDefault(); e.stopImmediatePropagation(); return; }
       if (voiceOn && e.key === 'Escape') { endVoice(); return; }
@@ -380,13 +384,14 @@
           if (menu) { closeMenu(); return; }
           closeApproval();
           menu = make('div', 'cmp-model-menu'); menu.dataset.part = 'composer-model-menu'; menu.setAttribute('role', 'dialog');
-          menu.setAttribute('aria-label', 'The model');
+          menu.setAttribute('aria-label', T('The model'));
           if (opts.model.menu) menuDone = opts.model.menu(menu, closeMenu);
           inner.append(menu); picker.setAttribute('aria-expanded', 'true');
           uiMenuOpen(menu, picker, {from: 'bottom', side: 'left'});
           menu.addEventListener('keydown', e => { if (e.key === 'Escape') { closeMenu(); picker.focus(); } });
         };
-        // On the left, right after Attach (first in the bar when there is no Attach).
+        // At the start (the left; the right on a right-to-left page), right after Attach (first in
+        // the bar when there is no Attach).
         const attachBtn = bar.querySelector('#attach, .cmp-attach');
         if (attachBtn) attachBtn.after(picker); else bar.prepend(picker);
       }
@@ -399,14 +404,21 @@
     // The owner's approval mode, a chip by the round button (page/approval_modes.js).
     let chip = null, apMenu = null, unwatch = null;
     const AP = () => window.HaskapApprovalMode;
-    // The pop-up opens upward from the chip, its right edge on the chip's (moved left no further
-    // than keeps it 8px inside the window on a narrow screen), about 420px wide.
+    // The pop-up opens upward from the chip, its inline-end edge on the chip's (the right edge, the
+    // left on a right-to-left page; moved toward the start no further than keeps it 8px inside the
+    // window on a narrow screen), about 420px wide.
     function placeApproval() {
       if (!apMenu || !chip) return;
       const box = inner.getBoundingClientRect(), c = chip.getBoundingClientRect(), w = apMenu.offsetWidth;
+      if (getComputedStyle(inner).direction === 'rtl') {
+        let left = c.left;
+        if (left + w > innerWidth - 8) left = Math.max(8, innerWidth - 8 - w);
+        apMenu.style.insetInlineEnd = Math.round(left - box.left) + 'px';
+        return;
+      }
       let right = c.right;
       if (right - w < 8) right = Math.min(innerWidth - 8, w + 8);
-      apMenu.style.right = Math.round(box.right - right) + 'px';
+      apMenu.style.insetInlineEnd = Math.round(box.right - right) + 'px';
     }
     function closeApproval(back) {
       if (!apMenu) return;
@@ -417,7 +429,7 @@
       if (apMenu) { closeApproval(); return; }
       closeMenu();
       apMenu = make('div', 'cmp-model-menu cmp-approval-menu'); apMenu.dataset.part = 'composer-approval-menu';
-      apMenu.setAttribute('role', 'dialog'); apMenu.setAttribute('aria-label', 'Approval mode');
+      apMenu.setAttribute('role', 'dialog'); apMenu.setAttribute('aria-label', T('Approval mode'));
       apMenu.id = 'cmp-approval-' + Math.random().toString(36).slice(2, 8); chip.setAttribute('aria-controls', apMenu.id);
       apMenu.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeApproval(true); } });
       const mine = apMenu, before = AP().now() || {};
@@ -448,8 +460,8 @@
       const id = v.mode, name = AP().nameOf(v, id);
       chip.hidden = false; chip.dataset.mode = id; chip.textContent = '';
       chip.append(icon(AP().ICON[id] || AP().ICON.ask), make('span', 'cmp-approval-word', AP().SHORT[id] || name));
-      chip.setAttribute('aria-label', 'Approval mode: ' + name);
-      chip.title = 'Approval mode: ' + name + '. Choose what happens when a run’s checks finish';
+      chip.setAttribute('aria-label', T('Approval mode: {name}', {name}));
+      chip.title = T('Approval mode: {name}. Choose what happens when a run’s checks finish', {name});
     }
 
     const handle = {
@@ -478,10 +490,10 @@
     opts = opts || {};
     const outer = make('div', 'composer cmp-own'); const inner = make('div', 'inner'); outer.append(inner);
     const box = make('div', 'box'); inner.append(box);
-    const input = make('textarea'); input.rows = 1; input.setAttribute('aria-label', opts.label || 'Message');
+    const input = make('textarea'); input.rows = 1; input.setAttribute('aria-label', opts.label || T('Message'));
     input.placeholder = opts.placeholder || '';
     const bar = make('div', 'box-bar');
-    const send = make('button', 'primary icon send'); send.type = 'button'; send.dataset.mode = 'send'; send.setAttribute('aria-label', 'Send');
+    const send = make('button', 'primary icon send'); send.type = 'button'; send.dataset.mode = 'send'; send.setAttribute('aria-label', T('Send'));
     send.append(icon(['M12 19V5M5 12l7-7 7 7'], 'arrow'));
     send.querySelector('.arrow').setAttribute('style', 'width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round');
     bar.append(send); box.append(input, bar);
@@ -510,7 +522,7 @@
     const holder = (button.closest('.box') || button).parentElement;
     holder.classList.add('cmp-inner');
     const menu = make('div', 'cmp-model-menu cmp-attach-menu'); menu.dataset.part = 'attach-menu';
-    menu.setAttribute('role', 'menu'); menu.setAttribute('aria-label', 'Attach');
+    menu.setAttribute('role', 'menu'); menu.setAttribute('aria-label', T('Attach'));
     for (const c of choices) {
       const b = make('button', 'cmp-attach-opt'); b.type = 'button'; b.setAttribute('role', 'menuitem');
       if (c.part) b.dataset.part = c.part;

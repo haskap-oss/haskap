@@ -1,6 +1,6 @@
 # harness/compute/settings.py
-# Purpose: Stores default per-run compute limits and explicit local-limit raises for one run.
-# Used by: UI compute integrations and measurement execution.
+# Purpose: Stores the default compute limits of a measured command.
+# Used by: harness.compute.resources, harness.ui.entries_routes, harness.ui.machines_routes.
 
 from __future__ import annotations
 
@@ -76,26 +76,3 @@ def save_defaults(values: dict) -> Limits:
     return limits
 
 
-def for_run(run_dir: Path) -> Limits:
-    run_dir = Path(run_dir)
-    with _locked(run_dir):
-        return Limits.from_envelope(_read(run_dir / FILE) or _read(_path()))
-
-
-def save_for_run(run_dir: Path, values: dict) -> Limits:
-    run_dir = Path(run_dir)
-    limits = Limits.from_envelope(values)
-    with _locked(run_dir):
-        _write(run_dir / FILE, limits.record())
-    return limits
-
-
-def raise_for_run(run_dir: Path, values: dict) -> Limits:
-    run_dir = Path(run_dir)
-    with _locked(run_dir):
-        current = Limits.from_envelope(_read(run_dir / FILE) or _read(_path())).record()
-        raised = {key: max(current[key], int(values.get(key, current[key])))
-                  for key in current}
-        limits = Limits.from_envelope(raised)
-        _write(run_dir / FILE, limits.record())
-    return limits

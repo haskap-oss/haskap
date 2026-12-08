@@ -1,23 +1,6 @@
 # A budget overlay (harness.config.MODE_KEYS) for one small real integration
-# trial: a disposable repository, one task, one draft PR. Two rounds, and
-# ceilings sized for a ten-line change. Models are each agent's saved profile,
-# as in every run.
-#
-# API spending: the spec conversation's $1.00 (its spec stage ceiling, for
-# the whole conversation) and the run's envelope, $6.00 here, of which 10% is
-# a reserve for reaching a safe point when the run pauses at its threshold.
-# The run's envelope is the API allowance set at setup instead, when that is
-# lower. Every request is reserved at its worst
-# case before it is sent and waits or is refused when it does not fit
-# (harness/record/budget.py, reserve_request), so the calculated cost stays
-# within those unless a provider counts more input tokens than the bound
-# allows; the stage and working thresholds are checked between iterations.
-max_rounds: 2
+# trial: a conversation with Haskap may spend $1.00 (its spec stage ceiling, for
+# the whole conversation). Models are each agent's saved profile, as in every run.
 budget:
-  run_usd: 6.0
   stage_usd:
     spec: 1.0
-    plan: 0.5
-    compare: 0.75
-    build: 2.5
-    review: 2.5

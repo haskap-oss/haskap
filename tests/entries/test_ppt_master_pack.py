@@ -204,9 +204,9 @@ SLIDE = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="
 # final check and its exporter, with `python3` the pack's own.
 @pytest.mark.skipif(not _ready(), reason="Codex, ppt-master or bubblewrap is missing")
 def test_codex_jailed_makes_a_deck_with_ppt_masters_own_scripts(tmp_path):
+    from harness.entries import kinds as artifacts
     from harness.entries import run as entry_run
     from harness.runtime import proxy
-    from harness.workflow import artifacts
     from tests.support.standin_responses import Responses, call, text
 
     out, ws = tmp_path / "out", tmp_path / "ws"
