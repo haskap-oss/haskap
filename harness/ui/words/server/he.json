@@ -2324,5 +2324,6 @@
  "90 days": "90 ימים",
  "The crew ends after 90 days with no activity.": "הצוות מסתיים אחרי 90 ימים בלי פעילות.",
  "Choose how to merge it.": "בחרו איך למזג.",
- "Give the merge commit a title.": "תנו כותרת ל-commit המיזוג."
+ "Give the merge commit a title.": "תנו כותרת ל-commit המיזוג.",
+ "This workflow can’t take changes at this step, or its rounds of changes are used up: approve it or reject it.": "תהליך העבודה הזה לא יכול לקבל שינויים בשלב הזה, או שסבבי השינויים שלו נגמרו: אשרו אותו או דחו אותו."
 }

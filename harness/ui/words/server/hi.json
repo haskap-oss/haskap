@@ -2324,5 +2324,6 @@
  "90 days": "90 दिन",
  "The crew ends after 90 days with no activity.": "क्रू 90 दिन तक कोई गतिविधि न होने के बाद समाप्त हो जाती है।",
  "Choose how to merge it.": "चुनें कि कैसे मर्ज करें।",
- "Give the merge commit a title.": "मर्ज कमिट को एक शीर्षक दें।"
+ "Give the merge commit a title.": "मर्ज कमिट को एक शीर्षक दें।",
+ "This workflow can’t take changes at this step, or its rounds of changes are used up: approve it or reject it.": "यह वर्कफ़्लो इस चरण पर बदलाव नहीं ले सकता, या इसके बदलावों के दौर खत्म हो गए हैं: इसे स्वीकृत करें या अस्वीकार करें।"
 }

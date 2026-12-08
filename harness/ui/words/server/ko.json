@@ -2324,5 +2324,6 @@
  "90 days": "90일",
  "The crew ends after 90 days with no activity.": "활동이 없으면 90일 뒤 크루가 종료됩니다.",
  "Choose how to merge it.": "병합 방법을 고르세요.",
- "Give the merge commit a title.": "병합 커밋에 제목을 붙이세요."
+ "Give the merge commit a title.": "병합 커밋에 제목을 붙이세요.",
+ "This workflow can’t take changes at this step, or its rounds of changes are used up: approve it or reject it.": "이 워크플로는 이 단계에서 변경을 받을 수 없거나 변경 횟수를 다 썼습니다. 승인하거나 거절하세요."
 }

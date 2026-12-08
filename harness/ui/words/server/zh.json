@@ -2324,5 +2324,6 @@
  "90 days": "90 天",
  "The crew ends after 90 days with no activity.": "团队在 90 天没有活动后结束。",
  "Choose how to merge it.": "请选择合并方式。",
- "Give the merge commit a title.": "请给合并提交写一个标题。"
+ "Give the merge commit a title.": "请给合并提交写一个标题。",
+ "This workflow can’t take changes at this step, or its rounds of changes are used up: approve it or reject it.": "此工作流在这一步无法接受修改，或修改轮次已用完：请批准或拒绝。"
 }

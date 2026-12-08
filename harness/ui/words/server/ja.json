@@ -2324,5 +2324,6 @@
  "90 days": "90 日",
  "The crew ends after 90 days with no activity.": "90 日間活動がなければクルーは終了します。",
  "Choose how to merge it.": "マージの方法を選んでください。",
- "Give the merge commit a title.": "マージコミットにタイトルを付けてください。"
+ "Give the merge commit a title.": "マージコミットにタイトルを付けてください。",
+ "This workflow can’t take changes at this step, or its rounds of changes are used up: approve it or reject it.": "このワークフローはこのステップで変更を受け付けられないか、変更の回数を使い切りました。承認するか却下してください。"
 }

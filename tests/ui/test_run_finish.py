@@ -58,6 +58,15 @@ class _Proc:
         return 0
 
 
+# The fix-greet workflow with its decision's way back, as Haskap's own workflows have it: Ask
+# for changes takes it back to its step, twice at most.
+def _wf_revisable() -> dict:
+    wf = _wf()
+    at = next(k for k, e in enumerate(wf["edges"]) if e == {"from": "approve", "to": "no"})
+    wf["edges"].insert(at, {"from": "approve", "to": "code", "when": ["revise"], "max": 2})
+    return wf
+
+
 # A host run of the fix-greet workflow waiting for the person's decision, on a repository
 # cloned from the stand-in GitHub; a UI state over its runs folder whose `harness host` is the
 # world's own host (a resume with a decision drives the same run in this process). With
@@ -79,7 +88,7 @@ def _waiting(tmp_path, monkeypatch, *, conversation: str = "", state=None):
     _git(w.repo, "push", "-q", "origin", "main")
     _with_credit(monkeypatch)
     w.script = {"claude-code": _fix}
-    status = w.host(_wf(), **SETTINGS).start()
+    status = w.host(_wf_revisable(), **SETTINGS).start()
     assert status["status"] == "waiting", status
     graph.write_json(w.run_dir / "host" / "run.json", {"repo": str(w.repo), "max_usd": 5,
                                                       "goal": "Fix greet", "model": "a/b"})
@@ -94,11 +103,13 @@ def _waiting(tmp_path, monkeypatch, *, conversation: str = "", state=None):
         if what == "resume":
             rid = argv[argv.index("resume") + 1]
             dec = argv[argv.index("--decision") + 1] if "--decision" in argv else None
+            note = argv[argv.index("--note") + 1] if "--note" in argv else ""
             got = worlds[rid]
-            got.host(got.wf, **got.settings).resume({"decision": dec} if dec else None)
+            got.host(got.wf, **got.settings).resume({"decision": dec, "note": note} if dec
+                                                    else None)
         return _Proc(argv)
 
-    w.wf, w.settings = _wf(), SETTINGS
+    w.wf, w.settings = _wf_revisable(), SETTINGS
     if state is None:
         state = SimpleNamespace(popen=None)
     for k, x in (("host_runs_root", w.root), ("github_git", git_base), ("host_spawn", spawn),
@@ -262,7 +273,7 @@ def _second_round(w, g, argv, tmp_path):
         assert host_cli._merge_base_in(r.workspace, w.root, follow)
         assert "<<<<<<<" in (r.workspace / "app.py").read_text()
     task = json.loads((host_runs._ui_dir(g["state"], rid) / "workflow.json").read_text())
-    r.wf = _wf()
+    r.wf = _wf_revisable()
     r.wf["nodes"][0]["task"] = next(n["task"] for n in task["nodes"] if n["id"] == "code")
     r.settings = {k: v for k, v in SETTINGS.items() if k not in ("fail_to_pass", "protected")}
     # (The stand-in entry run is the first world's: it follows its script.) The fix and a test
@@ -412,6 +423,32 @@ def test_a_review_asking_for_changes_and_a_merge_conflict(tmp_path, monkeypatch)
     assert len(g2["fake"].pulls) == 1
     watch = run_finish.poll(g2["state"], r.run_id, now=time.time())
     assert watch["phase"] != "conflict" and watch["mergeable"] is True, watch
+
+
+# Ask for changes is offered, and taken, only where the workflow goes back to its steps with
+# rounds left; a workflow without that way back (imported, or edited without it) would end the
+# run, so the decision is refused and the card leaves the button out.
+def test_ask_for_changes_only_where_the_workflow_takes_it(tmp_path, monkeypatch):
+    wf = _wf_revisable()
+    assert host_runs.revisable(wf, tmp_path, "approve")
+    assert not host_runs.revisable(_wf(), tmp_path, "approve")
+    assert not host_runs.revisable(wf, tmp_path, "check") and not host_runs.revisable(wf, tmp_path, "")
+    (tmp_path / "audit.jsonl").write_text("".join(
+        json.dumps({"event": "host_step", "node": "approve", "node_type": "person",
+                    "outcome": "revise"}) + "\n" for _ in range(2)))
+    assert not host_runs.revisable(wf, tmp_path, "approve")      # its two rounds used
+
+
+@needs_sandbox
+def test_a_run_without_a_way_back_refuses_ask_for_changes(tmp_path, monkeypatch):
+    w, g = _waiting(tmp_path, monkeypatch)
+    assert _view(g, w.run_id)["can"]["revise"] is True
+    graph.write_json(w.run_dir / "host" / "workflow.json", _wf())
+    v = _view(g, w.run_id)
+    assert v["can"]["decide"] and v["can"]["revise"] is False
+    code, out = host_runs.decide(g["state"], w.run_id, {"decision": "revise", "note": "shorter"})
+    assert code == 409 and "can’t take changes" in out["error"], out
+    assert _view(g, w.run_id)["state"] == "waiting"
 
 
 # A comment thread on a line, as GitHub's GraphQL lists it.

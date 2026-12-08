@@ -2324,5 +2324,6 @@
  "90 days": "90 hari",
  "The crew ends after 90 days with no activity.": "Kru berakhir setelah 90 hari tanpa aktivitas.",
  "Choose how to merge it.": "Pilih cara menggabungkannya.",
- "Give the merge commit a title.": "Beri judul untuk commit gabungan."
+ "Give the merge commit a title.": "Beri judul untuk commit gabungan.",
+ "This workflow can’t take changes at this step, or its rounds of changes are used up: approve it or reject it.": "Alur kerja ini tidak dapat menerima perubahan di langkah ini, atau putaran perubahannya sudah habis: setujui atau tolak."
 }

@@ -2324,5 +2324,6 @@
  "90 days": "90 días",
  "The crew ends after 90 days with no activity.": "El equipo termina tras 90 días sin actividad.",
  "Choose how to merge it.": "Elige cómo fusionarlo.",
- "Give the merge commit a title.": "Ponle un título al commit de fusión."
+ "Give the merge commit a title.": "Ponle un título al commit de fusión.",
+ "This workflow can’t take changes at this step, or its rounds of changes are used up: approve it or reject it.": "Este flujo de trabajo no admite cambios en este paso, o ya se agotaron sus rondas de cambios: apruébalo o recházalo."
 }

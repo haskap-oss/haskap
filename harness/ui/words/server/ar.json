@@ -2324,5 +2324,6 @@
  "90 days": "90 يومًا",
  "The crew ends after 90 days with no activity.": "ينتهي الطاقم بعد 90 يومًا دون أي نشاط.",
  "Choose how to merge it.": "اختر طريقة الدمج.",
- "Give the merge commit a title.": "اكتب عنوانًا لـ commit الدمج."
+ "Give the merge commit a title.": "اكتب عنوانًا لـ commit الدمج.",
+ "This workflow can’t take changes at this step, or its rounds of changes are used up: approve it or reject it.": "لا يقبل سير العمل هذا تغييرات في هذه الخطوة، أو نفدت جولات التغيير: وافق عليه أو ارفضه."
 }

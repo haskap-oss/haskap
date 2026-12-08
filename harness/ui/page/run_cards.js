@@ -212,7 +212,8 @@ function rcStep(v, ctx){
   const row = el('div', 'rc-acts');
   const go = rcButton(d.kind === 'step' ? T('Go on') : T('Approve'), 'primary small', b => { b.disabled = true;
     entryRunAct(v, 'decide', {decision: 'approve', note: ''}, ctx.say, ctx.again); }, {decision: 'approve'});
-  row.append(go, rcButton(T('Ask for changes'), 'ghost small', () => ask.open(), {part: 'rc-ask-changes'}));
+  row.append(go);
+  if ((v.can || {}).revise) row.append(rcButton(T('Ask for changes'), 'ghost small', () => ask.open(), {part: 'rc-ask-changes'}));
   if (d.kind !== 'step') row.append(rcMore([[T('Reject'), () => rcReject(v, ctx), true, 'rc-reject']]));
   return [lead, rcNotReviewed(v), row, ask];
 }
@@ -596,7 +597,7 @@ function crFinishParts(v, f, ctx){
       return [head(fx ? T('The fix for {pr} is ready.', {pr: fx}) + ' ' + passed
         : (f.title ? T('“{title}” is done.', {title: f.title}) : T('It is done.')) + ' ' + passed),
         text((fx ? rcFixes(f.fixes) : '') + rcDoneText(f)), rcNotReviewed(v),
-        row(approve, rcButton(T('Ask for changes'), 'ghost small', () => ask.open(), {part: 'rc-ask-changes'}), see(), rcMore(more)), ask, explain];
+        row(approve, (v.can || {}).revise ? rcButton(T('Ask for changes'), 'ghost small', () => ask.open(), {part: 'rc-ask-changes'}) : null, see(), rcMore(more)), ask, explain];
     }
     case 'approving': return [uiWorkingLine('p', T('Approved. Putting the change on its branch…'))];
     case 'opening': return [uiWorkingLine('p', T('Approved. Opening the pull request…'))];

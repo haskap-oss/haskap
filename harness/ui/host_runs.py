@@ -1338,6 +1338,29 @@ def events_of(folder: Path, calls_model: bool = True) -> list[dict]:
     return out[-MAX_EVENTS:]
 
 
+# Returns: Whether asking for changes at person step ``node`` of workflow ``wf`` takes the run
+#   back to its steps: an edge from it taken on "revise", with rounds left by its max (the
+#   revise answers that step has had, folder's audit). A workflow with none (one imported or
+#   edited without it) would end the run instead, so Ask for changes is not offered there.
+def revisable(wf, folder: Path, node: str) -> bool:
+    edges = [e for e in (wf or {}).get("edges") or [] if isinstance(e, dict)
+             and e.get("from") == node and "revise" in (e.get("when") or [])]
+    if not node or not edges:
+        return False
+    most = edges[0].get("max")
+    if not isinstance(most, int) or isinstance(most, bool):
+        return True
+    from harness.record.jsonl import read_jsonl
+
+    try:
+        raw = [r for r in read_jsonl(Path(folder) / "audit.jsonl") if isinstance(r, dict)]
+    except (OSError, ValueError):
+        raw = []
+    used = sum(1 for r in raw if r.get("event") == "host_step" and r.get("node") == node
+               and r.get("outcome") == "revise")
+    return used < most
+
+
 # Returns: When the person asked for changes on the run (each a new round of its steps, in the
 #   same conversation): [{"at", "note"}], oldest first, from its host_step records of a person
 #   step answered revise.
@@ -1386,8 +1409,9 @@ def _entry_node(wf) -> dict:
 #   | ended | interrupted | stopped | starting | not_started), "status", "entry" ({"id",
 #   "name", "credit"} or null), "task", "model", "max_usd", "spent_usd", "started", "applied",
 #   "question", "reason", "approval_mode", "events", "changes", "output" (what its process
-#   printed, when it did not start or was interrupted), "can": {"decide", "pause", "resume",
-#   "stop"}, "connect" (what it needs
+#   printed, when it did not start or was interrupted), "can": {"decide", "revise" (Ask for
+#   changes takes it back to its steps: revisable), "pause", "resume", "stop"}, "connect" (what
+#   it needs
 #   connected that is not: harness.ui.run_connect.needed), "busy" (a process this window
 #   started for it still runs), "refused" (why the last action started here was refused, or
 #   ""), "steps" (its catalog steps: _steps_of),
@@ -1414,7 +1438,8 @@ def view(state, run_id: str) -> tuple[int, dict]:
         state_now = "starting" if busy else "not_started"
         out = {"run_id": run_id, "state": state_now, "status": {}, "events": [],
                "output": "" if busy else _output_tail(state, run_id), "busy": busy,
-               "can": {"decide": False, "pause": False, "resume": False, "stop": False}}
+               "can": {"decide": False, "revise": False, "pause": False, "resume": False,
+                       "stop": False}}
         out.update(_entry_view(started.get("entry")), task="", model=started.get("model", ""),
                    max_usd=started.get("max_usd"), spent_usd=None, started="", applied=None,
                    question="", reason="", approval_mode={}, changes=None,
@@ -1431,7 +1456,10 @@ def view(state, run_id: str) -> tuple[int, dict]:
     reason = str(status.get("reason") or "")
     changes = _read(folder / "host" / "changes.json")
     calls = bool(started.get("model")) if isinstance(started, dict) else True
-    can = {"decide": st == "waiting" and reason == "person" and not busy,
+    deciding = st == "waiting" and reason == "person" and not busy
+    can = {"decide": deciding,
+           # Ask for changes: only where the workflow takes it back to its steps, rounds left.
+           "revise": deciding and revisable(wf, folder, str(status.get("node") or "")),
            "pause": st == "running" and not (folder / "pause.json").exists(),
            # A running run holding its entry for a pause resumes in the same process.
            "resume": (st in ("paused", "interrupted", "stopped") and not busy)
@@ -1761,6 +1789,9 @@ def decide(state, run_id: str, body: dict) -> tuple[int, dict]:
         return 400, {"error": tr("Say what to change.")}
     if not v["can"]["decide"]:
         return 409, {"error": tr("This run is not waiting for your decision now.")}
+    if decision == "revise" and not v["can"].get("revise"):
+        return 409, {"error": tr("This workflow can’t take changes at this step, or its rounds "
+                                 "of changes are used up: approve it or reject it.")}
     with _LOCK:
         again = ("decide" in {k for r, k in _STARTING if r == run_id}) or _alive(run_id, "decide")
     if again:
