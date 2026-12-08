@@ -221,8 +221,11 @@ def test_access_how_it_works_and_the_switch(journey, tmp_path):
                 assert sw["origin"].startswith("https://") and sw["change"], sw
                 page.js("document.getElementById('access-change').click(); await until(() => !document.getElementById('access-enable').hidden); return 1")
                 assert page.js("return document.getElementById('access-on').innerText") == "Use this address"
+                # (The card is drawn again when it turns off: the switch is read once it is back.)
                 page.js("""document.getElementById('access-switch').click();
-                  await until(() => !document.getElementById('access-origin-now')); return 1""")
+                  await until(() => !document.getElementById('access-origin-now')
+                    && document.getElementById('access-switch')?.getAttribute('aria-checked') === 'false', 10000);
+                  return 1""")
                 assert page.js("return document.getElementById('access-switch').getAttribute('aria-checked')") == "false"
             else:
                 assert sw["field"], sw
