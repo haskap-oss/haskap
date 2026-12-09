@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -215,8 +216,11 @@ def test_the_browser_notification_while_away_grouped_and_never_in_quiet_hours(ui
         assert shown[1]["body"] == "Which chat? · Catalog · Hermes", shown
         # The title says what needs you: four.
         assert page.js("return document.title").startswith("(4) ")
-        # Quiet hours (all day long): nothing shows.
-        store.save_settings({"quiet": {"on": True, "from": "00:00", "to": "23:59"}})
+        # Quiet hours around now (a fixed 00:00 to 23:59 leaves out 23:59, as the end is not
+        # quiet): nothing shows.
+        now = datetime.now()
+        store.save_settings({"quiet": {"on": True, "from": (now - timedelta(minutes=5)).strftime("%H:%M"),
+                                       "to": (now + timedelta(minutes=5)).strftime("%H:%M")}})
         store.record("approval", "Approval needed", "Push 1 commit.", "Run", run="r7", key="k5", action="Review")
         page.js("await notifPoll(); await notifPoll(); await new Promise(r => setTimeout(r, 600)); return 1")
         assert len(page.js("return window.shown")) == 2
@@ -283,7 +287,7 @@ def test_settings_notifications(ui, tmp_path):  # noqa: F811
         assert page.js("return window.played") == [sizes["double-chime"]]
         assert store.settings()["tone"] == "soft-ping"
         page.click("#notif-tone-glass-triad")
-        page.js("await until(() => /Glass triad is the notification sound/.test(document.getElementById('notif-status').innerText)); return 1")
+        page.js("await until(() => document.getElementById('notif-status').innerText === ''); return 1")
         assert store.settings()["tone"] == "glass-triad"
         _shot(page, "settings-sounds")
         page.js("window.played = []; notifSound(); await until(() => window.played.length); return 1")

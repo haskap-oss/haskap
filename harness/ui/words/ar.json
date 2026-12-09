@@ -3772,7 +3772,6 @@
  "Turn on system notifications to choose these.": "شغّل إشعارات النظام لاختيار هذه.",
  "Turn on browser notifications to choose these.": "شغّل إشعارات المتصفح لاختيار هذه.",
  "Notification sound": "صوت الإشعار",
- "{name} is the notification sound.": "{name} هو صوت الإشعار.",
  "Play": "تشغيل",
  "Play {name}": "تشغيل {name}",
  "Playing {name}.": "جارٍ تشغيل {name}.",

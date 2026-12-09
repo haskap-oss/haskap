@@ -3772,7 +3772,6 @@
  "Turn on system notifications to choose these.": "이 항목을 선택하려면 시스템 알림을 켜세요.",
  "Turn on browser notifications to choose these.": "이 항목을 선택하려면 브라우저 알림을 켜세요.",
  "Notification sound": "알림 소리",
- "{name} is the notification sound.": "{name}이(가) 알림 소리입니다.",
  "Play": "재생",
  "Play {name}": "{name} 재생",
  "Playing {name}.": "{name} 재생 중.",

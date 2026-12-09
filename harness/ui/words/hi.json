@@ -3772,7 +3772,6 @@
  "Turn on system notifications to choose these.": "इन्हें चुनने के लिए सिस्टम सूचनाएँ चालू करें।",
  "Turn on browser notifications to choose these.": "इन्हें चुनने के लिए ब्राउज़र सूचनाएँ चालू करें।",
  "Notification sound": "सूचना ध्वनि",
- "{name} is the notification sound.": "{name} सूचना ध्वनि है।",
  "Play": "चलाएँ",
  "Play {name}": "{name} चलाएँ",
  "Playing {name}.": "{name} चल रही है।",

@@ -3772,7 +3772,6 @@
  "Turn on system notifications to choose these.": "开启系统通知后才能选择这些。",
  "Turn on browser notifications to choose these.": "开启浏览器通知后才能选择这些。",
  "Notification sound": "通知声音",
- "{name} is the notification sound.": "{name} 是通知声音。",
  "Play": "播放",
  "Play {name}": "播放 {name}",
  "Playing {name}.": "正在播放 {name}。",

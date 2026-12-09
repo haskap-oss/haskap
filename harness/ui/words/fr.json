@@ -3772,7 +3772,6 @@
  "Turn on system notifications to choose these.": "Activez les notifications système pour choisir ceci.",
  "Turn on browser notifications to choose these.": "Activez les notifications du navigateur pour choisir ceci.",
  "Notification sound": "Son de notification",
- "{name} is the notification sound.": "{name} est le son de notification.",
  "Play": "Écouter",
  "Play {name}": "Écouter {name}",
  "Playing {name}.": "Lecture de {name}.",

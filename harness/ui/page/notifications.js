@@ -618,7 +618,7 @@ async function drawNotificationSettings(page){
     const lab = el('label'); const r = el('input'); r.type = 'radio'; r.name = 'notif-tone'; r.value = key; r.id = 'notif-tone-' + key;
     r.checked = (s.tone || 'soft-ping') === key;
     r.onchange = async () => { if (!r.checked) return; notifSound(key);
-      const ok = await save({tone: key}, T('{name} is the notification sound.', {name}));
+      const ok = await save({tone: key}, '');
       if (!ok) { const was = tones.querySelector('#notif-tone-' + (s.tone || 'soft-ping')); if (was) was.checked = true; } };
     const words = el('span', 'notif-tone-words'); words.append(el('b', null, name), el('small', null, sub));
     lab.append(r, words);
