@@ -16,7 +16,10 @@
   <a href="../de/README.md">Deutsch</a> ·
   <a href="../he/README.md">עברית</a> ·
   <a href="../ar/README.md">العربية</a> ·
-  <a href="../id/README.md">Bahasa Indonesia</a>
+  <a href="../id/README.md">Bahasa Indonesia</a> ·
+  <a href="../ru/README.md">Русский</a> ·
+  <a href="../vi/README.md">Tiếng Việt</a> ·
+  <a href="../pl/README.md">Polski</a>
 </p>
 
 この文書は[英語版](../../../README.md)の翻訳であり、内容に食い違いがある場合は英語版が正となります。

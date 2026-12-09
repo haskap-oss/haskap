@@ -5120,5 +5120,13 @@
  "Changes apply the next time it starts.": "Änderungen gelten beim nächsten Start.",
  "On a GitHub project, Approve opens a pull request and Haskap watches its checks.": "Bei einem GitHub-Projekt öffnet „Freigeben“ einen Pull Request, und Haskap verfolgt seine Prüfungen.",
  "A model checks risky commands before they run. With none connected, they’re refused.": "Ein Modell prüft riskante Befehle, bevor sie laufen. Ist keins verbunden, werden sie abgelehnt.",
- "Risky commands run without being checked. Runs still check their steps’ commands.": "Riskante Befehle laufen ungeprüft. Läufe prüfen die Befehle ihrer Schritte trotzdem."
+ "Risky commands run without being checked. Runs still check their steps’ commands.": "Riskante Befehle laufen ungeprüft. Läufe prüfen die Befehle ihrer Schritte trotzdem.",
+ "How do I get a token?": "Wie bekomme ich ein Token?",
+ "Open {link} (sign in if it asks). Haskap’s name and access are filled in: Contents and Pull requests, read and write.": "Öffne {link} (melde dich an, falls GitHub fragt). Name und Zugriff für Haskap sind schon ausgefüllt: Contents und Pull requests, Lesen und Schreiben.",
+ "GitHub’s new token page": "die Seite für neue Tokens auf GitHub",
+ "Under Repository access, choose the repositories Haskap may work on. For an organization’s, choose it as Resource owner first; it may have to approve the token.": "Wähle unter Repository access die Repositorys, an denen Haskap arbeiten darf. Für die einer Organisation wähle sie zuerst als Resource owner; sie muss das Token eventuell freigeben.",
+ "Press Generate token, copy it and paste it above. GitHub shows it only once.": "Klicke auf Generate token, kopiere es und füge es oben ein. GitHub zeigt es nur einmal.",
+ "Or make a {link} with the repo scope.": "Oder erstelle ein {link} mit dem Scope repo.",
+ "classic token": "klassisches Token",
+ "one of your GitHub repositories": "eines deiner GitHub-Repositorys"
 }

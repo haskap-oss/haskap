@@ -1,6 +1,6 @@
 # सुरक्षा मॉडल
 
-[English](../../reference/security.md) · [简体中文](../zh-CN/security.md) · [Español](../es/security.md) · **हिन्दी** · [Português (Brasil)](../pt-BR/security.md) · [Français](../fr/security.md) · [日本語](../ja/security.md) · [한국어](../ko/security.md) · [Deutsch](../de/security.md) · [עברית](../he/security.md) · [العربية](../ar/security.md) · [Bahasa Indonesia](../id/security.md)
+[English](../../reference/security.md) · [简体中文](../zh-CN/security.md) · [Español](../es/security.md) · **हिन्दी** · [Português (Brasil)](../pt-BR/security.md) · [Français](../fr/security.md) · [日本語](../ja/security.md) · [한국어](../ko/security.md) · [Deutsch](../de/security.md) · [עברית](../he/security.md) · [العربية](../ar/security.md) · [Bahasa Indonesia](../id/security.md) · [Русский](../ru/security.md) · [Tiếng Việt](../vi/security.md) · [Polski](../pl/security.md)
 
 यह अंग्रेज़ी दस्तावेज़ [security.md](../../reference/security.md) का अनुवाद है; जहाँ दोनों में अंतर हो, वहाँ अंग्रेज़ी संस्करण सही माना जाए।
 

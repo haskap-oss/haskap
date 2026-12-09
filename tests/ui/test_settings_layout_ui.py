@@ -96,6 +96,36 @@ def _close(page, how: str = "escape") -> str:
     return page.js("await until(() => !document.querySelector('.modal')); return document.activeElement.id")
 
 
+# The Settings menu is a column beside the page while there is room for both, and from 760px
+# down one row (wrapping only when it must) above the page, which then has the whole width:
+# never a column of short rows squeezed beside it.
+def test_the_settings_menu_is_a_column_or_a_row_above(journey, tmp_path):
+    page = _page(journey, tmp_path)
+    got = {}
+    try:
+        for width in (1280, 800, 760, 700, 390):
+            page.size(width, 900)
+            got[width] = page.js("""location.hash = '#settings/models';
+              await until(() => document.querySelector('[data-part=settings-nav] a') && document.querySelector('#key-cap'), 20000);
+              await new Promise(r => setTimeout(r, 150));
+              const as = [...document.querySelectorAll('[data-part=settings-nav] a')].map(a => a.getBoundingClientRect());
+              const nav = document.querySelector('[data-part=settings-nav]').getBoundingClientRect();
+              const body = document.querySelector('[data-part=settings-body]').getBoundingClientRect();
+              const page = document.querySelector('.settings').getBoundingClientRect();
+              return {rows: new Set(as.map(r => Math.round(r.top))).size, cols: new Set(as.map(r => Math.round(r.left))).size,
+                n: as.length, above: nav.bottom <= body.top + 1, body: body.width, page: page.width}""")
+    finally:
+        page.close()
+    for width in (1280, 800):
+        g = got[width]
+        assert g["cols"] == 1 and g["rows"] == g["n"] and not g["above"], (width, g)
+    for width in (760, 700, 390):
+        g = got[width]
+        assert g["above"] and g["body"] >= g["page"] - 2, (width, g)
+        assert g["rows"] < g["n"] / 2 and g["cols"] > 2, (width, g)
+    assert got[760]["rows"] == 1, got[760]
+
+
 # Models: a connected key opens to its models, its Replace key and Disconnect, the chevron
 # turning down; Connect opens a guide with what it is, what it costs, the steps and the real
 # key field, closes on Escape and on its close button with focus back on Connect; a key saved

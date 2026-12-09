@@ -5120,5 +5120,13 @@
  "Changes apply the next time it starts.": "変更は次回の起動時に反映されます。",
  "On a GitHub project, Approve opens a pull request and Haskap watches its checks.": "GitHub のプロジェクトでは、承認するとプルリクエストが開かれ、Haskap がそのチェックを見守ります。",
  "A model checks risky commands before they run. With none connected, they’re refused.": "リスクのあるコマンドは、実行前にモデルが確認します。モデルが接続されていなければ拒否されます。",
- "Risky commands run without being checked. Runs still check their steps’ commands.": "リスクのあるコマンドは確認なしで実行されます。実行は引き続き各ステップのコマンドを確認します。"
+ "Risky commands run without being checked. Runs still check their steps’ commands.": "リスクのあるコマンドは確認なしで実行されます。実行は引き続き各ステップのコマンドを確認します。",
+ "How do I get a token?": "トークンの取得方法",
+ "Open {link} (sign in if it asks). Haskap’s name and access are filled in: Contents and Pull requests, read and write.": "{link}を開きます（求められたらサインインしてください）。Haskap の名前とアクセス権（Contents と Pull requests の読み取りと書き込み）は入力済みです。",
+ "GitHub’s new token page": "GitHub の新しいトークンのページ",
+ "Under Repository access, choose the repositories Haskap may work on. For an organization’s, choose it as Resource owner first; it may have to approve the token.": "Repository access で、Haskap が作業できるリポジトリを選びます。組織のリポジトリの場合は、先にその組織を Resource owner に選んでください。組織によるトークンの承認が必要な場合があります。",
+ "Press Generate token, copy it and paste it above. GitHub shows it only once.": "Generate token を押してトークンをコピーし、上の欄に貼り付けます。トークンは一度しか表示されません。",
+ "Or make a {link} with the repo scope.": "または、repo スコープ付きの{link}を作成することもできます。",
+ "classic token": "クラシックトークン",
+ "one of your GitHub repositories": "あなたの GitHub リポジトリのいずれか"
 }

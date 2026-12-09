@@ -67,7 +67,7 @@ LAYOUT = """
   // A message with code in it, a code block, a file path and a closed fold, as the chat draws them.
   const md = document.createElement('div'); md.className = 'md'; md.id = 'rtl-md';
   md.innerHTML = '<p>שלום <code id="rtl-code">git push -u origin main</code> כאן.</p>'
-    + '<pre id="rtl-pre">ls -la src/</pre><div class="crumb" id="rtl-path">/home/me/project</div>'
+    + '<pre id="rtl-pre">ls -la src/</pre><div class="mono" id="rtl-path">/home/me/project</div>'
     + '<details id="rtl-fold"><summary>פרטים</summary><p>x</p></details>';
   document.getElementById('thread').prepend(md);
   await new Promise(r => requestAnimationFrame(r));

@@ -5120,5 +5120,13 @@
  "Changes apply the next time it starts.": "बदलाव अगली बार शुरू होने पर लागू होंगे।",
  "On a GitHub project, Approve opens a pull request and Haskap watches its checks.": "GitHub प्रोजेक्ट पर, स्वीकृत करें एक पुल रिक्वेस्ट खोलता है और Haskap उसकी जाँचों पर नज़र रखता है।",
  "A model checks risky commands before they run. With none connected, they’re refused.": "एक मॉडल जोखिम भरे कमांड चलने से पहले जाँचता है। कोई मॉडल जुड़ा न हो, तो उन्हें मना कर दिया जाता है।",
- "Risky commands run without being checked. Runs still check their steps’ commands.": "जोखिम भरे कमांड बिना जाँच के चलते हैं। रन अब भी अपने चरणों के कमांड जाँचते हैं।"
+ "Risky commands run without being checked. Runs still check their steps’ commands.": "जोखिम भरे कमांड बिना जाँच के चलते हैं। रन अब भी अपने चरणों के कमांड जाँचते हैं।",
+ "How do I get a token?": "टोकन कैसे पाएँ?",
+ "Open {link} (sign in if it asks). Haskap’s name and access are filled in: Contents and Pull requests, read and write.": "{link} खोलें (माँगे जाने पर साइन इन करें)। Haskap का नाम और ऐक्सेस पहले से भरे हैं: Contents और Pull requests, पढ़ना और लिखना।",
+ "GitHub’s new token page": "GitHub का नया टोकन पेज",
+ "Under Repository access, choose the repositories Haskap may work on. For an organization’s, choose it as Resource owner first; it may have to approve the token.": "Repository access में वे रिपॉज़िटरी चुनें जिन पर Haskap काम कर सकता है। किसी संगठन की रिपॉज़िटरी के लिए पहले उसे Resource owner चुनें; हो सकता है संगठन को टोकन मंज़ूर करना पड़े।",
+ "Press Generate token, copy it and paste it above. GitHub shows it only once.": "Generate token दबाएँ, उसे कॉपी करें और ऊपर पेस्ट करें। GitHub इसे केवल एक बार दिखाता है।",
+ "Or make a {link} with the repo scope.": "या repo स्कोप वाला एक {link} बनाएँ।",
+ "classic token": "क्लासिक टोकन",
+ "one of your GitHub repositories": "आपकी GitHub रिपॉज़िटरी में से एक"
 }

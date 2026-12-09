@@ -5120,5 +5120,13 @@
  "Changes apply the next time it starts.": "تسري التغييرات عند التشغيل التالي.",
  "On a GitHub project, Approve opens a pull request and Haskap watches its checks.": "في مشروع على GitHub، تفتح «موافقة» طلب سحب ويتابع Haskap فحوصاته.",
  "A model checks risky commands before they run. With none connected, they’re refused.": "يفحص نموذج الأوامر الخطرة قبل تشغيلها. وإن لم يكن هناك نموذج متصل، تُرفض.",
- "Risky commands run without being checked. Runs still check their steps’ commands.": "تعمل الأوامر الخطرة دون فحص. ولا تزال عمليات التشغيل تفحص أوامر خطواتها."
+ "Risky commands run without being checked. Runs still check their steps’ commands.": "تعمل الأوامر الخطرة دون فحص. ولا تزال عمليات التشغيل تفحص أوامر خطواتها.",
+ "How do I get a token?": "كيف أحصل على رمز؟",
+ "Open {link} (sign in if it asks). Haskap’s name and access are filled in: Contents and Pull requests, read and write.": "افتح {link} (سجّل الدخول إن طُلب منك). اسم Haskap وصلاحياته معبّأة مسبقًا: Contents و Pull requests، قراءة وكتابة.",
+ "GitHub’s new token page": "صفحة الرمز الجديد في GitHub",
+ "Under Repository access, choose the repositories Haskap may work on. For an organization’s, choose it as Resource owner first; it may have to approve the token.": "ضمن Repository access، اختر المستودعات التي يمكن لـ Haskap العمل عليها. لمستودعات مؤسسة، اخترها أولًا بوصفها Resource owner؛ قد تحتاج المؤسسة إلى الموافقة على الرمز.",
+ "Press Generate token, copy it and paste it above. GitHub shows it only once.": "اضغط Generate token، وانسخ الرمز والصقه في الأعلى. يعرضه GitHub مرة واحدة فقط.",
+ "Or make a {link} with the repo scope.": "أو أنشئ {link} بنطاق repo.",
+ "classic token": "رمزًا كلاسيكيًا",
+ "one of your GitHub repositories": "أحد مستودعاتك على GitHub"
 }

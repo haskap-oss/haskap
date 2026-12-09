@@ -194,13 +194,16 @@ h1[tabindex="-1"]:focus-visible,h2[tabindex="-1"]:focus-visible,h3[tabindex="-1"
     box-shadow:var(--shadow-lg)}
   body.nav-open .side{display:flex}
   body.nav-open .scrim{display:block}
-  /* It slides in from its edge and the scrim fades (out a little quicker than in); closed, it is
-     display:none as before, kept shown only while it slides away. */
-  body .side{transform:translateX(-104%);transition:transform .18s cubic-bezier(.4,0,1,1),display .18s allow-discrete}
+  /* Opened or closed (setNav), it slides in from its edge and the scrim fades (out a little
+     quicker than in); closed, it is display:none as before, kept shown only while it slides away
+     (body.nav-closing, for that moment). A window made narrower hides it at once. */
+  body .side{transform:translateX(-104%)}
   [dir="rtl"] body .side{transform:translateX(104%)}
   body.nav-open .side,[dir="rtl"] body.nav-open .side{transform:none;transition:transform .24s cubic-bezier(.2,.8,.2,1),display .24s allow-discrete}
-  .scrim{opacity:0;transition:opacity .18s ease-in,display .18s allow-discrete}
+  body.nav-closing .side{transition:transform .18s cubic-bezier(.4,0,1,1),display .18s allow-discrete}
+  .scrim{opacity:0}
   body.nav-open .scrim{opacity:1;transition:opacity .24s ease-out,display .24s allow-discrete}
+  body.nav-closing .scrim{transition:opacity .18s ease-in,display .18s allow-discrete}
   @starting-style{body.nav-open .side{transform:translateX(-104%)}[dir="rtl"] body.nav-open .side{transform:translateX(104%)}body.nav-open .scrim{opacity:0}}
   .menu{display:inline-block}
   .side .close-nav{display:inline-block}
@@ -1253,7 +1256,10 @@ textarea,input{caret-color:var(--accent)}
 .modal.signin .sheet > h3{font-family:"Instrument Serif",Georgia,serif;font-style:italic;font-weight:400;font-size:39px;letter-spacing:-.025em}.modal.signin .sheet > h3 > .mark{width:52px;height:52px;margin-block:0;margin-inline:1px 0;vertical-align:-11px}.modal.signin .sheet > .foot2 button.primary{border-radius:min(10px,var(--r-cap));font-size:13px}
 :focus-visible{outline-color:var(--link)!important;outline-offset:3px}a{text-underline-offset:3px}::selection{background:var(--accent-soft);color:var(--ink)}
 @media(max-width:1100px){.app{grid-template-columns:224px minmax(0,1fr);gap:16px;padding:14px}.thread{padding:0 30px}.composer{padding:10px 30px 18px}.empty h2{font-size:56px}.empty .step{min-width:130px}.empty .step .what .dim{font-size:10px}}
-@media(max-width:860px){.app{grid-template-columns:minmax(0,1fr);padding:10px;gap:0}.hdr{min-height:48px;padding:0 12px}.hdr .menu{border:0;background:var(--chrome);border-radius:min(9px,var(--r-cap))}body .side{inset-block:10px;inset-inline:10px auto;width:min(284px,86vw);border-radius:min(18px,var(--r-cap));background:linear-gradient(135deg,var(--pearl-sheen),transparent 60%),var(--chrome)}.thread{padding:0 30px}.composer{padding:10px 30px 16px}.main:has([data-part=welcome]) .thread{max-width:690px}.empty h2{font-size:59px}.settings{grid-template-columns:150px minmax(0,1fr);gap:22px}}
+@media(max-width:860px){.app{grid-template-columns:minmax(0,1fr);padding:10px;gap:0}.hdr{min-height:48px;padding:0 12px}.hdr .menu{border:0;background:var(--chrome);border-radius:min(9px,var(--r-cap))}body .side{inset-block:10px;inset-inline:10px auto;width:min(284px,86vw);border-radius:min(18px,var(--r-cap));background:linear-gradient(135deg,var(--pearl-sheen),transparent 60%),var(--chrome)}.thread{padding:0 30px}.composer{padding:10px 30px 16px}.main:has([data-part=welcome]) .thread{max-width:690px}.empty h2{font-size:59px}}
+/* (Its Settings menu beside the page only while there is room: from 760px down, the menu runs above the page as a row, and the page has the whole width.) */
+@media (min-width:761px) and (max-width:860px){.settings{grid-template-columns:150px minmax(0,1fr);gap:22px}}
+@media (max-width:760px){.settings{grid-template-columns:minmax(0,1fr);gap:16px}.settings-nav{position:static}}
 @media(max-width:620px){.chat{padding-top:24px}.settings{grid-template-columns:minmax(0,1fr);gap:18px}.settings-nav ul{display:flex;flex-wrap:wrap;gap:2px}.settings-nav a{padding:7px 9px}.thread{padding:0 18px}.composer{padding:10px 18px 12px}.empty h2{font-size:48px;max-width:14ch;margin-bottom:18px}.empty .welcome-copy{font-size:13px;max-width:36ch}.empty .steps{margin-top:25px;display:flex;flex-direction:column}.empty .step{flex:none;width:100%;min-width:0;padding:10px 0;gap:10px;align-items:center}.empty .step .what{display:flex;flex-direction:column;align-items:flex-start;gap:2px}.empty .step .what .dim{font-size:11px;margin:0;flex:none;line-height:1.55}.empty .step .step-title{font-size:11px}.empty .step > button{align-self:center}.prompt-ideas{margin-top:14px;gap:8px 0}.prompt-ideas button{font-size:11px;padding:0 9px;min-height:36px}.composer .box{border-radius:min(16px,var(--r-cap));padding:12px}.composer textarea{font-size:16px;min-height:46px}input[type=text],input[type=email],input[type=password],input[type=url],input[type=search],select{font-size:16px}.composer .opts,.composer .hint{font-size:10px}.main:has([data-part=welcome]) .chat{align-items:safe center}.empty{padding:26px 0 18px}.modal.signin .sheet{border-radius:min(18px,var(--r-cap))}}
 @media(max-height:740px) and (min-width:861px){.empty{padding:12px 0}.empty h2{font-size:52px;margin-bottom:16px}.empty .steps{margin-top:23px}.prompt-ideas{margin-top:12px}.composer{padding-bottom:12px}}
 @media(max-height:600px) and (min-width:861px){.side .top{padding:8px 12px 2px}.brand{padding-bottom:10px}.side .mainnav{margin:6px 0 4px}.side-search{padding-top:2px;padding-bottom:2px;min-height:44px}.side .foot{margin-bottom:6px;padding-top:6px}}
@@ -3310,6 +3316,10 @@ function setNav(on, {restoreFocus = true} = {}){
     else if (navMainWasInert !== null) main.inert = navMainWasInert;
   }
   if (!opening) navMainWasInert = null;
+  // (Closing slides it away: nav-closing for that moment only, so a resize never animates it.)
+  clearTimeout(setNav.closing);
+  document.body.classList.toggle('nav-closing', wasOpen && !opening);
+  if (wasOpen && !opening) setNav.closing = setTimeout(() => document.body.classList.remove('nav-closing'), 260);
   document.body.classList.toggle('nav-open', opening);
   menu.setAttribute('aria-expanded', String(opening));
   if (opening) {

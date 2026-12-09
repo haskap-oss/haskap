@@ -5120,5 +5120,13 @@
  "Changes apply the next time it starts.": "更改将在下次启动时生效。",
  "On a GitHub project, Approve opens a pull request and Haskap watches its checks.": "在 GitHub 项目中，批准会打开一个拉取请求，Haskap 会关注它的检查。",
  "A model checks risky commands before they run. With none connected, they’re refused.": "模型会在有风险的命令运行前检查它们。若未连接模型，这些命令会被拒绝。",
- "Risky commands run without being checked. Runs still check their steps’ commands.": "有风险的命令会不经检查直接运行。运行仍会检查其步骤的命令。"
+ "Risky commands run without being checked. Runs still check their steps’ commands.": "有风险的命令会不经检查直接运行。运行仍会检查其步骤的命令。",
+ "How do I get a token?": "如何获取令牌？",
+ "Open {link} (sign in if it asks). Haskap’s name and access are filled in: Contents and Pull requests, read and write.": "打开{link}（如有需要请先登录）。Haskap 的名称和权限已填好：Contents 和 Pull requests，读写。",
+ "GitHub’s new token page": "GitHub 的新建令牌页面",
+ "Under Repository access, choose the repositories Haskap may work on. For an organization’s, choose it as Resource owner first; it may have to approve the token.": "在 Repository access 下，选择 Haskap 可以处理的仓库。如果是组织的仓库，请先把该组织选为 Resource owner；组织可能需要批准该令牌。",
+ "Press Generate token, copy it and paste it above. GitHub shows it only once.": "点击 Generate token，复制令牌并粘贴到上方。GitHub 只显示一次。",
+ "Or make a {link} with the repo scope.": "或者创建一个带 repo 权限范围的{link}。",
+ "classic token": "经典令牌",
+ "one of your GitHub repositories": "你的一个 GitHub 仓库"
 }

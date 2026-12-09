@@ -16,7 +16,10 @@
   <a href="docs/i18n/de/README.md">Deutsch</a> ·
   <a href="docs/i18n/he/README.md">עברית</a> ·
   <a href="docs/i18n/ar/README.md">العربية</a> ·
-  <a href="docs/i18n/id/README.md">Bahasa Indonesia</a>
+  <a href="docs/i18n/id/README.md">Bahasa Indonesia</a> ·
+  <a href="docs/i18n/ru/README.md">Русский</a> ·
+  <a href="docs/i18n/vi/README.md">Tiếng Việt</a> ·
+  <a href="docs/i18n/pl/README.md">Polski</a>
 </p>
 
 <p align="center">

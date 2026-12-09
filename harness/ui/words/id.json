@@ -5120,5 +5120,13 @@
  "Changes apply the next time it starts.": "Perubahan berlaku saat dimulai berikutnya.",
  "On a GitHub project, Approve opens a pull request and Haskap watches its checks.": "Di proyek GitHub, Setujui membuka pull request dan Haskap memantau pemeriksaannya.",
  "A model checks risky commands before they run. With none connected, they’re refused.": "Sebuah model memeriksa perintah berisiko sebelum dijalankan. Tanpa model yang terhubung, perintah itu ditolak.",
- "Risky commands run without being checked. Runs still check their steps’ commands.": "Perintah berisiko berjalan tanpa diperiksa. Proses tetap memeriksa perintah langkah-langkahnya."
+ "Risky commands run without being checked. Runs still check their steps’ commands.": "Perintah berisiko berjalan tanpa diperiksa. Proses tetap memeriksa perintah langkah-langkahnya.",
+ "How do I get a token?": "Bagaimana cara mendapatkan token?",
+ "Open {link} (sign in if it asks). Haskap’s name and access are filled in: Contents and Pull requests, read and write.": "Buka {link} (masuk jika diminta). Nama dan akses Haskap sudah terisi: Contents dan Pull requests, baca dan tulis.",
+ "GitHub’s new token page": "halaman token baru GitHub",
+ "Under Repository access, choose the repositories Haskap may work on. For an organization’s, choose it as Resource owner first; it may have to approve the token.": "Di Repository access, pilih repositori yang boleh dikerjakan Haskap. Untuk repositori organisasi, pilih organisasinya dulu sebagai Resource owner; organisasi mungkin perlu menyetujui token.",
+ "Press Generate token, copy it and paste it above. GitHub shows it only once.": "Tekan Generate token, salin, lalu tempel di atas. GitHub hanya menampilkannya sekali.",
+ "Or make a {link} with the repo scope.": "Atau buat {link} dengan cakupan repo.",
+ "classic token": "token klasik",
+ "one of your GitHub repositories": "salah satu repositori GitHub Anda"
 }

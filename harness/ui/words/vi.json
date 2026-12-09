@@ -5120,5 +5120,13 @@
  "a later Haskap app update (owner recovery is not available in the no-VM Mac app yet)": "một bản cập nhật ứng dụng Haskap sau này (khôi phục chủ sở hữu chưa có trong ứng dụng Mac không dùng VM)",
  "the app’s Startup and requirements window": "cửa sổ Khởi động và yêu cầu của ứng dụng",
  "the app’s Start / reconnect menu command (it runs the installer)": "lệnh menu Khởi động / kết nối lại của ứng dụng (nó chạy trình cài đặt)",
- "the app’s Start / reconnect menu command (a later run repairs it)": "lệnh menu Khởi động / kết nối lại của ứng dụng (lần chạy sau sẽ sửa nó)"
+ "the app’s Start / reconnect menu command (a later run repairs it)": "lệnh menu Khởi động / kết nối lại của ứng dụng (lần chạy sau sẽ sửa nó)",
+ "How do I get a token?": "Làm sao để lấy token?",
+ "Open {link} (sign in if it asks). Haskap’s name and access are filled in: Contents and Pull requests, read and write.": "Mở {link} (đăng nhập nếu được hỏi). Tên và quyền truy cập cho Haskap đã được điền sẵn: Contents và Pull requests, đọc và ghi.",
+ "GitHub’s new token page": "trang tạo token mới của GitHub",
+ "Under Repository access, choose the repositories Haskap may work on. For an organization’s, choose it as Resource owner first; it may have to approve the token.": "Trong Repository access, chọn các repository mà Haskap được làm việc. Với repository của một tổ chức, hãy chọn tổ chức đó làm Resource owner trước; tổ chức có thể phải duyệt token.",
+ "Press Generate token, copy it and paste it above. GitHub shows it only once.": "Nhấn Generate token, sao chép rồi dán vào ô phía trên. GitHub chỉ hiện token một lần.",
+ "Or make a {link} with the repo scope.": "Hoặc tạo một {link} với scope repo.",
+ "classic token": "token cổ điển",
+ "one of your GitHub repositories": "một repository GitHub của bạn"
 }

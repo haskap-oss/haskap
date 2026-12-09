@@ -5120,5 +5120,13 @@
  "Changes apply the next time it starts.": "השינויים יחולו בהפעלה הבאה.",
  "On a GitHub project, Approve opens a pull request and Haskap watches its checks.": "בפרויקט ב-GitHub, „אישור” פותח בקשת משיכה ו-Haskap עוקב אחרי הבדיקות שלה.",
  "A model checks risky commands before they run. With none connected, they’re refused.": "מודל בודק פקודות מסוכנות לפני שהן רצות. אם אין מודל מחובר, הן נדחות.",
- "Risky commands run without being checked. Runs still check their steps’ commands.": "פקודות מסוכנות רצות בלי בדיקה. הרצות עדיין בודקות את הפקודות של השלבים שלהן."
+ "Risky commands run without being checked. Runs still check their steps’ commands.": "פקודות מסוכנות רצות בלי בדיקה. הרצות עדיין בודקות את הפקודות של השלבים שלהן.",
+ "How do I get a token?": "איך משיגים טוקן?",
+ "Open {link} (sign in if it asks). Haskap’s name and access are filled in: Contents and Pull requests, read and write.": "פתחו את {link} (התחברו אם תתבקשו). השם וההרשאות של Haskap כבר ממולאים: Contents ו-Pull requests, קריאה וכתיבה.",
+ "GitHub’s new token page": "דף הטוקן החדש ב-GitHub",
+ "Under Repository access, choose the repositories Haskap may work on. For an organization’s, choose it as Resource owner first; it may have to approve the token.": "תחת Repository access, בחרו את המאגרים ש-Haskap יכול לעבוד עליהם. למאגרים של ארגון, בחרו קודם את הארגון כ-Resource owner; ייתכן שהארגון יצטרך לאשר את הטוקן.",
+ "Press Generate token, copy it and paste it above. GitHub shows it only once.": "לחצו על Generate token, העתיקו את הטוקן והדביקו אותו למעלה. GitHub מציג אותו פעם אחת בלבד.",
+ "Or make a {link} with the repo scope.": "או צרו {link} עם ההרשאה repo.",
+ "classic token": "טוקן קלאסי",
+ "one of your GitHub repositories": "אחד ממאגרי ה-GitHub שלכם"
 }

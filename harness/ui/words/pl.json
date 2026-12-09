@@ -6385,5 +6385,13 @@
  "a later Haskap app update (owner recovery is not available in the no-VM Mac app yet)": "późniejsza aktualizacja aplikacji Haskap (odzyskiwanie właściciela nie jest jeszcze dostępne w aplikacji na Maca bez maszyny wirtualnej)",
  "the app’s Startup and requirements window": "okno aplikacji „Uruchamianie i wymagania”",
  "the app’s Start / reconnect menu command (it runs the installer)": "polecenie menu aplikacji „Uruchom / połącz ponownie” (uruchamia instalator)",
- "the app’s Start / reconnect menu command (a later run repairs it)": "polecenie menu aplikacji „Uruchom / połącz ponownie” (kolejne uruchomienie naprawia instalację)"
+ "the app’s Start / reconnect menu command (a later run repairs it)": "polecenie menu aplikacji „Uruchom / połącz ponownie” (kolejne uruchomienie naprawia instalację)",
+ "How do I get a token?": "Jak zdobyć token?",
+ "Open {link} (sign in if it asks). Haskap’s name and access are filled in: Contents and Pull requests, read and write.": "Otwórz {link} (zaloguj się, jeśli GitHub poprosi). Nazwa i dostęp dla Haskap są już wpisane: Contents i Pull requests, odczyt i zapis.",
+ "GitHub’s new token page": "stronę nowego tokena w GitHubie",
+ "Under Repository access, choose the repositories Haskap may work on. For an organization’s, choose it as Resource owner first; it may have to approve the token.": "W sekcji Repository access wybierz repozytoria, nad którymi Haskap może pracować. Dla repozytoriów organizacji najpierw wybierz ją jako Resource owner; może ona musieć zatwierdzić token.",
+ "Press Generate token, copy it and paste it above. GitHub shows it only once.": "Kliknij Generate token, skopiuj go i wklej powyżej. GitHub pokazuje go tylko raz.",
+ "Or make a {link} with the repo scope.": "Albo utwórz {link} z zakresem repo.",
+ "classic token": "klasyczny token",
+ "one of your GitHub repositories": "jedno z twoich repozytoriów GitHub"
 }

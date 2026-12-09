@@ -5120,5 +5120,13 @@
  "Changes apply the next time it starts.": "변경 사항은 다음 시작 때 적용됩니다.",
  "On a GitHub project, Approve opens a pull request and Haskap watches its checks.": "GitHub 프로젝트에서는 승인하면 풀 리퀘스트가 열리고 Haskap이 그 검사를 지켜봅니다.",
  "A model checks risky commands before they run. With none connected, they’re refused.": "위험한 명령은 실행 전에 모델이 확인합니다. 연결된 모델이 없으면 거부됩니다.",
- "Risky commands run without being checked. Runs still check their steps’ commands.": "위험한 명령이 확인 없이 실행됩니다. 실행은 여전히 각 단계의 명령을 확인합니다."
+ "Risky commands run without being checked. Runs still check their steps’ commands.": "위험한 명령이 확인 없이 실행됩니다. 실행은 여전히 각 단계의 명령을 확인합니다.",
+ "How do I get a token?": "토큰은 어떻게 받나요?",
+ "Open {link} (sign in if it asks). Haskap’s name and access are filled in: Contents and Pull requests, read and write.": "{link}를 여세요(요청하면 로그인하세요). Haskap의 이름과 접근 권한이 이미 채워져 있습니다: Contents와 Pull requests, 읽기 및 쓰기.",
+ "GitHub’s new token page": "GitHub 새 토큰 페이지",
+ "Under Repository access, choose the repositories Haskap may work on. For an organization’s, choose it as Resource owner first; it may have to approve the token.": "Repository access에서 Haskap이 작업할 수 있는 저장소를 고르세요. 조직의 저장소라면 먼저 그 조직을 Resource owner로 고르세요. 조직이 토큰을 승인해야 할 수도 있습니다.",
+ "Press Generate token, copy it and paste it above. GitHub shows it only once.": "Generate token을 누르고 토큰을 복사해 위에 붙여넣으세요. GitHub는 토큰을 한 번만 보여줍니다.",
+ "Or make a {link} with the repo scope.": "또는 repo 범위로 {link}을 만드세요.",
+ "classic token": "클래식 토큰",
+ "one of your GitHub repositories": "내 GitHub 저장소 중 하나"
 }
