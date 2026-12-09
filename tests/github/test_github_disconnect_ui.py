@@ -1,7 +1,6 @@
 # tests/github/test_github_disconnect_ui.py
 # Purpose: Checks in a browser that after Disconnect GitHub nothing on the page still reads
-#   as connected, and that the clone chosen before reads as a local repository when chosen
-#   by path.
+#   as connected, and the repository chosen before is no longer chosen for new work.
 # Used by: pytest (scripts/run_tests.py collects it).
 # The real UI over the GitHub stand-in (tests/support/github_world.py), at desktop and phone
 #   sizes. HASKAP_TEST_SHOTS=<dir> keeps screenshots of the states before and after
@@ -46,16 +45,14 @@ def _show_sidebar(page, size: str) -> None:
 
 # Checks that disconnecting from the GitHub sheet shows a notice that the token copy was
 #   deleted with a link to GitHub's token settings, leaves no account name or chosen
-#   repository on the page, and that the clone chosen again by path shows as "Local clone
-#   of", connected as a local folder with GitHub not connected for publishing.
+#   repository on the page.
 @pytest.mark.parametrize("size", list(SIZES))
-def test_disconnecting_updates_the_page_at_once_and_keeps_the_local_clone_apart(ui, tmp_path, size):
+def test_disconnecting_updates_the_page_at_once(ui, tmp_path, size):
     from tests.support.browser import Page
 
     post(ui, "/api/github/connect", {"token": TOKEN})
     _, chose = post(ui, "/api/github/select", {"full_name": FULL})
     assert chose["ok"], chose
-    clone = chose["clone"]
     page = Page(tmp_path / "chrome", *SIZES[size])
     try:
         signin.open_signed_in(page, ui)
@@ -79,15 +76,6 @@ def test_disconnecting_updates_the_page_at_once_and_keeps_the_local_clone_apart(
         after = page.js(SIDEBAR)
         _shot(page, f"{size}-3-not-connected.png")
 
-        # The clone is still on disk; chosen again as a local checkout it
-        # reads as a local repository, never as GitHub connected.
-        _, chosen = post(ui, "/api/target", {"path": clone})
-        assert chosen.get("ok"), chosen
-        page.js("await loadMeta(); await loadGithub(); render(); return 1")
-        page.js("await until(() => document.getElementById('target-name').textContent.startsWith('Local clone of')); return 1")
-        _show_sidebar(page, size)
-        local = page.js(SIDEBAR)
-        _shot(page, f"{size}-4-local-clone-available.png")
         assert not page.errors, page.errors
     finally:
         page.close()
@@ -102,9 +90,37 @@ def test_disconnecting_updates_the_page_at_once_and_keeps_the_local_clone_apart(
     assert after["name"] == "Choose a repository"
     assert "@octo" not in after["side"] + after["label"] + after["welcome"]
     assert FULL not in after["side"]
-    # The local clone, chosen by path: available, and said to be local.
-    assert local["name"] == f"Local clone of {FULL} · main", local
-    # It is the folder chosen to work in, and the label says GitHub is not connected for publishing.
-    assert local["who"] == "Connected to " + FULL.split("/")[-1], local
-    assert "GitHub is not connected for publishing" in local["label"] and "@octo" not in local["side"] + local["label"]
     assert get(ui, "/api/github")["connected"] is False
+
+
+# Before GitHub is connected, Connect GitHub has the token field and "How do I get a token?",
+#   and no other way in (no local checkout). Opened with a real click, the help links to GitHub's
+#   new token page with Haskap's name and access filled in, and to the classic token page.
+@pytest.mark.parametrize("size", list(SIZES))
+def test_connect_github_says_how_to_get_a_token(ui, tmp_path, size):
+    from harness.ui import server
+    from tests.support.browser import Page
+
+    page = Page(tmp_path / "chrome", *SIZES[size])
+    try:
+        signin.open_signed_in(page, ui)
+        page.js("await until(() => ghLoaded && metaLoaded); return 1")
+        _show_sidebar(page, size)
+        page.click("#target")
+        page.js("await until(() => document.querySelector('.modal.github [data-part=github-token-help]')); return 1")
+        buttons = page.js("return [...document.querySelectorAll('.modal.github button')].map(b => b.textContent)")
+        page.click("[data-part=github-token-help] summary")
+        page.js("await until(() => document.querySelector('[data-part=github-token-help]').open); return 1")
+        help_ = page.js("const h = document.querySelector('[data-part=github-token-help]'), r = h.getBoundingClientRect();"
+                        " return {text: h.innerText, links: [...h.querySelectorAll('a')].map(a => [a.textContent, a.href, a.target]),"
+                        " right: r.right, width: innerWidth, wide: document.documentElement.scrollWidth > innerWidth}")
+        _shot(page, f"{size}-0-connect-github-token-help.png")
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+    assert buttons == ["Connect", "Close"], buttons
+    assert "Generate token" in help_["text"] and "Repository access" in help_["text"], help_
+    assert help_["links"] == [["GitHub’s new token page", server.GITHUB_NEW_TOKEN, "_blank"],
+                              ["classic token", server.GITHUB_NEW_CLASSIC_TOKEN, "_blank"]], help_["links"]
+    assert "contents=write" in server.GITHUB_NEW_TOKEN and "pull_requests=write" in server.GITHUB_NEW_TOKEN
+    assert help_["right"] <= help_["width"] and not help_["wide"], help_

@@ -803,7 +803,6 @@
  "Check again sends one search.": "다시 확인을 누르면 검색을 1회 보냅니다.",
  "Agents and workflows": "에이전트 및 워크플로",
  "this token has no `repo` scope, so it cannot push branches or open pull requests; create one with the `repo` scope": "이 토큰에는 `repo` 범위가 없어 브랜치를 푸시하거나 풀 리퀘스트를 열 수 없습니다. `repo` 범위가 있는 토큰을 만드세요",
- "this window was started with its own repository": "이 창은 자체 저장소로 시작되었습니다",
  "this request came through a proxy, and remote access is not enabled": "이 요청은 프록시를 거쳐 왔으며 원격 액세스가 켜져 있지 않습니다",
  "a key can be entered from another computer only over HTTPS": "다른 컴퓨터에서는 HTTPS로만 키를 입력할 수 있습니다",
  "No sign-in with that id is in progress.": "그 ID로 진행 중인 로그인이 없습니다.",

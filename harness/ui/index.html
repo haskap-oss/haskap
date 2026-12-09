@@ -194,6 +194,17 @@ h1[tabindex="-1"]:focus-visible,h2[tabindex="-1"]:focus-visible,h3[tabindex="-1"
     box-shadow:var(--shadow-lg)}
   body.nav-open .side{display:flex}
   body.nav-open .scrim{display:block}
+  /* Opened or closed (setNav), it slides in from its edge and the scrim fades (out a little
+     quicker than in); closed, it is display:none as before, kept shown only while it slides away
+     (body.nav-closing, for that moment). A window made narrower hides it at once. */
+  body .side{transform:translateX(-104%)}
+  [dir="rtl"] body .side{transform:translateX(104%)}
+  body.nav-open .side,[dir="rtl"] body.nav-open .side{transform:none;transition:transform .24s cubic-bezier(.2,.8,.2,1),display .24s allow-discrete}
+  body.nav-closing .side{transition:transform .18s cubic-bezier(.4,0,1,1),display .18s allow-discrete}
+  .scrim{opacity:0}
+  body.nav-open .scrim{opacity:1;transition:opacity .24s ease-out,display .24s allow-discrete}
+  body.nav-closing .scrim{transition:opacity .18s ease-in,display .18s allow-discrete}
+  @starting-style{body.nav-open .side{transform:translateX(-104%)}[dir="rtl"] body.nav-open .side{transform:translateX(104%)}body.nav-open .scrim{opacity:0}}
   .menu{display:inline-block}
   .side .close-nav{display:inline-block}
   .tabs{flex-wrap:wrap}
@@ -383,7 +394,7 @@ textarea,input[type=text],input[type=search],input:not([type]),[contenteditable=
 .md pre,.md code{unicode-bidi:isolate;direction:ltr}
 /* What is not words keeps left to right on a right-to-left page too, isolated from the sentence
    around it: code, commands, file paths, terminal and log output, diffs, addresses and keys. */
-pre,code,kbd,samp,.mono,.pre,.crumb,.files,.diff,.dfile-head,.dlines,.hash code,.er-diff-path,.er-diff-lines,
+pre,code,kbd,samp,.mono,.pre,.files,.diff,.dfile-head,.dlines,.hash code,.er-diff-path,.er-diff-lines,
 .er-feed-text,.mm-fn,.np-term,.ws-folder,.es-mono,.es-signin-log,.set-mono,.access-suggest-pick{direction:ltr;unicode-bidi:isolate}
 input[type=url],input[type=email],input[type=password]{direction:ltr}
 .md .md-table{overflow-x:auto;margin:.2em 0 .6em}
@@ -412,6 +423,9 @@ abbr.digest{white-space:nowrap;cursor:help;text-decoration:underline dotted;text
 .badge.warn,.status.warn{color:var(--st-warning)} .badge.warn::before,.status.warn::before{background:var(--st-warning)}
 .badge.run,.status.run{color:var(--st-running)} .badge.run::before,.status.run::before{background:var(--st-running)}
 details{margin-top:8px} summary{cursor:pointer;color:var(--dim);font-size:13px}
+.gh-help{margin-top:4px}.gh-help summary{color:var(--link);font-size:14px}
+.gh-help ol{margin:10px 0 6px;padding-inline-start:22px;display:grid;gap:6px;font-size:14px;line-height:1.5}
+.gh-help p{margin:6px 0 0;font-size:13px}
 summary:hover{color:var(--ink)}
 .finding{display:flex;gap:8px;font-size:13px;padding:3px 0;align-items:flex-start}
 .finding .ic{width:14px;flex:none;font-weight:700}
@@ -592,16 +606,6 @@ summary:hover{color:var(--ink)}
 .sheet .body p{overflow-wrap:anywhere}
 .sheet .foot2{padding:16px 24px;border-top:1px solid var(--line-soft);display:flex;
   gap:8px;align-items:center;justify-content:flex-end}
-.crumb{font-family:var(--mono);font-size:12px;color:var(--dim);word-break:break-all}
-.dirs{border:1px solid var(--line-soft);border-radius:var(--r-box);overflow:auto;
-  max-height:320px}
-.dirrow{display:flex;gap:10px;align-items:center;padding:8px 12px;cursor:pointer;
-  font-size:14px;border:0;border-bottom:1px solid var(--line-soft);border-radius:0;width:100%;
-  text-align:start;background:transparent}
-.dirrow:last-child{border-bottom:0}
-.dirrow:hover{background:var(--panel)}
-.dirrow .gitmark{font-size:11px;font-weight:600;color:var(--st-completed);border:1px solid var(--st-completed);
-  border-radius:var(--r-pill);padding:0 7px;flex:none}
 /* An error often names a path or an id with no break in it: it wraps at the
    edge rather than making its page wider than the screen. */
 .problem{font-size:13px;color:var(--st-failed);overflow-wrap:anywhere}
@@ -1252,7 +1256,10 @@ textarea,input{caret-color:var(--accent)}
 .modal.signin .sheet > h3{font-family:"Instrument Serif",Georgia,serif;font-style:italic;font-weight:400;font-size:39px;letter-spacing:-.025em}.modal.signin .sheet > h3 > .mark{width:52px;height:52px;margin-block:0;margin-inline:1px 0;vertical-align:-11px}.modal.signin .sheet > .foot2 button.primary{border-radius:min(10px,var(--r-cap));font-size:13px}
 :focus-visible{outline-color:var(--link)!important;outline-offset:3px}a{text-underline-offset:3px}::selection{background:var(--accent-soft);color:var(--ink)}
 @media(max-width:1100px){.app{grid-template-columns:224px minmax(0,1fr);gap:16px;padding:14px}.thread{padding:0 30px}.composer{padding:10px 30px 18px}.empty h2{font-size:56px}.empty .step{min-width:130px}.empty .step .what .dim{font-size:10px}}
-@media(max-width:860px){.app{grid-template-columns:minmax(0,1fr);padding:10px;gap:0}.hdr{min-height:48px;padding:0 12px}.hdr .menu{border:0;background:var(--chrome);border-radius:min(9px,var(--r-cap))}body .side{inset-block:10px;inset-inline:10px auto;width:min(284px,86vw);border-radius:min(18px,var(--r-cap));background:linear-gradient(135deg,var(--pearl-sheen),transparent 60%),var(--chrome)}.thread{padding:0 30px}.composer{padding:10px 30px 16px}.main:has([data-part=welcome]) .thread{max-width:690px}.empty h2{font-size:59px}.settings{grid-template-columns:150px minmax(0,1fr);gap:22px}}
+@media(max-width:860px){.app{grid-template-columns:minmax(0,1fr);padding:10px;gap:0}.hdr{min-height:48px;padding:0 12px}.hdr .menu{border:0;background:var(--chrome);border-radius:min(9px,var(--r-cap))}body .side{inset-block:10px;inset-inline:10px auto;width:min(284px,86vw);border-radius:min(18px,var(--r-cap));background:linear-gradient(135deg,var(--pearl-sheen),transparent 60%),var(--chrome)}.thread{padding:0 30px}.composer{padding:10px 30px 16px}.main:has([data-part=welcome]) .thread{max-width:690px}.empty h2{font-size:59px}}
+/* (Its Settings menu beside the page only while there is room: from 760px down, the menu runs above the page as a row, and the page has the whole width.) */
+@media (min-width:761px) and (max-width:860px){.settings{grid-template-columns:150px minmax(0,1fr);gap:22px}}
+@media (max-width:760px){.settings{grid-template-columns:minmax(0,1fr);gap:16px}.settings-nav{position:static}}
 @media(max-width:620px){.chat{padding-top:24px}.settings{grid-template-columns:minmax(0,1fr);gap:18px}.settings-nav ul{display:flex;flex-wrap:wrap;gap:2px}.settings-nav a{padding:7px 9px}.thread{padding:0 18px}.composer{padding:10px 18px 12px}.empty h2{font-size:48px;max-width:14ch;margin-bottom:18px}.empty .welcome-copy{font-size:13px;max-width:36ch}.empty .steps{margin-top:25px;display:flex;flex-direction:column}.empty .step{flex:none;width:100%;min-width:0;padding:10px 0;gap:10px;align-items:center}.empty .step .what{display:flex;flex-direction:column;align-items:flex-start;gap:2px}.empty .step .what .dim{font-size:11px;margin:0;flex:none;line-height:1.55}.empty .step .step-title{font-size:11px}.empty .step > button{align-self:center}.prompt-ideas{margin-top:14px;gap:8px 0}.prompt-ideas button{font-size:11px;padding:0 9px;min-height:36px}.composer .box{border-radius:min(16px,var(--r-cap));padding:12px}.composer textarea{font-size:16px;min-height:46px}input[type=text],input[type=email],input[type=password],input[type=url],input[type=search],select{font-size:16px}.composer .opts,.composer .hint{font-size:10px}.main:has([data-part=welcome]) .chat{align-items:safe center}.empty{padding:26px 0 18px}.modal.signin .sheet{border-radius:min(18px,var(--r-cap))}}
 @media(max-height:740px) and (min-width:861px){.empty{padding:12px 0}.empty h2{font-size:52px;margin-bottom:16px}.empty .steps{margin-top:23px}.prompt-ideas{margin-top:12px}.composer{padding-bottom:12px}}
 @media(max-height:600px) and (min-width:861px){.side .top{padding:8px 12px 2px}.brand{padding-bottom:10px}.side .mainnav{margin:6px 0 4px}.side-search{padding-top:2px;padding-bottom:2px;min-height:44px}.side .foot{margin-bottom:6px;padding-top:6px}}
@@ -1400,15 +1407,25 @@ const uiArrow = forward => uiRtl() !== !!forward ? '→' : '←';
 // the one that moves to the previous: uiNextKey(e) is 1, -1 or 0 for a key event.
 const uiNextKey = e => e.key === 'ArrowRight' ? (uiRtl() ? -1 : 1) : e.key === 'ArrowLeft' ? (uiRtl() ? 1 : -1) : 0;
 const WORDS = window.HASKAP_WORDS && typeof window.HASKAP_WORDS === 'object' ? window.HASKAP_WORDS : {};
+// Whether v is a translation T can use: a text, or a text's plural forms ({..., other}).
+const wordsUsable = v => typeof v === 'string' || (!!v && typeof v === 'object' && typeof v.other === 'string');
 function T(text, vars){
   // (In the Mac app, a text's Mac wording, platformText's, when the language has it translated:
   // T.mac is that wording's table, set by noteNativeMac.)
   if (T.mac && text in WORDS) {
     const mac = macWords(text, T.mac);
-    if (mac !== text && typeof WORDS[mac] === 'string') text = mac;
+    if (mac !== text && wordsUsable(WORDS[mac])) text = mac;
   }
-  const own = Object.prototype.hasOwnProperty.call(WORDS, text) && typeof WORDS[text] === 'string';
+  const own = Object.prototype.hasOwnProperty.call(WORDS, text) && wordsUsable(WORDS[text]);
   let s = own ? WORDS[text] : text.replace(/\{#[^}]*\}$/, '');
+  // (Plural forms, {one, few, many, other}: Russian and Polish say "{n} files" three ways; the
+  // form vars.n takes in the page's language, its "other" without a number.)
+  if (s && typeof s === 'object') {
+    const n = vars && Object.prototype.hasOwnProperty.call(vars, 'n') ? Number(vars.n) : NaN;
+    let cat = 'other';
+    try { if (!isNaN(n)) cat = new Intl.PluralRules(document.documentElement.lang || 'en').select(n); } catch (e) {}
+    s = typeof s[cat] === 'string' ? s[cat] : s.other;
+  }
   if (vars) s = s.replace(/\{(\w+)\}/g, (m, k) => Object.prototype.hasOwnProperty.call(vars, k) ? String(vars[k]) : m);
   return s;
 }
@@ -2892,77 +2909,8 @@ function placeToasts(){
   ro.observe($('#toasts')); ro.observe($('#chat'), {box: 'border-box'}); }
 
 // ------------------------------------------------------------------ target
-// Which repository runs work on. A launch parameter like the mode, checked on
-// the same rules preflight applies, so the browser cannot select a target
-// the CLI would refuse, and the refusal says what is wrong with it.
-let browseAt = '';
-
-// The "Choose a local checkout" dialog: browses directories (GET
-// /api/browse) and sets the chosen one as the target (POST /api/target),
-// which refuses a path preflight would refuse.
-async function openPicker(){
-  const {body, foot, close} = sheet(T('Choose a local checkout'));
-  const crumb = el('div', 'crumb'); crumb.dataset.part = 'picker-path';
-  const dirs = el('div', 'dirs'); dirs.setAttribute('role', 'list');
-  const notes = el('div');
-  const manual = document.createElement('input');
-  manual.type = 'text'; manual.placeholder = T('or type a path…'); manual.setAttribute('aria-label', T('Path'));
-  body.append(crumb, dirs, manual, notes);
-  const cancel = el('button', null, T('Cancel'));
-  const choose = el('button', 'primary', T('Use this directory'));
-  foot.append(cancel, choose);
-  cancel.onclick = close;
-
-  // Lists the directories at path (the server's start when empty) from GET /api/browse.
-  async function show(path){
-    const r = await api('/api/browse' + (path ? '?path=' + encodeURIComponent(path) : ''));
-    browseAt = r.path || '';
-    crumb.textContent = browseAt;
-    manual.value = browseAt;
-    dirs.textContent = '';
-    // One directory button (marked when it is a git repository); pressing it lists that directory.
-    const row = (label, target, git) => {
-      const b = el('button', 'dirrow'); b.type = 'button'; b.append(el('span', null, label));
-      if (git) b.append(el('span', 'gitmark', 'git'));
-      b.onclick = () => show(target); dirs.append(b);
-    };
-    if (r.parent) row('../', r.parent, false);
-    for (const e of r.entries || []) row(e.name, e.path, e.is_repo);
-    if (r.error) notes.append(el('div', 'problem', r.error));
-  }
-
-  // Use this directory: POST /api/target with the typed or browsed path. Accepted: the page's meta is
-  // read again, the dialog closes, and a checkout with no GitHub origin is said to be unpublishable.
-  // Refused: the server's problems are listed with their fixes.
-  choose.onclick = async () => {
-    const want = manual.value.trim() || browseAt;
-    choose.disabled = true; choose.textContent = T('Checking…');
-    notes.textContent = '';
-    const r = await post('/api/target', {path: want});
-    choose.disabled = false; choose.textContent = T('Use this directory');
-    if (r.ok) {
-      await loadMeta(); close(); composerReady();
-      // A checkout with no GitHub origin can be worked on and never published.
-      if (!meta.repo_github) {
-        const w = sheet(T('No GitHub origin'));
-        w.body.append(el('p', null, meta.repo_path
-          ? T('Runs can work on {path}, but it has no GitHub origin, so an approved change has nowhere to open a draft pull request.', {path: meta.repo_path})
-          : T('Runs can work on this directory, but it has no GitHub origin, so an approved change has nowhere to open a draft pull request.')),
-          el('p', 'dim', T('To publish, choose the repository from GitHub instead, or add a GitHub origin remote to this checkout.')));
-        const ok = el('button', 'primary', T('Understood')); ok.onclick = w.close; w.foot.append(ok);
-      }
-      if (view.kind === 'none' && !paintSteps()) render(); return;
-    }
-    for (const pr of r.problems || []) {
-      const d = el('div', 'problem');
-      d.append(el('b', null, pr.detail));
-      if (pr.fix) d.append(el('span', 'fix', pr.fix));
-      notes.append(d);
-    }
-  };
-  await show('');
-}
-
+// Which repository runs work on: one of the person's GitHub repositories, cloned or updated
+// when chosen (openGithub), or the one the window was started with (--repo).
 // The repository by its name and branch ("owner/name · main"); its local path is a detail.
 function repoLabel(){
   const name = meta.repo_github || (meta.repo_path || '').split('/').filter(Boolean).pop() || T('(not set)');
@@ -3073,6 +3021,26 @@ function errorBox(r){
 // open, and choosing from it start a second clone and access sheet).
 // opts.repoOnly (the start page's step 2): the repositories only, without the
 // account's Disconnect; managing the account is the sidebar's.
+// Connect GitHub's "How do I get a token?": GitHub's token page with Haskap's name and access
+//   filled in (the server's gh.new_token_url), the steps there, and the classic token's page
+//   (gh.classic_token_url). The addresses are the server's: the page names none.
+function githubTokenHelp(){
+  const box = el('details', 'gh-help'); box.dataset.part = 'github-token-help';
+  box.append(el('summary', null, T('How do I get a token?')));
+  const link = (text, href) => { const a = el('a', null, text); a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer'; return a; };
+  const steps = el('ol');
+  const first = el('li');
+  // (The sentence's link goes where it says {link}.)
+  const [before, after] = T('Open {link} (sign in if it asks). Haskap’s name and access are filled in: Contents and Pull requests, read and write.').split('{link}');
+  first.append(document.createTextNode(before), link(T('GitHub’s new token page'), gh.new_token_url || ''), document.createTextNode(after || ''));
+  steps.append(first,
+    el('li', null, T('Under Repository access, choose the repositories Haskap may work on. For an organization’s, choose it as Resource owner first; it may have to approve the token.')),
+    el('li', null, T('Press Generate token, copy it and paste it above. GitHub shows it only once.')));
+  const [b2, a2] = T('Or make a {link} with the repo scope.').split('{link}');
+  const classic = el('p', 'dim'); classic.append(document.createTextNode(b2), link(T('classic token'), gh.classic_token_url || ''), document.createTextNode(a2 || ''));
+  box.append(steps, classic);
+  return box;
+}
 let ghOpening = false;
 // Without a connection: the token field (POST /api/github/connect). With one: the account with
 //   Disconnect (POST /api/github/disconnect) and the filterable repository list (GET
@@ -3087,14 +3055,11 @@ async function openGithub(opts){
   const {wrap, body, foot, close: closeSheet} = sheet(!gh.connected ? T('Connect GitHub')
     : repoOnly && meta.repo_chosen ? T('Change repository') : T('Choose a repository'), 'github');
   wrap.dataset.mode = repoOnly ? 'repository' : 'github';
-  const local = el('button', 'ghost', T('Use a local checkout instead'));
-  local.onclick = () => { closeSheet(); openPicker(); };
   const close = el('button', null, T('Close')); close.onclick = closeSheet;
-  foot.append(local, close);
+  foot.append(close);
 
   if (!gh.connected) {
     body.append(el('div', null, T('Paste a GitHub personal access token. It is checked against GitHub and stored in a file only your user can read.')));
-    body.append(el('div', 'dim', T('Fine-grained token: choose the repositories, then give Contents and Pull requests read/write (Metadata read is added for you). Classic token: the repo scope.')));
     if (meta.repo_chosen && (meta.repo_clone_of || meta.repo_github)) {
       const lr = el('div', 'dim', T('Local repository available: {repo}. Runs can work on it; publishing a pull request needs GitHub connected.', {repo: localRepoLabel()}));
       lr.dataset.part = 'github-local-repo'; body.append(lr);
@@ -3105,7 +3070,7 @@ async function openGithub(opts){
     inp.setAttribute('aria-label', T('GitHub token'));
     const go = el('button', 'primary', T('Connect')); go.dataset.part = 'github-connect';
     const notes = el('div');
-    body.append(inp, notes); foot.prepend(go);
+    body.append(inp, notes, githubTokenHelp()); foot.prepend(go);
     // Checks and saves the pasted token (POST /api/github/connect), then reopens
     // the sheet connected; a failure leaves the token in the field to retry.
     const connect = async () => {
@@ -3351,6 +3316,10 @@ function setNav(on, {restoreFocus = true} = {}){
     else if (navMainWasInert !== null) main.inert = navMainWasInert;
   }
   if (!opening) navMainWasInert = null;
+  // (Closing slides it away: nav-closing for that moment only, so a resize never animates it.)
+  clearTimeout(setNav.closing);
+  document.body.classList.toggle('nav-closing', wasOpen && !opening);
+  if (wasOpen && !opening) setNav.closing = setTimeout(() => document.body.classList.remove('nav-closing'), 260);
   document.body.classList.toggle('nav-open', opening);
   menu.setAttribute('aria-expanded', String(opening));
   if (opening) {
@@ -5860,7 +5829,7 @@ function paintSteps(){
        // The one chosen last, kept for this start, that could not be chosen again: why (server restore_target).
        detail: meta.repo_not_restored ? T('The repository chosen last ({name}) could not be chosen again: {why}.', {name: meta.repo_not_restored.path.split('/').filter(Boolean).pop(),
            why: meta.repo_not_restored.why.replace(/\.$/, '')})
-         : T('from GitHub, or a local checkout'),
+         : T('one of your GitHub repositories'),
        action: T('Choose'), primary: now === 2});
   paintStep(all[2], {now: now === 3, title: T('Describe the task below'),
     detail: T('Then review the proposed setup and start.')});

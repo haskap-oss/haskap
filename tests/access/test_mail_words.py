@@ -62,9 +62,12 @@ def test_the_email_is_in_the_language_haskap_is_shown_in(lang):
     assert msg["Content-Language"] == "fr"
     assert "code de récupération" in msg["Subject"] and "recovery code" not in msg["Subject"]
     lang.save("pl")
+    pl = mailer.body("123456", origin="http://127.0.0.1:8765")
+    assert pl.startswith("Twój kod logowania Haskap OSS to 123456.") and "Your Haskap" not in pl
+    assert mailer.content_language() == "pl"
+    lang.save("en")
     assert mailer.body("123456", origin="http://127.0.0.1:8765") == english
     assert mailer.subject("crews") == "Haskap OSS code to turn on Crews"
-    assert mailer.content_language() == "en"
 
 
 # Each place the code is entered has its own sentence in every language Haskap's page is shown

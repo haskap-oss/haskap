@@ -1,9 +1,8 @@
 // harness/ui/page/language.js
 // Purpose: Settings, System, Language (harness/runtime/language.py, GET/POST /api/language): the
 //   language Haskap's agents answer in and voice input listens for. Automatic follows this
-//   browser's language; the line under the menu says the one in force and what it covers. The
-//   menu groups the languages Haskap's page is shown in apart from those only its agents speak.
-//   Choosing a language whose calls need voices Kokoro has none for (German, Korean, Arabic,
+//   browser's language; the line under the menu says the one in force and what it covers. Each
+//   language listed is one Haskap's page is translated into. Choosing a language whose calls need voices Kokoro has none for (German, Korean, Arabic,
 //   Indonesian: Supertonic's licence; Hebrew: the non-commercial word) offers them in a dialog;
 //   then, when the page's own language changes, a dialog says Haskap restarts in it and the page
 //   reloads by itself.
@@ -17,12 +16,7 @@ async function languageCard(){
   const sel = el('select'); sel.id = 'language-choice'; sel.setAttribute('aria-label', T('Language'));
   const name = l => l.name === l.own ? l.name : l.own + ' (' + l.name + ')';
   const auto = el('option', null, T('Automatic')); auto.value = 'auto'; sel.append(auto);
-  // (Haskap's page and its agents; then the languages only its agents speak.)
-  for (const [label, page] of [[T('Haskap’s page and agents'), true], [T('Agents only (Haskap’s page stays in English)'), false]]) {
-    const group = el('optgroup'); group.label = label;
-    for (const l of (d.languages || []).filter(x => Boolean(x.page) === page)) { const o = el('option', null, name(l)); o.value = l.code; group.append(o); }
-    if (group.children.length) sel.append(group);
-  }
+  for (const l of d.languages || []) { const o = el('option', null, name(l)); o.value = l.code; sel.append(o); }
   sel.value = d.choice || 'auto';
   const status = setStatus('language-status');
   // (The line says the language in force, then what it covers.)
@@ -31,9 +25,8 @@ async function languageCard(){
     const now = (d.languages || []).find(l => l.code === v.current) || {name: 'English', own: 'English'};
     line.textContent = (v.choice === 'auto' ? T('Automatic, from this browser: {language}.', {language: name(now)})
       : T('{language}.', {language: name(now)})) + ' '
-      // (What it covers, in the page's words: harness.runtime.language COVERS / COVERS_PAGE.)
-      + (v.page ? T('Haskap’s agents answer in it, voice input listens for it, and Haskap’s page and Help are shown in it. The docs are in English for now.')
-        : T('Haskap’s agents answer in it, and voice input listens for it. Haskap’s own page, Help and docs are in English for now.'));
+      // (What it covers, in the page's words: harness.runtime.language COVERS.)
+      + T('Haskap’s agents answer in it, voice input listens for it, and Haskap’s page and Help are shown in it. The docs are in English for now.');
   };
   say(d);
   sel.onchange = async () => {
@@ -41,11 +34,10 @@ async function languageCard(){
     const r = await post('/api/language', {language: sel.value}).catch(e => ({error: String(e)}));
     if (r.error) { status.textContent = T('Not saved: {error}', {error: r.error}); sel.value = d.choice || 'auto'; return; }
     // (The page itself is shown in the new language, or in English again: drawn anew.)
-    const redraw = r.current !== d.current && (r.page || d.page);
+    const redraw = r.current !== d.current;
     Object.assign(d, r); say(d);
     const now = (d.languages || []).find(l => l.code === d.current) || {name: 'English', own: 'English'};
-    status.textContent = d.page || d.current === 'en' ? T('Saved.')
-      : T('Saved. Haskap’s page isn’t translated into {language} yet, so it stays in English; its agents answer in it.', {language: name(now)});
+    status.textContent = T('Saved.');
     await languageVoices(d.current);
     if (redraw) languageRestart(name(now));
   };

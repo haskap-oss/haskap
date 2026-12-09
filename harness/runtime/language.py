@@ -2,9 +2,9 @@
 # Purpose: The person's language (Settings, System, Language): which one Haskap's agents answer
 #   in and voice input listens for. "Automatic" follows the browser's language, which the page
 #   sends with every request (HEADER, beside the time zone's). Haskap's page, Help and the
-#   server's own words are shown in it where they are translated (harness.ui.words: eight
-#   languages); the docs stay in English for now, as the setting says. With German, Korean, Arabic or Indonesian,
-#   the setting also offers their call voices (harness.voice.supertonic).
+#   server's own words are shown in it (harness.ui.words: every language offered is translated);
+#   the docs stay in English for now, as the setting says. With German, Korean, Arabic or
+#   Indonesian, the setting also offers their call voices (harness.voice.supertonic).
 # Used by: harness.ui.language_routes (Settings), harness.ui.server (the browser's language of
 #   each request), harness.haskap_agents.hosting (the line every agent session is told),
 #   harness.voice (the speech-to-text language when the page sends none); kept and shown by
@@ -30,30 +30,23 @@ HEADER = "X-Haskap-Language"
 IN_FORCE = "X-Haskap-Language-In-Force"
 AUTO = "auto"
 # Each language offered: its code (the browser's primary subtag), its English name and its own.
+#   Each is a language Haskap's page, server, catalog and desktop app are translated into
+#   (harness/ui/words, desktop/electron/words): none is offered for its agents alone.
 LANGUAGES: tuple[tuple[str, str, str], ...] = (
-    ("en", "English", "English"), ("es", "Spanish", "Español"), ("fr", "French", "Français"),
-    ("de", "German", "Deutsch"), ("pt", "Portuguese", "Português"), ("it", "Italian", "Italiano"),
-    ("nl", "Dutch", "Nederlands"), ("pl", "Polish", "Polski"), ("cs", "Czech", "Čeština"),
-    ("ro", "Romanian", "Română"), ("hu", "Hungarian", "Magyar"), ("el", "Greek", "Ελληνικά"),
-    ("sv", "Swedish", "Svenska"), ("da", "Danish", "Dansk"), ("no", "Norwegian", "Norsk"),
-    ("fi", "Finnish", "Suomi"), ("tr", "Turkish", "Türkçe"), ("ru", "Russian", "Русский"),
-    ("uk", "Ukrainian", "Українська"), ("ar", "Arabic", "العربية"), ("he", "Hebrew", "עברית"),
-    ("fa", "Persian", "فارسی"), ("ur", "Urdu", "اردو"), ("hi", "Hindi", "हिन्दी"),
-    ("bn", "Bengali", "বাংলা"), ("zh", "Chinese", "中文"), ("ja", "Japanese", "日本語"),
-    ("ko", "Korean", "한국어"), ("vi", "Vietnamese", "Tiếng Việt"), ("th", "Thai", "ไทย"),
-    ("id", "Indonesian", "Bahasa Indonesia"), ("ms", "Malay", "Bahasa Melayu"),
-    ("fil", "Filipino", "Filipino"), ("sw", "Swahili", "Kiswahili"),
+    ("en", "English", "English"), ("ar", "Arabic", "العربية"), ("zh", "Chinese", "中文"),
+    ("fr", "French", "Français"), ("de", "German", "Deutsch"), ("he", "Hebrew", "עברית"),
+    ("hi", "Hindi", "हिन्दी"), ("id", "Indonesian", "Bahasa Indonesia"), ("ja", "Japanese", "日本語"),
+    ("ko", "Korean", "한국어"), ("pl", "Polish", "Polski"), ("pt", "Portuguese", "Português"),
+    ("ru", "Russian", "Русский"), ("es", "Spanish", "Español"), ("tr", "Turkish", "Türkçe"),
+    ("vi", "Vietnamese", "Tiếng Việt"),
 )
 BY_CODE = {c: (en, own) for c, en, own in LANGUAGES}
-# Where speech-to-text (Whisper) names a language by another code than the browser's.
+# Where speech-to-text (Whisper) names a language by another code than the browser's (the
+#   browser's language under Automatic may be any).
 SPEECH_CODE = {"fil": "tl"}
-# What the setting changes, said under it in Settings.
-COVERS = ("Haskap’s agents answer in it, and voice input listens for it. Haskap’s own page, "
-          "Help and docs are in English for now.")
-# What it changes when Haskap's page is translated into it (harness.ui.words). The page writes
-# both in its own words (page/language.js).
-COVERS_PAGE = ("Haskap’s agents answer in it, voice input listens for it, and Haskap’s page and "
-               "Help are shown in it. The docs are in English for now.")
+# What the setting changes, said under it in Settings (page/language.js writes it in its own words).
+COVERS = ("Haskap’s agents answer in it, voice input listens for it, and Haskap’s page and Help are "
+          "shown in it. The docs are in English for now.")
 _TAG = re.compile(r"[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{1,8})*")
 # The browser's language last seen on a request from the page, when Haskap offers it ("" before
 # any), and its primary subtag whatever it is (speech-to-text knows about 100 languages).
@@ -140,25 +133,13 @@ def speech_code() -> str:
     return SPEECH_CODE.get(code, code)
 
 
-# Returns: The languages Haskap's page is shown in, by code: English, its own, and those it is
-#   translated into (harness.ui.words).
-def page_languages() -> list[str]:
-    from harness.ui import words
-
-    return ["en", *words.translated()]
-
-
-# Returns: Settings' view: {"choice", "current", "current_name", "browser", "covers", "page"
-#   (whether the page is translated into the language in force), "languages": [{"code", "name",
-#   "own", "page"}], "speech"}.
+# Returns: Settings' view: {"choice", "current", "current_name", "browser", "covers",
+#   "languages": [{"code", "name", "own"}], "speech"}.
 def view() -> dict:
-    pages = set(page_languages())
     now = current()
     return {"choice": choice(), "current": now, "current_name": name_of(now),
-            "browser": _browser, "covers": COVERS_PAGE if now in pages else COVERS,
-            "page": now in pages, "speech": speech_code(),
-            "languages": [{"code": c, "name": en, "own": own, "page": c in pages}
-                          for c, en, own in LANGUAGES]}
+            "browser": _browser, "covers": COVERS, "speech": speech_code(),
+            "languages": [{"code": c, "name": en, "own": own} for c, en, own in LANGUAGES]}
 
 
 # Returns: said (a saying, harness.ui.words.saying) as its English that keeps the saying (a

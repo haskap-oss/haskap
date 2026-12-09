@@ -12,15 +12,11 @@ PY_VERSION := 3.12
 VENV       := .venv
 PYTHON     := $(VENV)/bin/python
 CONFIG     ?= config/pipeline.yaml
-# Point a command at any checkout without editing a committed config: REPO=/path/to/repo.
-REPO_FLAG  := $(if $(REPO),--repo "$(REPO)",)
-# TEST=... names the target's suite; SELF=1 allows the harness itself, which is
-# refused by default so that working on it is a decision, not a forgotten flag.
+# TEST=... names the target's suite.
 TEST_FLAG  := $(if $(TEST),--test-command "$(TEST)",)
-SELF_FLAG  := $(if $(SELF),--self,)
 # MODE=trial applies a budget overlay from config/modes/ (allowance, stage ceilings, rounds).
 MODE_FLAG  := $(if $(MODE),--mode "$(MODE)",)
-HARNESS    := $(PYTHON) -m harness.cli --config $(CONFIG) $(REPO_FLAG) $(TEST_FLAG) $(SELF_FLAG) $(MODE_FLAG)
+HARNESS    := $(PYTHON) -m harness.cli --config $(CONFIG) $(TEST_FLAG) $(MODE_FLAG)
 
 .DEFAULT_GOAL := help
 .PHONY: help setup lock test test-fast test-release test-serial test-prune test-group test-seed test-prelive lint sandbox-check ui demo-empty dev clean test-browser
@@ -40,11 +36,8 @@ help:
 	@echo ""
 	@echo "Inspect:"
 	@echo "  make sandbox-check             what a catalog entry's jail can reach; the confinement probes"
-	@echo "    add REPO=/path/to/repo to point any command at another checkout"
 	@echo "    add TEST=\"npm test\" if its suite is not run with pytest"
-	@echo "    add SELF=1 to work on this harness itself (refused otherwise)"
 	@echo "    add MODE=trial for the small trial budget (config/modes/trial.yaml)"
-	@echo "    with no REPO= a new project is created under haskap-data/projects"
 	@echo ""
 	@echo "Test (in parallel: half the cores, at most 12 workers; N=... to change):"
 	@echo "  make test-fast                 lint and every test but the browser, toolchain and whole-run ones; under a minute"

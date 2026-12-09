@@ -2,7 +2,8 @@
 # Purpose: Settings, System, Language (harness.runtime.language, harness.ui.language_routes):
 #   Automatic follows the browser's language the page sends; a saved one wins; agents are told
 #   to answer in it (nothing for English); speech-to-text gets its code, three-letter codes
-#   whole ("fil" is not "fi"; Whisper's Filipino is "tl"); an unknown value is refused.
+#   whole ("fil" is not "fi"; Whisper's Filipino is "tl"); an unknown value, or a language whose
+#   page isn't translated, is refused.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -46,10 +47,11 @@ def test_a_saved_language_wins(fresh):
 
 def test_three_letter_codes_stay_whole(fresh):
     assert language.primary("fil-PH") == "fil" and language.primary("zh-Hant-TW") == "zh"
-    language.save("fil")
-    assert language.speech_code() == "tl"
-    view = language.view()
-    assert view["current_name"] == "Filipino" and any(x["code"] == "fil" for x in view["languages"])
+    # Filipino isn't offered (its page isn't translated): agents stay in English, and voice
+    # input still gets Whisper's code for it.
+    language.note_browser("fil-PH")
+    assert language.current() == "en" and language.speech_code() == "tl"
+    assert language.save("fil")[0] == 400
 
 
 def test_every_agent_session_is_told(fresh):
@@ -72,7 +74,7 @@ def test_the_voice_card_says_whether_smart_turn_knows_the_language(fresh):
     language.save("fr")
     got = route.turn_view()
     assert len(got["languages"]) == 23 and got["covered"] and got["yours"] == "French (Français)"
-    language.save("fil")
+    language.save("he")
     assert not route.turn_view()["covered"] and route.turn_view()["max_wait"] > 0
 
 

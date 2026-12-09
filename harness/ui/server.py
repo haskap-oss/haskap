@@ -164,6 +164,15 @@ _FORWARDING_HEADERS = ("X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto
 # forgets the token on Disconnect, and revoking it there is the owner's step.
 # https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#deleting-a-personal-access-token
 GITHUB_TOKEN_SETTINGS = "https://github.com/settings/tokens"
+# Where a person makes a token for Haskap (Connect GitHub's "How do I get a token?"): GitHub's
+# new fine-grained token page with Haskap's name, a 90-day life and the access Haskap checks
+# for (Contents and Pull requests, read and write; Metadata is added by GitHub) filled in, the
+# repositories left to choose; and the classic token page with the repo scope.
+# https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#pre-filling-fine-grained-personal-access-token-details-using-url-parameters
+GITHUB_NEW_TOKEN = ("https://github.com/settings/personal-access-tokens/new?name=Haskap"
+                    "&description=Haskap+works+on+the+repositories+you+choose+here"
+                    "&expires_in=90&contents=write&pull_requests=write")
+GITHUB_NEW_CLASSIC_TOKEN = "https://github.com/settings/tokens/new?description=Haskap&scopes=repo"
 # The page where Haskap's own model is chosen, by its name: the words of a sentence the page
 # makes a link (planner_options "why_link").
 AGENTS_PAGE = "Agents and workflows"
@@ -195,8 +204,7 @@ class UIState:
         from harness.record import reclaim
 
         reclaim.register_config(config)
-        # The flags that chose this UI's target (`--repo`, `--self`,
-        # `--test-command`): the repository the UI is showing when nothing was
+        # The flags this UI was started with for its runs (`--test-command`): the repository the UI is showing when nothing was
         # chosen in the browser (target_path, target_chosen).
         self.target_args = tuple(target_args)
         # A target chosen in the browser, overriding the flags this server was
@@ -427,6 +435,7 @@ class UIState:
 
             gone = auth.disconnected() if source == "disconnected" else None
             return {"connected": False, "source": source,
+                    "new_token_url": GITHUB_NEW_TOKEN, "classic_token_url": GITHUB_NEW_CLASSIC_TOKEN,
                     **({"disconnected_at": gone.get("at", ""),
                         # Haskap forgot the token; revoking it is a step on
                         # GitHub (auth.forget_token says why it is not sent).
@@ -497,15 +506,10 @@ class UIState:
         cleared = ""
         with self._lock:
             target = self.target_override
-            if target is None and "--repo" in self.target_args:
-                args = list(self.target_args)
-                target = Path(args[args.index("--repo") + 1])
             if target is not None and self._managed_clone_of(target):
                 cleared = self._managed_clone_of(target) or ""
                 self.target_override = None
                 self.test_command_override = ""
-                if "--repo" in self.target_args:
-                    self.target_args = ()
         if cleared:
             self._remember_target(None)
         return {**self.github_status(), "cleared_selection": cleared}
@@ -641,22 +645,14 @@ class UIState:
 
     # ---- What runs work on ------------------------------------------------
 
-    # Tells whether someone chose what runs work on: in the browser, or with --repo or
-    # --self when the UI started (the config's default is not a choice).
+    # Tells whether someone chose what runs work on in the browser (the config's default is
+    # not a choice).
     def target_chosen(self) -> bool:
-        return bool(self.target_override or self.target_args)
+        return bool(self.target_override)
 
-    # Returns the repository runs work on: the browser's choice, else the --repo or --self
-    # the UI started with; None when none was chosen.
+    # Returns the repository runs work on: the one chosen in the browser; None when none was.
     def target_path(self) -> Path | None:
-        if self.target_override:
-            return self.target_override
-        args = list(self.target_args)
-        if "--repo" in args:
-            return Path(args[args.index("--repo") + 1])
-        if "--self" in args:
-            return Path(self.config.repo_path).resolve()
-        return None
+        return self.target_override
 
     # Returns what one conversation in mode may spend (its spec stage limit), None when the
     # mode's config cannot be read. Cached per mode.
@@ -1535,7 +1531,7 @@ class UIState:
         # and this process holds the GitHub token.
         problems = repo_target.check(
             repo_path=repo, snapshot_root=Path(self.config.resolved_snapshot_root),
-            archive_root=self.archive_root, test_command=command, allow_self=True,
+            archive_root=self.archive_root, test_command=command,
             probe_runner=False)
         # The runner is not probed here: choosing a repository does not need
         # its tests configured. Setup shows how the task will be verified.
@@ -1582,9 +1578,8 @@ class UIState:
             print(f"keeping the chosen repository for the next start failed: "
                   f"{type(exc).__name__}", file=sys.stderr)
 
-    # At start, chooses the repository chosen last on the page again when no --repo/--self
-    # flag chose one, it is not a GitHub choice without a kept token, and it passes
-    # set_target's checks.
+    # At start, chooses the repository chosen last on the page again when it is not a GitHub
+    # choice without a kept token and it passes set_target's checks.
     # Returns: {"path", "restored", "why"}, or None when nothing was kept.
     # Side effects: Sets target_restore for the page.
     def restore_target(self) -> dict | None:
@@ -1594,9 +1589,7 @@ class UIState:
         if doc is None:
             return None
         out = {"path": doc["path"], "restored": False, "why": ""}
-        if self.target_args:
-            out["why"] = tr("this window was started with its own repository")
-        elif doc.get("github") and not self._github_token_kept():
+        if doc.get("github") and not self._github_token_kept():
             out["why"] = tr("GitHub is not connected")
         else:
             found = self.set_target(doc["path"], str(doc.get("test_command") or ""),
@@ -1617,33 +1610,6 @@ class UIState:
             return bool(load_token()[0])
         except Exception:  # noqa: BLE001 - a token that cannot be read is no connection
             return False
-
-    # Lists the directories under path (the home directory by default), for choosing one
-    # without typing it: directories only, never file contents; hidden ones left out except
-    # those on the way to Haskap's projects and copies; at most 400 entries.
-    # Returns: {"path", "parent", "entries": [{"name", "path", "is_repo"}]}, or {"path",
-    #   "error", "entries": []}.
-    def browse(self, path: str = "") -> dict:
-        try:
-            here = (Path(path).expanduser() if path else Path.home()).resolve()
-            if not here.is_dir():
-                here = here.parent
-            # Hidden folders are left out, except the way to Haskap's own
-            # projects and copies (haskap-data/projects).
-            ours = {a for r in (self.config.resolved_project_root, self.config.resolved_copy_root)
-                    for a in (Path(r).resolve(), *Path(r).resolve().parents)}
-            entries = sorted(
-                (d for d in here.iterdir() if d.is_dir()
-                 and (not d.name.startswith(".") or d in ours)),
-                key=lambda d: d.name.lower())[:400]
-        except (OSError, ValueError) as exc:
-            return {"path": str(path), "error": str(exc), "entries": []}
-        return {
-            "path": str(here),
-            "parent": str(here.parent) if here.parent != here else "",
-            "entries": [{"name": d.name, "path": str(d),
-                         "is_repo": (d / ".git").exists()} for d in entries],
-        }
 
 
 # Why Haskap cannot start when no model of its chain can see images (planner_options "why").
@@ -2508,10 +2474,6 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, self.state.access(local=self._is_local(),
                                                      current=self._session_header()))
 
-        if path == "/api/browse":
-            return self._json(200, self.state.browse(
-                (query.get("path") or [""])[0]))
-
         if path == "/api/conversations":
             # The sidebar's light list: titles, Projects and relations, from conversation
             # records and run audit heads only (harness.ui.conversation_list).
@@ -2698,13 +2660,6 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/api/attachments/") and path.endswith("/remove"):
             return self._json(*self.state.remove_attachment(
                 path[len("/api/attachments/"):-len("/remove")]))
-
-        if path == "/api/target":
-            # Refused here on the same rules preflight applies, so the
-            # browser cannot select a target the CLI would reject.
-            found = self.state.set_target(str(body.get("path") or ""),
-                                          str(body.get("test_command") or ""))
-            return self._json(200 if found["ok"] else 400, found)
 
         if path == "/api/key-spend-cap":
             # Settings, Models: the spending cap for pay-per-use keys, a day

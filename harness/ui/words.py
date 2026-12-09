@@ -28,6 +28,54 @@ _CACHE: dict[str, tuple[float, dict[str, str]]] = {}
 _LOCK = threading.Lock()
 
 
+# The plural categories a translation may give forms for (CLDR's, for whole numbers).
+PLURAL_CATEGORIES = ("zero", "one", "two", "few", "many", "other")
+
+
+# Returns: Whether v is a usable translation: a text, or a text's plural forms ({category: text},
+#   "other" among them; Russian and Polish say "{n} files" three ways, chosen by n).
+def _usable(v) -> bool:
+    if isinstance(v, str):
+        return bool(v)
+    return (isinstance(v, dict) and isinstance(v.get("other"), str) and bool(v)
+            and all(k in PLURAL_CATEGORIES and isinstance(t, str) and t for k, t in v.items()))
+
+
+# Returns: The forms of translation v ([v] for a text, each plural form's text for forms).
+def forms(v) -> list[str]:
+    return list(v.values()) if isinstance(v, dict) else [v]
+
+
+# Returns: The CLDR plural category of the whole number n in language code ("one", "few",
+#   "many" or "other"), as the page's Intl.PluralRules gives it, for the languages Haskap is
+#   translated into.
+def plural_category(code: str, n) -> str:
+    try:
+        count = abs(int(n))
+    except (TypeError, ValueError):
+        return "other"
+    if code in _NO_ONE:
+        return "other"
+    if code in _ONE_WITH_ZERO:
+        return "one" if count in (0, 1) else "other"
+    if code in ("ru", "uk", "pl"):
+        last, last2 = count % 10, count % 100
+        if (count == 1) if code == "pl" else (last == 1 and last2 != 11):
+            return "one"
+        if 2 <= last <= 4 and not 12 <= last2 <= 14:
+            return "few"
+        return "many"
+    return "one" if count == 1 else "other"
+
+
+# Returns: Translation v of a text, for code, as one text: v itself, or the form n takes (its
+#   "other" when n is not a number or the form is not given).
+def pick_form(v, code: str, n=None) -> str:
+    if not isinstance(v, dict):
+        return v
+    return v.get(plural_category(code, n), v["other"]) if n is not None else v["other"]
+
+
 # Returns: The catalogue of code ({} for English, an unknown code, or one with no file or a file
 #   that is not a JSON object of strings), read again when its file changes.
 def catalogue(code: str) -> dict[str, str]:
@@ -46,8 +94,7 @@ def catalogue(code: str) -> dict[str, str]:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         raw = {}
-    got = {str(k): v for k, v in raw.items() if isinstance(v, str) and v} \
-        if isinstance(raw, dict) else {}
+    got = {str(k): v for k, v in raw.items() if _usable(v)} if isinstance(raw, dict) else {}
     with _LOCK:
         _CACHE[code] = (stamp, got)
     return got
@@ -292,8 +339,7 @@ def server_catalogue(code: str) -> dict[str, str]:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         raw = {}
-    got = {str(k): v for k, v in raw.items() if isinstance(v, str) and v} \
-        if isinstance(raw, dict) else {}
+    got = {str(k): v for k, v in raw.items() if _usable(v)} if isinstance(raw, dict) else {}
     with _LOCK:
         _SERVER_CACHE[code] = (stamp, got)
     return got
@@ -373,6 +419,8 @@ def tr(text: str, /, **values) -> str:
         if platform_text.native_mac():
             out = cat.get(platform_text.mac_text(text))
         out = out or cat.get(text)
+        if out is not None:
+            out = pick_form(out, code, values.get("n"))
     if out is None:
         out = _HINT.sub("", text)
     if values:
@@ -604,11 +652,12 @@ def server_keys_tr(root: Path | None = None) -> tuple[list[str], list[str]]:
 
 
 # The languages whose "one" form covers 0 as well as 1 (CLDR: French, Portuguese, Hindi), and those
-# with no "one" form at all (Chinese, Japanese, Korean, Indonesian); any other (Arabic and Hebrew
-# among them: their other forms are written to read right for every count above one) uses "one"
-# for 1 alone, as the page's Intl.PluralRules does.
+# with no "one" form at all (Chinese, Japanese, Korean, Indonesian, Vietnamese); Russian and Polish
+# have "few" and "many" too (plural_category, whose forms their catalogues give); any other
+# (Arabic and Hebrew among them: their other forms are written to read right for every count
+# above one) uses "one" for 1 alone, as the page's Intl.PluralRules does.
 _ONE_WITH_ZERO = frozenset({"fr", "pt", "hi"})
-_NO_ONE = frozenset({"zh", "ja", "ko", "id"})
+_NO_ONE = frozenset({"zh", "ja", "ko", "id", "vi"})
 
 
 # Returns: tr(one, n=n, **values) when n takes the "one" form in the language in force, else
@@ -624,8 +673,7 @@ def tr_n(n: int, one: str, other: str, /, **values) -> str:
         code = language.current() if server_catalogue(language.current()) else "en"
     except Exception:  # noqa: BLE001 - English as written
         code = "en"
-    count = abs(int(n))
-    is_one = (count in (0, 1)) if code in _ONE_WITH_ZERO else False if code in _NO_ONE else count == 1
+    is_one = plural_category(code, n) == "one"
     # (Its texts are its caller's literals, found by server_keys_tr as tr_n's arguments.)
     pick = tr
     return pick(one if is_one else other, **{"n": n, **values})

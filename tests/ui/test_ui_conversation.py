@@ -151,11 +151,13 @@ def test_dialogs_and_the_drawer_work_by_keyboard_and_on_a_phone(journey, tmp_pat
         drawer = page.js("""
             document.getElementById('menu').click();
             const open1 = getComputedStyle(document.getElementById('side')).display !== 'none';
+            // (Closed at once, then hidden once it has slid away: a fifth of a second.)
+            const hidden = () => until(() => getComputedStyle(document.getElementById('side')).display === 'none', 1000).then(() => true, () => false);
             document.getElementById('scrim').click();
-            const shut1 = getComputedStyle(document.getElementById('side')).display === 'none';
+            const shut1 = document.getElementById('menu').getAttribute('aria-expanded') === 'false' && await hidden();
             document.getElementById('menu').click();
             document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
-            const shut2 = getComputedStyle(document.getElementById('side')).display === 'none';
+            const shut2 = document.getElementById('menu').getAttribute('aria-expanded') === 'false' && await hidden();
             return {open1, shut1, shut2};""")
         # An old run page's address is an address of no page now (M13 S4): said, without errors.
         page.goto(journey["base"] + "/#run/run-none")

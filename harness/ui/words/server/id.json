@@ -803,7 +803,6 @@
  "Check again sends one search.": "Periksa lagi akan mengirim satu penelusuran.",
  "Agents and workflows": "Agen dan alur kerja",
  "this token has no `repo` scope, so it cannot push branches or open pull requests; create one with the `repo` scope": "token ini tidak memiliki cakupan `repo`, jadi tidak dapat melakukan push branch atau membuka pull request; buat token dengan cakupan `repo`",
- "this window was started with its own repository": "jendela ini dimulai dengan repositorinya sendiri",
  "this request came through a proxy, and remote access is not enabled": "permintaan ini datang melalui proxy, dan akses jarak jauh tidak diaktifkan",
  "a key can be entered from another computer only over HTTPS": "kunci hanya dapat dimasukkan dari komputer lain melalui HTTPS",
  "No sign-in with that id is in progress.": "Tidak ada proses masuk dengan id tersebut yang sedang berlangsung.",

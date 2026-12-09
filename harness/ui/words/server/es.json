@@ -803,7 +803,6 @@
  "Check again sends one search.": "Comprobar de nuevo envía una búsqueda.",
  "Agents and workflows": "Agentes y flujos de trabajo",
  "this token has no `repo` scope, so it cannot push branches or open pull requests; create one with the `repo` scope": "este token no tiene el ámbito `repo`, así que no puede subir ramas ni abrir pull requests; crea uno con el ámbito `repo`",
- "this window was started with its own repository": "esta ventana se inició con su propio repositorio",
  "this request came through a proxy, and remote access is not enabled": "esta solicitud llegó a través de un proxy y el acceso remoto no está habilitado",
  "a key can be entered from another computer only over HTTPS": "una clave solo se puede introducir desde otro ordenador a través de HTTPS",
  "No sign-in with that id is in progress.": "No hay ningún inicio de sesión en curso con ese id.",

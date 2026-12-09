@@ -5,11 +5,14 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
 from harness.runtime import language
 from harness.ui import server, words
+
+ROOT = Path(__file__).resolve().parents[2]
 
 # The least share of the page's texts a shipped catalogue translates.
 COVERAGE = 0.95
@@ -31,8 +34,10 @@ def test_each_catalogue_matches_the_page(code):
     stale = sorted(set(cat) - keys)
     assert not stale, f"{code}: texts the page no longer has: {stale[:10]}"
     for en, tr in cat.items():
-        assert words.placeholders(tr) == words.placeholders(en), (code, en, tr)
-        assert words.tags(tr) == words.tags(en), (code, en, tr)
+        for form in words.forms(tr):
+            assert words.placeholders(form) == words.placeholders(en), (code, en, form)
+            assert words.tags(form) == words.tags(en), (code, en, form)
+        assert isinstance(tr, str) or "{n}" in en, (code, en, "plural forms for a text with no {n}")
     assert len(cat) >= COVERAGE * len(keys), f"{code}: {len(cat)} of {len(keys)} texts"
     assert code in {c for c, _en, _own in language.LANGUAGES}
 
@@ -69,21 +74,21 @@ def test_the_page_carries_its_languages_words(catalogue):
     assert words.translated() == ["ar", "fr"]
 
 
-# Settings' view says whether the page is translated into the language in force, and into which.
-def test_the_language_view_names_the_translated_pages(catalogue, tmp_path, monkeypatch):
-    from harness.runtime import private_json
+# Settings offers only languages Haskap is translated into: each has the page's, the server's,
+# the catalog's and the desktop app's words, and its code email; none is for agents alone.
+def test_every_language_offered_is_translated_throughout():
+    from harness.access import mail_words
 
-    monkeypatch.setattr(private_json, "config_dir", lambda: tmp_path)
-    monkeypatch.setattr(language, "_browser", "")
-    (catalogue / "fr.json").write_text(json.dumps({"Catalog": "Catalogue"}))
-    # (English is the page's own language: never "agents only".)
-    assert language.view()["page"] is True and language.view()["covers"] == language.COVERS_PAGE
-    language.save("it")
-    assert language.view()["page"] is False and language.view()["covers"] == language.COVERS
-    language.save("fr")
+    offered = [c for c, _en, _own in language.LANGUAGES if c != "en"]
+    desktop = ROOT / "desktop" / "electron" / "words"
+    assert sorted(offered) == words.translated(), (offered, words.translated())
+    for code in offered:
+        assert words.server_catalogue(code) and words.catalog_catalogue(code), code
+        assert (desktop / f"{code}.json").is_file() and mail_words.words(code), code
+    assert sorted(mail_words.WORDS) == sorted(offered)
     v = language.view()
-    assert v["page"] is True and v["covers"] == language.COVERS_PAGE
-    assert [x["code"] for x in v["languages"] if x["page"]] == ["en", "fr"]
+    assert [x["code"] for x in v["languages"]] == ["en", *offered] and v["covers"] == language.COVERS
+    assert set(v["languages"][0]) == {"code", "name", "own"}
 
 
 # The page's markup is read for its marked texts and attributes, not its scripts.
@@ -127,6 +132,35 @@ def test_a_translated_page_shows_its_words_in_chrome(catalogue, tmp_path):
     assert got["filled"] == "Désinstallation de Aider…", got
     assert (got["zero"], got["two"]) == ("0 exécution", "2 exécutions"), got
     assert got["missing"] == "Some text with no translation", got
+
+
+# In Chrome, a Russian page chooses a counted text's form by Russian rules: 1 and 21 one, 2-4 and
+# 22 few, 5, 11 and 25 many; a text with forms and no number is its "other".
+def test_a_russian_page_chooses_each_plural_form_in_chrome(catalogue, tmp_path):
+    from tests.support import browser
+
+    if not browser.CHROME:
+        pytest.skip("Chrome is not installed")
+    forms = {"one": "{n} файл", "few": "{n} файла", "many": "{n} файлов", "other": "{n} файла"}
+    (catalogue / "ru.json").write_text(json.dumps({"{n} file": forms, "{n} files": forms,
+                                                   "Catalog": "Каталог"}, ensure_ascii=False),
+                                       encoding="utf-8")
+    page_file = tmp_path / "ru.html"
+    page_file.write_bytes(server.page_bytes(lang="ru"))
+    page = browser.Page(tmp_path / "profile", width=1100, height=700)
+    try:
+        page.goto(page_file.as_uri())
+        got = page.js("""await until(() => typeof T === 'function');
+          const said = n => plural(n, T('{n} file', {n}), T('{n} files', {n}));
+          return {lang: document.documentElement.lang, counts: [1, 2, 5, 11, 21, 22, 25].map(said),
+                  bare: T('{n} files'), plain: T('Catalog')};""")
+    finally:
+        page.close()
+        page.quit()
+    assert got["lang"] == "ru", got
+    assert got["counts"] == ["1 файл", "2 файла", "5 файлов", "11 файлов", "21 файл", "22 файла",
+                             "25 файлов"], got
+    assert got["bare"] == "{n} файла" and got["plain"] == "Каталог", got
 
 
 # A key's closing hint for its translators is never shown, and keeps a two-meaning word's

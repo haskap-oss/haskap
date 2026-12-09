@@ -92,40 +92,6 @@ def test_a_subdirectory_of_a_repo_is_refused_with_the_root_named(tmp_path):
     assert named and str(target.resolve()) in named[0].fix
 
 
-# Targeting this harness (what the shipped config's repo_path "." gives when run from this
-#   checkout without --repo) is a target_is_the_harness problem unless allow_self is set.
-def test_forgetting_the_repo_flag_does_not_run_against_the_harness(tmp_path):
-    from harness.checks import repo_target
-
-    problems = repo_target.check(
-        repo_path=repo_target.harness_root(),
-        snapshot_root=tmp_path / "s", archive_root=tmp_path / "a",
-        test_command="python")
-    checks = {p.check for p in problems}
-    assert "target_is_the_harness" in checks
-
-    allowed = repo_target.check(
-        repo_path=repo_target.harness_root(),
-        snapshot_root=tmp_path / "s", archive_root=tmp_path / "a",
-        test_command="python", allow_self=True)
-    assert "target_is_the_harness" not in {p.check for p in allowed}
-
-
-# Another git repository is not reported as the harness.
-def test_another_repository_is_never_mistaken_for_the_harness(tmp_path):
-    import subprocess
-
-    from harness.checks import repo_target
-
-    other = tmp_path / "other"
-    other.mkdir()
-    subprocess.run(["git", "init", "-q", str(other)], check=True)
-    problems = repo_target.check(
-        repo_path=other, snapshot_root=tmp_path / "s",
-        archive_root=tmp_path / "a", test_command="python")
-    assert "target_is_the_harness" not in {p.check for p in problems}
-
-
 # load_config's test_command argument overrides the config's test command.
 def test_the_test_command_can_be_named_without_editing_the_config():
     from harness.config import load_config
@@ -150,24 +116,15 @@ def test_an_overridden_test_command_is_the_one_checked_in_the_target(tmp_path):
     assert runner and "definitely-not-installed" in runner[0].detail
 
 
-# _config_for passes --repo and --test-command through to the loaded config; a flag dropped
-#   before the loader would report success for a setting that never took effect.
-def test_the_cli_threads_both_overrides_into_the_config(tmp_path):
+# _config_for passes --test-command through to the loaded config; a flag dropped before the
+#   loader would report success for a setting that never took effect.
+def test_the_cli_threads_the_test_command_into_the_config():
     import argparse
-    import subprocess
 
     from harness.cli import _config_for
 
-    target = tmp_path / "elsewhere"
-    target.mkdir()
-    subprocess.run(["git", "init", "-q", str(target)], check=True)
-
-    args = argparse.Namespace(
-        config=str(ROOT / "config/pipeline.yaml"),
-        repo=str(target), test_command="npm test")
-    cfg = _config_for(args)
-    assert Path(cfg.repo_path) == target.resolve()
-    assert cfg.test_command == "npm test"
+    args = argparse.Namespace(config=str(ROOT / "config/pipeline.yaml"), test_command="npm test")
+    assert _config_for(args).test_command == "npm test"
 
 
 # --tickets-root is a global option, given before the command, that the UI receives (run,

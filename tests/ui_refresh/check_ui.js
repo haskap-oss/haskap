@@ -77,7 +77,7 @@ function fixture() {
     $: selector => selector.startsWith('#') ? nodes[selector.slice(1)] : document.querySelector(selector), welcomeHeading: () => 'A useful idea starts here.',
     meta: {repo_chosen: false}, announce: text => context.announcement = text,
     projNewInLine: () => null, wfNewInLine: () => null, paintSteps() {}, paintNewPending() {},
-    setTimeout: callback => timers.push(callback), dialogSeq: 0,
+    setTimeout: callback => timers.push(callback), clearTimeout: () => {}, dialogSeq: 0,
     post() { throw new Error('Suggestion attempted to send a request'); },
     fetch() { throw new Error('Suggestion attempted a network request'); },
     SETUP: false, SIGNIN_KEYS: ['pending', 'binding'], keptSignin: () => '', showSignIn() {context.signInDrawn = true;},
