@@ -67,7 +67,7 @@ test('the language: the server’s last one remembered, else the system’s; Eng
   assert.equal(german.use('it'),true);assert.equal(german.code(),'en');assert.equal(german.use('<b>'),false);assert.equal(german.code(),'en');
   const fresh=words.create({profile:temp(),system:()=>{throw Error('no locale');}}).bundle();
   assert.deepEqual({code:fresh.code,words:fresh.words,ask:fresh.ask},{code:'en',words:{},ask:true});
-  assert.deepEqual(fresh.choices.map(c=>c.code),['en','zh','es','hi','pt','fr','ja','ko','de','he','ar','id']);
+  assert.deepEqual(fresh.choices.map(c=>c.code),['en','ar','zh','fr','de','he','hi','id','ja','ko','pl','pt','ru','es','tr','vi']);
   assert.equal(words.create({profile:temp(),system:()=>['ko-KR']}).bundle().words['Cancel'],catalogue('ko')['Cancel']);
 });
 

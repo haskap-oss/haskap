@@ -326,13 +326,13 @@ def test_a_simple_form_body_is_refused_even_with_no_origin_header(live):
     assert status == 403 and "application/json" in body["error"]
 
 
-# A same-origin JSON POST passes the site check and is refused only for its empty
-# a missing repository (400, from the repository picker's own check).
+# A same-origin JSON POST passes the site check and is refused only for what it asks: a language
+# Haskap doesn't offer (400, from the setting's own check).
 def test_the_pages_own_write_still_goes_through(live):
-    status, body = _post_raw(live + "/api/target", b'{"path": "/nonexistent/haskap-probe"}',
+    status, body = _post_raw(live + "/api/language", b'{"language": "xx"}',
                              Content_Type="application/json", Origin=live)
-    assert status == 400 and body.get("ok") is False and body.get("problems"), (
-        "refused for its missing path, which means it got past the site check")
+    assert status == 400 and body.get("error"), (
+        "refused for its unknown language, which means it got past the site check")
 
 
 # The index page and the conversation list are served.
@@ -404,20 +404,6 @@ def _state(tmp_path):
                           tickets_root=tmp_path / "tickets")
 
 
-# browse lists only non-hidden directories, marks git checkouts, and gives the parent.
-def test_browsing_lists_directories_and_marks_the_checkouts(tmp_path):
-    (tmp_path / "a-repo" / ".git").mkdir(parents=True)
-    (tmp_path / "plain").mkdir()
-    (tmp_path / ".hidden").mkdir()
-    (tmp_path / "a-file.txt").write_text("x")
-    out = _state(tmp_path).browse(str(tmp_path))
-    names = {e["name"]: e for e in out["entries"]}
-    assert set(names) == {"a-repo", "plain"}, "files or dotfiles leaked into the picker"
-    assert names["a-repo"]["is_repo"] is True
-    assert names["plain"]["is_repo"] is False
-    assert out["parent"] == str(tmp_path.parent)
-
-
 # set_target refuses a directory that is not a git checkout and does not adopt it.
 def test_a_target_the_cli_would_refuse_is_refused_here(tmp_path):
     plain = tmp_path / "not-a-checkout"
@@ -449,12 +435,13 @@ def test_every_problem_is_reported_not_just_the_first(tmp_path):
     assert all(p["check"] and p["detail"] for p in out["problems"])
 
 
-# The page has the directory picker, posts the target to /api/target and reads it from
+# Projects are GitHub repositories: the page has no folder picker and no way to post a folder as
+# the target (the server answers neither /api/browse nor /api/target); it reads the target from
 # meta.repo_path.
-def test_the_page_offers_the_picker_and_reads_the_target_from_meta():
+def test_the_page_has_no_folder_picker_and_reads_the_target_from_meta():
     code = _page_code()
-    assert "openPicker" in code and "/api/browse" in code
-    assert "post('/api/target'" in code
+    assert "openPicker" not in code and "/api/browse" not in code and "/api/target" not in code
+    assert "Use a local checkout instead" not in code
     assert "meta.repo_path" in code
 
 

@@ -1,5 +1,5 @@
 # harness/checks/repo_target.py
-# Purpose: Lists every problem with a target repository (not git, not the root, the harness itself, no test runner) before a run.
+# Purpose: Lists every problem with a target repository (not git, not the root, no test runner) before a run.
 # Used by: harness.ui.server.
 # Checked at preflight, before any model call and before a worktree exists, because each of
 # these fails much less legibly later (a git error inside a builder, an efficacy check that
@@ -39,56 +39,36 @@ def _git(repo: Path, *args: str) -> subprocess.CompletedProcess:
 harness_root = _harness_root
 
 
-# Lists every problem with the target, not only the first: the harness's own checkout (unless
-#   allow_self), not a git repository or not its root, a snapshot or archive root inside the
+# Lists every problem with the target, not only the first: not a git repository or not its root, a snapshot or archive root inside the
 #   repository, an unreadable or empty test_command, and (with probe_runner) a runner that
 #   cannot be executed or whose `--version` fails. A repository with no commits is accepted.
 # Returns: The problems; a path that does not exist or is not a directory is returned alone.
 # Errors: Through harness.runtime.untrusted.run (for example ConfinementRefused) when the
 #   probe cannot be started confined; OSError from executing the runner is reported as a problem.
 def check(*, repo_path: Path, snapshot_root: Path, archive_root: Path,
-          test_command: str, allow_self: bool = False,
-          probe_runner: bool = True) -> list[Problem]:
+          test_command: str, probe_runner: bool = True) -> list[Problem]:
     out: list[Problem] = []
     repo = Path(repo_path)
 
-    # `repo_path: "."` in the shipped config plus a command run from this
-    # directory means forgetting the flag targets the harness, and succeeds,
-    # spending real money and leaving a real branch on the wrong repository.
-    # A banner naming it is not enough, because a banner is only read by
-    # someone who already suspects.
-    #
-    # Refused here rather than by removing the default: tests load the shipped
-    # config to read gate rules and model wiring, none of which cares what
-    # repository is configured. This refuses the specific accident instead,
-    # and `--self` turns working on the harness with the harness into a
-    # decision rather than an omission.
-    if not allow_self and repo.resolve() == harness_root():
-        out.append(Problem(
-            "target_is_the_harness",
-            f"{repo} is this harness's own repository",
-            "pass --repo (or REPO=) to name another checkout, or --self if "
-            "working on the harness is what you meant"))
-
     if not repo.exists():
         return [Problem("repo_exists", f"{repo} does not exist",
-                        "pass --repo /path/to/a/checkout")]
+                        "choose the repository again")]
     if not repo.is_dir():
         return [Problem("repo_is_a_directory", f"{repo} is not a directory",
-                        "pass --repo /path/to/a/checkout")]
+                        "choose the repository again")]
 
     inside = _git(repo, "rev-parse", "--show-toplevel")
     if inside.returncode != 0:
         out.append(Problem(
             "repo_is_git", f"{repo} is not a git repository",
-            "run `git init` there, or pass --repo pointing at a checkout"))
+            "run `git init` there, or choose another repository"))
     else:
         top = Path(inside.stdout.strip())
         if top != repo.resolve():
             out.append(Problem(
                 "repo_is_the_root",
                 f"{repo} is inside the repository at {top}, not its root",
-                f"pass --repo {top}"))
+                f"choose the repository at {top} itself, not a folder inside it"))
         # A repository with no commits is accepted: a new project needs no
         # initial commit from the person.
 

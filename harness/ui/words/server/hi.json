@@ -803,7 +803,6 @@
  "Check again sends one search.": "फिर से जाँचें एक सर्च भेजता है।",
  "Agents and workflows": "एजेंट और वर्कफ़्लो",
  "this token has no `repo` scope, so it cannot push branches or open pull requests; create one with the `repo` scope": "इस टोकन में `repo` स्कोप नहीं है, इसलिए यह ब्रांच push नहीं कर सकता या पुल रिक्वेस्ट नहीं खोल सकता; `repo` स्कोप के साथ एक टोकन बनाएँ",
- "this window was started with its own repository": "यह विंडो अपनी खुद की रिपॉज़िटरी के साथ शुरू की गई थी",
  "this request came through a proxy, and remote access is not enabled": "यह अनुरोध एक प्रॉक्सी से आया, और रिमोट ऐक्सेस चालू नहीं है",
  "a key can be entered from another computer only over HTTPS": "दूसरे कंप्यूटर से कुंजी केवल HTTPS पर डाली जा सकती है",
  "No sign-in with that id is in progress.": "उस id के साथ कोई साइन-इन चल नहीं रहा है।",

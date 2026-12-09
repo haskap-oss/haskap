@@ -16,10 +16,10 @@
 const fs=require('node:fs'),path=require('node:path');
 
 // The languages translated, as harness/ui/words (English is the text as written).
-const LANGUAGES=Object.freeze(['zh','es','hi','pt','fr','ja','ko','de','he','ar','id']);
+const LANGUAGES=Object.freeze(['ar','zh','fr','de','he','hi','id','ja','ko','pl','pt','ru','es','tr','vi']);
 // Each language a person can choose at the first start, in its own name (harness.runtime.language's
 // own names), English first; "auto" (Automatic) follows this computer's language.
-const CHOICES=Object.freeze([['en','English'],['zh','中文'],['es','Español'],['hi','हिन्दी'],['pt','Português'],['fr','Français'],['ja','日本語'],['ko','한국어'],['de','Deutsch'],['he','עברית'],['ar','العربية'],['id','Bahasa Indonesia']]);
+const CHOICES=Object.freeze([['en','English'],['ar','العربية'],['zh','中文'],['fr','Français'],['de','Deutsch'],['he','עברית'],['hi','हिन्दी'],['id','Bahasa Indonesia'],['ja','日本語'],['ko','한국어'],['pl','Polski'],['pt','Português'],['ru','Русский'],['es','Español'],['tr','Türkçe'],['vi','Tiếng Việt']]);
 const FOLDER=path.join(__dirname,'words');
 const REMEMBERED='desktop-language.json';
 const cache=new Map();

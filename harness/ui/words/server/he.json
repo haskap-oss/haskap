@@ -803,7 +803,6 @@
  "Check again sends one search.": "“בדיקה חוזרת” שולחת חיפוש אחד.",
  "Agents and workflows": "סוכנים ותהליכי עבודה",
  "this token has no `repo` scope, so it cannot push branches or open pull requests; create one with the `repo` scope": "לטוקן הזה אין הרשאת `repo`, ולכן הוא לא יכול לדחוף ענפים או לפתוח pull requests; צרו טוקן עם הרשאת `repo`",
- "this window was started with its own repository": "החלון הזה הופעל עם מאגר משלו",
  "this request came through a proxy, and remote access is not enabled": "הבקשה הזו הגיעה דרך proxy, וגישה מרחוק אינה מופעלת",
  "a key can be entered from another computer only over HTTPS": "אפשר להזין מפתח ממחשב אחר רק דרך HTTPS",
  "No sign-in with that id is in progress.": "אין התחברות עם המזהה הזה שמתבצעת כרגע.",

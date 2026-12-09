@@ -215,3 +215,53 @@ def test_a_graph_draws_left_to_right_with_its_panel_mirrored(served, monkeypatch
         assert v["panel"][0] > mid and right - v["panel"][1] < 20, v
     # The chosen step is brought clear of its details.
     assert v["card"][0] >= v["panel"][1] or v["card"][1] <= v["panel"][0], v
+
+
+# Records, on every frame for ms, the drawer's inline-start edge (its left, or its right right to
+# left), whether it is shown, and the scrim's opacity: window.__drawer.
+SAMPLE = """window.__drawer = []; const end = performance.now() + {ms};
+  const rtl = document.documentElement.dir === 'rtl';
+  (function look(){{ const s = document.querySelector('.side'), r = s.getBoundingClientRect(),
+      sc = document.getElementById('scrim');
+    window.__drawer.push({{edge: rtl ? innerWidth - r.right : r.left, shown: getComputedStyle(s).display !== 'none',
+      scrim: Number(getComputedStyle(sc).opacity)}});
+    if (performance.now() < end) requestAnimationFrame(look); }})(); return 1"""
+
+
+# On a phone, the drawer slides in from its own edge (left, or right in Hebrew) and back out when
+# closed, and the scrim fades with it; quickly (under a third of a second each way); once closed
+# it is not shown at all. Opened and closed with real taps on the menu and close buttons.
+@pytest.mark.parametrize("code", ["en", "he"])
+def test_the_phone_drawer_slides_in_and_out(served, monkeypatch, tmp_path, code):  # noqa: F811
+    page = _open(served, monkeypatch, tmp_path, code, width=390, height=844)
+    try:
+        page.js("await until(() => document.getElementById('menu').getClientRects().length); return 1")
+        page.js(SAMPLE.format(ms=500))
+        page.click("#menu")
+        page.js("await new Promise(r => setTimeout(r, 600)); return 1")
+        opening = page.js("return window.__drawer")
+        _shot(page, f"phone-drawer-open-{code}")
+        page.js(SAMPLE.format(ms=450))
+        page.click("#closeNav")
+        page.js("await new Promise(r => setTimeout(r, 550)); return 1")
+        closing = page.js("return window.__drawer")
+        gone = page.js("return getComputedStyle(document.querySelector('.side')).display")
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+        page.quit()
+    shown = [s for s in opening if s["shown"]]
+    # (Its resting place: a little in from the screen's edge, as the theme draws it.)
+    rest = shown[-1]["edge"]
+    assert shown and 0 <= rest <= 16, opening[-3:]
+    # On its way: off its edge at first, then in between, then in place.
+    assert shown[0]["edge"] < rest - 100, shown[:3]
+    between = [s for s in shown if rest - 250 < s["edge"] < rest - 10]
+    assert len(between) >= 3, shown
+    assert any(0.1 < s["scrim"] < 0.9 for s in shown) and shown[-1]["scrim"] == 1, shown
+    # In place within about a quarter of a second of the first frame it showed.
+    assert next(i for i, s in enumerate(shown) if abs(s["edge"] - rest) < 1) <= 22, shown
+    # Out the same way, then not shown at all.
+    out = [s for s in closing if s["shown"]]
+    assert any(rest - 250 < s["edge"] < rest - 10 for s in out), closing
+    assert not closing[-1]["shown"] and gone == "none", closing[-3:]

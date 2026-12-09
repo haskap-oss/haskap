@@ -24,16 +24,14 @@ from harness.runtime.credentials import (
 )
 
 
-# Decides what to work on: --repo, --self, or neither (a new project created
-# under the project root and treated as any other target). The default
-# repo_path "." is never used as a target by accident.
+# Decides what to work on: a new project created under the project root and treated as any
+# other target (the repository is chosen from GitHub in the page). The default repo_path "."
+# is never used as a target by accident.
 # Inputs: create False (preflight) names the project root without creating
 #   anything.
-# Returns: The project's path, or None when the operator named a target.
+# Returns: The project's path.
 def _greenfield_target(args: argparse.Namespace, config, *,
-                       create: bool = True) -> Path | None:
-    if getattr(args, "repo", None) or getattr(args, "self_target", False):
-        return None
+                       create: bool = True) -> Path:
     if not create:
         # `preflight` says what a run would do; it does not do it. Creating a
         # project from a command documented as validating the wiring would
@@ -46,7 +44,7 @@ def _greenfield_target(args: argparse.Namespace, config, *,
         objective=objective, root=config.resolved_project_root)
 
 
-# Loads the configuration with --repo, --test-command and --mode applied and
+# Loads the configuration with --test-command and --mode applied and
 # validated, in one place for every command; a greenfield project is created
 # (when args._greenfield_create) and the configuration re-loaded for it.
 # Returns: The PipelineConfig.
@@ -59,7 +57,6 @@ def _config_for(args: argparse.Namespace):
     try:
         config = load_config(
             args.config,
-            repo_path=getattr(args, "repo", None),
             test_command=getattr(args, "test_command", None),
             mode=getattr(args, "mode", None),
         )
@@ -71,7 +68,7 @@ def _config_for(args: argparse.Namespace):
     # whatever `repo_path: "."` happened to mean.
     project = _greenfield_target(
         args, config, create=getattr(args, "_greenfield_create", False))
-    if project is not None:
+    if project:
         config = load_config(
             args.config, repo_path=project,
             test_command=getattr(args, "test_command", None),
@@ -92,26 +89,19 @@ def _config_refused(args: argparse.Namespace, exc: Exception) -> NoReturn:
     errors = (exc.errors() if hasattr(exc, "errors") else []) or [{"msg": str(exc)}]
     why = str(errors[0].get("msg") or exc).removeprefix("Value error, ")
     here = Path.cwd()
-    if not getattr(args, "repo", None) and "inside repo_path" in why:
-        print(f"Haskap cannot start in {here}: Haskap works on the folder it is started in, and "
-              f"this folder holds the temporary folder ({tempfile.gettempdir()}) where reviewers' "
-              "copies go, which must stay outside the repository they review. Start Haskap in "
-              "your project's folder, or name it: harness --repo <folder> ui.", file=sys.stderr)
+    if "inside repo_path" in why:
+        print(f"Haskap cannot start in {here}: this folder holds the temporary folder "
+              f"({tempfile.gettempdir()}) where reviewers' copies go, which must stay outside the "
+              "folder Haskap starts in. Start Haskap from another folder.", file=sys.stderr)
     else:
         print(f"Haskap cannot start in {here}: its settings cannot be used. {why} "
-              "Name the repository with harness --repo <folder>, or correct the setting named.",
-              file=sys.stderr)
+              "Correct the setting named.", file=sys.stderr)
     raise SystemExit(2)
 
 
-# Returns: The global flags that chose the UI's target (--repo resolved,
-#   --self, --test-command), only those given, for the runs it starts.
+# Returns: The global flags for the UI's runs (--test-command), only those given.
 def ui_target_args(args: argparse.Namespace) -> list[str]:
     out: list[str] = []
-    if getattr(args, "repo", None):
-        out += ["--repo", str(Path(args.repo).expanduser().resolve())]
-    if getattr(args, "self_target", False):
-        out.append("--self")
     if getattr(args, "test_command", None):
         out += ["--test-command", args.test_command]
     return out
@@ -254,10 +244,6 @@ def build_parser() -> argparse.ArgumentParser:
         "--tickets-root", default=str(paths.resolve("tickets")), metavar="PATH",
         help="where tickets and spec sessions live (default: the data root's tickets/).")
     parser.add_argument(
-        "--repo", default=None, metavar="PATH",
-        help="repository to work on, overriding repo_path in the config. "
-             "Validated at preflight and before any run.")
-    parser.add_argument(
         "--test-command", default=None, metavar="CMD",
         help="how to run the target's suite, overriding test_command. "
              "Its runner is executed in the target at preflight.")
@@ -267,11 +253,6 @@ def build_parser() -> argparse.ArgumentParser:
              "allowance ceiling, stage ceilings and rounds, never a model, and "
              "containment, separation, approval and the gate are the same in "
              "every mode.")
-    parser.add_argument(
-        "--self", dest="self_target", action="store_true",
-        help="allow this harness's own repository as the target. Required to "
-             "work on the harness with the harness, so that doing so is a "
-             "decision rather than a forgotten flag.")
     sub = parser.add_subparsers(dest="command", required=True)
 
     # The owner's sign-in for the browser UI.

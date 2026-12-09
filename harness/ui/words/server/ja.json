@@ -803,7 +803,6 @@
  "Check again sends one search.": "「再確認」を選ぶと検索が 1 回送信されます。",
  "Agents and workflows": "エージェントとワークフロー",
  "this token has no `repo` scope, so it cannot push branches or open pull requests; create one with the `repo` scope": "このトークンには `repo` スコープがないため、ブランチのプッシュやプルリクエストの作成ができません。`repo` スコープ付きのトークンを作成してください",
- "this window was started with its own repository": "このウィンドウは独自のリポジトリで開始されました",
  "this request came through a proxy, and remote access is not enabled": "このリクエストはプロキシ経由で届きましたが、リモートアクセスが有効になっていません",
  "a key can be entered from another computer only over HTTPS": "別のコンピューターからキーを入力できるのは HTTPS 経由の場合のみです",
  "No sign-in with that id is in progress.": "その ID で進行中のサインインはありません。",

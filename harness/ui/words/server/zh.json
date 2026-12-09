@@ -803,7 +803,6 @@
  "Check again sends one search.": "“再次检查”会发送一次搜索。",
  "Agents and workflows": "智能体与工作流",
  "this token has no `repo` scope, so it cannot push branches or open pull requests; create one with the `repo` scope": "此令牌没有 `repo` 权限范围，因此无法推送分支或创建拉取请求；请创建一个带有 `repo` 权限范围的令牌",
- "this window was started with its own repository": "此窗口启动时带有自己的仓库",
  "this request came through a proxy, and remote access is not enabled": "此请求经过了代理，而远程访问未启用",
  "a key can be entered from another computer only over HTTPS": "只有通过 HTTPS 才能从另一台电脑输入密钥",
  "No sign-in with that id is in progress.": "没有正在进行的该 id 的登录。",

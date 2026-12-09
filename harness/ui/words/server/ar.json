@@ -803,7 +803,6 @@
  "Check again sends one search.": "«الفحص مرة أخرى» يرسل عملية بحث واحدة.",
  "Agents and workflows": "الوكلاء وسير العمل",
  "this token has no `repo` scope, so it cannot push branches or open pull requests; create one with the `repo` scope": "ليس لهذا الرمز المميز نطاق `repo`، لذا لا يستطيع دفع الفروع أو فتح طلبات السحب؛ أنشئ رمزًا بنطاق `repo`",
- "this window was started with its own repository": "بدأت هذه النافذة بمستودعها الخاص",
  "this request came through a proxy, and remote access is not enabled": "جاء هذا الطلب عبر وكيل شبكي (proxy)، والوصول عن بُعد غير مفعّل",
  "a key can be entered from another computer only over HTTPS": "لا يمكن إدخال مفتاح من كمبيوتر آخر إلا عبر HTTPS",
  "No sign-in with that id is in progress.": "لا يوجد تسجيل دخول جارٍ بهذا المعرّف.",

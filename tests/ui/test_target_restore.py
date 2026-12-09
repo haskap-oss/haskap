@@ -8,8 +8,7 @@
 # kept file is mode 600 and holds no token.
 # Gone (deleted, or no longer a repository with a commit), it is not chosen again, and
 # the start page says which one and why.
-# A repository chosen from GitHub is chosen again only while a GitHub token is kept; a
-# window started with --repo keeps its own.
+# A repository chosen from GitHub is chosen again only while a GitHub token is kept.
 # Real UI servers run in this process on port 0; no provider and no GitHub is asked.
 
 from __future__ import annotations
@@ -50,17 +49,15 @@ def make_repo(root: Path, files: dict[str, str]) -> Path:
 
 # Starts a UI server on a free port with runs and tickets under tmp_path, serving on a
 # daemon thread.
-# Inputs: target_args are the command-line target arguments (for example ("--repo",
-# path)).
 # Returns: the server and its base URL.
-def _serve(tmp_path: Path, target_args=()):
+def _serve(tmp_path: Path):
     from harness.config import load_config
     from harness.ui import server
 
     config = load_config(ROOT / "config/pipeline.yaml").model_copy(
         update={"runs_root": tmp_path / "runs"})
     srv = server.serve(config=config, config_path=ROOT / "config/pipeline.yaml",
-                       tickets_root=tmp_path / "tickets", port=0, target_args=target_args)
+                       tickets_root=tmp_path / "tickets", port=0)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv, f"http://127.0.0.1:{srv.server_address[1]}"
 
@@ -96,7 +93,7 @@ def _kept() -> Path:
 
 
 # A chosen repository and test command are kept (mode 600, known keys only) and chosen
-# again at the next start; a window started with --repo uses its own.
+# again at the next start.
 def test_the_repository_chosen_last_is_chosen_again_at_the_next_start(tmp_path):
     repo = make_repo(tmp_path / "work", {"app.py": "x = 1\n"})
     srv, base = _serve(tmp_path)
@@ -104,8 +101,9 @@ def test_the_repository_chosen_last_is_chosen_again_at_the_next_start(tmp_path):
         session = signin.owner_session(base)
         _, meta = _call(base, session, "/api/meta")
         assert meta["repo_chosen"] is False and meta["repo_not_restored"] is None
-        code, found = _call(base, session, "/api/target", {"path": str(repo), "test_command": "make check"})
-        assert code == 200 and found["ok"], found
+        # (Chosen as choosing a GitHub repository does once it is cloned: UIState.set_target.)
+        found = srv.RequestHandlerClass.state.set_target(str(repo), "make check")
+        assert found["ok"], found
     finally:
         _stop(srv)
     kept = json.loads(_kept().read_text())
@@ -119,16 +117,6 @@ def test_the_repository_chosen_last_is_chosen_again_at_the_next_start(tmp_path):
         _, meta = _call(base, session, "/api/meta")
         assert meta["repo_chosen"] is True and meta["repo_path"] == str(repo.resolve())
         assert meta["repo_not_restored"] is None and "test_command" not in meta
-    finally:
-        _stop(srv)
-
-    # A window started with its own repository keeps it.
-    other = make_repo(tmp_path / "other", {"b.py": "y = 2\n"})
-    srv, base = _serve(tmp_path, target_args=("--repo", str(other)))
-    try:
-        session = signin.owner_session(base)
-        _, meta = _call(base, session, "/api/meta")
-        assert meta["repo_path"] == str(other)
     finally:
         _stop(srv)
 
@@ -180,8 +168,7 @@ def test_a_repository_that_is_gone_is_not_chosen_again_and_the_start_page_says_w
     repo = make_repo(tmp_path / "work", {"app.py": "x = 1\n"})
     srv, base = _serve(tmp_path)
     try:
-        session = signin.owner_session(base)
-        assert _call(base, session, "/api/target", {"path": str(repo)})[1]["ok"]
+        assert srv.RequestHandlerClass.state.set_target(str(repo))["ok"]
     finally:
         _stop(srv)
     shutil.rmtree(repo)

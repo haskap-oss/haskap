@@ -84,8 +84,7 @@ def test_greenfield_does_not_target_the_harness(tmp_path):
 
     config = load_config(ROOT / "config/pipeline.yaml").model_copy(
         update={"project_root": tmp_path})
-    args = argparse.Namespace(repo=None, self_target=False,
-                              objective="build something", ticket=None)
+    args = argparse.Namespace(objective="build something", ticket=None)
     target = _greenfield_target(args, config)
     from harness.checks.repo_target import harness_root
 
@@ -93,19 +92,14 @@ def test_greenfield_does_not_target_the_harness(tmp_path):
     assert Path(target).is_relative_to(tmp_path)
 
 
-# Checks that naming a repository or --self gives no greenfield target.
-def test_naming_a_target_turns_greenfield_off(tmp_path):
-    import argparse
+# Checks that Haskap takes no folder to work on from its command line: a repository is chosen
+# from GitHub in the page.
+@pytest.mark.parametrize("flag", [["--repo", "/tmp"], ["--self"]])
+def test_no_folder_is_named_on_the_command_line(flag):
+    from harness.cli import build_parser
 
-    from harness.cli import _greenfield_target
-
-    config = load_config(ROOT / "config/pipeline.yaml")
-    assert _greenfield_target(
-        argparse.Namespace(repo=str(tmp_path), self_target=False,
-                           objective="", ticket=None), config) is None
-    assert _greenfield_target(
-        argparse.Namespace(repo=None, self_target=True,
-                           objective="", ticket=None), config) is None
+    with pytest.raises(SystemExit):
+        build_parser().parse_args([*flag, "ui"])
 
 
 # Checks that _greenfield_target with create=False creates no directory.
@@ -116,8 +110,7 @@ def test_preflight_reports_greenfield_without_creating_anything(tmp_path):
 
     config = load_config(ROOT / "config/pipeline.yaml").model_copy(
         update={"project_root": tmp_path / "nothing-here"})
-    args = argparse.Namespace(repo=None, self_target=False,
-                              objective="build a thing", ticket=None)
+    args = argparse.Namespace(objective="build a thing", ticket=None)
     _greenfield_target(args, config, create=False)
     assert not (tmp_path / "nothing-here").exists()
 
@@ -142,8 +135,8 @@ def test_a_command_that_does_not_opt_in_creates_nothing(tmp_path, monkeypatch):
 
     monkeypatch.setenv("HOME", str(tmp_path))
     args = argparse.Namespace(
-        config=str(ROOT / "config/pipeline.yaml"), repo=None,
-        self_target=False, test_command=None, objective="", ticket=None)
+        config=str(ROOT / "config/pipeline.yaml"), test_command=None, objective="",
+        ticket=None)
     _config_for(args)
     assert not (tmp_path / "haskap-projects").exists(), (
         "a command that did not opt in started a project")

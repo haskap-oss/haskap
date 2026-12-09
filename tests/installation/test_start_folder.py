@@ -37,4 +37,4 @@ def test_ui_from_a_folder_it_cannot_use_says_why(tmp_path, where):
     said = got.stdout + got.stderr
     assert got.returncode == 2, said
     assert "Traceback" not in said and "pydantic" not in said and "validation error" not in said, said
-    assert f"Haskap cannot start in {folder}" in said and "--repo" in said, said
+    assert f"Haskap cannot start in {folder}" in said and "Start Haskap from another folder" in said, said

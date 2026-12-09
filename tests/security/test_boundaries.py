@@ -283,7 +283,7 @@ def test_the_page_itself_loads_but_every_api_call_needs_a_session(locked):
         status, _, body = _req(locked["base"] + path)
         assert status == 401 and json.loads(body)["locked"] is True, path
     for path in ("/api/agents/planner", "/api/entry-runs/x/publish", "/api/catalog/x/install",
-                 "/api/github/connect", "/api/target"):
+                 "/api/github/connect", "/api/github/select"):
         assert _req(locked["base"] + path, method="POST", body={})[0] == 401, path
 
 
@@ -320,7 +320,7 @@ def test_a_session_sent_as_a_cookie_is_not_a_session(locked):
 # Origin is refused with 403.
 def test_a_session_does_not_make_a_cross_site_write_acceptable(locked):
     session = _session(locked)
-    status, _, _ = _req(locked["base"] + "/api/target", method="POST", body={"path": "/"},
+    status, _, _ = _req(locked["base"] + "/api/github/select", method="POST", body={"full_name": "a/b"},
                         session=session, origin="https://evil.example")
     assert status == 403
 

@@ -56,6 +56,23 @@ def test_plurals_follow_each_languages_rule(server_words, code, counts):
         assert got == (f"{form}{n}" if code != "en" else (f"{n} file" if form == "o" else f"{n} files"))
 
 
+# Russian and Polish give a counted text's forms ({one, few, many, other}); the number chooses,
+# by CLDR's rules: 1, 21 one; 2-4, 22-24 few; 5-20, 25 many (Polish: 21 is many, 1 alone one).
+@pytest.mark.parametrize("code,counts", [
+    ("ru", {1: "one", 2: "few", 5: "many", 11: "many", 12: "many", 21: "one", 22: "few", 111: "many"}),
+    ("pl", {0: "many", 1: "one", 2: "few", 5: "many", 12: "many", 21: "many", 22: "few"})])
+def test_plural_forms_by_each_languages_rule(server_words, code, counts):
+    forms = {"one": "o{n}", "few": "f{n}", "many": "m{n}", "other": "x{n}"}
+    (server_words / f"{code}.json").write_text(json.dumps({"{n} file": forms, "{n} files": forms,
+                                                           "Saved": "z"}))
+    language.save(code)
+    for n, cat in counts.items():
+        assert words.plural_category(code, n) == cat, (code, n)
+        assert words.tr_n(n, "{n} file", "{n} files") == f"{cat[0]}{n}", (code, n)
+    # Without a number, its "other"; a text that is not forms, as it is.
+    assert words.tr("{n} files") == "x{n}" and words.tr("Saved") == "z"
+
+
 def test_every_text_given_to_tr_is_a_plain_literal():
     _keys, problems = words.server_keys_tr()
     assert problems == [], f"tr( given no plain string literal at {problems}"
@@ -75,8 +92,10 @@ def test_each_server_catalogue_matches_the_server(code):
     stale = sorted(set(cat) - known)
     assert not stale, f"{code}: texts the server no longer has: {stale[:10]}"
     for en, tr in cat.items():
-        assert words.placeholders(tr) == words.placeholders(en), (code, en, tr)
-        assert words.tags(tr) == words.tags(en), (code, en, tr)
+        for form in words.forms(tr):
+            assert words.placeholders(form) == words.placeholders(en), (code, en, form)
+            assert words.tags(form) == words.tags(en), (code, en, form)
+        assert isinstance(tr, str) or "{n}" in en, (code, en, "plural forms for a text with no {n}")
     assert len(set(cat) & set(keys)) >= COVERAGE * len(keys), f"{code}: {len(cat)} of {len(keys)}"
     assert code in words.translated(), "a server catalogue only for a language the page has"
 
