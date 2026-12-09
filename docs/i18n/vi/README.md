@@ -18,6 +18,7 @@
   <a href="../ar/README.md">العربية</a> ·
   <a href="../id/README.md">Bahasa Indonesia</a> ·
   <a href="../ru/README.md">Русский</a> ·
+  <a href="../tr/README.md">Türkçe</a> ·
   <b>Tiếng Việt</b> ·
   <a href="../pl/README.md">Polski</a>
 </p>
