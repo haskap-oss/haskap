@@ -46,65 +46,73 @@ function drawDeviceCerts(d, redraw){
   return card;
 }
 
-// Add a device, in a pop-up: its name and what it is, then its one file to download, the file's
-// password (shown only now) and one line on installing it and opening the address.
+// Add a device, in a pop-up: what it is first (iPhone or iPad, Android, computer), which names it
+// ("My iPhone", "My computer"…, a number added when taken; the person may change it), then its
+// file and how to set it up (showMadeCert).
 function addDevice(d, redraw, certs){
   const s = setPop(T('Add a device'), {part: 'access-cert-pop'});
   const taken = new Set((certs || []).filter(c => c.state !== 'revoked').map(c => c.name));
-  let guess = T('My phone'), i = 2;
-  while (taken.has(guess)) guess = T('My phone') + ' ' + i++;
-  const name = el('input'); name.type = 'text'; name.maxLength = 60; name.autocomplete = 'off'; name.spellcheck = false; name.value = guess;
-  let kind = 'iphone';
-  const seg = el('div', 'set-seg'); seg.id = 'access-cert-kind'; seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', T('What it is'));
-  for (const [k, label] of [['iphone', T('iPhone or iPad')], ['android', T('Android')], ['computer', T('Computer')]]) {
-    const b = el('button', null, label); b.type = 'button'; b.id = 'access-cert-kind-' + k; b.setAttribute('aria-pressed', String(k === kind));
-    b.onclick = () => { kind = k; for (const x of seg.children) x.setAttribute('aria-pressed', String(x === b)); };
+  const free = base => { let n = base, i = 2; while (taken.has(n)) n = base + ' ' + i++; return n; };
+  const kinds = [['iphone', T('iPhone or iPad'), T('My iPhone')], ['android', T('Android'), T('My Android')],
+    ['computer', T('Computer'), T('My computer')]];
+  const name = el('input'); name.type = 'text'; name.maxLength = 60; name.autocomplete = 'off'; name.spellcheck = false;
+  let kind = '', typed = false;
+  name.oninput = () => { typed = true; };
+  const make = el('button', 'primary', T('Make its file')); make.type = 'button'; make.id = 'access-cert-go'; make.disabled = true;
+  const seg = el('div', 'set-seg'); seg.id = 'access-cert-kind'; seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', T('What is it?'));
+  for (const [k, label, guess] of kinds) {
+    const b = el('button', null, label); b.type = 'button'; b.id = 'access-cert-kind-' + k; b.setAttribute('aria-pressed', 'false');
+    b.onclick = () => { kind = k; make.disabled = false; for (const x of seg.children) x.setAttribute('aria-pressed', String(x === b));
+      if (!typed) name.value = free(guess); };
     seg.append(b);
   }
   const msg = setStatus('access-cert-said');
   const cancel = el('button', null, T('Cancel')); cancel.type = 'button'; cancel.onclick = s.close;
-  const make = el('button', 'primary', T('Make its file')); make.type = 'button'; make.id = 'access-cert-go';
   make.onclick = async () => { make.disabled = true; msg.textContent = '';
     const r = await post('/api/access/device-cert', {name: name.value, kind}).catch(reachError);
     if (!r.ok) { make.disabled = false; msg.textContent = r.error || ''; name.focus(); return; }
     showMadeCert(s, r, redraw, kind, d); };
-  name.onkeydown = e => { if (e.key === 'Enter') make.click(); };
-  s.body.append(field('access-cert-name', T('Device name'), name), seg, msg);
+  name.onkeydown = e => { if (e.key === 'Enter' && !make.disabled) make.click(); };
+  const ask = el('p', 'set-t', T('What is it?'));
+  s.body.append(ask, seg, field('access-cert-name', T('Its name'), name), msg);
   s.foot.append(cancel, make);
-  name.focus(); name.select();
 }
 
-// Shows the made file in pop-up s: Download, its password (shown only here) and one line for
-// kind on installing it and opening d's address. Done draws the page again.
+// Shows the made device's setup in pop-up s, as numbered steps: download its file and open it on
+// the device; the file's password (shown only now); the step that device needs to trust the
+// gateway; the address to open at home; and, with Haskap's WireGuard, the WireGuard app's QR code
+// and the address to open away from home. Done draws the page again.
 function showMadeCert(s, r, redraw, kind, d){
   const bytes = Uint8Array.from(atob(r.file || r.p12), ch => ch.charCodeAt(0));
   const type = /\.mobileconfig$/.test(r.filename) ? 'application/x-apple-aspen-config' : 'application/x-pkcs12';
   const url = URL.createObjectURL(new Blob([bytes], {type}));
   const dl = el('a', 'button primary', T('Download {file}', {file: r.filename})); dl.href = url; dl.download = r.filename; dl.id = 'access-cert-download';
   const pw = el('code', 'set-mono', r.password); pw.id = 'access-cert-password'; pw.style.marginInlineEnd = '10px';
-  const address = (d && d.origin) || '';
-  const how = {
-    iphone: T('On the iPhone or iPad, open the file and install it in Settings with this password. Then turn on “Haskap gateway” in Settings > General > About > Certificate Trust Settings, and open {address}.', {address}),
-    android: T('On the Android device, install the file in Settings > Security > Encryption & credentials > Install a certificate > VPN & app user certificate, with this password. Then open {address} in Chrome.', {address}),
-    computer: T('On the computer, open the file and import it with this password. Then open {address}.', {address})}[kind] || '';
-  const pwRow = el('div', 'set-actions'); pwRow.append(pw, copyBtn(r.password));
-  const line = el('p', null, how); line.id = 'access-cert-how';
-  const far = ((d && d.gateway) || {}).anywhere ? ((d.gateway.extra) || []) : [];
-  if (far.length) line.append(' ' + T('From anywhere: {address}.', {address: far.join(', ')}));
-  s.body.replaceChildren(el('div', 'set-actions'), pwRow, line,
-    el('p', 'dim', T('Delete the file once it is installed: with its password it opens the sign-in page.')));
-  s.body.firstChild.append(dl);
+  const row = (...xs) => { const a = el('div', 'set-actions'); a.append(...xs); return a; };
+  const trust = {
+    iphone: T('Then, in Settings > General > About > Certificate Trust Settings, turn on “Haskap gateway”.'),
+    android: T('Install it as a “VPN & app user certificate” (Settings > Security > Encryption & credentials > Install a certificate).'),
+    computer: T('Import it when asked. On a Mac, also set “Haskap gateway” to Always Trust in Keychain Access.')}[kind] || '';
+  const home = (d && d.origin) || '';
+  const steps = [
+    [el('div', null, T('Download this file and open it on the device:')), row(dl)],
+    [el('div', null, T('When the device asks for the file’s password, enter:')), row(pw, copyBtn(r.password))],
+    [el('div', null, trust)],
+    [el('div', null, T('At home, open {address} on the device and sign in as usual.', {address: home}))]];
+  const how = el('div'); how.id = 'access-cert-how';
   if (r.wireguard) {
-    // From anywhere through Haskap's WireGuard: the device's tunnel, as a QR code for the
-    // WireGuard app (shown only now), or as a file.
+    const far = (((d && d.gateway) || {}).extra || [])[0] || 'https://10.77.0.1';
     const box = el('div', 'access-wg'); box.id = 'access-cert-wireguard';
-    box.append(el('p', null, T('From anywhere: scan this in the WireGuard app on the device.')));
-    if (r.wireguard.qr) { const img = el('img'); img.src = r.wireguard.qr; img.alt = T('WireGuard QR code'); img.width = 220; img.height = 220; box.append(img); }
+    box.append(el('div', null, T('Away from home: install the free WireGuard app on the device, scan this code in it, turn it on, and open {address}.', {address: far})));
+    if (r.wireguard.qr) { const img = el('img'); img.src = r.wireguard.qr; img.alt = T('WireGuard QR code'); img.width = 200; img.height = 200; box.append(img); }
     const wurl = URL.createObjectURL(new Blob([r.wireguard.config], {type: 'text/plain'}));
     const wf = el('a', 'link small', T('Download {file}', {file: 'haskap-wg.conf'})); wf.href = wurl; wf.download = 'haskap-wg.conf';
     box.append(el('br'), wf);
-    s.body.insertBefore(box, s.body.lastChild);
+    steps.push([box]);
   }
+  const list = setSteps(steps);
+  how.append(list);
+  s.body.replaceChildren(how, el('p', 'dim', T('Delete the file from wherever you copied it once it is installed. With its password, it opens the sign-in page.')));
   s.foot.replaceChildren();
   const done = el('button', null, T('Done')); done.type = 'button'; done.id = 'access-cert-done';
   done.onclick = () => { URL.revokeObjectURL(url); s.close(); redraw(); };

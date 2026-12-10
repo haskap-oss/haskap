@@ -5557,60 +5557,70 @@ function drawOtherDevice(d, redraw){
 }
 
 // Returns: the From anywhere row of Open Haskap from another device (answer d; go starts the
-// gateway again with {anywhere}). Through a VPN this computer is on: Turn on or off and, while
-// on, each address devices on it open (Use it when this computer's VPN address changed). With no
-// VPN: Use Haskap's WireGuard (harness.runtime.haskap_vpn); while it is on, the router's port:
-// Open it on my router (UPnP) or the home's public address by hand.
+// gateway again with {anywhere}), in plain words. Through a VPN this computer is on: Turn on or
+// off and, while on, each address devices on it open (Use it when this computer's VPN address
+// changed). With no VPN: Set it up (Haskap's WireGuard, harness.runtime.haskap_vpn); then, until
+// the router lets devices in, Let them in (UPnP) or Do it by hand (the port and the home's public
+// address); then On.
 function anywhereRow(d, go){
   const g = d.gateway || {}, hv = g.haskap_vpn || {};
   const others = (g.vpns || []).filter(v => v.interface !== 'haskap-wg');
-  const names = [...new Set((g.vpns || []).map(v => v.interface === 'haskap-wg' ? T('Haskap’s WireGuard') : v.name))].join(', ');
+  const names = [...new Set(others.map(v => v.name))].join(', ');
   const on = !!g.anywhere && (g.extra || []).length > 0;
+  const ours = !!(hv.on && hv.running);
   const desc = el('span'), wrap = el('div');
   const said = setStatus('access-anywhere-said'); said.classList.add('pmsg');
   const vpn = async (path, body) => { said.textContent = T('Working…');
     const r = await post(path, body).catch(reachError);
     if (r && r.ok) { accessSaid = ''; render(); return; }
     said.textContent = (r && r.error) || T('That did not work.'); };
-  let btn = null;
-  if (on) {
+  let btn = null, dot = '';
+  if (ours) {
+    if (hv.endpoint) {
+      dot = 'on';
+      desc.append(T('On. Away from home, your devices open Haskap through the WireGuard app.') + ' ');
+      const ch = el('button', 'link small', T('Router settings')); ch.type = 'button'; ch.onclick = () => { hand.hidden = !hand.hidden; };
+      desc.append(ch);
+    } else {
+      dot = 'warn';
+      desc.append(T('Almost done: your home router has to let your devices in from outside.') + ' ');
+      const byhand = el('button', 'link small', T('Do it by hand')); byhand.type = 'button'; byhand.onclick = () => { hand.hidden = !hand.hidden; };
+      desc.append(byhand);
+      const let_ = el('button', 'primary', T('Let them in')); let_.type = 'button'; let_.id = 'access-router-open';
+      let_.onclick = () => { let_.disabled = true; vpn('/api/access/vpn/router', {}); };
+      btn = let_;
+    }
+  } else if (on) {
+    dot = 'on';
     desc.append(T('Devices on {names} open:', {names}) + ' ');
     for (const a of g.extra) { const c = el('code', 'set-mono', a); c.dataset.part = 'access-anywhere-address'; desc.append(c, ' ', copyBtn(a), ' '); }
     if (g.stale) { const use = el('button', 'link small', T('Use it')); use.type = 'button'; use.onclick = () => go('', {anywhere: true});
       desc.append(T('This computer’s VPN address changed.') + ' ', use); }
-    btn = el('button', null, T('Turn off'));
-    btn.onclick = () => hv.on ? vpn('/api/access/vpn', {on: false}) : go('', {anywhere: false});
   } else if (others.length) {
     desc.append(T('Through {names}, which this computer is on. The device must be on it too.', {names}));
     btn = el('button', null, T('Turn on')); btn.onclick = () => go('', {anywhere: true});
   } else {
-    desc.append(T('Through a VPN that this computer and the device are both on. Haskap can run its own WireGuard.'));
-    btn = el('button', null, T('Use Haskap’s WireGuard')); btn.onclick = () => { btn.disabled = true; vpn('/api/access/vpn', {on: true}); };
+    desc.append(T('Off. To open Haskap on mobile data or another Wi-Fi, Haskap can set up WireGuard: a private, encrypted connection from your devices to this computer.'));
+    btn = el('button', null, T('Set it up')); btn.onclick = () => { btn.disabled = true; vpn('/api/access/vpn', {on: true}); };
   }
-  if (btn) { btn.type = 'button'; btn.id = 'access-anywhere'; }
-  const row = setRow(T('From anywhere'), desc, btn, said);
-  row.id = 'access-anywhere-row'; row.prepend(setDot(on ? 'on' : ''));
+  const off = (ours || on) ? el('button', null, T('Turn off')) : null;
+  if (off) { off.type = 'button'; off.id = 'access-anywhere-off';
+    off.onclick = () => ours ? vpn('/api/access/vpn', {on: false}) : go('', {anywhere: false}); }
+  if (btn) { btn.type = 'button'; if (!btn.id) btn.id = 'access-anywhere'; }
+  const row = setRow(T('From anywhere'), desc, btn, off, said);
+  row.id = 'access-anywhere-row'; row.prepend(setDot(dot));
   wrap.append(row);
-  if (hv.on && hv.running) {
-    // Haskap's WireGuard: devices outside reach it only through the router's port.
-    const r2 = el('div', 'set-row'); r2.id = 'access-router'; const box = el('div', 'set-grow'); r2.append(box);
+  // By hand: the router's port and the home's public address.
+  const hand = el('div', 'set-row'); hand.id = 'access-router'; hand.hidden = true;
+  if (ours) {
+    const box = el('div', 'set-grow'); hand.append(box);
     const lan = g.lan || (d.origin || '').replace(/^https:\/\/|:\d+$/g, '');
-    if (hv.endpoint) {
-      const p = el('p', 'set-d'); p.append(T('Reached from outside at {address}.', {address: hv.endpoint + ':' + hv.port}) + ' ');
-      const ch = el('button', 'link small', T('Change')); ch.type = 'button'; ch.onclick = () => { form.hidden = !form.hidden; };
-      p.append(ch); box.append(p);
-    } else {
-      const p = el('p', 'set-d'); p.append(T('Your router must send UDP port {port} to this computer ({address}).', {port: hv.port, address: lan}) + ' ');
-      const open = el('button', 'link small', T('Open it on my router')); open.type = 'button'; open.id = 'access-router-open';
-      open.onclick = () => vpn('/api/access/vpn/router', {});
-      p.append(open); box.append(p);
-    }
-    const form = el('div', 'set-actions'); form.hidden = !!hv.endpoint;
-    const inp = el('input'); inp.type = 'text'; inp.id = 'access-endpoint'; inp.value = hv.endpoint || ''; inp.placeholder = T('Your home’s public address');
-    inp.setAttribute('aria-label', T('Your home’s public address'));
+    box.append(el('p', 'set-d', T('On your router, forward UDP port {port} to {address}. Then type your home’s public address:', {port: hv.port, address: lan})));
+    const inp = el('input'); inp.type = 'text'; inp.id = 'access-endpoint'; inp.value = hv.endpoint || '';
+    inp.setAttribute('aria-label', T('Your home’s public address')); inp.style.maxWidth = '260px';
     const save = el('button', null, T('Save')); save.type = 'button'; save.onclick = () => vpn('/api/access/vpn/endpoint', {endpoint: inp.value});
-    form.append(inp, save); box.append(form);
-    wrap.append(r2);
+    const acts = el('div', 'set-actions'); acts.append(inp, save); box.append(acts);
+    wrap.append(hand);
   }
   return wrap;
 }

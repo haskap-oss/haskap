@@ -255,24 +255,27 @@ def test_access_how_it_works_and_turn_on(journey, tmp_path, monkeypatch):
         assert "Devices on Tailscale open" in far["after"], far
         made = page.js("""document.getElementById('access-cert-make').click();
           const pop = await until(() => document.querySelector('.modal [data-part=access-cert-pop]'), 5000);
+          const ready = !document.getElementById('access-cert-go').disabled;
+          document.getElementById('access-cert-kind-iphone').click();
           const name = document.getElementById('access-cert-name').value;
           const kinds = [...document.querySelectorAll('#access-cert-kind button')].map(b => b.innerText + ':' + b.getAttribute('aria-pressed'));
           document.getElementById('access-cert-go').click();
           const dl = await until(() => document.getElementById('access-cert-download'), 10000);
-          const r = {name, kinds, file: dl.getAttribute('download'), href: dl.href.slice(0, 5),
+          const r = {ready, name, kinds, file: dl.getAttribute('download'), href: dl.href.slice(0, 5),
                      password: document.getElementById('access-cert-password').innerText,
                      how: document.getElementById('access-cert-how').innerText, words: pop.innerText.split(/\s+/).length};
           document.getElementById('access-cert-done').click();
           await until(() => !document.querySelector('.modal') && document.querySelector('[data-part=device-cert]'), 10000);
           r.rows = [...document.querySelectorAll('[data-part=device-cert]')].map(x => x.innerText);
           return r;""")
-        assert made["name"] == "My phone" and made["kinds"][0] == "iPhone or iPad:true", made
-        assert made["file"] == "haskap-My-phone.mobileconfig" and made["href"] == "blob:", made
+        assert not made["ready"], "nothing is made before saying what the device is"
+        assert made["name"] == "My iPhone" and made["kinds"][0] == "iPhone or iPad:true", made
+        assert made["file"] == "haskap-My-iPhone.mobileconfig" and made["href"] == "blob:", made
         assert len(made["password"]) == 20 and made["password"].isalnum(), made
         assert on["origin"] in made["how"] and "Certificate Trust Settings" in made["how"], made
-        assert "From anywhere: https://100.101.102.103" in made["how"], made
+        assert "the file’s password" in made["how"], made
         assert made["words"] < 80, made
-        assert len(made["rows"]) == 1 and made["rows"][0].startswith("My phone"), made
+        assert len(made["rows"]) == 1 and made["rows"][0].startswith("My iPhone"), made
         page.js("document.getElementById('access-change').click(); await until(() => !document.getElementById('access-enable').hidden); return 1")
         assert page.js("return document.getElementById('access-on').innerText") == "Use this address"
         # Revoke asks first, then says it was revoked; the list then shows it no more.
@@ -284,7 +287,7 @@ def test_access_how_it_works_and_turn_on(journey, tmp_path, monkeypatch):
           document.querySelector('.modal .primary').click();
           await until(() => !document.querySelector('.modal') && document.getElementById('access-certs') && !document.querySelector('[data-part=device-cert]'), 10000);
           return {ask, left: document.getElementById('access-certs').innerText};""")
-        assert "Revoke the certificate for My phone?" in gone["ask"], gone
+        assert "Revoke the certificate for My iPhone?" in gone["ask"], gone
         assert "No device yet" in gone["left"], gone
         off = page.js("""document.getElementById('access-turn').click();
           await until(() => !document.getElementById('access-origin-now') && document.getElementById('access-turn')?.innerText === 'Turn on', 10000);
@@ -330,21 +333,20 @@ def test_from_anywhere_with_haskaps_wireguard(journey, tmp_path, monkeypatch):
           await until(() => document.getElementById('access-anywhere'), 10000);
           const before = document.getElementById('access-anywhere-row').innerText;
           document.getElementById('access-anywhere').click();
-          await until(() => document.querySelector('[data-part=access-anywhere-address]') && document.getElementById('access-router'), 10000);
+          await until(() => document.getElementById('access-router'), 10000);
           return {before, after: document.getElementById('access-anywhere-row').innerText,
-                  router: document.getElementById('access-router').innerText,
-                  address: document.querySelector('[data-part=access-anywhere-address]').textContent}""")
-        assert "Haskap can run its own WireGuard" in got["before"] and "Use Haskap’s WireGuard" in got["before"], got
-        assert got["address"].startswith("https://10.77.0.1:") and "Haskap’s WireGuard" in got["after"], got
-        assert "UDP port 51820" in got["router"] and "Open it on my router" in got["router"], got
+                  router: document.getElementById('access-router').textContent}""")
+        assert "mobile data" in got["before"] and "Set it up" in got["before"], got
+        assert "Almost done" in got["after"] and "Let them in" in got["after"], got
+        assert "UDP port 51820" in got["router"], got
         made = page.js("""document.getElementById('access-cert-make').click();
           await until(() => document.getElementById('access-cert-go'), 5000);
           document.getElementById('access-cert-kind-android').click();
           document.getElementById('access-cert-go').click();
           const w = await until(() => document.getElementById('access-cert-wireguard'), 10000);
           return {text: w.innerText, img: !!w.querySelector('img'), how: document.getElementById('access-cert-how').innerText}""")
-        assert "WireGuard app" in made["text"] and made["img"], made
-        assert "Chrome" in made["how"] and "From anywhere: https://10.77.0.1" in made["how"], made
+        assert "free WireGuard app" in made["text"] and "https://10.77.0.1" in made["text"] and made["img"], made
+        assert "VPN & app user certificate" in made["how"] and "At home, open" in made["how"], made
         assert not page.errors, page.errors
     finally:
         page.close()
