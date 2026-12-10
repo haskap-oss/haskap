@@ -63,7 +63,7 @@ Haskap keeps everything it owns in the data folder: `haskap-data/` in the checko
 ## The setup link
 
 * **"This setup link is not valid any more".** The link expired (it works for two hours), a newer link replaced it, or the owner is already enrolled. On the execution computer, run `./setup.sh` again, or `./setup.sh link` while Haskap runs. When an owner exists, sign in instead.
-* **"Setup works only in a browser on the computer that runs Haskap, or through an SSH tunnel to it".** The link was opened through the HTTPS gateway or another address. Open it on the execution computer, or through an SSH tunnel ([remote.md](remote.md#ssh-tunnel)).
+* **"Setup works only in a browser on the computer that runs Haskap, or through an SSH tunnel to it".** The link was opened through the HTTPS gateway or another address. Open it on the execution computer, or through an SSH tunnel ([remote.md](remote.md#limits)).
 * **"Open the setup link that ./setup.sh printed".** The page was opened without a link. Use the link from the terminal.
 * **No browser opened.** Setup opens a browser only where there is a display, and not with `--no-browser`. It prints the address instead; with a setup or recovery link, it also prints an SSH tunnel command.
 * **"Setup is complete: the owner signs in ...".** An owner exists, so no setup link is made. Sign in, or run `./setup.sh recover-owner` ([access.md](access.md#recovery)).
@@ -127,7 +127,7 @@ Catalog entries and agents run in jails, and Haskap's own checks run confined ([
 * **"Haskap is not responding on the execution computer".** The gateway runs, but Haskap does not. Start Haskap there; the page reconnects.
 * **A certificate warning on another device.** The device does not trust the gateway's root, or another server answers. Do not continue. Compare the fingerprint ([remote.md](remote.md#https-gateway)).
 * **A connection error on another device while the gateway runs.** The gateway refused the TLS handshake: the device has no device certificate, the browser did not offer it, or it was revoked or expired. Make a certificate for the device and import it ([remote.md](remote.md#device-certificates)). After making or revoking one, the gateway must have restarted (`docker restart haskap-gateway`).
-* **"cross-site request from port ..." through an SSH tunnel.** Use the same port on both sides of the tunnel ([remote.md](remote.md#ssh-tunnel)).
+* **"cross-site request from port ..." through an SSH tunnel.** Use the same port on both sides of the tunnel ([remote.md](remote.md#limits)).
 
 ## Where the records are
 

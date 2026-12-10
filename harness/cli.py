@@ -138,7 +138,7 @@ def cmd_ui(args: argparse.Namespace) -> int:
         own = access_owner.load()
         print(f"  sign in   open {url} with the owner's email address and password, then the "
               "code emailed to it")
-        print("            the same on this computer, through the HTTPS gateway or an SSH tunnel")
+        print("            the same on this computer or through the HTTPS gateway")
         if own is not None and not own.has_password:
             print("  password  the owner has none: run ./setup.sh recover-owner")
     elif sys.stdout.isatty() or args.open:
@@ -292,7 +292,7 @@ def build_parser() -> argparse.ArgumentParser:
                                    "a Gmail app password (so Haskap can send sign-in codes from "
                                    "that Gmail account), confirmed by a code emailed to that "
                                    "address. Afterwards every browser, on this "
-                                   "computer, through an SSH tunnel or through the HTTPS "
+                                   "computer or through the HTTPS "
                                    "gateway, signs in with the owner's email address, password "
                                    "and an emailed code. ./setup.sh does this for you.")
     u.add_argument("--port", type=int, default=install.default_port(),

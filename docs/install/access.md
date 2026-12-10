@@ -1,6 +1,6 @@
 # Access
 
-Haskap opens only after its owner signs in. An installation has one owner and no other accounts; there is no registration. The same sign-in applies to every way of reaching Haskap: a browser on the execution computer, a browser at the end of an SSH tunnel, and a browser on another device through the HTTPS gateway ([remote.md](remote.md)).
+Haskap opens only after its owner signs in. An installation has one owner and no other accounts; there is no registration. The same sign-in applies to every way of reaching Haskap: a browser on the execution computer (also at the end of an SSH tunnel to it, for the setup link on a computer without a screen), and a browser on another device through the HTTPS gateway ([remote.md](remote.md)).
 
 Signing in to Haskap decides who may use this installation. Connecting a model provider is a separate step, done after sign-in in **Settings > Models** ([providers.md](../models/providers.md)).
 
@@ -9,7 +9,7 @@ Signing in to Haskap decides who may use this installation. Connecting a model p
 `./setup.sh` installs Haskap, starts it and prints a setup link. The link makes you the owner.
 
 1. On the execution computer, in the checkout, run `./setup.sh`.
-2. Open the setup link it prints (`http://127.0.0.1:<port>/#setup=<token>`) in a browser on the execution computer. Setup opens the browser itself when the computer has a display. From another computer, open the link through an SSH tunnel ([remote.md](remote.md#ssh-tunnel)).
+2. Open the setup link it prints (`http://127.0.0.1:<port>/#setup=<token>`) in a browser on the execution computer. Setup opens the browser itself when the computer has a display. From another computer, open the link through an SSH tunnel ([remote.md](remote.md#limits)).
 3. Enter your Gmail address, a Haskap password and a Gmail app password (see below).
 4. Click **Send code**.
 5. Enter the 6-digit code that Gmail delivers to that address, and click **Continue**.

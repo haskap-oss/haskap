@@ -191,7 +191,7 @@ def test_compute_and_execution_computer_say_this_mac():
 def test_linux_and_container_pages_keep_their_text():
     html = (ROOT / "harness/ui/index.html").read_text()
     # Every Mac-only branch in the page is behind nativeMac(); the Linux text is still there.
-    assert "through the HTTPS gateway or through an SSH tunnel" in html
+    assert "on {host} or through the HTTPS gateway" in html
     # "How access works" (a pop-up since the Settings rebuild, cf143f62) names the terminal's
     # session commands, each as code.
     # (One sentence for translation, harness.ui.words: each command goes where it names it.)

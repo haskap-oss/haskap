@@ -616,9 +616,8 @@ class UIState:
         return {"enabled": r.enabled, "origin": r.origin, "local": local,
                 "unavailable": unavailable,
                 "suggestions": suggestions, "upstream_port": port,
-                "caddyfile": remote_access.caddyfile(origin, port),
                 "gateway_file": remote_access.deployed(origin, port),
-                "docker": remote_access.docker_command(str(remote_access.gateway_dir())),
+                "gateway": self._gateway_facts(r, unavailable),
                 "owner": own.public() if own is not None else {"email": ""},
                 "password_min": access_passwords.MIN_LENGTH,
                 "mail": {"ready": access_config.mail_ready(mail), "sender": mail.sender,
@@ -627,6 +626,24 @@ class UIState:
                 "devices": access_web.default().owner_devices(current) if me is not None else [],
                 "device_certs": device_certs.listing() if me is not None else [],
                 "device_cert_days": device_certs.VALID_DAYS}
+
+    # Returns the gateway's state for Access & devices: {"container"} (remote_access.gateway_state:
+    # asked only while access is on or the gateway's folder exists, else "absent"), "root" (its
+    # root certificate, remote_access.root_cert, or None), "firewall" (remote_access.firewall),
+    # "moved" (the address to move to when this computer's IP address changed) and "port".
+    @staticmethod
+    def _gateway_facts(r, unavailable: str) -> dict:
+        from urllib.parse import urlsplit
+
+        from harness.runtime import remote_access
+
+        if unavailable:
+            return {"container": "absent", "root": None, "firewall": "", "moved": "", "port": 0}
+        used = r.enabled or remote_access.gateway_dir().exists()
+        return {"container": remote_access.gateway_state() if used else "absent",
+                "root": remote_access.root_cert(), "firewall": remote_access.firewall(),
+                "moved": remote_access.moved(r.origin) if r.enabled and r.origin else "",
+                "port": (urlsplit(r.origin).port or 443) if r.origin else 8443}
 
     # Tells whether a request with this session may use the UI: only a valid owner session
     # (harness.access.web.authorize; a pending sign-in is not one), asked the same way of
@@ -2734,7 +2751,7 @@ class Handler(BaseHTTPRequestHandler):
                        if action == "account/verify" else
                        access.change_resend(current, body, client=self._client()))
                 return self._json(res.status, {"ok": res.status == 200, **res.body})
-            if action in ("enable", "disable", "check", "gateway", "device-cert",
+            if action in ("enable", "disable", "check", "start", "stop", "device-cert",
                           "device-cert/revoke") and not self._is_local():
                 return self._json(403, {"error": tr("only a browser on the execution computer, "
                                                     "connected directly, can change remote "
@@ -2775,14 +2792,41 @@ class Handler(BaseHTTPRequestHandler):
                                                          "off.")})
                 return self._json(200, remote_access.check_gateway(
                     r.origin, str(body.get("ca_file") or "")))
-            if action == "gateway":
-                # Saves the gateway's Caddyfile; a file the person edited is left as it is.
-                r = self.state.remote
-                if not r.enabled:
-                    return self._json(200, {"ok": False,
-                                            "detail": tr("Browser access from other devices is "
-                                                         "off.")})
-                return self._json(200, remote_access.save_caddyfile(r.origin, getattr(self.state, "port", 8765)))
+            if action == "start":
+                # Turn on: browser access with the address given (else the saved one, else this
+                # computer's IP address), then the gateway set up, started and checked
+                # (remote_access.start_gateway). Off again when the gateway is not running.
+                from harness.access import device_certs
+                from harness.runtime import desktop_host
+
+                unavailable = desktop_host.remote_access_unavailable()
+                if unavailable:
+                    return self._json(200, {"ok": False, "error": unavailable})
+                if not device_certs.any_active():
+                    return self._json(200, {"ok": False, "reason": "no_device_cert",
+                                            "error": tr("No device has a certificate yet. The "
+                                                        "gateway lets in only devices with one, "
+                                                        "so make a certificate for a device "
+                                                        "first.")})
+                was = self.state.remote
+                want = str(body.get("origin") or "") or (was.origin if was.enabled else "") \
+                    or remote_access.best_origin()
+                try:
+                    r = remote_access.enable(want)
+                except ValueError as exc:
+                    return self._json(200, {"ok": False, "error": str(exc)})
+                got = remote_access.start_gateway(r.origin, getattr(self.state, "port", 8765))
+                if not got["ok"] and got["state"] in ("no_device_cert", "no_docker", "failed"):
+                    remote_access.disable()
+                return self._json(200, {**self.state.access(local=True, current=current),
+                                        "ok": got["ok"], "started": got,
+                                        "error": "" if got["ok"] else got["detail"]})
+            if action == "stop":
+                # Turn off: browser access off and the gateway's container stopped.
+                remote_access.disable()
+                got = remote_access.stop_gateway()
+                return self._json(200, {**self.state.access(local=True, current=current),
+                                        "ok": got["ok"], "error": got["detail"]})
             return self._json(404, {"error": "no such action"})
 
         m_trash = re.match(r"^/api/agents/([A-Za-z0-9][A-Za-z0-9_.-]{0,80})/(trash|restore|purge)$",

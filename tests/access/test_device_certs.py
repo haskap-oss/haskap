@@ -169,7 +169,7 @@ def test_revoking_removes_trust_and_restarts_the_gateway(monkeypatch):
     assert device_certs.device_allowed(_fp(laptop))
     got = remote_access.apply_device_change()
     assert got == {"reloaded": True, "state": "restarted", "detail": got["detail"]}
-    assert ["restart", "-t", "5", "haskap-gateway"] in calls
+    assert ["restart", "-t", "5", remote_access.CONTAINER] in calls
     pins = (folder / remote_access.DEVICES_FILE).read_text()
     assert _open(phone)[0].public_bytes(serialization.Encoding.PEM).decode() not in pins
     assert _open(laptop)[0].public_bytes(serialization.Encoding.PEM).decode() in pins

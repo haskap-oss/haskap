@@ -465,12 +465,172 @@ def apply_device_change() -> dict:
     return reload_gateway()
 
 
-# Returns the docker run command line that starts Caddy with conf_dir as its read-only
-# configuration, on the host network. It is shown to the person, not run here.
+# Returns the docker run arguments that start Caddy with conf_dir as its read-only
+# configuration, on the host network, restarted with Docker until stopped (so it comes back
+# after a reboot). Its certificate authority lives in the haskap_caddy_data volume, so a
+# device that trusts it keeps trusting it when the container is made again.
+def docker_args(conf_dir: str) -> list[str]:
+    return ["docker", "run", "-d", "--name", CONTAINER, "--restart", "unless-stopped",
+            "--network", "host", "-v", f"{conf_dir}:/etc/caddy:ro", "-v", "haskap_caddy_data:/data",
+            "-v", "haskap_caddy_config:/config", "caddy:2"]
+
+
+# Returns docker_args(conf_dir) as one command line, for the documentation and the page.
 def docker_command(conf_dir: str) -> str:
-    return (f"docker run -d --name {CONTAINER} --restart unless-stopped --network host "
-            f"-v {conf_dir}:/etc/caddy:ro -v haskap_caddy_data:/data -v haskap_caddy_config:/config "
-            "caddy:2")
+    import shlex
+
+    return " ".join(shlex.quote(a) for a in docker_args(conf_dir))
+
+
+# Where Caddy keeps its root certificate in the container (tls internal), and the copy Haskap
+# keeps of it in gateway_dir(): the certificate another device trusts for the gateway's HTTPS.
+ROOT_IN_CONTAINER = "/data/caddy/pki/authorities/local/root.crt"
+ROOT_FILE = "gateway-root.crt"
+
+
+# Runs docker with args; never raises.
+# Returns: (returncode, the first 300 characters of what it said); 127 when docker is missing,
+#   124 on a timeout.
+def _docker(args: list[str], timeout: float) -> tuple[int, str]:
+    from harness.runtime.run_env import subprocess_env
+
+    docker = shutil.which("docker")
+    if not docker:
+        return 127, "docker is not installed"
+    try:
+        done = subprocess.run([docker, *args], capture_output=True, text=True, timeout=timeout,
+                              env=subprocess_env(), check=False)
+    except subprocess.TimeoutExpired:
+        return 124, f"docker {args[0]} took longer than {int(timeout)} seconds"
+    except OSError as exc:
+        return 126, str(exc)
+    return done.returncode, (done.stderr or done.stdout).strip()[:300]
+
+
+# Returns the gateway container's state: "running", "stopped", "absent" or "no_docker".
+def gateway_state() -> str:
+    if not shutil.which("docker"):
+        return "no_docker"
+    code, said = _docker(["inspect", "-f", "{{.State.Running}}", CONTAINER], 20)
+    if code != 0:
+        return "absent"
+    return "running" if said == "true" else "stopped"
+
+
+# Returns the gateway's root certificate as Haskap last copied it: {"pem", "sha256"} (the
+#   SHA-256 fingerprint as openssl prints it, AA:BB:...), or None when there is no copy.
+def root_cert() -> dict | None:
+    import hashlib
+
+    from cryptography import x509
+    from cryptography.hazmat.primitives import serialization
+
+    try:
+        pem = (gateway_dir() / ROOT_FILE).read_bytes()
+        der = x509.load_pem_x509_certificate(pem).public_bytes(serialization.Encoding.DER)
+    except (OSError, ValueError):
+        return None
+    digest = hashlib.sha256(der).hexdigest().upper()
+    return {"pem": pem.decode("ascii", "replace"),
+            "sha256": ":".join(digest[i:i + 2] for i in range(0, len(digest), 2))}
+
+
+# Returns "ufw" when this computer's ufw firewall is on (it blocks the gateway's port for
+# other devices until allowed; Haskap cannot tell from here whether it is), else "".
+def firewall() -> str:
+    try:
+        text = Path("/etc/ufw/ufw.conf").read_text(encoding="utf-8")
+    except OSError:
+        return ""
+    return "ufw" if re.search(r"(?m)^\s*ENABLED\s*=\s*yes\b", text) else ""
+
+
+# Sets up and starts the gateway for origin in one go: saves its file and trust files
+# (save_caddyfile; a file the person edited is kept and used), starts its container (made with
+# docker_args when there is none, started when stopped, restarted when running so it reads the
+# files again), copies its root certificate to gateway_dir()/ROOT_FILE, and checks it answers
+# with Haskap behind it (check_gateway, verified with that certificate).
+# Returns: {"ok", "state", "detail"}; state "running" (ok), "no_device_cert" (with "reason"),
+#   "no_docker", "failed" (docker's words) or "no_answer" (the check's words). With a
+#   customised file "kept" is True.
+# Side effects: Writes in gateway_dir(); runs docker (run may pull caddy:2 first); one HTTPS
+#   request per check, for up to wait seconds.
+def start_gateway(origin: str, upstream_port: int, wait: float = 90.0) -> dict:
+    saved = save_caddyfile(origin, upstream_port)
+    if saved.get("reason") == "no_device_cert":
+        return {"ok": False, "state": "no_device_cert", "reason": "no_device_cert",
+                "detail": saved["detail"]}
+    kept = saved.get("state") == "customised"
+    state = gateway_state()
+    if state == "no_docker":
+        return {"ok": False, "state": "no_docker",
+                "detail": "Docker is not on this computer. Install Docker, then press Turn on again."}
+    if state == "absent":
+        code, said = _docker(docker_args(str(gateway_dir()))[1:], 600)
+    elif state == "stopped":
+        code, said = _docker(["start", CONTAINER], 60)
+    else:
+        code, said = _docker(["restart", "-t", "5", CONTAINER], 60)
+    if code != 0:
+        return {"ok": False, "state": "failed", "kept": kept,
+                "detail": f"The gateway did not start ({said})."}
+    root = gateway_dir() / ROOT_FILE
+    deadline = time.monotonic() + wait
+    last = {"detail": "The gateway did not answer."}
+    while True:
+        tmp = gateway_dir() / (".tmp-" + ROOT_FILE)
+        code, _ = _docker(["cp", f"{CONTAINER}:{ROOT_IN_CONTAINER}", str(tmp)], 20)
+        if code == 0 and tmp.is_file():
+            os.chmod(tmp, 0o644)
+            os.replace(tmp, root)
+            last = check_gateway(origin, str(root), timeout=5)
+            if last.get("ok"):
+                return {"ok": True, "state": "running", "kept": kept,
+                        "detail": "The gateway is running for " + normalise_origin(origin) + "."}
+        if time.monotonic() >= deadline:
+            return {"ok": False, "state": "no_answer", "kept": kept, "detail": last["detail"]}
+        time.sleep(0.5)
+
+
+# Stops the gateway's container, if there is one; it stays stopped after a reboot.
+# Returns: {"ok", "detail"}.
+def stop_gateway() -> dict:
+    if gateway_state() != "running":
+        return {"ok": True, "detail": ""}
+    code, said = _docker(["stop", "-t", "5", CONTAINER], 60)
+    return {"ok": code == 0, "detail": "" if code == 0 else f"The gateway did not stop ({said})."}
+
+
+# Returns the address to offer first for another device: this computer's private IP address
+# (a phone finds it on any network; not every phone resolves <name>.local), else the first
+# suggestion, else "".
+def best_origin(port: int = 8443) -> str:
+    found = suggestions(port)
+    for o in found:
+        try:
+            ipaddress.ip_address(urlsplit(o).hostname or "")
+            return o
+        except ValueError:
+            continue
+    return found[0] if found else ""
+
+
+# Returns: the address origin should move to when it is an IP address this computer no longer
+#   has (a new network, or a new address from the router) and it has another, else "".
+def moved(origin: str) -> str:
+    try:
+        u = urlsplit(normalise_origin(origin))
+        ipaddress.ip_address(u.hostname or "")
+    except ValueError:
+        return ""
+    now = best_origin(u.port or 443)
+    if not now or urlsplit(now).hostname == u.hostname:
+        return ""
+    try:
+        ipaddress.ip_address(urlsplit(now).hostname or "")
+    except ValueError:
+        return ""
+    return now
 
 
 # Checks from the execution computer, through the gateway, that it answers for origin and

@@ -127,6 +127,9 @@ details[open]>summary:not(:has(svg)):not(.no-chev):not(.er-dd>summary)::before{t
 .set-facts dd{text-align:start;overflow-wrap:anywhere;min-width:0}
 @media (max-width:480px){.set-facts{grid-template-columns:minmax(0,1fr)}.set-facts dd{border-top:0;padding-top:0}}
 .set-steps{margin:0;padding-inline-start:20px;display:grid;gap:6px}
+.set-card>.set-steps{margin:0 20px 16px;padding-inline-start:26px;gap:10px;font-size:13.5px;min-width:0}
+.set-card>.set-steps>li{min-width:0;overflow-wrap:anywhere}
+.set-card>.set-steps .set-tag{margin-inline-end:6px}
 .set-choice{display:flex;gap:8px;flex-wrap:wrap;border:0;margin:0;padding:0}
 .set-choice legend{font-size:13px;font-weight:500;padding:0;margin-bottom:6px}
 .set-choice label{border:1px solid var(--line);border-radius:min(10px,var(--r-cap));padding:7px 12px;cursor:pointer;font-size:13px;display:flex;gap:6px;align-items:center}

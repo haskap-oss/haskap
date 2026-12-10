@@ -2,63 +2,47 @@
 
 The **execution computer** is the computer that runs Haskap. All work happens there: conversations, runs, model requests, tools, the sandbox and the records. **Another device** needs only a browser. Closing that browser does not stop work on the execution computer, and opening the page again shows the same conversations, runs and results. Work runs only while the execution computer is on.
 
-Haskap listens only on `127.0.0.1` on the execution computer. Another device reaches it in one of two ways:
-
-* an [SSH tunnel](#ssh-tunnel) (supported);
-* an [HTTPS gateway](#https-gateway) on the execution computer (experimental).
-
-Either way, every browser signs in as the owner: email address and password, then a code emailed to the owner ([access.md](access.md#signing-in)). A request that arrives over loopback from the tunnel or the gateway gets no trust for that. The gateway also lets in only a device with one of Haskap's [device certificates](#device-certificates).
+Haskap listens only on `127.0.0.1` on the execution computer. Another device reaches it through one way only: an [HTTPS gateway](#https-gateway) that Haskap starts on the execution computer. Every browser signs in as the owner there too: email address and password, then a code emailed to the owner ([access.md](access.md#signing-in)). The gateway also lets in only a device with one of Haskap's [device certificates](#device-certificates).
 
 [Machines](#machines) in **Settings > Machines** are a different thing: other computers a step can run on.
 
-## SSH tunnel
-
-A computer that can sign in to the execution computer over SSH needs no gateway.
-
-1. Find the port Haskap uses: `./setup.sh status` on the execution computer shows it (8765 unless setup chose another).
-2. On the other computer, open the tunnel. Use the same port number on both sides:
-
-   ```sh
-   ssh -N -L 8765:127.0.0.1:8765 you@execution-computer
-   ```
-
-3. On the other computer, open `http://127.0.0.1:8765`.
-4. Sign in with the owner's email address and password, then the emailed code.
-
-If the local port differs from Haskap's port, the page refuses sign-in and every change ("cross-site request from port ..."). The setup link and the recovery link also work through the tunnel ([access.md](access.md#first-run)).
-
-If the tunnel drops, work on the execution computer continues. Open the tunnel again: the page reconnects, and nothing is started or repeated.
-
 ## HTTPS gateway
 
-Browser access through an HTTPS gateway is experimental. A gateway on the execution computer accepts HTTPS from other devices on your local network and forwards each request to Haskap on `127.0.0.1`. Browser access stays off until you turn it on.
+The gateway runs on the execution computer in Docker (Caddy). It accepts HTTPS from other devices on your local network and forwards each request to Haskap on `127.0.0.1`. Browser access stays off until you turn it on.
 
 Requirements:
 
-* Haskap set up and running on the execution computer (`./setup.sh`).
-* Docker on the execution computer, for the Caddy gateway (or a reverse proxy you already run).
-* An address that other devices can reach the execution computer at: its network name (for example `https://<hostname>.local:8443`) or its private address, on one TCP port.
+* Haskap running on the execution computer, not in the Windows or Mac desktop app (their backend is not reachable from the network).
+* Docker on the execution computer, usable without sudo.
+* The other device on the same network, and a network that lets its devices reach each other (some guest, campus and office Wi-Fi does not).
 
 This setup does not expose the execution computer to the internet. That needs a certificate from a public authority and port forwarding, which Haskap does not set up.
 
-The gateway lets in only a device that has one of Haskap's device certificates. A browser without one fails the TLS handshake: it sees a connection error, and nothing of Haskap answers, not even the sign-in page. Make a certificate for each device first ([Device certificates](#device-certificates)).
+### Turning it on
 
-### On the execution computer
+Everything is in **Settings > Access & devices > Open Haskap from another device**, in a browser on the execution computer. The card lists four steps and marks the ones that are done.
 
-1. Open Haskap in a browser on the execution computer. Go to **Settings > Access & devices**.
-2. Under **Device certificates**, click **Make a certificate for a device** for each device that will open Haskap ([Device certificates](#device-certificates)). Browser access cannot be turned on, and the gateway file is not saved, until one device has a certificate.
-3. Under **Open Haskap from another device**, enter the exact address other devices will open, with the port when it is not 443 (for example `https://haskap.example.com:8443`). The page suggests addresses from the computer's network name and private addresses.
-4. Click **Turn on browser access**.
-5. Under **HTTPS gateway on the execution computer**, click **Save it there**, then run the `docker run` command the page shows. **Save it there** writes three files to `~/haskap-gateway/`: the `Caddyfile`, `client-ca.pem` (the certificate of Haskap's device certificate authority) and `devices.pem` (the device certificates the gateway accepts). If you copy the Caddyfile by hand, the gateway does not start until the two `.pem` files are there too.
-   Haskap replaces a saved Caddyfile only when nobody edited it after Haskap wrote it. If you edited it, Haskap keeps your file and tells you; copy the changes you want into it by hand, then run `docker restart haskap-gateway`.
-6. Copy the gateway's root certificate and note its fingerprint:
+1. **The device's certificate.** Under **Device certificates**, click **Make one for my phone** (or **Make a certificate for a device**), download the `.p12` file, note its password and import it on the device ([Device certificates](#device-certificates)). **Turn on** makes one for your phone first when there is none.
+2. **Turn on.** One press:
+   * turns browser access on at this computer's private address on port 8443 (for example `https://192.168.1.20:8443`; **Change address** picks another, such as `https://<hostname>.local:8443`);
+   * writes the gateway's files to `~/haskap-gateway/` (the `Caddyfile`, `client-ca.pem`, the certificate of Haskap's device certificate authority, and `devices.pem`, the device certificates the gateway accepts);
+   * starts the gateway's container, named `haskap-gateway`, with `--restart unless-stopped`, so it comes back after a reboot (the first start downloads the `caddy:2` image);
+   * copies the gateway's root certificate to `~/haskap-gateway/gateway-root.crt`;
+   * checks the gateway from this computer, with Haskap's own check certificate, which the gateway always accepts.
 
-   ```sh
-   docker cp haskap-gateway:/data/caddy/pki/authorities/local/root.crt ./haskap-root.crt
-   openssl x509 -in haskap-root.crt -noout -fingerprint -sha256
-   ```
+   If any of that fails, the card says why. Haskap replaces a saved Caddyfile only when nobody edited it after Haskap wrote it; an edited one is kept and used.
+3. **The gateway's certificate.** Click **Download haskap-gateway.crt**, copy it to the device and install it as trusted (see [On the other device](#on-the-other-device)).
+4. **The address.** The card shows it with **Copy**. Open it on the device.
 
-7. Click **Check the gateway**. The check shows Haskap's own check certificate, which the gateway always accepts.
+If this computer's firewall (ufw) is on, it may stop other devices from reaching port 8443; the card then shows the command that lets them (`sudo ufw allow 8443/tcp`). If the computer's private address changes (another network, or a new address from the router), the card shows the new one with **Use it**.
+
+**Turn off** turns browser access off and stops the gateway's container; it stays stopped after a reboot.
+
+The equivalent `docker run` command, for reference:
+
+```sh
+docker run -d --name haskap-gateway --restart unless-stopped --network host -v ~/haskap-gateway:/etc/caddy:ro -v haskap_caddy_data:/data -v haskap_caddy_config:/config caddy:2
+```
 
 The generated gateway:
 
@@ -75,18 +59,20 @@ To use a reverse proxy you already run instead, forward the address to `http://1
 
 ### On the other device
 
-No browser trusts Caddy's local certificate authority by default. Until the device trusts it, the browser shows a certificate warning for the address. Do not continue past the warning: it is the only sign that another server is answering, and a sign-in code or a provider key sent past it could go to that server.
+No browser trusts the gateway's certificate by default. Until the device trusts it, the browser shows a certificate warning for the address. Do not continue past the warning: it is the only sign that another server is answering, and a sign-in code or a provider key sent past it could go to that server.
 
 1. Import the device's own certificate ([Device certificates](#device-certificates)).
-2. Copy `haskap-root.crt` to the device.
-3. Compare its fingerprint (`openssl x509 -in haskap-root.crt -noout -fingerprint -sha256`) with the one from the execution computer, read through another channel than the file itself.
-4. Import `haskap-root.crt` as a trusted root certificate authority in the device's certificate store. Firefox keeps its own store.
-5. Open the address. When the browser asks which certificate to use, choose the device's certificate. If a certificate warning appears, stop and compare the fingerprints again.
-6. Sign in with the owner's email address and password, then the emailed code.
+2. Copy `haskap-gateway.crt` to the device and compare its SHA-256 fingerprint with the one the card shows.
+3. Install it as trusted:
+   * **iPhone or iPad:** open the file, then in **Settings** tap **Profile Downloaded** and **Install**. Then turn it on under **Settings > General > About > Certificate Trust Settings**.
+   * **Android:** **Settings > Security > Encryption & credentials > Install a certificate > CA certificate** (the names vary by maker), and pick the file.
+   * Another computer: import it as a trusted root certificate authority in its certificate store. Firefox keeps its own store.
+4. Open the address. When the browser asks which certificate to use, choose the device's certificate. If a certificate warning appears, stop and compare the fingerprints again.
+5. Sign in with the owner's email address and password, then the emailed code.
 
 The page shows times in the device's own time zone, also in Haskap's sentences (for example a usage limit's reset time): the page sends its time zone with each request.
 
-A trusted root can vouch for any site name, not only the execution computer's. Keep `haskap-root.crt` to the devices you set up, and remove it from a device when you stop using browser access. Deleting the gateway's data volume makes a new authority, and every device then needs the new root. Importing the root into a real system or browser store was not tested.
+A trusted root can vouch for any site name, not only the execution computer's. Keep `haskap-gateway.crt` to the devices you set up, and remove it from a device when you stop using browser access. Deleting the gateway's data volume makes a new authority, and every device then needs the new root. Importing the root into a real system or browser store was not tested.
 
 ### Device certificates
 
@@ -125,7 +111,7 @@ How it is made:
 * Haskap's device certificate authority is separate from Caddy's server authority. It is made the first time a certificate is needed. Its private key is `device-ca.key` in Haskap's settings folder (mode 0600, hidden from every agent); it is never served, logged or put in a `.p12` file, and devices are not asked to trust it.
 * Each device gets an EC P-256 key and a certificate for client authentication only, valid for two years. The `.p12` file holds that key and certificate, not the authority.
 * The `.p12` file is encrypted with AES-256-CBC, a PBKDF2-HMAC-SHA256 key and an HMAC-SHA256 integrity check, which iOS 18, macOS 15, Android, Windows 10 and 11 and current Linux browsers open. Apple devices before iOS 18 and macOS 15 open only the older form (3-key TripleDES with a SHA-1 integrity check); the older encryption box makes that. The password is random (about 99 bits), so the older form's weaker key derivation still cannot be guessed.
-* Caddy pins each device's certificate (its `leaf` verifier on `devices.pem`) on top of checking that it chains to `client-ca.pem` ([Caddy's `client_auth`](https://caddyserver.com/docs/caddyfile/directives/tls#client_auth)). A browser sends no server name for an IP address, so the generated file sets `default_sni` to the address's host: a handshake without a name gets the same client certificate check, and one for any other name finds no certificate and fails. For an IP address it also turns off Caddy's `strict_sni_host`, which would otherwise answer every request with 421; every handshake that succeeds has passed the client certificate check either way. Caddy has no certificate revocation list, so revoking takes a certificate off the pinned list and restarts the gateway. Haskap's own check certificate (`device-check.crt`, its key beside the authority's) is always on the list, for **Check the gateway**.
+* Caddy pins each device's certificate (its `leaf` verifier on `devices.pem`) on top of checking that it chains to `client-ca.pem` ([Caddy's `client_auth`](https://caddyserver.com/docs/caddyfile/directives/tls#client_auth)). A browser sends no server name for an IP address, so the generated file sets `default_sni` to the address's host: a handshake without a name gets the same client certificate check, and one for any other name finds no certificate and fails. For an IP address it also turns off Caddy's `strict_sni_host`, which would otherwise answer every request with 421; every handshake that succeeds has passed the client certificate check either way. Caddy has no certificate revocation list, so revoking takes a certificate off the pinned list and restarts the gateway. Haskap's own check certificate (`device-check.crt`, its key beside the authority's) is always on the list, for the check **Turn on** makes.
 * A certificate that expires stops working by itself. Make a new one for the device.
 * Deleting `device-ca.key` makes a new authority the next time a certificate is made: every earlier certificate is then recorded as revoked, and each device needs a new one.
 
@@ -133,13 +119,13 @@ Importing a `.p12` file on a real phone or into a real system store was not test
 
 ### Limits
 
-* Only a browser on the execution computer that connects directly can turn browser access on or off, check the gateway, and make or revoke device certificates.
-* The setup link and the recovery link do not work through the gateway. Use the execution computer or an SSH tunnel.
+* Only a browser on the execution computer that connects directly can turn browser access on or off and make or revoke device certificates.
+* The setup link and the recovery link do not work through the gateway. Open them on the execution computer; on a computer without a screen, through an SSH tunnel (`ssh -N -L 8765:127.0.0.1:8765 you@execution-computer`, then open the link as printed, with the same port on both sides).
 * A provider key can be entered from another device only when the gateway reports that the browser connected over HTTPS (in the `X-Forwarded-Proto` header).
 * A ChatGPT plan must be connected from a browser on the execution computer: OpenAI sends the browser back to `127.0.0.1`. Once connected, runs started from any device can use it ([providers.md](../models/providers.md#openai)).
 * When the execution computer is off or off the network, other devices get a connection error. A status page that stays up needs a gateway on another computer that is always on.
 
-The gateway and the SSH tunnel were tested on a local network only; no internet-facing setup was tested.
+The gateway was tested on a local network only; no internet-facing setup was tested.
 
 ## Machines
 

@@ -285,6 +285,18 @@ def _own_command_line_flag(monkeypatch):
     monkeypatch.setattr(provider_keys, "_COMMAND_LINE", [False])
 
 
+# Autouse, per test: a gateway container name of this test process's own, so no test inspects,
+#   restarts, starts or stops the person's real gateway (harness.runtime.remote_access.CONTAINER,
+#   "haskap-gateway").
+@pytest.fixture(autouse=True)
+def _own_gateway_container(monkeypatch):
+    import os
+
+    from harness.runtime import remote_access
+
+    monkeypatch.setattr(remote_access, "CONTAINER", f"haskap-gateway-test-{os.getpid()}")
+
+
 # Autouse, per test: a fresh request ledger for this process (request_limit.STATE), so one
 #   test's counted requests and held tokens never reach the next test's calls.
 @pytest.fixture(autouse=True)

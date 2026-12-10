@@ -225,7 +225,7 @@ def test_another_device_is_listed_and_revoked_and_cannot_change_remote_access(jo
     assert pc2 not in json.dumps(access) and local not in json.dumps(access), "ids are credentials"
     # PC 2 is the owner too, but only PC 1, connected directly, turns the
     # gateway off or checks it.
-    for path in ("/api/access/disable", "/api/access/check", "/api/access/gateway"):
+    for path in ("/api/access/disable", "/api/access/check", "/api/access/start", "/api/access/stop"):
         status, r = _req(journey, "POST", path, session=pc2, gateway=True)
         assert status == 403 and "the execution computer" in r["error"], path
     # PC 1 revokes it; its next request is refused and says nothing else.
@@ -273,27 +273,119 @@ def test_a_provider_key_is_accepted_remotely_only_over_https(journey):
     assert pk.saved_key("ANTHROPIC_API_KEY") == key
 
 
-# Checks that the execution computer's browser saves the gateway file through the Access
-# page's action, the page then says it is current, and an edited file stays as it was.
-def test_the_access_page_saves_the_gateway_file_and_keeps_an_edited_one(journey):
+# A stand-in for docker on PATH: records each call in $FAKE_DOCKER_LOG, keeps the container's
+# state in $FAKE_DOCKER_STATE (absent, running or stopped), and for `cp` writes $FAKE_ROOT where
+# it is asked to. $FAKE_DOCKER_FAIL makes `run` fail with that message.
+FAKE_DOCKER = """#!/bin/sh
+echo "$*" >> "$FAKE_DOCKER_LOG"
+state=$(cat "$FAKE_DOCKER_STATE" 2>/dev/null || echo absent)
+case "$1" in
+  inspect) [ "$state" = absent ] && { echo "Error: No such object" >&2; exit 1; }
+           [ "$state" = running ] && echo true || echo false ;;
+  run) [ -n "$FAKE_DOCKER_FAIL" ] && { echo "$FAKE_DOCKER_FAIL" >&2; exit 125; }
+       echo running > "$FAKE_DOCKER_STATE" ;;
+  start|restart) echo running > "$FAKE_DOCKER_STATE" ;;
+  stop) echo stopped > "$FAKE_DOCKER_STATE" ;;
+  cp) [ "$state" = running ] || exit 1; cat "$FAKE_ROOT" > "$3" ;;
+esac
+"""
+
+
+# Puts FAKE_DOCKER first on PATH, with its log, state and root certificate in tmp_path, and the
+# gateway check answering ok for that certificate.
+# Returns: {"log", "state"} paths.
+def _fake_docker(tmp_path, monkeypatch):
+    from harness.access import device_certs
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "docker").write_text(FAKE_DOCKER)
+    (bin_dir / "docker").chmod(0o755)
+    root = tmp_path / "root.crt"
+    root.write_bytes(device_certs.ca_pem())
+    log, state = tmp_path / "docker.log", tmp_path / "docker.state"
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    for k, v in (("FAKE_DOCKER_LOG", log), ("FAKE_DOCKER_STATE", state), ("FAKE_ROOT", root)):
+        monkeypatch.setenv(k, str(v))
+    monkeypatch.delenv("FAKE_DOCKER_FAIL", raising=False)
+    checked = []
+    monkeypatch.setattr(remote_access, "check_gateway",
+                        lambda origin, ca_file="", timeout=8.0: checked.append((origin, ca_file))
+                        or {"ok": True, "verified": True, "detail": "ok"})
+    return {"log": log, "state": state, "checked": checked}
+
+
+# Checks Turn on (POST /api/access/start) in one press: refused without a device certificate
+# (and access stays off); then access on at the address given, the gateway's files written, its
+# container made with docker run (named for this test process), its root certificate copied and
+# offered with its fingerprint, and the gateway checked with it; pressed again it restarts the
+# running container and keeps an edited Caddyfile; Turn off turns access off and stops it.
+def test_turn_on_sets_up_starts_and_checks_the_gateway_in_one_press(journey, tmp_path, monkeypatch):
+    fake = _fake_docker(tmp_path, monkeypatch)
     sid = _local_session(journey)
-    remote_access.enable(ORIGIN)
-    # Without a device certificate the gateway is not set up: no browser could pass it.
-    status, r = _req(journey, "POST", "/api/access/gateway", session=sid)
+    status, r = _req(journey, "POST", "/api/access/start", body={"origin": ORIGIN}, session=sid)
     assert status == 200 and not r["ok"] and r["reason"] == "no_device_cert", r
-    assert not (remote_access.gateway_dir() / "Caddyfile").exists()
+    assert not remote_access.load().enabled and not fake["log"].exists()
     _device()
-    status, r = _req(journey, "POST", "/api/access/gateway", session=sid)
-    assert status == 200 and r["ok"] and r["state"] == "absent", r
-    access = _req(journey, "GET", "/api/access", session=sid)[1]
-    assert access["gateway_file"]["state"] == "current"
-    assert str(remote_access.gateway_dir()) in access["docker"]
-    path = remote_access.gateway_dir() / "Caddyfile"
-    assert (path.parent / "client-ca.pem").is_file() and (path.parent / "devices.pem").is_file()
+    status, r = _req(journey, "POST", "/api/access/start", body={"origin": ORIGIN}, session=sid)
+    assert status == 200 and r["ok"] and r["enabled"] and r["origin"] == ORIGIN, r
+    assert r["started"]["state"] == "running" and r["gateway"]["container"] == "running", r
+    folder = remote_access.gateway_dir()
+    for name in ("Caddyfile", "client-ca.pem", "devices.pem", remote_access.ROOT_FILE):
+        assert (folder / name).is_file(), name
+    calls = fake["log"].read_text().splitlines()
+    run = next(c for c in calls if c.startswith("run "))
+    assert f"--name {remote_access.CONTAINER} " in run and "--restart unless-stopped" in run, run
+    assert remote_access.CONTAINER != "haskap-gateway", "a test never touches the real gateway"
+    assert f"{folder}:/etc/caddy:ro" in run and run.endswith("caddy:2"), run
+    assert fake["checked"] == [(ORIGIN, str(folder / remote_access.ROOT_FILE))]
+    root = r["gateway"]["root"]
+    assert root["pem"].startswith("-----BEGIN CERTIFICATE-----") and len(root["sha256"].split(":")) == 32, root
+    # Pressed again: the running container is restarted; an edited Caddyfile is kept and used.
+    path = folder / "Caddyfile"
     path.write_text(path.read_text() + "# mine\n")
-    status, r = _req(journey, "POST", "/api/access/gateway", session=sid)
-    assert status == 200 and not r["ok"] and r["state"] == "customised"
+    status, r = _req(journey, "POST", "/api/access/start", body={}, session=sid)
+    assert r["ok"] and r["started"]["kept"] and r["origin"] == ORIGIN, r
     assert path.read_text().endswith("# mine\n")
+    assert any(c.startswith("restart ") for c in fake["log"].read_text().splitlines())
+    status, r = _req(journey, "POST", "/api/access/stop", session=sid)
+    assert r["ok"] and not r["enabled"] and r["gateway"]["container"] == "stopped", r
+    assert not remote_access.load().enabled
+
+
+# Checks that when the gateway cannot start (docker's own words), Turn on says why and leaves
+# browser access off.
+def test_turn_on_says_why_the_gateway_did_not_start_and_stays_off(journey, tmp_path, monkeypatch):
+    _fake_docker(tmp_path, monkeypatch)
+    monkeypatch.setenv("FAKE_DOCKER_FAIL", "port 8443 is already allocated")
+    _device()
+    status, r = _req(journey, "POST", "/api/access/start", body={"origin": ORIGIN},
+                     session=_local_session(journey))
+    assert status == 200 and not r["ok"] and not r["enabled"], r
+    assert "did not start" in r["error"] and "already allocated" in r["error"], r
+
+
+# Checks the address offered first (this computer's IP address before its .local name) and that
+# an IP address this computer no longer has is offered its new one; a name never moves.
+def test_the_address_prefers_the_ip_and_follows_a_new_one(monkeypatch):
+    monkeypatch.setattr(remote_access, "suggestions",
+                        lambda port=8443: [f"https://pc1.local:{port}", f"https://192.168.1.30:{port}"])
+    assert remote_access.best_origin() == "https://192.168.1.30:8443"
+    assert remote_access.moved("https://192.168.1.20:8443") == "https://192.168.1.30:8443"
+    assert remote_access.moved("https://192.168.1.30:8443") == ""
+    assert remote_access.moved("https://pc1.local:8443") == ""
+
+
+# Checks that ufw counts as on only when its settings say ENABLED=yes.
+@pytest.mark.parametrize(("text", "want"), [("ENABLED=yes\n", "ufw"), ("ENABLED=no\n", ""),
+                                            ("# ENABLED=yes\nENABLED=no\n", "")])
+def test_the_firewall_is_reported_only_when_ufw_is_on(tmp_path, monkeypatch, text, want):
+    conf = tmp_path / "ufw.conf"
+    conf.write_text(text)
+    real = remote_access.Path
+    monkeypatch.setattr(remote_access, "Path",
+                        lambda p, *a: real(conf) if str(p) == "/etc/ufw/ufw.conf" else real(p, *a))
+    assert remote_access.firewall() == want
 
 
 # Checks that /healthz answers without a session and returns only {"ok": true}.

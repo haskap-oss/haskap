@@ -6,8 +6,8 @@
 //   and offers them once as a .p12 file with a one-time password, then how to import it on each
 //   kind of device. Making and revoking are for a browser on the execution computer, connected
 //   directly (POST /api/access/device-cert, /api/access/device-cert/revoke); the server checks it.
-// Used by: drawAccess in index.html (Settings, Access & devices); the gateway's switch and Save it
-//   there open makeDeviceCert when no device has a certificate yet.
+// Used by: drawAccess in index.html (Settings, Access & devices); Turn on opens quickDeviceCert
+//   when no device has a certificate yet.
 
 // Returns: the Device certificates card for Access & devices answer d; redraw draws the page again.
 function drawDeviceCerts(d, redraw){
@@ -90,7 +90,7 @@ function quickDeviceCert(d, redraw, certs){
   post('/api/access/device-cert', {name, legacy: false}).catch(reachError).then(r => {
     if (!r.ok) { msg.textContent = r.error || T('That did not work.');
       const close = el('button', null, T('Close')); close.type = 'button'; close.onclick = s.close; s.foot.append(close); return; }
-    showMadeCert(s, r, redraw, true);
+    showMadeCert(s, r, redraw, true, d);
     s.body.append(el('p', 'dim', T('If it won’t import on an older iPhone or iPad (before iOS 18), use Another device… and choose the older encryption.')));
   });
 }
@@ -113,7 +113,7 @@ function makeDeviceCert(d, redraw, why){
   make.onclick = async () => { make.disabled = true; msg.textContent = '';
     const r = await post('/api/access/device-cert', {name: name.value, legacy: old.checked}).catch(reachError);
     if (!r.ok) { make.disabled = false; msg.textContent = r.error || ''; name.focus(); return; }
-    showMadeCert(s, r, redraw); };
+    showMadeCert(s, r, redraw, false, d); };
   name.onkeydown = e => { if (e.key === 'Enter') make.click(); };
   s.body.append(field('access-cert-name', T('Device name'), name), oldLab, msg);
   s.foot.append(cancel, make);
@@ -121,9 +121,10 @@ function makeDeviceCert(d, redraw, why){
 }
 
 // Shows the made certificate in pop-up s: the .p12 file to download, its one-time password (shown
-// only here) and how to import it on each kind of device (a phone's only, with phone); Done draws
-// the page again.
-function showMadeCert(s, r, redraw, phone){
+// only here) and how to import it on each kind of device (a phone's only, with phone), then where
+// the device goes next: the address to open while the gateway runs (Access & devices answer d),
+// else Turn on under Open Haskap from another device. Done draws the page again.
+function showMadeCert(s, r, redraw, phone, d){
   const bytes = Uint8Array.from(atob(r.p12), ch => ch.charCodeAt(0));
   const url = URL.createObjectURL(new Blob([bytes], {type: 'application/x-pkcs12'}));
   const dl = el('a', 'button primary', T('Download {file}', {file: r.filename})); dl.href = url; dl.download = r.filename; dl.id = 'access-cert-download';
@@ -132,7 +133,9 @@ function showMadeCert(s, r, redraw, phone){
     [el('div', null, T('Download the file and copy it to the device.')), dl],
     [el('div', null, T('Its password, shown only now:')), pw, copyBtn(r.password)],
     [el('div', null, T('Import it on the device with that password:')), importHelp(phone)],
-    [el('div', null, T('Open the gateway’s address on the device. When the browser asks which certificate to use, choose “{name}”. Then sign in as usual.', {name: r.cert.name}))],
+    [el('div', null, (d && d.enabled && (d.gateway || {}).container === 'running')
+      ? T('Open {address} on the device. When the browser asks which certificate to use, choose “{name}”. Then sign in as usual.', {address: d.origin, name: r.cert.name})
+      : T('Then press Turn on under Open Haskap from another device, and follow its steps there. When the browser asks which certificate to use, choose “{name}”.', {name: r.cert.name}))],
     [el('div', null, T('Delete the file wherever you copied it. Whoever has the file and its password can reach the sign-in page.'))]];
   s.body.replaceChildren(el('p', null, T('The certificate for {name} is ready. It lasts until {when}.', {name: r.cert.name, when: recorded(r.cert.expires)})),
     setSteps(steps));

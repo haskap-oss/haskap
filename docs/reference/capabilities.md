@@ -48,8 +48,8 @@ proven on every provider and computer.
   were tested only against a local GitHub stand-in, with real git
   repositories. Organization rules, branch protection and GitHub Enterprise
   were not tested on real GitHub.
-* **Remote access.** The SSH tunnel and the HTTPS gateway were tested against
-  real OpenSSH and Caddy in Docker on the same computer. The gateway's device
+* **Remote access.** The HTTPS gateway was tested against real Caddy in Docker
+  on the same computer. The gateway's device
   certificates were tested with curl against Caddy 2.11; importing a `.p12` file
   on a real phone was not tested.
 
@@ -72,8 +72,9 @@ proven on every provider and computer.
   and seccomp for Haskap's own processes, the network permissions and the
   egress proxy ([security.md](security.md)).
 * **Access**: owner password and emailed code, the first-run setup link,
-  recovery, signed-in browsers, Gmail SMTP for codes; the SSH tunnel
-  ([access.md](../install/access.md), [remote.md](../install/remote.md#ssh-tunnel)).
+  recovery (on a computer without a screen, through an SSH tunnel), signed-in
+  browsers, Gmail SMTP for codes
+  ([access.md](../install/access.md), [remote.md](../install/remote.md#limits)).
 * **GitHub**: token connect and disconnect, the repository picker.
 * **Installation**: `./setup.sh` and the Makefile on Linux x86-64 with apt,
   and the desktop app's `.deb` package; pinned toolchains and hashed Python

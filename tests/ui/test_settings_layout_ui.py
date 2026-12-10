@@ -203,62 +203,74 @@ def test_machines_details_and_add_machine_pop_ups(journey, tmp_path):
         page.close()
 
 
-# Access & devices: How access works opens and closes; with no device certificate the switch
-# offers to make one first (Make a certificate for a device: the .p12 file and its password, then
-# the certificate listed); then one click on the switch turns browser access on with the address
-# shown (the saved one or the first suggestion), and the address field opens only when there is
-# none; on, the address can be changed; off again in one click.
-def test_access_how_it_works_and_the_switch(journey, tmp_path):
+# Access & devices, Open Haskap from another device: How access works opens and closes; Turn on
+# with no device certificate makes one for the phone first (the .p12 file and its password, then
+# where to go next, then the certificate listed); then Turn on starts the gateway (stood in here:
+# no container starts) and the card shows the address, its four steps with the first two done,
+# the gateway's certificate to download with its fingerprint, and Change address; Turn off turns
+# it off again.
+def test_access_how_it_works_and_turn_on(journey, tmp_path, monkeypatch):
+    from harness.runtime import remote_access
+
+    box = {"container": "absent"}
+    def start(origin, port, wait=90.0):
+        remote_access.gateway_dir().mkdir(parents=True, exist_ok=True)
+        from harness.access import device_certs
+        (remote_access.gateway_dir() / remote_access.ROOT_FILE).write_bytes(device_certs.ca_pem())
+        box["container"] = "running"
+        return {"ok": True, "state": "running", "kept": False, "detail": "running"}
+    def stop():
+        box["container"] = "stopped"
+        return {"ok": True, "detail": ""}
+    monkeypatch.setattr(remote_access, "start_gateway", start)
+    monkeypatch.setattr(remote_access, "stop_gateway", stop)
+    monkeypatch.setattr(remote_access, "gateway_state", lambda: box["container"])
     page = _page(journey, tmp_path)
     try:
         page.js("location.hash = '#settings/access'; await until(() => document.getElementById('access-how'), 20000); return 1")
         how = _pop(page, "#access-how", "access-how")
         assert how["title"] == "How access works" and "code emailed" in how["text"], how
+        assert "SSH" not in how["text"], how
         assert _close(page) == "access-how"
-        # With no device certificate yet, the switch says so and offers to make one first: the
-        # pop-up makes it (a name, then the .p12 file to download and its password, once).
-        made = page.js("""const sw = document.getElementById('access-switch');
-          if (sw.disabled) return {disabled: true};
-          sw.click();
+        # With no device certificate yet, Turn on makes one for the phone first.
+        made = page.js("""const turn = document.getElementById('access-turn');
+          if (turn.disabled) return {disabled: true};
+          const steps = document.getElementById('access-steps').innerText;
+          turn.click();
           const pop = await until(() => document.querySelector('.modal [data-part=access-cert-pop]'), 5000);
-          const why = document.getElementById('access-cert-why').innerText;
-          const on = sw.getAttribute('aria-checked');
-          document.getElementById('access-cert-name').value = 'Phone';
-          document.getElementById('access-cert-go').click();
           const dl = await until(() => document.getElementById('access-cert-download'), 10000);
-          const r = {disabled: false, why, on, file: dl.getAttribute('download'), href: dl.href.slice(0, 5),
+          const r = {disabled: false, steps, file: dl.getAttribute('download'), href: dl.href.slice(0, 5),
                      password: document.getElementById('access-cert-password').innerText, text: pop.innerText};
           document.getElementById('access-cert-done').click();
           await until(() => !document.querySelector('.modal') && document.querySelector('[data-part=device-cert]'), 10000);
           r.rows = [...document.querySelectorAll('[data-part=device-cert]')].map(x => x.innerText);
           return r;""")
-        if not made["disabled"]:
-            assert "No device has a certificate yet" in made["why"] and made["on"] == "false", made
-            assert made["file"] == "haskap-Phone.p12" and made["href"] == "blob:", made
-            assert len(made["password"]) == 20 and made["password"].isalnum() and "iPhone or iPad" in made["text"], made
-            assert len(made["rows"]) == 1 and made["rows"][0].startswith("Phone"), made
-        sw = page.js("""const sw = document.getElementById('access-switch');
-          if (sw.disabled) return {disabled: true};
-          sw.click();
-          await until(() => document.getElementById('access-origin-now') || !document.getElementById('access-enable').hidden, 5000);
-          const now = document.getElementById('access-origin-now');
-          return {disabled: false, on: !!now, origin: now ? now.textContent : '',
-                  field: !document.getElementById('access-enable')?.hidden, change: !!document.getElementById('access-change'),
-                  list: document.getElementById('access-origin')?.hasAttribute('list') || !!document.querySelector('datalist')}""")
-        assert sw.get("list") in (None, False), sw  # suggestions are buttons, not the browser's drop-down arrow
-        if not sw["disabled"]:
-            if sw["on"]:
-                assert sw["origin"].startswith("https://") and sw["change"], sw
-                page.js("document.getElementById('access-change').click(); await until(() => !document.getElementById('access-enable').hidden); return 1")
-                assert page.js("return document.getElementById('access-on').innerText") == "Use this address"
-                # (The card is drawn again when it turns off: the switch is read once it is back.)
-                page.js("""document.getElementById('access-switch').click();
-                  await until(() => !document.getElementById('access-origin-now')
-                    && document.getElementById('access-switch')?.getAttribute('aria-checked') === 'false', 10000);
-                  return 1""")
-                assert page.js("return document.getElementById('access-switch').getAttribute('aria-checked')") == "false"
-            else:
-                assert sw["field"], sw
+        if made["disabled"]:
+            return
+        assert "Make a certificate for the device" in made["steps"], made
+        assert made["file"].startswith("haskap-My") and made["file"].endswith(".p12"), made
+        assert made["href"] == "blob:", made
+        assert len(made["password"]) == 20 and made["password"].isalnum() and "iPhone or iPad" in made["text"], made
+        assert "press Turn on under Open Haskap from another device" in made["text"], made
+        assert len(made["rows"]) == 1 and made["rows"][0].startswith("My phone"), made
+        on = page.js("""document.getElementById('access-turn').click();
+          await until(() => document.getElementById('access-origin-now'), 10000);
+          return {origin: document.getElementById('access-origin-now').textContent,
+                  steps: document.getElementById('access-steps').innerText,
+                  done: document.querySelectorAll('#access-steps .set-tag').length,
+                  root: document.getElementById('access-root-download')?.getAttribute('download'),
+                  open: document.getElementById('access-address-open')?.textContent,
+                  turn: document.getElementById('access-turn').innerText,
+                  change: !!document.getElementById('access-change')}""")
+        assert on["origin"].startswith("https://") and on["open"] == on["origin"], on
+        assert on["done"] == 2 and on["root"] == "haskap-gateway.crt" and on["turn"] == "Turn off", on
+        assert "SHA-256 fingerprint" in on["steps"] and "Certificate Trust Settings" in on["steps"], on
+        page.js("document.getElementById('access-change').click(); await until(() => !document.getElementById('access-enable').hidden); return 1")
+        assert page.js("return document.getElementById('access-on').innerText") == "Use this address"
+        off = page.js("""document.getElementById('access-turn').click();
+          await until(() => !document.getElementById('access-origin-now') && document.getElementById('access-turn')?.innerText === 'Turn on', 10000);
+          return document.getElementById('access-address').innerText""")
+        assert "Off." in off, off
         if not made["disabled"]:
             # Revoke asks first, then says it was revoked; the list then shows it no more.
             gone = page.js("""document.querySelector('[data-part=device-cert] .set-link').click();
@@ -270,7 +282,7 @@ def test_access_how_it_works_and_the_switch(journey, tmp_path):
               document.querySelector('.modal .primary').click();
               await until(() => !document.querySelector('.modal') && document.getElementById('access-certs') && !document.querySelector('[data-part=device-cert]'), 10000);
               return {ask, said, left: document.getElementById('access-certs').innerText};""")
-            assert "Revoke the certificate for Phone?" in gone["ask"], gone
+            assert "Revoke the certificate for My phone?" in gone["ask"], gone
             assert "Haskap refuses it from now on" in gone["said"], gone
             assert "1 revoked" in gone["left"] and "No device has a certificate yet" in gone["left"], gone
         assert not page.errors, page.errors
