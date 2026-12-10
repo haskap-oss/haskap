@@ -204,17 +204,16 @@ def test_machines_details_and_add_machine_pop_ups(journey, tmp_path):
 
 
 # Access & devices, Open Haskap from another device: How access works opens and closes; Turn on
-# with no device certificate makes one for the phone first (the .p12 file and its password, then
-# where to go next, then the certificate listed); then Turn on starts the gateway (stood in here:
-# no container starts) and the card shows the address, its four steps with the first two done,
-# the gateway's certificate to download with its fingerprint, and Change address; Turn off turns
-# it off again.
+# starts the gateway (stood in here: no container starts) and the card shows the address with
+# Copy; Devices then offers Add a device: a name and what it is, then ONE file (an iPhone's
+# profile) with its password and one line on installing it and opening the address; the device
+# is listed; Revoke asks first; Change address opens the address field; Turn off turns it off.
 def test_access_how_it_works_and_turn_on(journey, tmp_path, monkeypatch):
     from harness.runtime import remote_access
 
     box = {"container": "absent"}
     def start(origin, port, wait=90.0):
-        remote_access.gateway_dir().mkdir(parents=True, exist_ok=True)
+        remote_access.write_trust_files()
         from harness.access import device_certs
         (remote_access.gateway_dir() / remote_access.ROOT_FILE).write_bytes(device_certs.ca_pem())
         box["container"] = "running"
@@ -225,6 +224,7 @@ def test_access_how_it_works_and_turn_on(journey, tmp_path, monkeypatch):
     monkeypatch.setattr(remote_access, "start_gateway", start)
     monkeypatch.setattr(remote_access, "stop_gateway", stop)
     monkeypatch.setattr(remote_access, "gateway_state", lambda: box["container"])
+    monkeypatch.setattr(remote_access, "reload_gateway", lambda timeout=60.0: {"reloaded": True, "state": "restarted", "detail": ""})
     page = _page(journey, tmp_path)
     try:
         page.js("location.hash = '#settings/access'; await until(() => document.getElementById('access-how'), 20000); return 1")
@@ -232,59 +232,52 @@ def test_access_how_it_works_and_turn_on(journey, tmp_path, monkeypatch):
         assert how["title"] == "How access works" and "code emailed" in how["text"], how
         assert "SSH" not in how["text"], how
         assert _close(page) == "access-how"
-        # With no device certificate yet, Turn on makes one for the phone first.
-        made = page.js("""const turn = document.getElementById('access-turn');
-          if (turn.disabled) return {disabled: true};
-          const steps = document.getElementById('access-steps').innerText;
-          turn.click();
+        off = page.js("return {turn: document.getElementById('access-turn').disabled, devices: !!document.getElementById('access-certs')}")
+        if off["turn"]:
+            return
+        assert not off["devices"], "no Devices card before the gateway runs"
+        on = page.js("""document.getElementById('access-turn').click();
+          await until(() => document.getElementById('access-origin-now') && document.getElementById('access-cert-make'), 10000);
+          return {origin: document.getElementById('access-origin-now').textContent,
+                  card: document.getElementById('access-address').innerText,
+                  turn: document.getElementById('access-turn').innerText}""")
+        assert on["origin"].startswith("https://") and on["turn"] == "Turn off", on
+        made = page.js("""document.getElementById('access-cert-make').click();
           const pop = await until(() => document.querySelector('.modal [data-part=access-cert-pop]'), 5000);
+          const name = document.getElementById('access-cert-name').value;
+          const kinds = [...document.querySelectorAll('#access-cert-kind button')].map(b => b.innerText + ':' + b.getAttribute('aria-pressed'));
+          document.getElementById('access-cert-go').click();
           const dl = await until(() => document.getElementById('access-cert-download'), 10000);
-          const r = {disabled: false, steps, file: dl.getAttribute('download'), href: dl.href.slice(0, 5),
-                     password: document.getElementById('access-cert-password').innerText, text: pop.innerText};
+          const r = {name, kinds, file: dl.getAttribute('download'), href: dl.href.slice(0, 5),
+                     password: document.getElementById('access-cert-password').innerText,
+                     how: document.getElementById('access-cert-how').innerText, words: pop.innerText.split(/\s+/).length};
           document.getElementById('access-cert-done').click();
           await until(() => !document.querySelector('.modal') && document.querySelector('[data-part=device-cert]'), 10000);
           r.rows = [...document.querySelectorAll('[data-part=device-cert]')].map(x => x.innerText);
           return r;""")
-        if made["disabled"]:
-            return
-        assert "Make a certificate for the device" in made["steps"], made
-        assert made["file"].startswith("haskap-My") and made["file"].endswith(".p12"), made
-        assert made["href"] == "blob:", made
-        assert len(made["password"]) == 20 and made["password"].isalnum() and "iPhone or iPad" in made["text"], made
-        assert "press Turn on under Open Haskap from another device" in made["text"], made
+        assert made["name"] == "My phone" and made["kinds"][0] == "iPhone or iPad:true", made
+        assert made["file"] == "haskap-My-phone.mobileconfig" and made["href"] == "blob:", made
+        assert len(made["password"]) == 20 and made["password"].isalnum(), made
+        assert on["origin"] in made["how"] and "Certificate Trust Settings" in made["how"], made
+        assert made["words"] < 80, made
         assert len(made["rows"]) == 1 and made["rows"][0].startswith("My phone"), made
-        on = page.js("""document.getElementById('access-turn').click();
-          await until(() => document.getElementById('access-origin-now'), 10000);
-          return {origin: document.getElementById('access-origin-now').textContent,
-                  steps: document.getElementById('access-steps').innerText,
-                  done: document.querySelectorAll('#access-steps .set-tag').length,
-                  root: document.getElementById('access-root-download')?.getAttribute('download'),
-                  open: document.getElementById('access-address-open')?.textContent,
-                  turn: document.getElementById('access-turn').innerText,
-                  change: !!document.getElementById('access-change')}""")
-        assert on["origin"].startswith("https://") and on["open"] == on["origin"], on
-        assert on["done"] == 2 and on["root"] == "haskap-gateway.crt" and on["turn"] == "Turn off", on
-        assert "SHA-256 fingerprint" in on["steps"] and "Certificate Trust Settings" in on["steps"], on
         page.js("document.getElementById('access-change').click(); await until(() => !document.getElementById('access-enable').hidden); return 1")
         assert page.js("return document.getElementById('access-on').innerText") == "Use this address"
+        # Revoke asks first, then says it was revoked; the list then shows it no more.
+        gone = page.js("""document.querySelector('[data-part=device-cert] .set-link').click();
+          const yes = await until(() => document.getElementById('cert-revoke-yes'), 5000);
+          const ask = document.querySelector('.modal').innerText;
+          yes.click();
+          await until(() => document.querySelector('.modal')?.innerText.includes('was revoked'), 10000);
+          document.querySelector('.modal .primary').click();
+          await until(() => !document.querySelector('.modal') && document.getElementById('access-certs') && !document.querySelector('[data-part=device-cert]'), 10000);
+          return {ask, left: document.getElementById('access-certs').innerText};""")
+        assert "Revoke the certificate for My phone?" in gone["ask"], gone
+        assert "No device yet" in gone["left"], gone
         off = page.js("""document.getElementById('access-turn').click();
           await until(() => !document.getElementById('access-origin-now') && document.getElementById('access-turn')?.innerText === 'Turn on', 10000);
           return document.getElementById('access-address').innerText""")
         assert "Off." in off, off
-        if not made["disabled"]:
-            # Revoke asks first, then says it was revoked; the list then shows it no more.
-            gone = page.js("""document.querySelector('[data-part=device-cert] .set-link').click();
-              const yes = await until(() => document.getElementById('cert-revoke-yes'), 5000);
-              const ask = document.querySelector('.modal').innerText;
-              yes.click();
-              await until(() => document.querySelector('.modal')?.innerText.includes('was revoked'), 10000);
-              const said = document.querySelector('.modal').innerText;
-              document.querySelector('.modal .primary').click();
-              await until(() => !document.querySelector('.modal') && document.getElementById('access-certs') && !document.querySelector('[data-part=device-cert]'), 10000);
-              return {ask, said, left: document.getElementById('access-certs').innerText};""")
-            assert "Revoke the certificate for My phone?" in gone["ask"], gone
-            assert "Haskap refuses it from now on" in gone["said"], gone
-            assert "1 revoked" in gone["left"] and "No device has a certificate yet" in gone["left"], gone
         assert not page.errors, page.errors
     finally:
         page.close()

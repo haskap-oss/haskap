@@ -5318,7 +5318,7 @@ const HELP = [
    links: [[T('Model providers'), 'settings', 'models']]},
   {id: 'access', q: T('Access and devices'), a: [
     T('**Owner sign-in.** Every device and every way in asks for the owner’s email address and password, then a 6-digit code emailed to that address. A code works once, for 10 minutes, in the browser that asked for it. There is one owner: `./setup.sh` on the execution computer sets it up, and `./setup.sh recover-owner` there resets a forgotten password.'),
-    T('**Another device.** In Settings, Access & devices, press **Turn on** under Open Haskap from another device and follow its four steps: the device’s certificate, the gateway, the gateway’s certificate trusted on the device, and the address to open. You still sign in as usual.'),
+    T('**Another device.** In Settings, Access & devices, press **Turn on**, then **Add a device**: install its one file on the device and open the address shown. You still sign in as usual.'),
     T('**Machines** in Settings are other computers a step can run on, each step in an Incus instance there with the same controls; its results come back here, checked. Haskap reaches them through SSH with your own SSH agent and keeps no private key. Everything else runs on the execution computer, and only while it is on.')],
    links: [[T('Access & devices'), 'settings', 'access'], [T('Machines'), 'settings', 'machines']]},
   {id: 'terminal', q: T('Using a terminal'), a: [
@@ -5429,8 +5429,8 @@ function signedOut(){ try { localStorage.removeItem('haskap_session'); } catch (
 //   Change password (drawAccount); the signed-in browsers, each with Sign out (POST
 //   /api/access/revoke; this browser's own sign-out signs it out here), and Sign out everywhere;
 //   "Open Haskap from another device" (drawOtherDevice: Turn on does every step on this computer);
-//   then the device certificates the gateway requires (page/device_certs.js). Turning it on with
-//   no device certificate yet makes one for the phone first. The server enforces who may do each.
+//   then Devices, each with one file to install (page/device_certs.js). The server enforces who
+//   may do each.
 async function drawAccess(page, mine){
   page.classList.add('access');
   let d; try { d = await api('/api/access'); } catch (e) { d = {error: String(e)}; }
@@ -5480,36 +5480,33 @@ async function drawAccess(page, mine){
     dev.append(setRow(null, T('A browser you sign out is refused on its next request.'), all)); }
   page.append(dev);
   page.append(drawOtherDevice(d, redraw));
-  page.append(drawDeviceCerts(d, redraw));
+  const devs = drawDeviceCerts(d, redraw); if (devs) page.append(devs);
 }
 
-// "Open Haskap from another device", one card: Turn on (POST /api/access/start: browser access
-// with this computer's address, the gateway's files, its container started, its root certificate
-// copied and the gateway checked) or Turn off (/api/access/stop), then what is done and what is
-// left, as four steps: the device's certificate, the gateway running, the gateway's certificate
-// trusted on the device, the address to open (with the firewall's command when ufw is on, and the
-// new address when this computer's changed). Only a browser on the execution computer, connected
-// directly, can turn it on or off; the server checks it.
+// "Open Haskap from another device", one card: Turn on (POST /api/access/start: browser access at
+// this computer's address, the gateway's files, its container started, its certificate copied
+// and the gateway checked) or Turn off (/api/access/stop); while on, the address with Copy and
+// Change address, ufw's command when ufw is on, and the new address when this computer's
+// changed. Devices are added under Devices (page/device_certs.js). Only a browser on the
+// execution computer, connected directly, can turn it on or off; the server checks it.
 // What Turn on said when it failed after changing the state: shown once the card is drawn again.
 let accessSaid = '';
 function drawOtherDevice(d, redraw){
-  const g = d.gateway || {}, certs = (d.device_certs || []).filter(c => c.state === 'active');
+  const g = d.gateway || {};
   const running = !!d.enabled && g.container === 'running';
   const sec = setCard(null, null, 'access-address');
   const msg = setStatus('access-said'); msg.classList.add('pmsg'); msg.textContent = accessSaid; accessSaid = '';
   const why = d.unavailable || (d.local ? '' : platformText(T('Only a browser on the execution computer, connected to it directly, can turn this on or off.')));
   const desc = el('span');
-  if (running) { const [onB, onA] = T('On: another device opens {address}.').split('{address}');
-    const c = el('code', 'set-mono', d.origin); c.id = 'access-origin-now'; desc.append(onB, c, (onA || '') + ' '); }
+  if (running) { const c = el('code', 'set-mono', d.origin); c.id = 'access-origin-now'; desc.append(c, ' ', copyBtn(d.origin), ' '); }
   else desc.append((d.enabled ? T('The gateway on this computer is not running.') : T('Off.')) + ' ');
   desc.append(accessHow());
-  // Turn on / Turn off: one press does every step on this computer.
+  let other = null;
   const go = async origin => {
     const off = running && !origin;
     turn.disabled = true; if (other) other.disabled = true;
     msg.textContent = off ? '' : T('Starting the gateway… The first time can take a minute.');
     const r = await post(off ? '/api/access/stop' : '/api/access/start', origin ? {origin} : {}).catch(reachError);
-    if (r && r.reason === 'no_device_cert') { msg.textContent = ''; turn.disabled = false; quickDeviceCert(d, redraw, d.device_certs); return; }
     if (r && r.ok) { announce(off ? T('Browser access from other devices is off.') : T('The gateway is running.')); redraw(); return; }
     if (r && r.enabled !== d.enabled) { accessSaid = (r.error || r.detail || ''); redraw(); return; }
     turn.disabled = false; if (other) other.disabled = false;
@@ -5521,9 +5518,8 @@ function drawOtherDevice(d, redraw){
   const row = setRow(T('Open Haskap from another device'), desc, turn, msg);
   row.prepend(setDot(running ? 'on' : d.enabled ? 'warn' : ''));
   sec.append(row);
-  let other = null;
   if (why) { const w = el('p', 'set-d', why); w.id = 'access-unavailable'; row.querySelector('.set-grow').append(w); return sec; }
-  if (!d.local) return sec;
+  if (!d.local || !d.enabled) return sec;
   // The address another device opens: this computer's private IP address unless changed here.
   const form = el('div', 'set-fold-body'); form.id = 'access-enable'; form.hidden = true;
   const inp = el('input'); inp.type = 'text'; inp.id = 'access-origin'; inp.value = d.origin || (d.suggestions || [])[0] || '';
@@ -5542,45 +5538,19 @@ function drawOtherDevice(d, redraw){
     el('p', 'set-d', platformText(T('The execution computer’s name on your network, or its private address. The gateway accepts private network addresses only.'))), acts);
   const ch = el('button', 'link small', T('Change address')); ch.type = 'button'; ch.id = 'access-change';
   ch.onclick = () => { form.hidden = !form.hidden; if (!form.hidden) inp.focus(); };
-  if (d.enabled) desc.append(' ', ch);
+  desc.append(' ', ch);
   sec.append(form);
-  // What is done and what is left.
-  const done = ok => ok ? setTag(T('done'), 'ok') : '';
-  const s1 = [done(certs.length), el('span', null, certs.length
-    ? T('The device has its certificate: {names}. Import the file on it if you have not yet.', {names: certs.map(c => c.name).join(', ')})
-    : T('Make a certificate for the device and import it there (Device certificates, below).'))];
-  const s2 = [done(running), el('span', null, T('Press Turn on. Haskap starts the gateway on this computer and checks that it answers.'))];
-  const s3 = [el('span', null, T('Install the gateway’s certificate on the device as trusted, so the device accepts its HTTPS. Until then the browser warns about the address; do not continue past that warning.'))];
-  if (g.root && g.root.pem) {
-    const url = URL.createObjectURL(new Blob([g.root.pem], {type: 'application/x-x509-ca-cert'}));
-    const a = el('a', 'button', T('Download {file}', {file: 'haskap-gateway.crt'})); a.href = url; a.download = 'haskap-gateway.crt'; a.id = 'access-root-download';
-    const fp = el('p', 'set-d'); fp.append(T('Its SHA-256 fingerprint, to compare on the device:') + ' ', el('code', 'set-mono', g.root.sha256));
-    s3.push(el('div', 'set-actions'), fp, rootHelp()); s3[s3.length - 3].append(a);
-  } else s3.push(el('p', 'set-d', T('It can be downloaded here once the gateway is running.')));
-  const addr = d.enabled ? d.origin : '';
-  const s4 = [el('span', null, addr ? T('On the device, open this address, choose the device’s certificate when the browser asks, and sign in as usual:')
-    : T('On the device, open the address shown here once it is on, choose the device’s certificate when the browser asks, and sign in as usual.'))];
-  if (addr) { const c = el('code', 'set-mono', addr); c.id = 'access-address-open'; const box = el('div', 'set-actions'); box.append(c, copyBtn(addr)); s4.push(box); }
+  const notes = el('div', 'set-row'); notes.dataset.part = 'access-notes';
+  const box = el('div', 'set-grow'); notes.append(box);
   if (g.moved) { const p = el('p', 'set-d'); p.id = 'access-moved';
     const use = el('button', 'link small', T('Use it')); use.type = 'button'; use.onclick = () => go(g.moved);
-    p.append(T('This computer’s address changed to {address}.', {address: g.moved}) + ' ', use); s4.push(p); }
+    p.append(T('This computer’s address changed to {address}.', {address: g.moved}) + ' ', use); box.append(p); }
   if (g.firewall === 'ufw') { const cmd = 'sudo ufw allow ' + (g.port || 8443) + '/tcp';
-    const p = el('p', 'set-d'); p.id = 'access-firewall'; p.append(T('This computer’s firewall (ufw) is on and may stop other devices reaching the gateway. If the device cannot connect, run this in a terminal here:'));
-    const box = el('div', 'set-actions'); box.append(el('code', 'set-mono', cmd), copyBtn(cmd)); s4.push(p, box); }
-  const steps = setSteps([s1, s2, s3, s4]); steps.id = 'access-steps';
-  sec.append(steps);
+    const p = el('p', 'set-d'); p.id = 'access-firewall';
+    p.append(T('If a device cannot connect, this computer’s firewall may be blocking it:') + ' ', el('code', 'set-mono', cmd), ' ', copyBtn(cmd));
+    box.append(p); }
+  if (box.childNodes.length) sec.append(notes);
   return sec;
-}
-
-// Returns: how to trust the gateway's certificate on a phone, as a list.
-function rootHelp(){
-  const ul = el('ul', 'access-cert-import'); ul.dataset.part = 'access-root-import';
-  for (const [who, how] of [
-    [T('iPhone or iPad'), T('Open the file, then in Settings tap Profile Downloaded and Install. Then turn it on under Settings > General > About > Certificate Trust Settings.')],
-    [T('Android'), T('Settings > Security > Encryption & credentials > Install a certificate > CA certificate (names vary), and pick the file.')]]) {
-    const li = el('li'); li.append(el('strong', null, who + ': '), how); ul.append(li);
-  }
-  return ul;
 }
 
 // The owner on one line (the address codes go to, where codes come from), with Change email and

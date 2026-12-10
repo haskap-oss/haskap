@@ -1795,9 +1795,21 @@ class Handler(BaseHTTPRequestHandler):
                  "revoked": tr("That device certificate was already revoked.")}
         try:
             if action == "device-cert":
-                made = device_certs.make(body.get("name"), legacy=body.get("legacy") is True)
+                # One file for the device: its certificate with the gateway's root certificate
+                # (once the gateway ran); for an iPhone or iPad, both in one profile, with the
+                # older encryption every iOS version opens.
+                kind = str(body.get("kind") or "")
+                root = remote_access.root_cert()
+                trust = root["pem"].encode() if root else None
+                made = device_certs.make(body.get("name"), trust=trust,
+                                         legacy=body.get("legacy") is True or kind == "iphone")
+                data, filename = made.p12, made.filename
+                if kind == "iphone" and trust:
+                    data = device_certs.apple_profile(made, trust)
+                    filename = made.filename[:-len(".p12")] + ".mobileconfig"
                 out = {"cert": made.record, "p12": base64.b64encode(made.p12).decode(),
-                       "password": made.password, "filename": made.filename}
+                       "password": made.password, "filename": filename,
+                       "file": base64.b64encode(data).decode(), "trust": bool(trust)}
             else:
                 out = {"cert": device_certs.revoke(str(body.get("id") or ""))}
         except device_certs.DeviceCertError as exc:
@@ -2802,12 +2814,6 @@ class Handler(BaseHTTPRequestHandler):
                 unavailable = desktop_host.remote_access_unavailable()
                 if unavailable:
                     return self._json(200, {"ok": False, "error": unavailable})
-                if not device_certs.any_active():
-                    return self._json(200, {"ok": False, "reason": "no_device_cert",
-                                            "error": tr("No device has a certificate yet. The "
-                                                        "gateway lets in only devices with one, "
-                                                        "so make a certificate for a device "
-                                                        "first.")})
                 was = self.state.remote
                 want = str(body.get("origin") or "") or (was.origin if was.enabled else "") \
                     or remote_access.best_origin()
@@ -2816,7 +2822,7 @@ class Handler(BaseHTTPRequestHandler):
                 except ValueError as exc:
                     return self._json(200, {"ok": False, "error": str(exc)})
                 got = remote_access.start_gateway(r.origin, getattr(self.state, "port", 8765))
-                if not got["ok"] and got["state"] in ("no_device_cert", "no_docker", "failed"):
+                if not got["ok"] and got["state"] in ("no_docker", "failed"):
                     remote_access.disable()
                 return self._json(200, {**self.state.access(local=True, current=current),
                                         "ok": got["ok"], "started": got,

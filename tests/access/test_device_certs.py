@@ -234,21 +234,50 @@ def test_last_seen_is_recorded():
 
 # --------------------------------------------------------------- the gateway
 
-# Checks that the gateway is not set up without a device certificate: saving its file is
-# refused (nothing is written), and the generated file names trust files that only exist once
-# a certificate was made, so a gateway started by hand without them does not start.
-def test_the_gateway_is_not_set_up_without_a_device_certificate(tmp_path, monkeypatch):
+# Checks that the gateway can be set up before any device has a certificate, yet lets no browser
+# in: its pinned list then holds only Haskap's own check certificate, and the generated file
+# names those trust files.
+def test_the_gateway_lets_no_browser_in_before_a_device_certificate(tmp_path, monkeypatch):
     monkeypatch.setattr(remote_access, "gateway_dir", lambda: tmp_path / "haskap-gateway")
-    r = remote_access.save_caddyfile(ORIGIN, 8765)
-    assert not r["ok"] and r["reason"] == "no_device_cert"
-    assert not remote_access.gateway_dir().exists()
+    assert remote_access.save_caddyfile(ORIGIN, 8765)["ok"]
     conf = remote_access.caddyfile(ORIGIN, 8765)
     assert "trust_pool file /etc/caddy/client-ca.pem" in conf
     assert "file /etc/caddy/devices.pem" in conf
-    device_certs.make("Phone")
-    assert remote_access.save_caddyfile(ORIGIN, 8765)["ok"]
+    pins = (remote_access.gateway_dir() / "devices.pem").read_text()
+    check = x509.load_pem_x509_certificate(device_certs.check_identity()[0].read_bytes())
+    assert pins.count("BEGIN CERTIFICATE") == 1
+    assert check.public_bytes(serialization.Encoding.PEM).decode() in pins
     for f in ("Caddyfile", "client-ca.pem", "devices.pem"):
         assert (remote_access.gateway_dir() / f).is_file()
+
+
+# Checks the one file a device gets: with the gateway's root certificate, the .p12 file holds the
+# device's key and certificate and that root; for an iPhone or iPad, a configuration profile holds
+# both as a root payload and a PKCS#12 payload (the password is not in it), in the older
+# encryption every iOS version opens.
+def test_a_device_gets_one_file_with_the_gateway_certificate(tmp_path):
+    import plistlib
+
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(x509.oid.NameOID.COMMON_NAME, "Caddy Local Authority")])
+    now = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
+    root = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+            .serial_number(1).not_valid_before(now).not_valid_after(now.replace(year=now.year + 1))
+            .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+            .sign(key, __import__("cryptography.hazmat.primitives.hashes", fromlist=["SHA256"]).SHA256()))
+    pem = root.public_bytes(serialization.Encoding.PEM)
+    made = device_certs.make("Phone", trust=pem, legacy=True)
+    got = pkcs12.load_pkcs12(made.p12, made.password.encode())
+    assert got.key is not None and got.cert.certificate.subject != root.subject
+    assert [c.certificate for c in got.additional_certs] == [root]
+    profile = plistlib.loads(device_certs.apple_profile(made, pem))
+    kinds = {p["PayloadType"]: p for p in profile["PayloadContent"]}
+    assert profile["PayloadType"] == "Configuration" and set(kinds) == {
+        "com.apple.security.root", "com.apple.security.pkcs12"}
+    assert kinds["com.apple.security.root"]["PayloadContent"] == root.public_bytes(serialization.Encoding.DER)
+    assert kinds["com.apple.security.pkcs12"]["PayloadContent"] == made.p12
+    assert "Password" not in kinds["com.apple.security.pkcs12"]
+    assert made.password.encode() not in device_certs.apple_profile(made, pem)
 
 
 # --------------------------------------------------------------- the routes

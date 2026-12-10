@@ -346,14 +346,19 @@ def _public(rec: dict, now: float) -> dict:
 
 
 # Makes a certificate for the device named name, with the authority (made on first use).
-# Inputs: legacy chooses the older PKCS#12 encryption (see _p12_encryption).
+# Inputs: legacy chooses the older PKCS#12 encryption (see _p12_encryption); trust, the
+#   gateway's root certificate (PEM), is put in the .p12 file beside the device's own, so one
+#   file gives the device both (a device that imports CA certificates from it then trusts the
+#   gateway's HTTPS too).
 # Returns: Made: the record, the .p12 bytes, the one-time password and a file name. Neither the
 #   device's key nor the password is kept anywhere.
 # Errors: DeviceCertError("name") through clean_name; DeviceCertError("duplicate") when an
 #   active device certificate already has that name; OSError and RealDataRefused through writes.
 # Side effects: Adds the record to the list (0600) and logs that a certificate was made (with
 #   its id, never the password or the key).
-def make(name: object, *, legacy: bool = False, now: float | None = None) -> Made:
+def make(name: object, *, legacy: bool = False, now: float | None = None,
+         trust: bytes | None = None) -> Made:
+    from cryptography import x509
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.serialization import pkcs12
 
@@ -369,8 +374,9 @@ def make(name: object, *, legacy: bool = False, now: float | None = None) -> Mad
         key = _new_key()
         cert = _leaf(label, key.public_key(), ca_cert, ca_key, now)
         password = new_password()
+        cas = [x509.load_pem_x509_certificate(trust)] if trust else None
         p12 = pkcs12.serialize_key_and_certificates(
-            f"Haskap: {label}".encode(), key, cert, None,
+            f"Haskap: {label}".encode(), key, cert, cas,
             _p12_encryption(password, legacy=legacy))
         fp = fingerprint(cert)
         rec = {"id": fp[:12], "name": label, "fingerprint": fp,
@@ -385,6 +391,38 @@ def make(name: object, *, legacy: bool = False, now: float | None = None) -> Mad
     safe = re.sub(r"[^A-Za-z0-9._-]+", "-", label).strip("-.") or "device"
     return Made(record=_public(rec, now), p12=p12, password=password,
                 filename=f"haskap-{safe[:40]}.p12")
+
+
+# Returns: An Apple configuration profile (.mobileconfig, XML, unsigned) for an iPhone or iPad
+#   that installs both at once: the gateway's root certificate (trust, PEM; a root payload, which
+#   the person then turns on under Settings > General > About > Certificate Trust Settings) and
+#   made's .p12 file (a PKCS#12 payload; iOS asks for its password while installing, since the
+#   profile does not hold it).
+#   https://developer.apple.com/documentation/devicemanagement/certificateroot
+#   https://developer.apple.com/documentation/devicemanagement/certificatepkcs12
+def apple_profile(made: Made, trust: bytes) -> bytes:
+    import plistlib
+    import uuid
+
+    from cryptography import x509
+    from cryptography.hazmat.primitives import serialization
+
+    root = x509.load_pem_x509_certificate(trust).public_bytes(serialization.Encoding.DER)
+    rid = made.record["id"]
+    def payload(kind: str, part: str, name: str, content: bytes, **more) -> dict:
+        return {"PayloadType": kind, "PayloadVersion": 1, "PayloadIdentifier": f"haskap.{rid}.{part}",
+                "PayloadUUID": str(uuid.uuid4()).upper(), "PayloadDisplayName": name,
+                "PayloadContent": content, **more}
+    profile = {"PayloadType": "Configuration", "PayloadVersion": 1,
+               "PayloadIdentifier": f"haskap.{rid}", "PayloadUUID": str(uuid.uuid4()).upper(),
+               "PayloadDisplayName": f"Haskap: {made.record['name']}",
+               "PayloadDescription": "Opens Haskap through its gateway: the gateway's certificate "
+                                     "and this device's own.",
+               "PayloadContent": [
+                   payload("com.apple.security.root", "gateway", "Haskap gateway", root),
+                   payload("com.apple.security.pkcs12", "device", made.record["name"], made.p12,
+                           PayloadCertificateFileName=made.filename)]}
+    return plistlib.dumps(profile, fmt=plistlib.FMT_XML)
 
 
 # Returns: Every device certificate's public fields (_public), newest first.

@@ -315,18 +315,14 @@ def _fake_docker(tmp_path, monkeypatch):
     return {"log": log, "state": state, "checked": checked}
 
 
-# Checks Turn on (POST /api/access/start) in one press: refused without a device certificate
-# (and access stays off); then access on at the address given, the gateway's files written, its
+# Checks Turn on (POST /api/access/start) in one press, before any device has a certificate:
+# access on at the address given, the gateway's files written, its
 # container made with docker run (named for this test process), its root certificate copied and
 # offered with its fingerprint, and the gateway checked with it; pressed again it restarts the
 # running container and keeps an edited Caddyfile; Turn off turns access off and stops it.
 def test_turn_on_sets_up_starts_and_checks_the_gateway_in_one_press(journey, tmp_path, monkeypatch):
     fake = _fake_docker(tmp_path, monkeypatch)
     sid = _local_session(journey)
-    status, r = _req(journey, "POST", "/api/access/start", body={"origin": ORIGIN}, session=sid)
-    assert status == 200 and not r["ok"] and r["reason"] == "no_device_cert", r
-    assert not remote_access.load().enabled and not fake["log"].exists()
-    _device()
     status, r = _req(journey, "POST", "/api/access/start", body={"origin": ORIGIN}, session=sid)
     assert status == 200 and r["ok"] and r["enabled"] and r["origin"] == ORIGIN, r
     assert r["started"]["state"] == "running" and r["gateway"]["container"] == "running", r
@@ -358,7 +354,6 @@ def test_turn_on_sets_up_starts_and_checks_the_gateway_in_one_press(journey, tmp
 def test_turn_on_says_why_the_gateway_did_not_start_and_stays_off(journey, tmp_path, monkeypatch):
     _fake_docker(tmp_path, monkeypatch)
     monkeypatch.setenv("FAKE_DOCKER_FAIL", "port 8443 is already allocated")
-    _device()
     status, r = _req(journey, "POST", "/api/access/start", body={"origin": ORIGIN},
                      session=_local_session(journey))
     assert status == 200 and not r["ok"] and not r["enabled"], r

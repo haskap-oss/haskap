@@ -372,22 +372,16 @@ def _write_public(path: Path, text: str) -> None:
 # was customised (deployed): a customised file is never replaced. The trust files
 # (write_trust_files) are written first in every case but the first.
 # Returns: {"ok", "state", "path", "detail"}; state as deployed before saving; ok False for a
-#   customised file, with the words that say how to update it by hand, and, with "reason"
-#   "no_device_cert", when no device certificate is active yet: without one no browser could
-#   pass the gateway, so it is not set up until one is made.
+#   customised file, with the words that say how to update it by hand. With no device
+#   certificate yet, the pinned list holds only Haskap's own check certificate, so no browser
+#   passes until one is made.
 # Errors: ValueError through normalise_origin; OSError through mkdir, mkstemp, write or
 #   replace (the temporary file is removed).
 # Side effects: Creates the folder if missing; writes the file atomically (0644, so the
 #   gateway's container can read it).
 def save_caddyfile(origin: str, upstream_port: int) -> dict:
-    from harness.access import device_certs
-
     found = deployed(origin, upstream_port)
     path = Path(found["path"])
-    if not device_certs.any_active():
-        return {"ok": False, **found, "reason": "no_device_cert",
-                "detail": "No device has a certificate yet. The gateway lets in only devices "
-                          "with one, so make a certificate for a device first."}
     write_trust_files()
     restart = f"Restart the gateway to use it: docker restart {CONTAINER}"
     if found["state"] == "customised":
@@ -550,16 +544,12 @@ def firewall() -> str:
 # docker_args when there is none, started when stopped, restarted when running so it reads the
 # files again), copies its root certificate to gateway_dir()/ROOT_FILE, and checks it answers
 # with Haskap behind it (check_gateway, verified with that certificate).
-# Returns: {"ok", "state", "detail"}; state "running" (ok), "no_device_cert" (with "reason"),
-#   "no_docker", "failed" (docker's words) or "no_answer" (the check's words). With a
+# Returns: {"ok", "state", "detail"}; state "running" (ok), "no_docker", "failed" (docker's words) or "no_answer" (the check's words). With a
 #   customised file "kept" is True.
 # Side effects: Writes in gateway_dir(); runs docker (run may pull caddy:2 first); one HTTPS
 #   request per check, for up to wait seconds.
 def start_gateway(origin: str, upstream_port: int, wait: float = 90.0) -> dict:
     saved = save_caddyfile(origin, upstream_port)
-    if saved.get("reason") == "no_device_cert":
-        return {"ok": False, "state": "no_device_cert", "reason": "no_device_cert",
-                "detail": saved["detail"]}
     kept = saved.get("state") == "customised"
     state = gateway_state()
     if state == "no_docker":
