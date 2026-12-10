@@ -5080,5 +5080,19 @@
  "On the Android device, install the file in Settings > Security > Encryption & credentials > Install a certificate > VPN & app user certificate, with this password. Then open {address} in Chrome.": "Di perangkat Android, instal file-nya di Setelan > Keamanan > Enkripsi & kredensial > Instal sertifikat > Sertifikat pengguna VPN & aplikasi, dengan sandi ini. Lalu buka {address} di Chrome.",
  "On the computer, open the file and import it with this password. Then open {address}.": "Di komputer, buka file-nya dan impor dengan sandi ini. Lalu buka {address}.",
  "On the iPhone or iPad, open the file and install it in Settings with this password. Then turn on “Haskap gateway” in Settings > General > About > Certificate Trust Settings, and open {address}.": "Di iPhone atau iPad, buka file-nya dan instal di Settings dengan sandi ini. Lalu aktifkan “Haskap gateway” di Settings > General > About > Certificate Trust Settings, dan buka {address}.",
- "What it is": "Jenis"
+ "What it is": "Jenis",
+ "Devices on {names} open:": "Perangkat di {names} membuka:",
+ "From anywhere": "Dari mana saja",
+ "From anywhere: scan this in the WireGuard app on the device.": "Dari mana saja: pindai ini di aplikasi WireGuard pada perangkat.",
+ "From anywhere: {address}.": "Dari mana saja: {address}.",
+ "Haskap’s WireGuard": "WireGuard Haskap",
+ "Open it on my router": "Buka di router saya",
+ "Reached from outside at {address}.": "Dapat dijangkau dari luar di {address}.",
+ "This computer’s VPN address changed.": "Alamat VPN komputer ini berubah.",
+ "Through a VPN that this computer and the device are both on. Haskap can run its own WireGuard.": "Melalui VPN tempat komputer ini dan perangkat sama-sama terhubung. Haskap dapat menjalankan WireGuard-nya sendiri.",
+ "Through {names}, which this computer is on. The device must be on it too.": "Melalui {names}, tempat komputer ini terhubung. Perangkat juga harus terhubung ke sana.",
+ "Use Haskap’s WireGuard": "Gunakan WireGuard Haskap",
+ "WireGuard QR code": "Kode QR WireGuard",
+ "Your home’s public address": "Alamat publik rumah Anda",
+ "Your router must send UDP port {port} to this computer ({address}).": "Router Anda harus meneruskan port UDP {port} ke komputer ini ({address})."
 }

@@ -5080,5 +5080,19 @@
  "On the Android device, install the file in Settings > Security > Encryption & credentials > Install a certificate > VPN & app user certificate, with this password. Then open {address} in Chrome.": "Android cihazda dosyayı bu parolayla Ayarlar > Güvenlik > Şifreleme ve kimlik bilgileri > Sertifika yükle > VPN ve uygulama kullanıcı sertifikası bölümünden yükleyin. Ardından {address} adresini Chrome'da açın.",
  "On the computer, open the file and import it with this password. Then open {address}.": "Bilgisayarda dosyayı açın ve bu parolayla içe aktarın. Ardından {address} adresini açın.",
  "On the iPhone or iPad, open the file and install it in Settings with this password. Then turn on “Haskap gateway” in Settings > General > About > Certificate Trust Settings, and open {address}.": "iPhone veya iPad'de dosyayı açın ve bu parolayla Ayarlar'da yükleyin. Ardından Ayarlar > Genel > Hakkında > Sertifika Güven Ayarları bölümünde “Haskap gateway” seçeneğini etkinleştirin ve {address} adresini açın.",
- "What it is": "Cihaz türü"
+ "What it is": "Cihaz türü",
+ "Devices on {names} open:": "{names} üzerindeki cihazlar şunu açar:",
+ "From anywhere": "Her yerden",
+ "From anywhere: scan this in the WireGuard app on the device.": "Her yerden: bunu cihazdaki WireGuard uygulamasında tarayın.",
+ "From anywhere: {address}.": "Her yerden: {address}.",
+ "Haskap’s WireGuard": "Haskap'ın WireGuard'ı",
+ "Open it on my router": "Yönlendiricimde aç",
+ "Reached from outside at {address}.": "Dışarıdan {address} adresinden erişilir.",
+ "This computer’s VPN address changed.": "Bu bilgisayarın VPN adresi değişti.",
+ "Through a VPN that this computer and the device are both on. Haskap can run its own WireGuard.": "Bu bilgisayarın ve cihazın ikisinin de bağlı olduğu bir VPN üzerinden. Haskap kendi WireGuard'ını çalıştırabilir.",
+ "Through {names}, which this computer is on. The device must be on it too.": "Bu bilgisayarın bağlı olduğu {names} üzerinden. Cihazın da buna bağlı olması gerekir.",
+ "Use Haskap’s WireGuard": "Haskap'ın WireGuard'ını kullan",
+ "WireGuard QR code": "WireGuard QR kodu",
+ "Your home’s public address": "Evinizin genel adresi",
+ "Your router must send UDP port {port} to this computer ({address}).": "Yönlendiricinizin UDP {port} bağlantı noktasını bu bilgisayara ({address}) yönlendirmesi gerekir."
 }

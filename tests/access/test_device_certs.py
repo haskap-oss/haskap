@@ -49,7 +49,7 @@ def _open(made):
 
 # Checks that the authority is made on first use, once, with its key 0600 in a 0700 settings
 # folder, as a CA that signs device certificates only; and that its key is in none of the files
-# the gateway reads (whose only key is the gateway authority's own).
+# the gateway reads (whose only key is the gateway's own HTTPS key).
 def test_the_authority_is_made_once_with_a_private_key():
     assert not device_certs.ca_exists()
     cert, _key = device_certs.ensure_ca()
@@ -66,11 +66,11 @@ def test_the_authority_is_made_once_with_a_private_key():
     folder = remote_access.write_trust_files()
     secret = key_path.read_text()
     assert "PRIVATE KEY" in secret
-    for f in folder.iterdir():
+    for f in (f for f in folder.iterdir() if f.is_file()):
         text = f.read_text()
         assert secret not in text, f
-        # (Only the gateway authority's own key is there: Caddy signs its HTTPS with it.)
-        assert "PRIVATE KEY" not in text or f.name == remote_access.ROOT_KEY_FILE, f
+        # (Only the gateway's own HTTPS key is there; the authority's key never is.)
+        assert "PRIVATE KEY" not in text or f.name == remote_access.SERVER_KEY_FILE, f
     assert stat.S_IMODE((folder / remote_access.CLIENT_CA_FILE).stat().st_mode) == 0o644
     assert x509.load_pem_x509_certificate((folder / "client-ca.pem").read_bytes()) == cert
 

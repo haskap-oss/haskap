@@ -89,9 +89,22 @@ function showMadeCert(s, r, redraw, kind, d){
     computer: T('On the computer, open the file and import it with this password. Then open {address}.', {address})}[kind] || '';
   const pwRow = el('div', 'set-actions'); pwRow.append(pw, copyBtn(r.password));
   const line = el('p', null, how); line.id = 'access-cert-how';
+  const far = ((d && d.gateway) || {}).anywhere ? ((d.gateway.extra) || []) : [];
+  if (far.length) line.append(' ' + T('From anywhere: {address}.', {address: far.join(', ')}));
   s.body.replaceChildren(el('div', 'set-actions'), pwRow, line,
     el('p', 'dim', T('Delete the file once it is installed: with its password it opens the sign-in page.')));
   s.body.firstChild.append(dl);
+  if (r.wireguard) {
+    // From anywhere through Haskap's WireGuard: the device's tunnel, as a QR code for the
+    // WireGuard app (shown only now), or as a file.
+    const box = el('div', 'access-wg'); box.id = 'access-cert-wireguard';
+    box.append(el('p', null, T('From anywhere: scan this in the WireGuard app on the device.')));
+    if (r.wireguard.qr) { const img = el('img'); img.src = r.wireguard.qr; img.alt = T('WireGuard QR code'); img.width = 220; img.height = 220; box.append(img); }
+    const wurl = URL.createObjectURL(new Blob([r.wireguard.config], {type: 'text/plain'}));
+    const wf = el('a', 'link small', T('Download {file}', {file: 'haskap-wg.conf'})); wf.href = wurl; wf.download = 'haskap-wg.conf';
+    box.append(el('br'), wf);
+    s.body.insertBefore(box, s.body.lastChild);
+  }
   s.foot.replaceChildren();
   const done = el('button', null, T('Done')); done.type = 'button'; done.id = 'access-cert-done';
   done.onclick = () => { URL.revokeObjectURL(url); s.close(); redraw(); };

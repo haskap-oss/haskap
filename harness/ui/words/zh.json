@@ -5080,5 +5080,19 @@
  "On the Android device, install the file in Settings > Security > Encryption & credentials > Install a certificate > VPN & app user certificate, with this password. Then open {address} in Chrome.": "在 Android 设备上，前往 设置 > 安全 > 加密与凭据 > 安装证书 > VPN 和应用用户证书，用此密码安装该文件。然后在 Chrome 中打开 {address}。",
  "On the computer, open the file and import it with this password. Then open {address}.": "在电脑上，打开该文件并用此密码导入。然后打开 {address}。",
  "On the iPhone or iPad, open the file and install it in Settings with this password. Then turn on “Haskap gateway” in Settings > General > About > Certificate Trust Settings, and open {address}.": "在 iPhone 或 iPad 上，打开该文件并用此密码在设置中安装。然后在 设置 > 通用 > 关于本机 > 证书信任设置 中开启“Haskap gateway”，并打开 {address}。",
- "What it is": "设备类型"
+ "What it is": "设备类型",
+ "Devices on {names} open:": "{names} 上的设备打开：",
+ "From anywhere": "从任何地方",
+ "From anywhere: scan this in the WireGuard app on the device.": "从任何地方：在设备上的 WireGuard 应用中扫描此码。",
+ "From anywhere: {address}.": "从任何地方：{address}。",
+ "Haskap’s WireGuard": "Haskap 的 WireGuard",
+ "Open it on my router": "在我的路由器上打开",
+ "Reached from outside at {address}.": "从外部通过 {address} 访问。",
+ "This computer’s VPN address changed.": "这台电脑的 VPN 地址已改变。",
+ "Through a VPN that this computer and the device are both on. Haskap can run its own WireGuard.": "通过这台电脑和设备都连接的 VPN。Haskap 可以运行自己的 WireGuard。",
+ "Through {names}, which this computer is on. The device must be on it too.": "通过这台电脑所在的 {names}。设备也必须加入其中。",
+ "Use Haskap’s WireGuard": "使用 Haskap 的 WireGuard",
+ "WireGuard QR code": "WireGuard QR 码",
+ "Your home’s public address": "你家的公网地址",
+ "Your router must send UDP port {port} to this computer ({address}).": "你的路由器必须把 UDP 端口 {port} 转发到这台电脑（{address}）。"
 }

@@ -5080,5 +5080,19 @@
  "On the Android device, install the file in Settings > Security > Encryption & credentials > Install a certificate > VPN & app user certificate, with this password. Then open {address} in Chrome.": "Android デバイスで、設定 > セキュリティ > 暗号化と認証情報 > 証明書のインストール > VPN とアプリのユーザー証明書 で、このパスワードを使ってファイルをインストールします。その後、Chrome で {address} を開きます。",
  "On the computer, open the file and import it with this password. Then open {address}.": "コンピューターでファイルを開き、このパスワードでインポートします。その後、{address} を開きます。",
  "On the iPhone or iPad, open the file and install it in Settings with this password. Then turn on “Haskap gateway” in Settings > General > About > Certificate Trust Settings, and open {address}.": "iPhone または iPad でファイルを開き、このパスワードを使って「設定」でインストールします。次に「設定」>「一般」>「情報」>「証明書信頼設定」で「Haskap gateway」をオンにし、{address} を開きます。",
- "What it is": "種類"
+ "What it is": "種類",
+ "Devices on {names} open:": "{names} 上のデバイスで開くアドレス:",
+ "From anywhere": "どこからでも",
+ "From anywhere: scan this in the WireGuard app on the device.": "どこからでも: デバイスの WireGuard アプリでこれをスキャンします。",
+ "From anywhere: {address}.": "どこからでも: {address}。",
+ "Haskap’s WireGuard": "Haskap の WireGuard",
+ "Open it on my router": "ルーターで開く",
+ "Reached from outside at {address}.": "外部からは {address} で接続できます。",
+ "This computer’s VPN address changed.": "このコンピューターの VPN アドレスが変わりました。",
+ "Through a VPN that this computer and the device are both on. Haskap can run its own WireGuard.": "このコンピューターとデバイスの両方が参加している VPN を経由します。Haskap は独自の WireGuard を実行できます。",
+ "Through {names}, which this computer is on. The device must be on it too.": "このコンピューターが参加している {names} を経由します。デバイスも参加している必要があります。",
+ "Use Haskap’s WireGuard": "Haskap の WireGuard を使う",
+ "WireGuard QR code": "WireGuard の QR コード",
+ "Your home’s public address": "自宅のパブリックアドレス",
+ "Your router must send UDP port {port} to this computer ({address}).": "ルーターで UDP ポート {port} をこのコンピューター（{address}）に転送する必要があります。"
 }

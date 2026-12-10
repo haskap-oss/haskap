@@ -55,19 +55,19 @@ def test_an_address_that_another_computer_cannot_use_is_refused(given, says):
         remote_access.normalise_origin(given)
 
 
-# Checks the generated Caddyfile: internal TLS, private ranges only, proxy to the
-# local port with a health check, an error page when Haskap is down, and no access
-# log.
+# Checks the generated Caddyfile: Haskap's own certificate, private ranges (and 100.64.0.0/10)
+# only, proxy to the local port with a health check, an error page when Haskap is down, no access
+# log, and every address of from anywhere in one site.
 def test_the_generated_gateway_is_https_private_only_and_answers_when_haskap_is_down():
     conf = remote_access.caddyfile(ORIGIN, 8765)
-    assert "https://pc1.lan:8443 {" in conf and "tls internal" in conf
-    assert "@outside not remote_ip private_ranges" in conf and "abort @outside" in conf
+    assert "https://pc1.lan:8443 {" in conf and "\ttls /etc/caddy/server.crt /etc/caddy/server.key {" in conf
+    assert "@outside not remote_ip private_ranges 100.64.0.0/10" in conf and "abort @outside" in conf
     assert "reverse_proxy 127.0.0.1:8765" in conf and "health_uri /healthz" in conf
     assert "handle_errors 502 503 504" in conf and "not responding on the execution computer" in conf
     assert "output discard" in conf, "no access log that could hold a sign-in link"
     # Every browser must show a device certificate from Haskap's authority that is on the
     # pinned list; the device certificate's fingerprint goes on to Haskap.
-    assert ("\ttls internal {\n\t\t# Every browser must show" in conf
+    assert ("/etc/caddy/server.key {\n\t\t# Every browser must show" in conf
             and "\t\t\tmode require_and_verify\n" in conf
             and "\t\t\ttrust_pool file /etc/caddy/client-ca.pem\n" in conf
             and "\t\t\tverifier leaf {\n\t\t\t\tfile /etc/caddy/devices.pem\n" in conf)
@@ -82,6 +82,9 @@ def test_the_generated_gateway_is_https_private_only_and_answers_when_haskap_is_
     # One slow /healthz answer does not mark a busy Haskap down: two failed checks in a
     # row do, each allowed 5 seconds.
     assert "\t\thealth_fails 2\n" in conf and "\t\thealth_timeout 5s\n" in conf
+    both = remote_access.caddyfile(ORIGIN, 8765, ["https://100.101.102.103:8443"])
+    assert "\nhttps://pc1.lan:8443, https://100.101.102.103:8443 {\n" in both
+    assert "\t\tstrict_sni_host insecure_off\n" in both, "an IP address among them: no name sent"
 
 
 # Proves saving the gateway's Caddyfile: a missing file is written, the same text is
@@ -331,8 +334,10 @@ def test_turn_on_sets_up_starts_and_checks_the_gateway_in_one_press(journey, tmp
     folder = remote_access.gateway_dir()
     for name in ("Caddyfile", "client-ca.pem", "devices.pem", remote_access.ROOT_FILE):
         assert (folder / name).is_file(), name
-    key = folder / remote_access.ROOT_KEY_FILE
+    key = remote_access.ca_key_path()
     assert key.is_file() and key.stat().st_mode & 0o777 == 0o600
+    assert not (folder / remote_access.ROOT_KEY_FILE).exists(), "the authority's key is not where the gateway reads"
+    assert (folder / remote_access.SERVER_KEY_FILE).stat().st_mode & 0o777 == 0o600
     calls = fake["log"].read_text().splitlines()
     run = next(c for c in calls if c.startswith("run "))
     assert f"--name {remote_access.CONTAINER} " in run and "--restart unless-stopped" in run, run
@@ -400,7 +405,7 @@ def test_the_gateway_authority_vouches_only_for_local_addresses(tmp_path, san, o
     pem = remote_access.ensure_gateway_ca("https://192.168.1.20:8443", tmp_path)
     assert remote_access.ensure_gateway_ca("https://pc1.local:8443", tmp_path) == pem, "covered: kept"
     ca = x509.load_pem_x509_certificate(pem)
-    key = serialization.load_pem_private_key((tmp_path / remote_access.ROOT_KEY_FILE).read_bytes(), None)
+    key = serialization.load_pem_private_key(remote_access.ca_key_path().read_bytes(), None)
     try:
         name = x509.IPAddress(ipaddress.ip_address(san))
     except ValueError:
@@ -425,6 +430,67 @@ def test_the_gateway_authority_vouches_only_for_local_addresses(tmp_path, san, o
     assert other != pem
     nc = x509.load_pem_x509_certificate(other).extensions.get_extension_for_class(x509.NameConstraints).value
     assert x509.DNSName("haskap.example.com") in nc.permitted_subtrees
+
+
+# Checks the gateway's certificate: one for every address, signed by the authority, with an empty
+# subject; kept while it names the same addresses and has time left; made again for another
+# address, near its end, or for a new authority.
+def test_the_gateway_certificate_names_every_address_and_is_made_again_when_due(tmp_path):
+    from cryptography import x509
+
+    both = ["https://192.168.1.20:8443", "https://100.101.102.103:8443"]
+    assert remote_access.ensure_server_cert(both, tmp_path)
+    cert = x509.load_pem_x509_certificate((tmp_path / remote_access.SERVER_CERT_FILE).read_bytes())
+    sans = cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+    assert {str(x) for x in sans.get_values_for_type(x509.IPAddress)} == {"192.168.1.20", "100.101.102.103"}
+    assert cert.subject == x509.Name([]) and "Haskap gateway" in cert.issuer.rfc4514_string()
+    assert not remote_access.ensure_server_cert(both, tmp_path), "the same addresses: kept"
+    assert remote_access.ensure_server_cert(both[:1], tmp_path), "another set of addresses"
+    late = time.time() + (remote_access.SERVER_DAYS - remote_access.SERVER_RENEW_DAYS + 1) * 86400
+    assert remote_access.ensure_server_cert(both[:1], tmp_path, now=late), "near its end"
+
+
+# Checks VPN detection from `ip -j -4 addr show`: Tailscale, ZeroTier and WireGuard interfaces
+# that are up, with a private or shared address; not Wi-Fi, Docker, a down interface or a public
+# address. From anywhere then offers https on the port at each.
+def test_vpns_are_found_by_their_interfaces(monkeypatch, tmp_path):
+    links = [
+        {"ifname": "wlp1s0", "flags": ["UP"], "addr_info": [{"local": "10.23.160.240"}]},
+        {"ifname": "docker0", "flags": ["UP"], "addr_info": [{"local": "172.17.0.1"}]},
+        {"ifname": "tailscale0", "flags": ["UP", "LOWER_UP"], "addr_info": [{"local": "100.101.102.103"}]},
+        {"ifname": "ztabcdef12", "flags": ["UP"], "addr_info": [{"local": "10.147.17.5"}]},
+        {"ifname": "wg0", "flags": [], "addr_info": [{"local": "10.8.0.1"}]},
+        {"ifname": "wg1", "flags": ["UP"], "addr_info": [{"local": "203.0.113.9"}]}]
+    fake = tmp_path / "ip"
+    fake.write_text("#!/bin/sh\ncat <<'EOF'\n" + json.dumps(links) + "\nEOF\n")
+    fake.chmod(0o755)
+    monkeypatch.setattr(remote_access.shutil, "which", lambda name: str(fake) if name == "ip" else None)
+    assert remote_access.vpns() == [
+        {"name": "Tailscale", "interface": "tailscale0", "address": "100.101.102.103"},
+        {"name": "ZeroTier", "interface": "ztabcdef12", "address": "10.147.17.5"}]
+    assert remote_access.anywhere_origins(8443) == ["https://100.101.102.103:8443", "https://10.147.17.5:8443"]
+
+
+# Checks from anywhere through the server: Turn on with anywhere adds this computer's VPN address;
+# a request through the gateway for that address is let in (Host and Origin), one for any other
+# address is not; Turn on with anywhere off drops it again.
+def test_from_anywhere_lets_in_the_vpn_address_and_no_other(journey, tmp_path, monkeypatch):
+    _fake_docker(tmp_path, monkeypatch)
+    monkeypatch.setattr(remote_access, "vpns", lambda: [{"name": "Tailscale", "interface": "tailscale0",
+                                                         "address": "100.101.102.103"}])
+    sid = _local_session(journey)
+    status, r = _req(journey, "POST", "/api/access/start", body={"origin": ORIGIN, "anywhere": True}, session=sid)
+    assert r["ok"] and r["gateway"]["anywhere"] and r["gateway"]["extra"] == ["https://100.101.102.103:8443"], r
+    assert remote_access.load().origins == (ORIGIN, "https://100.101.102.103:8443")
+    pc2 = _pc2_session(journey)
+    assert _req(journey, "GET", "/api/meta", session=pc2, gateway=True, host="100.101.102.103:8443")[0] == 200
+    assert _req(journey, "GET", "/api/meta", session=pc2, gateway=True, host="100.101.102.104:8443")[0] != 200
+    status, _ = _req(journey, "POST", "/api/access/revoke", body={"device": "nobody"}, session=pc2,
+                     gateway=True, host="100.101.102.103:8443", origin="https://100.101.102.103:8443")
+    assert status != 403, "the VPN address is the page's own origin through the gateway"
+    status, r = _req(journey, "POST", "/api/access/start", body={"anywhere": False}, session=sid)
+    assert r["ok"] and not r["gateway"]["anywhere"] and remote_access.load().origins == (ORIGIN,), r
+    assert _req(journey, "GET", "/api/meta", session=pc2, gateway=True, host="100.101.102.103:8443")[0] != 200
 
 
 # Checks that ufw counts as on only when its settings say ENABLED=yes.
@@ -531,11 +597,11 @@ def gateway(journey, tmp_path, monkeypatch):
     # fingerprint as the real one would after its handshake. The handshake itself is proved in
     # tests/access/test_device_certs.py's end-to-end check.
     device = _device()
-    text = re.sub(r"\ttls internal \{.*?\n\t\}\n", "\ttls internal\n",
+    text = re.sub(r"\ttls (\S+) (\S+) \{.*?\n\t\}\n", r"\ttls \1 \2\n",
                   remote_access.caddyfile(origin, journey["state"].port), flags=re.DOTALL)
     text = text.replace("{http.request.tls.client.fingerprint}", device[remote_access.CERT_HEADER])
     (conf / "Caddyfile").write_text(text)
-    remote_access.ensure_gateway_ca(origin, conf)
+    remote_access.ensure_server_cert([origin], conf)
     name = f"haskap-gateway-test-{port}"
     subprocess.run(["docker", "run", "-d", "--rm", "--name", name, "--network", "host",
                     "-v", f"{conf}:/etc/caddy:ro", "caddy:2"], check=True, capture_output=True)
@@ -725,7 +791,7 @@ def test_the_gateway_rides_out_one_slow_check_and_marks_a_down_haskap_until_it_r
     folder = remote_access.write_trust_files()
     for f in (remote_access.CLIENT_CA_FILE, remote_access.DEVICES_FILE):
         shutil.copy(folder / f, conf / f)
-    remote_access.ensure_gateway_ca(origin, conf)
+    remote_access.ensure_server_cert([origin], conf)
     name = f"haskap-gateway-health-{port}"
     subprocess.run(["docker", "run", "-d", "--rm", "--name", name, "--network", "host",
                     "-v", f"{conf}:/etc/caddy:ro", "caddy:2"], check=True, capture_output=True)

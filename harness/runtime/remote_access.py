@@ -53,6 +53,24 @@ class Remote:
     enabled: bool
     origin: str = ""
     enabled_at: float = 0.0
+    # From anywhere: the addresses this computer has on a private network (VPN) the person's
+    # devices also use, each https on the origin's port; "anywhere" is the switch.
+    extra: tuple[str, ...] = ()
+    anywhere: bool = False
+
+    # Returns: every address another device may open: the origin, then the extra ones.
+    @property
+    def origins(self) -> tuple[str, ...]:
+        return tuple(o for o in (self.origin, *self.extra) if o)
+
+    # Returns: each of origins as a browser sends it in Host (host, or host:port).
+    @property
+    def netlocs(self) -> tuple[str, ...]:
+        out = []
+        for o in self.origins:
+            u = urlsplit(o)
+            out.append(u.hostname + (f":{u.port}" if u.port and u.port != 443 else ""))
+        return tuple(out)
 
     # Returns the origin's host, or host:port for a port other than 443, as a browser sends it
     # in Host; "" without an origin.
@@ -113,8 +131,16 @@ def load() -> Remote:
         origin = normalise_origin(str(raw.get("origin") or ""))
     except ValueError:
         return Remote(enabled=False)
+    extra = []
+    for x in raw.get("extra") or [] if isinstance(raw.get("extra"), list) else []:
+        try:
+            extra.append(normalise_origin(str(x)))
+        except ValueError:
+            continue
     return Remote(enabled=True, origin=origin,
-                  enabled_at=private_json.number(raw.get("enabled_at")))
+                  enabled_at=private_json.number(raw.get("enabled_at")),
+                  extra=tuple(dict.fromkeys(x for x in extra if x != origin)),
+                  anywhere=raw.get("anywhere") is True)
 
 
 # Writes the setting atomically: temporary file 0600 in the settings folder, then
@@ -137,12 +163,14 @@ def _write(data: dict) -> None:
         raise
 
 
-# Turns remote access on for origin.
+# Turns remote access on for origin, and the extra addresses (from anywhere, with anywhere).
 # Returns: load() after the write.
 # Errors: ValueError through normalise_origin; OSError through _write.
-def enable(origin: str) -> Remote:
+def enable(origin: str, extra: list[str] | tuple[str, ...] = (), anywhere: bool = False) -> Remote:
     o = normalise_origin(origin)
-    _write({"enabled": True, "origin": o, "enabled_at": time.time()})
+    more = [normalise_origin(x) for x in extra]
+    _write({"enabled": True, "origin": o, "enabled_at": time.time(), "extra": more,
+            "anywhere": bool(anywhere)})
     return load()
 
 
@@ -151,7 +179,7 @@ def enable(origin: str) -> Remote:
 # Errors: OSError through _write.
 def disable() -> Remote:
     prev = load()
-    _write({"enabled": False, "origin": prev.origin})
+    _write({"enabled": False, "origin": prev.origin, "anywhere": prev.anywhere})
     return load()
 
 
@@ -218,39 +246,32 @@ def suggestions(port: int = 8443) -> list[str]:
 #   https://caddyserver.com/docs/caddyfile/options#default-sni
 #   https://caddyserver.com/docs/caddyfile/options#strict-sni-host
 # Errors: ValueError through normalise_origin.
-def caddyfile(origin: str, upstream_port: int) -> str:
+def caddyfile(origin: str, upstream_port: int, extra: list[str] | tuple[str, ...] = ()) -> str:
     o = normalise_origin(origin)
     u = urlsplit(o)
     port = u.port or 443
-    try:
-        ipaddress.ip_address(u.hostname)
-        strict = ("\tservers {\n\t\t# A browser sends no server name for an IP address.\n"
-                  "\t\tstrict_sni_host insecure_off\n\t}\n")
-    except ValueError:
-        strict = ""
-    body = f"""# Haskap remote access gateway, generated for {o}.
+    sites = list(dict.fromkeys([o, *(normalise_origin(x) for x in extra)]))
+    strict = ""
+    for x in sites:
+        try:
+            ipaddress.ip_address(urlsplit(x).hostname)
+            strict = ("\tservers {\n\t\t# A browser sends no server name for an IP address.\n"
+                      "\t\tstrict_sni_host insecure_off\n\t}\n")
+        except ValueError:
+            continue
+    body = f"""# Haskap remote access gateway, generated for {", ".join(sites)}.
 # The execution computer runs Haskap on 127.0.0.1:{upstream_port}; this terminates HTTPS on port {port}.
 {{
 \tadmin off
 \t# A handshake without a server name gets this site's settings, client_auth included.
 \tdefault_sni {u.hostname}
-\t# The gateway's HTTPS certificates come from Haskap's gateway authority, which may vouch
-\t# only for private network addresses and local names (its name constraints), so a device
-\t# that trusts it trusts nothing else through it.
-\t# https://caddyserver.com/docs/caddyfile/options#pki-options
-\tpki {{
-\t\tca local {{
-\t\t\tname "Haskap gateway"
-\t\t\troot {{
-\t\t\t\tcert {CONTAINER_DIR}/{ROOT_FILE}
-\t\t\t\tkey {CONTAINER_DIR}/{ROOT_KEY_FILE}
-\t\t\t}}
-\t\t}}
-\t}}
 {strict}}}
 
-{o} {{
-\ttls internal {{
+{", ".join(sites)} {{
+\t# Haskap's own certificate for every address above, signed by Haskap's gateway authority,
+\t# which may vouch only for private network addresses and local names (its name
+\t# constraints), so a device that trusts it trusts nothing else through it.
+\ttls {CONTAINER_DIR}/{SERVER_CERT_FILE} {CONTAINER_DIR}/{SERVER_KEY_FILE} {{
 \t\t# Every browser must show one of Haskap's device certificates (Settings >
 \t\t# Access & devices); without one the TLS handshake fails and nothing answers.
 \t\t# https://caddyserver.com/docs/caddyfile/directives/tls#client_auth
@@ -262,9 +283,9 @@ def caddyfile(origin: str, upstream_port: int) -> str:
 \t\t\t}}
 \t\t}}
 \t}}
-\t# Private network addresses only. Exposing this to the internet is a
-\t# separate decision: a public name, a certificate and port forwarding.
-\t@outside not remote_ip private_ranges
+\t# Private network addresses only (with 100.64.0.0/10, where VPNs such as Tailscale put
+\t# devices). Exposing this to the internet is a separate decision this file never takes.
+\t@outside not remote_ip private_ranges 100.64.0.0/10
 \tabort @outside
 
 \treverse_proxy 127.0.0.1:{upstream_port} {{
@@ -334,9 +355,9 @@ def gateway_dir() -> Path:
 #   replaces it) or "customised" (edited, or not written by Haskap; saving leaves it
 #   untouched). An unreadable file counts as customised.
 # Errors: ValueError through normalise_origin.
-def deployed(origin: str, upstream_port: int) -> dict:
+def deployed(origin: str, upstream_port: int, extra: list[str] | tuple[str, ...] = ()) -> dict:
     path = gateway_dir() / "Caddyfile"
-    want = caddyfile(origin, upstream_port)
+    want = caddyfile(origin, upstream_port, extra)
     try:
         have = path.read_text(encoding="utf-8")
     except FileNotFoundError:
@@ -392,11 +413,11 @@ def _write_public(path: Path, text: str) -> None:
 #   replace (the temporary file is removed).
 # Side effects: Creates the folder if missing; writes the file atomically (0644, so the
 #   gateway's container can read it).
-def save_caddyfile(origin: str, upstream_port: int) -> dict:
-    found = deployed(origin, upstream_port)
+def save_caddyfile(origin: str, upstream_port: int, extra: list[str] | tuple[str, ...] = ()) -> dict:
+    found = deployed(origin, upstream_port, extra)
     path = Path(found["path"])
     write_trust_files()
-    ensure_gateway_ca(origin)
+    ensure_server_cert([origin, *extra])
     restart = f"Restart the gateway to use it: docker restart {CONTAINER}"
     if found["state"] == "customised":
         return {"ok": False, **found,
@@ -411,7 +432,7 @@ def save_caddyfile(origin: str, upstream_port: int) -> dict:
     try:
         os.fchmod(fd, 0o644)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(caddyfile(origin, upstream_port))
+            fh.write(caddyfile(origin, upstream_port, extra))
         os.replace(tmp, path)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
@@ -473,6 +494,34 @@ def apply_device_change() -> dict:
     return reload_gateway()
 
 
+# Keeps a running gateway's certificate current: while browser access is on and the gateway runs,
+# makes its certificate again when it nears its end (ensure_server_cert) and restarts the gateway
+# to use it. Never raises.
+# Returns: True when the gateway was restarted with a new certificate.
+def upkeep() -> bool:
+    try:
+        r = load()
+        if not r.enabled or gateway_state() != "running":
+            return False
+        if ensure_server_cert(r.origins):
+            reload_gateway()
+            return True
+    except Exception:  # noqa: BLE001 - upkeep tries again later; the page shows the gateway's state
+        return False
+    return False
+
+
+# Runs upkeep now and then every interval seconds, on a daemon thread.
+def start_upkeep(interval: float = 12 * 3600) -> None:
+    import threading
+
+    def loop():
+        while True:
+            upkeep()
+            time.sleep(interval)
+    threading.Thread(target=loop, name="gateway-upkeep", daemon=True).start()
+
+
 # Returns the docker run arguments that start Caddy with conf_dir as its read-only
 # configuration, on the host network, restarted with Docker until stopped (so it comes back
 # after a reboot). Its certificate authority lives in the haskap_caddy_data volume, so a
@@ -500,12 +549,17 @@ def data_volume(pem: bytes) -> str:
     return "haskap_caddy_data_" + hashlib.sha256(pem).hexdigest()[:12]
 
 
-# Haskap's gateway authority in gateway_dir(): its certificate (the one another device trusts
-# for the gateway's HTTPS, put in every device's file) and its key (0600; the gateway's container
-# reads it, as root, to sign its own certificates). Caddy's pki option makes it the root of Caddy's
-# local authority (caddyfile).
+# Haskap's gateway authority: its certificate in gateway_dir() (the one another device trusts for
+# the gateway's HTTPS, put in every device's file) and its key in Haskap's settings folder (0600,
+# never in the folder the gateway reads), with which Haskap signs the gateway's certificate.
 ROOT_FILE = "gateway-ca.crt"
 ROOT_KEY_FILE = "gateway-ca.key"
+# The gateway's own HTTPS certificate and key in gateway_dir() (ensure_server_cert), for every
+# address it answers for; 397 days, made again well before it ends.
+SERVER_CERT_FILE = "server.crt"
+SERVER_KEY_FILE = "server.key"
+SERVER_DAYS = 397
+SERVER_RENEW_DAYS = 60
 # What the authority may vouch for (its name constraints, RFC 5280 4.2.1.10): private, shared and
 # link-local network addresses, and names under the suffixes local networks use. A public name or
 # address is outside them, so a stolen key still cannot pass for a public site.
@@ -529,7 +583,7 @@ def _covered(host: str, nets: list, names: list) -> bool:
 # suffixes: that host is then added to them, and devices need new files).
 # Returns: The authority's certificate (PEM bytes).
 # Side effects: Writes ROOT_FILE (0644) and ROOT_KEY_FILE (0600) in folder.
-def ensure_gateway_ca(origin: str, folder: Path | None = None) -> bytes:
+def ensure_gateway_ca(origin: str | list[str] | tuple[str, ...], folder: Path | None = None) -> bytes:
     import datetime
 
     from cryptography import x509
@@ -538,20 +592,23 @@ def ensure_gateway_ca(origin: str, folder: Path | None = None) -> bytes:
     from cryptography.x509.oid import NameOID
 
     folder = folder or gateway_dir()
-    host = urlsplit(normalise_origin(origin)).hostname or ""
-    crt, key_path = folder / ROOT_FILE, folder / ROOT_KEY_FILE
+    wanted = [origin] if isinstance(origin, str) else list(origin)
+    hosts = [urlsplit(normalise_origin(o)).hostname or "" for o in wanted]
+    crt, key_path = folder / ROOT_FILE, ca_key_path()
     try:
         have = x509.load_pem_x509_certificate(crt.read_bytes())
         nc = have.extensions.get_extension_for_class(x509.NameConstraints).value
         nets = [g.value for g in nc.permitted_subtrees or [] if isinstance(g, x509.IPAddress)]
         names = [g.value for g in nc.permitted_subtrees or [] if isinstance(g, x509.DNSName)]
-        if key_path.is_file() and _covered(host, nets, names):
+        if key_path.is_file() and all(_covered(h, nets, names) for h in hosts):
             return crt.read_bytes()
     except (OSError, ValueError, x509.ExtensionNotFound):
         pass
     nets = [ipaddress.ip_network(n) for n in PERMITTED_NETS]
     names = list(PERMITTED_SUFFIXES)
-    if not _covered(host, nets, names):
+    for host in hosts:
+        if _covered(host, nets, names):
+            continue
         try:
             ip = ipaddress.ip_address(host)
             nets.append(ipaddress.ip_network(f"{ip}/{ip.max_prefixlen}"))
@@ -576,20 +633,96 @@ def ensure_gateway_ca(origin: str, folder: Path | None = None) -> bytes:
             .add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()), critical=False)
             .sign(key, hashes.SHA256()))
     folder.mkdir(parents=True, exist_ok=True)
+    _write_private(key_path, key)
+    out = cert.public_bytes(serialization.Encoding.PEM)
+    _write_public(crt, out.decode())
+    return out
+
+
+# Returns: the gateway authority's key path: gateway-ca.key in Haskap's settings folder.
+def ca_key_path() -> Path:
+    return config_dir() / ROOT_KEY_FILE
+
+
+# Writes key to path as PEM, atomically, 0600 (its folder made 0700 when it is the settings one).
+def _write_private(path: Path, key) -> None:
+    from cryptography.hazmat.primitives import serialization
+
+    path.parent.mkdir(parents=True, exist_ok=True)
     pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
                             serialization.NoEncryption())
-    fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=folder)
+    fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=path.parent)
     try:
         os.fchmod(fd, 0o600)
         with os.fdopen(fd, "wb") as fh:
             fh.write(pem)
-        os.replace(tmp, key_path)
+        os.replace(tmp, path)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
-    out = cert.public_bytes(serialization.Encoding.PEM)
-    _write_public(crt, out.decode())
-    return out
+
+
+# Makes the gateway's HTTPS certificate and key in folder for every host of origins, signed by the
+# gateway authority (ensure_gateway_ca), unless the one there already names exactly those hosts,
+# was signed by the authority as it is now and has more than SERVER_RENEW_DAYS left.
+# Returns: True when it was made (the gateway must then restart to use it).
+# Side effects: Writes SERVER_CERT_FILE (0644) and SERVER_KEY_FILE (0600; the gateway's container
+#   reads it as root) in folder.
+def ensure_server_cert(origins: list[str] | tuple[str, ...], folder: Path | None = None,
+                       now: float | None = None) -> bool:
+    import datetime
+
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import ExtendedKeyUsageOID
+
+    folder = folder or gateway_dir()
+    ca_pem = ensure_gateway_ca(list(origins), folder)
+    ca = x509.load_pem_x509_certificate(ca_pem)
+    hosts = list(dict.fromkeys(urlsplit(normalise_origin(o)).hostname or "" for o in origins))
+    sans = []
+    for h in hosts:
+        try:
+            sans.append(x509.IPAddress(ipaddress.ip_address(h)))
+        except ValueError:
+            sans.append(x509.DNSName(h))
+    when = datetime.datetime.fromtimestamp(time.time() if now is None else now, datetime.timezone.utc)
+    try:
+        have = x509.load_pem_x509_certificate((folder / SERVER_CERT_FILE).read_bytes())
+        names = have.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+        if (set(names) == set(sans) and have.issuer == ca.subject
+                and have.extensions.get_extension_for_class(x509.AuthorityKeyIdentifier).value.key_identifier
+                == x509.SubjectKeyIdentifier.from_public_key(ca.public_key()).digest
+                and have.not_valid_after_utc - when > datetime.timedelta(days=SERVER_RENEW_DAYS)
+                and (folder / SERVER_KEY_FILE).is_file()):
+            return False
+    except (OSError, ValueError, x509.ExtensionNotFound):
+        pass
+    ca_key = serialization.load_pem_private_key(ca_key_path().read_bytes(), None)
+    key = ec.generate_private_key(ec.SECP256R1())
+    cert = (x509.CertificateBuilder()
+            # An empty subject: its names are only in subjectAltName (critical then, RFC 5280
+            # 4.2.1.6), so no verifier reads an address as a host name against the authority's
+            # name constraints (OpenSSL checks a host-like common name that way).
+            .subject_name(x509.Name([]))
+            .issuer_name(ca.subject).public_key(key.public_key())
+            .serial_number(x509.random_serial_number())
+            .not_valid_before(when - datetime.timedelta(minutes=5))
+            .not_valid_after(when + datetime.timedelta(days=SERVER_DAYS))
+            .add_extension(x509.SubjectAlternativeName(sans), critical=True)
+            .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+            .add_extension(x509.KeyUsage(digital_signature=True, content_commitment=False,
+                                         key_encipherment=False, data_encipherment=False,
+                                         key_agreement=False, key_cert_sign=False, crl_sign=False,
+                                         encipher_only=False, decipher_only=False), critical=True)
+            .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
+            .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_key.public_key()), critical=False)
+            .add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()), critical=False)
+            .sign(ca_key, hashes.SHA256()))
+    _write_private(folder / SERVER_KEY_FILE, key)
+    _write_public(folder / SERVER_CERT_FILE, cert.public_bytes(serialization.Encoding.PEM).decode())
+    return True
 
 
 # Runs docker with args; never raises.
@@ -658,8 +791,9 @@ def firewall() -> str:
 #   customised file "kept" is True.
 # Side effects: Writes in gateway_dir(); runs docker (run may pull caddy:2 first); one HTTPS
 #   request per check, for up to wait seconds.
-def start_gateway(origin: str, upstream_port: int, wait: float = 90.0) -> dict:
-    saved = save_caddyfile(origin, upstream_port)
+def start_gateway(origin: str, upstream_port: int, wait: float = 90.0,
+                  extra: list[str] | tuple[str, ...] = ()) -> dict:
+    saved = save_caddyfile(origin, upstream_port, extra)
     kept = saved.get("state") == "customised"
     state = gateway_state()
     if state == "no_docker":
@@ -704,6 +838,53 @@ def stop_gateway() -> dict:
         return {"ok": True, "detail": ""}
     code, said = _docker(["stop", "-t", "5", CONTAINER], 60)
     return {"ok": code == 0, "detail": "" if code == 0 else f"The gateway did not stop ({said})."}
+
+
+# Private networks (VPNs) this computer is on that other devices of the person's can also join
+# from anywhere, by the interface name each one's software gives it.
+_VPN_KINDS = (("tailscale", "Tailscale"), ("zt", "ZeroTier"), ("haskap-wg", "WireGuard"),
+              ("wg", "WireGuard"), ("nebula", "Nebula"))
+
+
+# Returns: this computer's address on each VPN it is connected to: [{"name", "interface",
+#   "address"}] for every interface named like one of _VPN_KINDS that is up and has an IPv4
+#   address in 10/8, 172.16/12, 192.168/16 or 100.64/10; [] when `ip` is missing or says nothing usable.
+# Side effects: Runs `ip -j -4 addr show` (reads only).
+def vpns() -> list[dict]:
+    from harness.runtime.run_env import subprocess_env
+
+    ip = shutil.which("ip")
+    if not ip:
+        return []
+    try:
+        done = subprocess.run([ip, "-j", "-4", "addr", "show"], capture_output=True, text=True,
+                              timeout=10, env=subprocess_env(), check=False)
+        links = json.loads(done.stdout or "[]")
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return []
+    # The addresses the gateway accepts devices from (its @outside matcher).
+    inside = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
+                                                 "100.64.0.0/10")]
+    out = []
+    for link in links if isinstance(links, list) else []:
+        name = str(link.get("ifname") or "")
+        kind = next((k for prefix, k in _VPN_KINDS if name.startswith(prefix)), "")
+        if not kind or "UP" not in (link.get("flags") or []):
+            continue
+        for a in link.get("addr_info") or []:
+            try:
+                addr = ipaddress.ip_address(str(a.get("local") or ""))
+            except ValueError:
+                continue
+            if addr.version == 4 and any(addr in n for n in inside):
+                out.append({"name": kind, "interface": name, "address": str(addr)})
+    return out
+
+
+# Returns: the extra addresses for from anywhere: https on port at this computer's address on
+#   each VPN it is connected to (vpns).
+def anywhere_origins(port: int) -> list[str]:
+    return [f"https://{v['address']}:{port}" for v in vpns()]
 
 
 # Returns the address to offer first for another device: this computer's private IP address

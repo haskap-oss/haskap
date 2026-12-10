@@ -50,7 +50,7 @@ import time
 from collections.abc import Sequence
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, parse_qsl, urlparse
+from urllib.parse import parse_qs, parse_qsl, urlparse, urlsplit
 
 from harness.config import PipelineConfig
 from harness.runtime import language
@@ -630,20 +630,30 @@ class UIState:
     # Returns the gateway's state for Access & devices: {"container"} (remote_access.gateway_state:
     # asked only while access is on or the gateway's folder exists, else "absent"), "root" (its
     # root certificate, remote_access.root_cert, or None), "firewall" (remote_access.firewall),
-    # "moved" (the address to move to when this computer's IP address changed) and "port".
+    # "moved" (the address to move to when this computer's IP address changed), "port", and for
+    # from anywhere "vpns" (remote_access.vpns), "anywhere", "extra" and "stale" (on, but this
+    # computer's VPN addresses changed since).
     @staticmethod
     def _gateway_facts(r, unavailable: str) -> dict:
-        from urllib.parse import urlsplit
-
-        from harness.runtime import remote_access
+        from harness.runtime import haskap_vpn, remote_access
 
         if unavailable:
-            return {"container": "absent", "root": None, "firewall": "", "moved": "", "port": 0}
+            return {"container": "absent", "root": None, "firewall": "", "moved": "", "port": 0,
+                    "vpns": [], "anywhere": False, "extra": [], "stale": False,
+                    "haskap_vpn": {"on": False, "running": False}}
         used = r.enabled or remote_access.gateway_dir().exists()
+        port = (urlsplit(r.origin).port or 443) if r.origin else 8443
+        found = remote_access.vpns()
+        now = [f"https://{v['address']}:{port}" for v in found]
         return {"container": remote_access.gateway_state() if used else "absent",
                 "root": remote_access.root_cert(), "firewall": remote_access.firewall(),
                 "moved": remote_access.moved(r.origin) if r.enabled and r.origin else "",
-                "port": (urlsplit(r.origin).port or 443) if r.origin else 8443}
+                "port": port, "vpns": found, "anywhere": r.anywhere, "extra": list(r.extra),
+                "haskap_vpn": haskap_vpn.state(),
+                # This computer's private IP address (the router sends WireGuard's port to it).
+                "lan": urlsplit(remote_access.best_origin()).hostname or "",
+                # From anywhere is on, but this computer's VPN addresses changed since.
+                "stale": bool(r.enabled and r.anywhere and set(now) != set(r.extra))}
 
     # Tells whether a request with this session may use the UI: only a valid owner session
     # (harness.access.web.authorize; a pending sign-in is not one), asked the same way of
@@ -1719,7 +1729,7 @@ class Handler(BaseHTTPRequestHandler):
 
         r = self.state.remote
         return bool(r.enabled and self.headers.get("X-Forwarded-For")
-                    and (self.headers.get("Host") or "").lower() == r.netloc
+                    and (self.headers.get("Host") or "").lower() in r.netlocs
                     and device_certs.device_allowed(self.headers.get(remote_access.CERT_HEADER))
                     and not self._caller().sandboxed)
 
@@ -1757,8 +1767,8 @@ class Handler(BaseHTTPRequestHandler):
     def _write_is_same_site(self, *, json_body: bool = True) -> str:
         origin = self.headers.get("Origin")
         r = self.state.remote
-        if origin and r.enabled and origin == r.origin and self.headers.get("X-Forwarded-For"):
-            origin = None       # the remote-access address, through the gateway
+        if origin and r.enabled and origin in r.origins and self.headers.get("X-Forwarded-For"):
+            origin = None       # a remote-access address, through the gateway
         if origin and origin != "null":
             parsed = urlparse(origin)
             host = parsed.hostname or ""
@@ -1774,6 +1784,61 @@ class Handler(BaseHTTPRequestHandler):
         if json_body and ctype != "application/json":
             return f"a write must be application/json, not {ctype or 'nothing'!r}"
         return ""
+
+    # Turn on (POST /api/access/start {origin?, anywhere?}): browser access with the address given
+    # (else the saved one, else this computer's IP address) and, with anywhere, this computer's
+    # address on each VPN it is on; then the gateway set up, started and checked
+    # (remote_access.start_gateway). Off again when the gateway could not start.
+    # Returns: Access & devices with "ok", "started" and "error".
+    def _start_access(self, body: dict, current: str) -> dict:
+        from harness.runtime import desktop_host, remote_access
+
+        unavailable = desktop_host.remote_access_unavailable()
+        if unavailable:
+            return {"ok": False, "error": unavailable}
+        was = self.state.remote
+        want = str(body.get("origin") or "") or (was.origin if was.enabled else "") \
+            or remote_access.best_origin()
+        anywhere = body["anywhere"] is True if "anywhere" in body else was.anywhere
+        try:
+            port = urlsplit(remote_access.normalise_origin(want)).port or 443
+            extra = remote_access.anywhere_origins(port) if anywhere else []
+            r = remote_access.enable(want, extra, anywhere)
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
+        got = remote_access.start_gateway(r.origin, getattr(self.state, "port", 8765), extra=r.extra)
+        if not got["ok"] and got["state"] in ("no_docker", "failed"):
+            remote_access.disable()
+        return {**self.state.access(local=True, current=current), "ok": got["ok"], "started": got,
+                "error": "" if got["ok"] else got["detail"]}
+
+    # Haskap's own WireGuard (harness.runtime.haskap_vpn): POST /api/access/vpn {on} turns it on
+    # (then From anywhere, through it) or off; /vpn/router asks the router to open its port
+    # (UPnP); /vpn/endpoint {endpoint} saves the home's public address by hand.
+    # Returns: Access & devices with "ok", "error" and, for the router, "router".
+    def _haskap_vpn(self, action: str, body: dict, current: str) -> dict:
+        from harness.runtime import haskap_vpn, remote_access
+
+        if action == "vpn":
+            port = urlsplit(self.state.remote.origin or remote_access.best_origin() or "https://x:8443").port or 443
+            got = haskap_vpn.start(gateway_port=port) if body.get("on") is True else haskap_vpn.stop()
+            if not got["ok"]:
+                return {**self.state.access(local=True, current=current), "ok": False,
+                        "error": got["detail"]}
+            if self.state.remote.enabled:
+                # The gateway answers at the WireGuard address too (or no more).
+                return self._start_access({"anywhere": True} if body.get("on") is True else {}, current)
+            return {**self.state.access(local=True, current=current), "ok": True, "error": ""}
+        if action == "vpn/endpoint":
+            try:
+                haskap_vpn.set_endpoint(str(body.get("endpoint") or ""))
+            except ValueError as exc:
+                return {"ok": False, "error": str(exc)}
+            return {**self.state.access(local=True, current=current), "ok": True, "error": ""}
+        lan = urlsplit(remote_access.best_origin()).hostname or ""
+        got = haskap_vpn.open_router(lan)
+        return {**self.state.access(local=True, current=current), "ok": got["ok"],
+                "router": got, "error": got["detail"]}
 
     # Makes or revokes a device certificate (POST /api/access/device-cert {name, legacy},
     # /api/access/device-cert/revoke {id}); the caller has checked the session and that the
@@ -1803,7 +1868,8 @@ class Handler(BaseHTTPRequestHandler):
                 if was.enabled and remote_access.root_cert() is None:
                     # A gateway set up before Haskap had its own authority: set it up again
                     # first, so the file holds the authority it then uses.
-                    remote_access.start_gateway(was.origin, getattr(self.state, "port", 8765))
+                    remote_access.start_gateway(was.origin, getattr(self.state, "port", 8765),
+                                                extra=was.extra)
                 root = remote_access.root_cert()
                 trust = root["pem"].encode() if root else None
                 made = device_certs.make(body.get("name"), trust=trust,
@@ -1815,8 +1881,16 @@ class Handler(BaseHTTPRequestHandler):
                 out = {"cert": made.record, "p12": base64.b64encode(made.p12).decode(),
                        "password": made.password, "filename": filename,
                        "file": base64.b64encode(data).decode(), "trust": bool(trust)}
+                from harness.runtime import haskap_vpn
+
+                if haskap_vpn.state()["on"]:
+                    # From anywhere through Haskap's WireGuard: the device's tunnel too, shown once.
+                    out["wireguard"] = haskap_vpn.add_peer(made.record["name"], made.record["id"])
             else:
+                from harness.runtime import haskap_vpn
+
                 out = {"cert": device_certs.revoke(str(body.get("id") or ""))}
+                haskap_vpn.remove_peer(str(body.get("id") or ""))
         except device_certs.DeviceCertError as exc:
             return 200, {"ok": False, "reason": exc.reason, "error": words.get(exc.reason, str(exc))}
         try:
@@ -1985,7 +2059,9 @@ class Handler(BaseHTTPRequestHandler):
     # status and code emails; no check uses it.
     def _origin(self) -> str:
         if self._via_gateway():
-            return self.state.remote.origin
+            r = self.state.remote
+            host = (self.headers.get("Host") or "").lower()
+            return next((o for o, n in zip(r.origins, r.netlocs) if n == host), r.origin)
         from harness.runtime import desktop_host
 
         desktop = desktop_host.client_origin(self.server.server_address[1])
@@ -2769,7 +2845,8 @@ class Handler(BaseHTTPRequestHandler):
                        access.change_resend(current, body, client=self._client()))
                 return self._json(res.status, {"ok": res.status == 200, **res.body})
             if action in ("enable", "disable", "check", "start", "stop", "device-cert",
-                          "device-cert/revoke") and not self._is_local():
+                          "device-cert/revoke", "vpn", "vpn/router", "vpn/endpoint") \
+                    and not self._is_local():
                 return self._json(403, {"error": tr("only a browser on the execution computer, "
                                                     "connected directly, can change remote "
                                                     "access")})
@@ -2810,28 +2887,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, remote_access.check_gateway(
                     r.origin, str(body.get("ca_file") or "")))
             if action == "start":
-                # Turn on: browser access with the address given (else the saved one, else this
-                # computer's IP address), then the gateway set up, started and checked
-                # (remote_access.start_gateway). Off again when the gateway is not running.
-                from harness.access import device_certs
-                from harness.runtime import desktop_host
-
-                unavailable = desktop_host.remote_access_unavailable()
-                if unavailable:
-                    return self._json(200, {"ok": False, "error": unavailable})
-                was = self.state.remote
-                want = str(body.get("origin") or "") or (was.origin if was.enabled else "") \
-                    or remote_access.best_origin()
-                try:
-                    r = remote_access.enable(want)
-                except ValueError as exc:
-                    return self._json(200, {"ok": False, "error": str(exc)})
-                got = remote_access.start_gateway(r.origin, getattr(self.state, "port", 8765))
-                if not got["ok"] and got["state"] in ("no_docker", "failed"):
-                    remote_access.disable()
-                return self._json(200, {**self.state.access(local=True, current=current),
-                                        "ok": got["ok"], "started": got,
-                                        "error": "" if got["ok"] else got["detail"]})
+                return self._json(200, self._start_access(body, current))
+            if action in ("vpn", "vpn/router", "vpn/endpoint"):
+                return self._json(200, self._haskap_vpn(action, body, current))
             if action == "stop":
                 # Turn off: browser access off and the gateway's container stopped.
                 remote_access.disable()
@@ -3171,6 +3229,11 @@ def serve(*, config: PipelineConfig, config_path: Path, tickets_root: Path,
 
     state.idle_sessions = haskap_conversation.Reaper()
     state.idle_sessions.start()
+    # The gateway's certificate, made again before it ends while browser access is on
+    # (harness.runtime.remote_access.upkeep): now, and twice a day.
+    from harness.runtime import remote_access
+
+    remote_access.start_upkeep()
     # Crews (harness.crews): its connection, only when the person turned Crews on.
     try:
         from harness.crews import node as crews_node

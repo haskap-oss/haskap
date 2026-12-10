@@ -5080,5 +5080,19 @@
  "On the Android device, install the file in Settings > Security > Encryption & credentials > Install a certificate > VPN & app user certificate, with this password. Then open {address} in Chrome.": "Android डिवाइस पर, इस पासवर्ड के साथ Settings > Security > Encryption & credentials > Install a certificate > VPN & app user certificate में फ़ाइल इंस्टॉल करें। फिर Chrome में {address} खोलें।",
  "On the computer, open the file and import it with this password. Then open {address}.": "कंप्यूटर पर, फ़ाइल खोलें और इस पासवर्ड के साथ उसे इम्पोर्ट करें। फिर {address} खोलें।",
  "On the iPhone or iPad, open the file and install it in Settings with this password. Then turn on “Haskap gateway” in Settings > General > About > Certificate Trust Settings, and open {address}.": "iPhone या iPad पर, फ़ाइल खोलें और इस पासवर्ड के साथ उसे Settings में इंस्टॉल करें। फिर Settings > General > About > Certificate Trust Settings में “Haskap gateway” चालू करें, और {address} खोलें।",
- "What it is": "प्रकार"
+ "What it is": "प्रकार",
+ "Devices on {names} open:": "{names} पर मौजूद डिवाइस ये पते खोलते हैं:",
+ "From anywhere": "कहीं से भी",
+ "From anywhere: scan this in the WireGuard app on the device.": "कहीं से भी: डिवाइस पर WireGuard ऐप में इसे स्कैन करें।",
+ "From anywhere: {address}.": "कहीं से भी: {address}।",
+ "Haskap’s WireGuard": "Haskap का WireGuard",
+ "Open it on my router": "मेरे राउटर पर खोलें",
+ "Reached from outside at {address}.": "बाहर से {address} पर पहुँचा जा सकता है।",
+ "This computer’s VPN address changed.": "इस कंप्यूटर का VPN पता बदल गया है।",
+ "Through a VPN that this computer and the device are both on. Haskap can run its own WireGuard.": "ऐसे VPN के ज़रिए जिस पर यह कंप्यूटर और डिवाइस दोनों हों। Haskap अपना खुद का WireGuard चला सकता है।",
+ "Through {names}, which this computer is on. The device must be on it too.": "{names} के ज़रिए, जिस पर यह कंप्यूटर है। डिवाइस को भी उस पर होना चाहिए।",
+ "Use Haskap’s WireGuard": "Haskap का WireGuard इस्तेमाल करें",
+ "WireGuard QR code": "WireGuard QR कोड",
+ "Your home’s public address": "आपके घर का सार्वजनिक पता",
+ "Your router must send UDP port {port} to this computer ({address}).": "आपके राउटर को UDP पोर्ट {port} इस कंप्यूटर ({address}) पर भेजना होगा।"
 }

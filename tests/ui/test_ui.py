@@ -137,6 +137,10 @@ def test_every_write_server_py_causes_goes_through_a_named_module():
         # changed through harness.ui.machines_routes).
         "remote_access.enable": "turns remote access on for one address",
         "remote_access.disable": "turns it off",
+        "haskap_vpn.set_endpoint": "saves the home's public address for Haskap's WireGuard, "
+                                   "when the person gives it",
+        "haskap_vpn.remove_peer": "removes a revoked device's WireGuard peer",
+        "haskap_vpn.add_peer": "adds a device's WireGuard peer when the person adds the device",
         "remote_access.apply_device_change": "rewrites the gateway's device-certificate files and "
                                              "restarts the gateway after a device certificate "
                                              "was made or revoked (harness.access.device_certs)",

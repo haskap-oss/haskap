@@ -5080,5 +5080,19 @@
  "On the Android device, install the file in Settings > Security > Encryption & credentials > Install a certificate > VPN & app user certificate, with this password. Then open {address} in Chrome.": "Trên thiết bị Android, hãy cài tệp trong Cài đặt > Bảo mật > Mã hóa và thông tin xác thực > Cài đặt chứng chỉ > Chứng chỉ người dùng VPN và ứng dụng, với mật khẩu này. Sau đó mở {address} trong Chrome.",
  "On the computer, open the file and import it with this password. Then open {address}.": "Trên máy tính, hãy mở tệp và nhập nó với mật khẩu này. Sau đó mở {address}.",
  "On the iPhone or iPad, open the file and install it in Settings with this password. Then turn on “Haskap gateway” in Settings > General > About > Certificate Trust Settings, and open {address}.": "Trên iPhone hoặc iPad, hãy mở tệp và cài đặt nó trong Cài đặt với mật khẩu này. Sau đó bật “Haskap gateway” trong Cài đặt > Cài đặt chung > Giới thiệu > Cài đặt tin cậy chứng nhận, rồi mở {address}.",
- "What it is": "Loại thiết bị"
+ "What it is": "Loại thiết bị",
+ "Devices on {names} open:": "Thiết bị trên {names} mở:",
+ "From anywhere": "Từ bất cứ đâu",
+ "From anywhere: scan this in the WireGuard app on the device.": "Từ bất cứ đâu: quét mã này trong ứng dụng WireGuard trên thiết bị.",
+ "From anywhere: {address}.": "Từ bất cứ đâu: {address}.",
+ "Haskap’s WireGuard": "WireGuard của Haskap",
+ "Open it on my router": "Mở trên router của tôi",
+ "Reached from outside at {address}.": "Truy cập từ bên ngoài tại {address}.",
+ "This computer’s VPN address changed.": "Địa chỉ VPN của máy tính này đã đổi.",
+ "Through a VPN that this computer and the device are both on. Haskap can run its own WireGuard.": "Qua một VPN mà cả máy tính này và thiết bị đều kết nối. Haskap có thể chạy WireGuard riêng.",
+ "Through {names}, which this computer is on. The device must be on it too.": "Qua {names}, mạng mà máy tính này đang kết nối. Thiết bị cũng phải kết nối vào đó.",
+ "Use Haskap’s WireGuard": "Dùng WireGuard của Haskap",
+ "WireGuard QR code": "Mã QR WireGuard",
+ "Your home’s public address": "Địa chỉ công khai của nhà bạn",
+ "Your router must send UDP port {port} to this computer ({address}).": "Router của bạn phải chuyển tiếp cổng UDP {port} đến máy tính này ({address})."
 }

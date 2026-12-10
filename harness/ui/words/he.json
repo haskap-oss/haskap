@@ -5080,5 +5080,19 @@
  "On the Android device, install the file in Settings > Security > Encryption & credentials > Install a certificate > VPN & app user certificate, with this password. Then open {address} in Chrome.": "במכשיר ה-Android, התקינו את הקובץ בהגדרות > אבטחה > הצפנה ופרטי כניסה > התקנת אישור > אישור משתמש של VPN ואפליקציות, עם הסיסמה הזו. אחר כך פתחו את {address} ב-Chrome.",
  "On the computer, open the file and import it with this password. Then open {address}.": "במחשב, פתחו את הקובץ וייבאו אותו עם הסיסמה הזו. אחר כך פתחו את {address}.",
  "On the iPhone or iPad, open the file and install it in Settings with this password. Then turn on “Haskap gateway” in Settings > General > About > Certificate Trust Settings, and open {address}.": "ב-iPhone או ב-iPad, פתחו את הקובץ והתקינו אותו בהגדרות עם הסיסמה הזו. אחר כך הפעילו את “Haskap gateway” בהגדרות > כללי > אודות > הגדרות אמון באישורים, ופתחו את {address}.",
- "What it is": "מה זה"
+ "What it is": "מה זה",
+ "Devices on {names} open:": "מכשירים ב-{names} פותחים:",
+ "From anywhere": "מכל מקום",
+ "From anywhere: scan this in the WireGuard app on the device.": "מכל מקום: סרקו את זה באפליקציית WireGuard במכשיר.",
+ "From anywhere: {address}.": "מכל מקום: {address}.",
+ "Haskap’s WireGuard": "ה-WireGuard של Haskap",
+ "Open it on my router": "פתיחה בנתב שלי",
+ "Reached from outside at {address}.": "נגיש מבחוץ בכתובת {address}.",
+ "This computer’s VPN address changed.": "כתובת ה-VPN של המחשב הזה השתנתה.",
+ "Through a VPN that this computer and the device are both on. Haskap can run its own WireGuard.": "דרך VPN שגם המחשב הזה וגם המכשיר מחוברים אליו. Haskap יכול להריץ WireGuard משלו.",
+ "Through {names}, which this computer is on. The device must be on it too.": "דרך {names}, שהמחשב הזה מחובר אליו. גם המכשיר צריך להיות מחובר אליו.",
+ "Use Haskap’s WireGuard": "שימוש ב-WireGuard של Haskap",
+ "WireGuard QR code": "קוד QR של WireGuard",
+ "Your home’s public address": "הכתובת הציבורית של הבית שלך",
+ "Your router must send UDP port {port} to this computer ({address}).": "הנתב שלך צריך להעביר את פורט UDP {port} למחשב הזה ({address})."
 }

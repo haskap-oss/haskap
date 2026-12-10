@@ -5080,5 +5080,19 @@
  "On the Android device, install the file in Settings > Security > Encryption & credentials > Install a certificate > VPN & app user certificate, with this password. Then open {address} in Chrome.": "على جهاز Android، ثبّت الملف من الإعدادات > الأمان > التشفير وبيانات الاعتماد > تثبيت شهادة > شهادة مستخدم VPN والتطبيقات، باستخدام كلمة المرور هذه. ثم افتح {address} في Chrome.",
  "On the computer, open the file and import it with this password. Then open {address}.": "على الكمبيوتر، افتح الملف واستورده باستخدام كلمة المرور هذه. ثم افتح {address}.",
  "On the iPhone or iPad, open the file and install it in Settings with this password. Then turn on “Haskap gateway” in Settings > General > About > Certificate Trust Settings, and open {address}.": "على iPhone أو iPad، افتح الملف وثبّته في الإعدادات باستخدام كلمة المرور هذه. ثم فعّل «Haskap gateway» في الإعدادات > عام > حول > إعدادات الثقة بالشهادات، وافتح {address}.",
- "What it is": "ما هو"
+ "What it is": "ما هو",
+ "Devices on {names} open:": "الأجهزة على {names} تفتح:",
+ "From anywhere": "من أي مكان",
+ "From anywhere: scan this in the WireGuard app on the device.": "من أي مكان: امسح هذا في تطبيق WireGuard على الجهاز.",
+ "From anywhere: {address}.": "من أي مكان: {address}.",
+ "Haskap’s WireGuard": "WireGuard الخاص بـ Haskap",
+ "Open it on my router": "فتحه على جهاز التوجيه الخاص بي",
+ "Reached from outside at {address}.": "يمكن الوصول إليه من الخارج على {address}.",
+ "This computer’s VPN address changed.": "تغيّر عنوان VPN لهذا الكمبيوتر.",
+ "Through a VPN that this computer and the device are both on. Haskap can run its own WireGuard.": "عبر شبكة VPN يتصل بها هذا الكمبيوتر والجهاز كلاهما. يمكن لـ Haskap تشغيل WireGuard خاص به.",
+ "Through {names}, which this computer is on. The device must be on it too.": "عبر {names}، التي يتصل بها هذا الكمبيوتر. يجب أن يتصل بها الجهاز أيضًا.",
+ "Use Haskap’s WireGuard": "استخدام WireGuard الخاص بـ Haskap",
+ "WireGuard QR code": "رمز QR لـ WireGuard",
+ "Your home’s public address": "العنوان العام لمنزلك",
+ "Your router must send UDP port {port} to this computer ({address}).": "يجب أن يوجّه جهاز التوجيه لديك منفذ UDP {port} إلى هذا الكمبيوتر ({address})."
 }

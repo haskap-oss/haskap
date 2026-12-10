@@ -6340,5 +6340,19 @@
  "On the Android device, install the file in Settings > Security > Encryption & credentials > Install a certificate > VPN & app user certificate, with this password. Then open {address} in Chrome.": "Na urządzeniu z Androidem zainstaluj plik w Ustawienia > Bezpieczeństwo > Szyfrowanie i dane logowania > Zainstaluj certyfikat > Certyfikat użytkownika VPN i aplikacji, podając to hasło. Potem otwórz {address} w Chrome.",
  "On the computer, open the file and import it with this password. Then open {address}.": "Na komputerze otwórz plik i zaimportuj go, podając to hasło. Potem otwórz {address}.",
  "On the iPhone or iPad, open the file and install it in Settings with this password. Then turn on “Haskap gateway” in Settings > General > About > Certificate Trust Settings, and open {address}.": "Na iPhonie lub iPadzie otwórz plik i zainstaluj go w Ustawieniach, podając to hasło. Następnie włącz „Haskap gateway” w Ustawienia > Ogólne > To urządzenie > Ustawienia zaufania certyfikatów i otwórz {address}.",
- "What it is": "Rodzaj"
+ "What it is": "Rodzaj",
+ "Devices on {names} open:": "Urządzenia w sieci {names} otwierają:",
+ "From anywhere": "Z dowolnego miejsca",
+ "From anywhere: scan this in the WireGuard app on the device.": "Z dowolnego miejsca: zeskanuj to w aplikacji WireGuard na urządzeniu.",
+ "From anywhere: {address}.": "Z dowolnego miejsca: {address}.",
+ "Haskap’s WireGuard": "WireGuard Haskap",
+ "Open it on my router": "Otwórz go na moim routerze",
+ "Reached from outside at {address}.": "Dostęp z zewnątrz pod adresem {address}.",
+ "This computer’s VPN address changed.": "Adres VPN tego komputera zmienił się.",
+ "Through a VPN that this computer and the device are both on. Haskap can run its own WireGuard.": "Przez VPN, w którym są zarówno ten komputer, jak i urządzenie. Haskap może uruchomić własny WireGuard.",
+ "Through {names}, which this computer is on. The device must be on it too.": "Przez {names}, gdzie jest już ten komputer. Urządzenie też musi tam być.",
+ "Use Haskap’s WireGuard": "Użyj WireGuard Haskap",
+ "WireGuard QR code": "Kod QR WireGuard",
+ "Your home’s public address": "Publiczny adres twojego domu",
+ "Your router must send UDP port {port} to this computer ({address}).": "Twój router musi przekierowywać port UDP {port} do tego komputera ({address})."
 }

@@ -14,9 +14,9 @@ Requirements:
 
 * Haskap running on the execution computer, not in the Windows or Mac desktop app (their backend is not reachable from the network).
 * Docker on the execution computer, usable without sudo.
-* The other device on the same network, and a network that lets its devices reach each other (some guest, campus and office Wi-Fi does not).
+* The other device on the same network (a network that lets its devices reach each other: some guest, campus and office Wi-Fi does not), or, away from home, on a VPN with this computer ([From anywhere](#from-anywhere)).
 
-This setup does not expose the execution computer to the internet. That needs a certificate from a public authority and port forwarding, which Haskap does not set up.
+This setup never exposes the gateway to the internet. From anywhere goes through a VPN.
 
 ### Turning it on
 
@@ -46,6 +46,19 @@ The generated gateway:
 * keeps no access log.
 
 To use a reverse proxy you already run instead, forward the address to `http://127.0.0.1:<port>`, keep the `Host` header, and set `X-Forwarded-Proto`. Set `X-Forwarded-For` to the browser's address, overwriting any value the browser sent: the sign-in limits use its last entry. Require a client certificate that chains to `client-ca.pem` and is one of those in `devices.pem` (both in `~/haskap-gateway/`; Haskap rewrites them when a certificate is made or revoked, and your proxy must then reload them), and set `X-Haskap-Client-Cert` to the certificate's SHA-256 fingerprint in lowercase hex, overwriting any value the browser sent. Without that header Haskap refuses every request through the proxy.
+
+### From anywhere
+
+Away from home, a device reaches Haskap through a VPN that this computer and the device are both on. The gateway is never opened to the internet: the VPN carries the device to the gateway, where its certificate and the sign-in still apply.
+
+Under **Open Haskap from another device**, the **From anywhere** row shows only what fits this computer:
+
+* **A VPN this computer is already on** (Tailscale, ZeroTier, WireGuard, Nebula, found by their network interfaces): click **Turn on**. The gateway then also answers at this computer's address on that VPN, shown with **Copy**; a device on the same VPN opens it. Haskap sets up no account and depends on none of these services. If the computer's VPN address changes, the row offers **Use it**.
+* **No VPN:** click **Use Haskap's WireGuard**. Haskap runs WireGuard in a container (`haskap-vpn`, the `lscr.io/linuxserver/wireguard` image pinned by digest, on the host's network with `NET_ADMIN` only), on UDP port 51820, at `10.77.0.1`. Each device then added with **Add a device** also gets a QR code for the WireGuard app (shown once; its private key is kept nowhere). A device's tunnel carries only Haskap (`AllowedIPs = 10.77.0.1/32`), and the server allows each device only its own address. Revoking the device removes its tunnel.
+
+Haskap's WireGuard needs the router to send UDP port 51820 to this computer. **Open it on my router** asks the router over UPnP and takes the public address it reports; without UPnP, forward the port by hand and type the home's public address (or a name for it). If the router's own public address is private or in `100.64.0.0/10`, the internet provider shares one address between customers (carrier-grade NAT), and nothing outside can reach the home: use a VPN service instead, or a server of your own that relays. Wi-Fi you do not control (a campus or office network) cannot forward ports either. If ufw is on, the card's firewall command also allows `51820/udp`.
+
+The gateway's certificate names every address it answers at; Haskap makes it again when the addresses change and well before it ends (it lasts 397 days), and restarts the gateway.
 
 ### On the other device
 
@@ -102,7 +115,7 @@ Importing a `.p12` file on a real phone or into a real system store was not test
 * A ChatGPT plan must be connected from a browser on the execution computer: OpenAI sends the browser back to `127.0.0.1`. Once connected, runs started from any device can use it ([providers.md](../models/providers.md#openai)).
 * When the execution computer is off or off the network, other devices get a connection error. A status page that stays up needs a gateway on another computer that is always on.
 
-The gateway was tested on a local network only; no internet-facing setup was tested.
+The gateway and Haskap's WireGuard were tested on one computer, with a stand-in device in a container; reaching them over the internet through a real router was not tested.
 
 ## Machines
 

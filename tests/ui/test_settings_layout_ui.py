@@ -212,7 +212,7 @@ def test_access_how_it_works_and_turn_on(journey, tmp_path, monkeypatch):
     from harness.runtime import remote_access
 
     box = {"container": "absent"}
-    def start(origin, port, wait=90.0):
+    def start(origin, port, wait=90.0, extra=()):
         remote_access.write_trust_files()
         from harness.access import device_certs
         (remote_access.gateway_dir() / remote_access.ROOT_FILE).write_bytes(device_certs.ca_pem())
@@ -225,6 +225,8 @@ def test_access_how_it_works_and_turn_on(journey, tmp_path, monkeypatch):
     monkeypatch.setattr(remote_access, "stop_gateway", stop)
     monkeypatch.setattr(remote_access, "gateway_state", lambda: box["container"])
     monkeypatch.setattr(remote_access, "reload_gateway", lambda timeout=60.0: {"reloaded": True, "state": "restarted", "detail": ""})
+    monkeypatch.setattr(remote_access, "vpns", lambda: [{"name": "Tailscale", "interface": "tailscale0",
+                                                         "address": "100.101.102.103"}])
     page = _page(journey, tmp_path)
     try:
         page.js("location.hash = '#settings/access'; await until(() => document.getElementById('access-how'), 20000); return 1")
@@ -242,6 +244,15 @@ def test_access_how_it_works_and_turn_on(journey, tmp_path, monkeypatch):
                   card: document.getElementById('access-address').innerText,
                   turn: document.getElementById('access-turn').innerText}""")
         assert on["origin"].startswith("https://") and on["turn"] == "Turn off", on
+        # From anywhere, through the VPN this computer is on: one press, then its address.
+        far = page.js("""const row = document.getElementById('access-anywhere-row');
+          const before = row.innerText;
+          document.getElementById('access-anywhere').click();
+          await until(() => document.querySelector('[data-part=access-anywhere-address]'), 10000);
+          return {before, after: document.getElementById('access-anywhere-row').innerText,
+                  address: document.querySelector('[data-part=access-anywhere-address]').textContent}""")
+        assert "Through Tailscale" in far["before"] and far["address"] == "https://100.101.102.103:" + on["origin"].rsplit(":", 1)[1], far
+        assert "Devices on Tailscale open" in far["after"], far
         made = page.js("""document.getElementById('access-cert-make').click();
           const pop = await until(() => document.querySelector('.modal [data-part=access-cert-pop]'), 5000);
           const name = document.getElementById('access-cert-name').value;
@@ -259,6 +270,7 @@ def test_access_how_it_works_and_turn_on(journey, tmp_path, monkeypatch):
         assert made["file"] == "haskap-My-phone.mobileconfig" and made["href"] == "blob:", made
         assert len(made["password"]) == 20 and made["password"].isalnum(), made
         assert on["origin"] in made["how"] and "Certificate Trust Settings" in made["how"], made
+        assert "From anywhere: https://100.101.102.103" in made["how"], made
         assert made["words"] < 80, made
         assert len(made["rows"]) == 1 and made["rows"][0].startswith("My phone"), made
         page.js("document.getElementById('access-change').click(); await until(() => !document.getElementById('access-enable').hidden); return 1")
@@ -278,6 +290,61 @@ def test_access_how_it_works_and_turn_on(journey, tmp_path, monkeypatch):
           await until(() => !document.getElementById('access-origin-now') && document.getElementById('access-turn')?.innerText === 'Turn on', 10000);
           return document.getElementById('access-address').innerText""")
         assert "Off." in off, off
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
+# From anywhere with no VPN on this computer: Use Haskap's WireGuard (stood in here: no container
+# starts) turns it on and the gateway answers at its address; the router row offers Open it on my
+# router and the home's public address; Add a device then shows the WireGuard QR code beside the
+# device's file.
+def test_from_anywhere_with_haskaps_wireguard(journey, tmp_path, monkeypatch):
+    from harness.runtime import haskap_vpn, remote_access
+
+    box = {"gw": "absent", "vpn": "absent", "vpns": []}
+    def start(origin, port, wait=90.0, extra=()):
+        remote_access.write_trust_files()
+        remote_access.ensure_server_cert([origin, *extra])
+        box["gw"] = "running"
+        return {"ok": True, "state": "running", "kept": False, "detail": "running"}
+    def vpn_start(wait=30.0, gateway_port=8443):
+        haskap_vpn._save({**haskap_vpn._load(), "on": True})
+        box["vpn"] = "running"
+        box["vpns"] = [{"name": "WireGuard", "interface": "haskap-wg", "address": "10.77.0.1"}]
+        return {"ok": True, "detail": ""}
+    monkeypatch.setattr(remote_access, "start_gateway", start)
+    monkeypatch.setattr(remote_access, "gateway_state", lambda: box["gw"])
+    monkeypatch.setattr(remote_access, "reload_gateway", lambda timeout=60.0: {"reloaded": True, "state": "restarted", "detail": ""})
+    monkeypatch.setattr(remote_access, "vpns", lambda: box["vpns"])
+    monkeypatch.setattr(haskap_vpn, "start", vpn_start)
+    monkeypatch.setattr(haskap_vpn, "container_state", lambda: box["vpn"])
+    monkeypatch.setattr(haskap_vpn, "reload", lambda: (0, ""))
+    monkeypatch.setattr(haskap_vpn, "qr_svg", lambda text: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnLz4=")
+    page = _page(journey, tmp_path)
+    try:
+        page.js("location.hash = '#settings/access'; await until(() => document.getElementById('access-turn'), 20000); return 1")
+        if page.js("return document.getElementById('access-turn').disabled"):
+            return
+        got = page.js("""document.getElementById('access-turn').click();
+          await until(() => document.getElementById('access-anywhere'), 10000);
+          const before = document.getElementById('access-anywhere-row').innerText;
+          document.getElementById('access-anywhere').click();
+          await until(() => document.querySelector('[data-part=access-anywhere-address]') && document.getElementById('access-router'), 10000);
+          return {before, after: document.getElementById('access-anywhere-row').innerText,
+                  router: document.getElementById('access-router').innerText,
+                  address: document.querySelector('[data-part=access-anywhere-address]').textContent}""")
+        assert "Haskap can run its own WireGuard" in got["before"] and "Use Haskap’s WireGuard" in got["before"], got
+        assert got["address"].startswith("https://10.77.0.1:") and "Haskap’s WireGuard" in got["after"], got
+        assert "UDP port 51820" in got["router"] and "Open it on my router" in got["router"], got
+        made = page.js("""document.getElementById('access-cert-make').click();
+          await until(() => document.getElementById('access-cert-go'), 5000);
+          document.getElementById('access-cert-kind-android').click();
+          document.getElementById('access-cert-go').click();
+          const w = await until(() => document.getElementById('access-cert-wireguard'), 10000);
+          return {text: w.innerText, img: !!w.querySelector('img'), how: document.getElementById('access-cert-how').innerText}""")
+        assert "WireGuard app" in made["text"] and made["img"], made
+        assert "Chrome" in made["how"] and "From anywhere: https://10.77.0.1" in made["how"], made
         assert not page.errors, page.errors
     finally:
         page.close()
