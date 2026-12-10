@@ -273,10 +273,12 @@ const AW_CSS = `
 .aw-roster .aw-spread-pill{display:inline-flex;align-items:center;gap:6px;height:28px;min-height:28px;margin:0;padding:0 11px;border:1px solid var(--line);
   border-radius:min(999px,var(--r-cap));background:transparent;color:var(--dim);font:inherit;font-size:12.5px;font-weight:500;white-space:nowrap;cursor:pointer;box-shadow:none}
 .aw-roster .aw-spread-pill:hover{background:var(--line-soft);color:var(--ink)}
-.aw-spread-dot{flex:none;width:8px;height:8px;border-radius:min(999px,var(--r-cap));box-shadow:inset 0 0 0 1.5px currentColor}
+.aw-spread-dot{flex:none;display:inline-flex;width:12px;height:12px}
+.aw-spread-dot svg{display:block;width:100%;height:100%;overflow:visible}
+.aw-spread-dot polygon{fill:none;stroke:currentColor;stroke-width:1.3;stroke-linejoin:miter}
 .aw-roster .aw-spread-pill[aria-pressed=true],.aw-roster .aw-spread-pill[aria-pressed=true]:hover{background:var(--accent);color:var(--on-accent);font-weight:600;border-color:var(--accent)}
 .aw-roster .aw-spread-pill[aria-pressed=true]:hover{background:color-mix(in srgb,var(--accent) 88%,var(--ink))}
-.aw-spread-pill[aria-pressed=true] .aw-spread-dot{background:var(--on-accent);box-shadow:none}
+.aw-spread-pill[aria-pressed=true] .aw-spread-dot polygon{fill:currentColor}
 .aw-roster .aw-spread-pill:focus-visible{outline:2px solid var(--link);outline-offset:2px}
 .aw-tip{position:fixed;z-index:1000;width:min(320px,calc(100vw - 16px));max-height:min(440px,calc(100vh - 16px));overflow:auto;
   padding:12px 14px;border:1px solid var(--line);border-radius:var(--r-card);background:var(--raised);color:var(--ink);
@@ -380,7 +382,11 @@ function awPillWords(a){
 function awSpreadPill(a){
   const b = el('button', 'aw-spread-pill'); b.type = 'button'; b.dataset.part = 'agent-spread-pill'; b.dataset.agent = a.id;
   b.id = 'agent-spread-' + a.id; b.setAttribute('aria-label', T('Spread models for {name}', {name: a.name}));
+  // An octagon: an outline while off, filled while on (the pill's aria-pressed).
   const dot = el('span', 'aw-spread-dot'); dot.setAttribute('aria-hidden', 'true');
+  const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg'), oct = document.createElementNS(ns, 'polygon');
+  svg.setAttribute('viewBox', '0 0 10 10'); oct.setAttribute('points', '3.1,0.8 6.9,0.8 9.2,3.1 9.2,6.9 6.9,9.2 3.1,9.2 0.8,6.9 0.8,3.1');
+  svg.append(oct); dot.append(svg);
   b.append(dot, el('span', null, T('Spread models')));
   let busy = false;
   const draw = () => b.setAttribute('aria-pressed', String(a.spread !== false));
