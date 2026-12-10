@@ -5415,6 +5415,18 @@ function helpLink(id, label){
 
 // ------------------------------------------------------------------ copying
 // A Copy button that writes text to the clipboard ("Select and copy" when the browser refuses).
+// Returns: a small icon button that copies text (a check mark for a moment once copied).
+function copyIcon(text){
+  const ns = 'http://www.w3.org/2000/svg';
+  const icon = d => { const svg = document.createElementNS(ns, 'svg'); svg.setAttribute('viewBox', '0 0 16 16'); svg.setAttribute('width', '14'); svg.setAttribute('height', '14');
+    svg.setAttribute('aria-hidden', 'true'); svg.style.cssText = 'width:14px;height:14px;flex:none;display:block'; const p = document.createElementNS(ns, 'path'); p.setAttribute('d', d); p.setAttribute('fill', 'none');
+    p.setAttribute('stroke', 'currentColor'); p.setAttribute('stroke-width', '1.4'); p.setAttribute('stroke-linejoin', 'round'); svg.append(p); return svg; };
+  const two = 'M5.5 5.5h7v7h-7z M3.5 10.5v-7h7', done = 'M3.5 8.5l3 3 6-7';
+  const b = el('button', 'ghost small copy-icon'); b.type = 'button'; b.setAttribute('aria-label', T('Copy')); b.title = T('Copy');
+  b.append(icon(two));
+  b.onclick = async () => { try { await navigator.clipboard.writeText(text); b.replaceChildren(icon(done)); announce(T('Copied')); }
+    catch (e) { announce(T('Select and copy')); } setTimeout(() => b.replaceChildren(icon(two)), 1500); };
+  return b; }
 function copyBtn(text, label){ const b = el('button', 'ghost small', label || T('Copy')); b.type = 'button';
   b.onclick = async () => { try { await navigator.clipboard.writeText(text); b.textContent = T('Copied'); }
     catch (e) { b.textContent = T('Select and copy'); } setTimeout(() => { b.textContent = label || T('Copy'); }, 1500); };
@@ -5474,6 +5486,7 @@ async function drawAccess(page, mine){
     row.dataset.device = x.device; row.dataset.part = 'device';
     ul.append(row);
   }
+  { const how = el('p', 'set-d'); how.append(accessHow()); const r = setRow(null, how); r.dataset.part = 'access-how-row'; dev.append(r); }
   if (devices.length > 1) { const all = el('button', null, T('Sign out everywhere')); all.id = 'access-revoke-all'; all.type = 'button';
     all.onclick = async () => { all.disabled = true; const r = await post('/api/access/revoke', {device: 'all'}).catch(() => ({}));
       if (r.ok) signedOut(); else all.disabled = false; };
@@ -5498,9 +5511,8 @@ function drawOtherDevice(d, redraw){
   const msg = setStatus('access-said'); msg.classList.add('pmsg'); msg.textContent = accessSaid; accessSaid = '';
   const why = d.unavailable || (d.local ? '' : platformText(T('Only a browser on the execution computer, connected to it directly, can turn this on or off.')));
   const desc = el('span');
-  if (running) { const c = el('code', 'set-mono', d.origin); c.id = 'access-origin-now'; desc.append(c, ' ', copyBtn(d.origin), ' '); }
-  else desc.append((d.enabled ? T('The gateway on this computer is not running.') : T('Off.')) + ' ');
-  desc.append(accessHow());
+  if (running) { const c = el('code', 'set-mono', d.origin); c.id = 'access-origin-now'; desc.append(c, ' ', copyIcon(d.origin)); }
+  else desc.append(d.enabled ? T('The gateway on this computer is not running.') : T('Off.'));
   let other = null;
   // origin: a new address; more: what else to send with it ({anywhere}).
   const go = async (origin, more) => {
@@ -5539,7 +5551,7 @@ function drawOtherDevice(d, redraw){
     el('p', 'set-d', platformText(T('The execution computer’s name on your network, or its private address. The gateway accepts private network addresses only.'))), acts);
   const ch = el('button', 'link small', T('Change address')); ch.type = 'button'; ch.id = 'access-change';
   ch.onclick = () => { form.hidden = !form.hidden; if (!form.hidden) inp.focus(); };
-  desc.append(' ', ch);
+  desc.append(el('br'), ch);
   sec.append(form);
   // From anywhere: through a VPN this computer and the person's devices are on.
   if (running) sec.append(anywhereRow(d, go));
@@ -5569,7 +5581,7 @@ function anywhereRow(d, go){
   let btn = null;
   if (on) {
     desc.append(T('Devices on {names} open:', {names}) + ' ');
-    for (const a of g.extra) { const c = el('code', 'set-mono', a); c.dataset.part = 'access-anywhere-address'; desc.append(c, ' ', copyBtn(a), ' '); }
+    for (const a of g.extra) { const c = el('code', 'set-mono', a); c.dataset.part = 'access-anywhere-address'; desc.append(c, ' ', copyIcon(a), ' '); }
     if (g.stale) { const use = el('button', 'link small', T('Use it')); use.type = 'button'; use.onclick = () => go('', {anywhere: true});
       desc.append(T('This computer’s VPN address changed.') + ' ', use); }
     btn = el('button', null, T('Turn off')); btn.onclick = () => go('', {anywhere: false});
