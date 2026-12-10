@@ -5,21 +5,34 @@
 //   Haskap's docs, with the sections it used as links, and may propose a few fixed actions: open a
 //   page of Settings or Help (Open), or switch light or dark (Confirm). The page does what is
 //   confirmed; the assistant never does anything itself. Without a model connected it answers
-//   with the matching doc sections only.
+//   with the matching doc sections only. The chat is kept (harness.haskap_agents.helper) until
+//   New chat; the panel grows from the button and shrinks back into it.
 // Used by: startApp in index.html (helpChatStart, once signed in).
 
 const HELP_DOCS = 'https://github.com/haskap-oss/haskap/blob/main/';
 const HELP_CHAT_CSS = `
-.help-fab{position:fixed;right:20px;bottom:calc(20px + var(--help-fab-up, 0px));z-index:60;width:42px;height:42px;min-height:42px;padding:0;
-  border-radius:min(999px,var(--r-cap));border:1px solid var(--line);background:var(--raised);color:var(--ink);font-size:18px;font-weight:600;
-  box-shadow:0 4px 14px rgba(0,0,0,.12);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
-.help-fab:hover{background:var(--line-soft)}
+.help-fab{position:fixed;right:22px;bottom:calc(22px + var(--help-fab-up, 0px));z-index:60;width:44px;height:44px;min-height:44px;padding:0;
+  border-radius:min(999px,var(--r-cap));border:1px solid var(--line);background:var(--raised);color:var(--ink);
+  box-shadow:0 6px 18px rgba(0,0,0,.14);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;
+  transition:transform .18s cubic-bezier(.2,.8,.2,1),box-shadow .18s ease,background .15s ease,bottom .2s ease}
+.help-fab svg{width:20px;height:20px;display:block;flex:none}
+.help-fab:hover{transform:translateY(-1px);box-shadow:0 8px 22px rgba(0,0,0,.18)}
 .help-fab[aria-expanded=true]{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
 .help-fab:focus-visible{outline:2px solid var(--link);outline-offset:2px}
-.help-chat{position:fixed;right:20px;bottom:calc(72px + var(--help-fab-up, 0px));z-index:61;width:min(380px,calc(100vw - 24px));
+.help-chat{position:fixed;right:22px;bottom:calc(78px + var(--help-fab-up, 0px));z-index:61;
+  transform-origin:calc(100% - 22px) calc(100% + 34px);opacity:0;transform:translateY(10px) scale(.94);
+  transition:opacity .16s ease,transform .22s cubic-bezier(.2,.8,.2,1);width:min(380px,calc(100vw - 24px));
   max-height:min(560px,calc(100vh - 120px - var(--help-fab-up, 0px)));display:flex;flex-direction:column;background:var(--raised);color:var(--ink);
   border:1px solid var(--line);border-radius:min(16px,var(--r-cap));box-shadow:0 12px 36px rgba(0,0,0,.18);overflow:hidden}
 .help-chat[hidden]{display:none}
+.help-chat.open{opacity:1;transform:none}
+.help-chat-msg{animation:help-chat-in .2s ease both}
+@keyframes help-chat-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.help-chat-dots{display:inline-flex;gap:4px;align-items:center;height:16px}
+.help-chat-dots i{width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.35;animation:help-chat-dot 1.1s infinite ease-in-out}
+.help-chat-dots i:nth-child(2){animation-delay:.15s}.help-chat-dots i:nth-child(3){animation-delay:.3s}
+@keyframes help-chat-dot{0%,80%,100%{opacity:.25;transform:none}40%{opacity:.9;transform:translateY(-3px)}}
+@media (prefers-reduced-motion:reduce){.help-chat,.help-fab{transition:none}.help-chat-msg,.help-chat-dots i{animation:none}}
 .help-chat-head{display:flex;align-items:center;gap:10px;padding:10px 12px 10px 16px;border-bottom:1px solid var(--line-soft)}
 .help-chat-head .grow{flex:1}
 .help-chat-list{flex:1;min-height:120px;overflow-y:auto;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
@@ -46,13 +59,25 @@ function helpChatStart(){
   if (helpChat.fab) return;
   const fab = el('button', 'help-fab'); fab.type = 'button'; fab.id = 'help-fab';
   fab.setAttribute('aria-label', T('Ask for help')); fab.title = T('Ask for help'); fab.setAttribute('aria-expanded', 'false');
-  fab.append(el('span', null, '?'));
+  // A speech bubble with a question mark.
+  const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true');
+  for (const [tag, at] of [['path', {d: 'M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H11l-4.5 4v-4h0A2.5 2.5 0 0 1 4 13.5z',
+      fill: 'none', stroke: 'currentColor', 'stroke-width': '1.6', 'stroke-linejoin': 'round'}],
+    ['path', {d: 'M10 7.6a2.1 2.1 0 1 1 2.9 1.9c-.6.3-.9.7-.9 1.3v.4', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.6', 'stroke-linecap': 'round'}],
+    ['circle', {cx: '12', cy: '13.3', r: '.95', fill: 'currentColor'}]]) {
+    const e = document.createElementNS(ns, tag); for (const k in at) e.setAttribute(k, at[k]); svg.append(e); }
+  fab.append(svg);
   fab.onclick = () => helpChatToggle();
   document.body.append(fab);
   helpChat.fab = fab;
+  // Up above the composer only when the composer reaches under the button's corner (a narrow
+  // window); a wide window's composer stops short of it, so the button stays in the corner.
   const place = () => {
-    const c = document.getElementById('composer');
-    const up = c && c.offsetParent !== null ? c.getBoundingClientRect().height + 12 : 0;
+    const c = document.getElementById('composer'), inner = c && c.querySelector('.inner');
+    const box = (inner || c) && (inner || c).getBoundingClientRect();
+    const under = c && c.offsetParent !== null && box && box.right > window.innerWidth - 74 && box.bottom > window.innerHeight - 74;
+    const up = under ? Math.max(0, window.innerHeight - box.top - 10) : 0;
     document.documentElement.style.setProperty('--help-fab-up', up + 'px');
   };
   place();
@@ -68,9 +93,17 @@ function helpChatToggle(force){
   const open = force === undefined ? !helpChat.open : !!force;
   helpChat.open = open;
   helpChat.fab.setAttribute('aria-expanded', String(open));
-  if (!open) { if (helpChat.panel) helpChat.panel.hidden = true; helpChat.fab.focus(); return; }
+  const p0 = helpChat.panel;
+  if (!open) {
+    if (p0) { p0.classList.remove('open');
+      const gone = () => { if (!helpChat.open) p0.hidden = true; };
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) gone(); else setTimeout(gone, 220); }
+    helpChat.fab.focus(); return;
+  }
   if (!helpChat.panel) helpChatBuild();
-  helpChat.panel.hidden = false;
+  const p = helpChat.panel;
+  p.hidden = false;
+  requestAnimationFrame(() => requestAnimationFrame(() => p.classList.add('open')));
   helpChatLoad();
   setTimeout(() => document.getElementById('help-chat-text')?.focus(), 30);
 }
@@ -148,7 +181,11 @@ function helpChatDraw(){
     for (const act of m.actions || []) msg.append(helpChatAction(act));
     list.append(msg);
   }
-  if (helpChat.busy) { const w = el('div', 'help-chat-msg theirs help-chat-wait', T('Thinking…')); w.id = 'help-chat-wait'; list.append(w); }
+  if (helpChat.busy) {
+    const w = el('div', 'help-chat-msg theirs help-chat-wait'); w.id = 'help-chat-wait';
+    const dots = el('span', 'help-chat-dots'); dots.setAttribute('role', 'status'); dots.setAttribute('aria-label', T('Thinking…'));
+    dots.append(el('i'), el('i'), el('i')); w.append(dots); list.append(w);
+  }
   const send = document.getElementById('help-chat-send'); if (send) send.disabled = helpChat.busy;
   list.scrollTop = list.scrollHeight;
 }
