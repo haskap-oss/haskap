@@ -234,6 +234,19 @@ def caddyfile(origin: str, upstream_port: int) -> str:
 \tadmin off
 \t# A handshake without a server name gets this site's settings, client_auth included.
 \tdefault_sni {u.hostname}
+\t# The gateway's HTTPS certificates come from Haskap's gateway authority, which may vouch
+\t# only for private network addresses and local names (its name constraints), so a device
+\t# that trusts it trusts nothing else through it.
+\t# https://caddyserver.com/docs/caddyfile/options#pki-options
+\tpki {{
+\t\tca local {{
+\t\t\tname "Haskap gateway"
+\t\t\troot {{
+\t\t\t\tcert {CONTAINER_DIR}/{ROOT_FILE}
+\t\t\t\tkey {CONTAINER_DIR}/{ROOT_KEY_FILE}
+\t\t\t}}
+\t\t}}
+\t}}
 {strict}}}
 
 {o} {{
@@ -383,6 +396,7 @@ def save_caddyfile(origin: str, upstream_port: int) -> dict:
     found = deployed(origin, upstream_port)
     path = Path(found["path"])
     write_trust_files()
+    ensure_gateway_ca(origin)
     restart = f"Restart the gateway to use it: docker restart {CONTAINER}"
     if found["state"] == "customised":
         return {"ok": False, **found,
@@ -463,9 +477,9 @@ def apply_device_change() -> dict:
 # configuration, on the host network, restarted with Docker until stopped (so it comes back
 # after a reboot). Its certificate authority lives in the haskap_caddy_data volume, so a
 # device that trusts it keeps trusting it when the container is made again.
-def docker_args(conf_dir: str) -> list[str]:
+def docker_args(conf_dir: str, data: str = "haskap_caddy_data") -> list[str]:
     return ["docker", "run", "-d", "--name", CONTAINER, "--restart", "unless-stopped",
-            "--network", "host", "-v", f"{conf_dir}:/etc/caddy:ro", "-v", "haskap_caddy_data:/data",
+            "--network", "host", "-v", f"{conf_dir}:/etc/caddy:ro", "-v", f"{data}:/data",
             "-v", "haskap_caddy_config:/config", "caddy:2"]
 
 
@@ -476,10 +490,106 @@ def docker_command(conf_dir: str) -> str:
     return " ".join(shlex.quote(a) for a in docker_args(conf_dir))
 
 
-# Where Caddy keeps its root certificate in the container (tls internal), and the copy Haskap
-# keeps of it in gateway_dir(): the certificate another device trusts for the gateway's HTTPS.
-ROOT_IN_CONTAINER = "/data/caddy/pki/authorities/local/root.crt"
-ROOT_FILE = "gateway-root.crt"
+# Returns: The gateway's data volume for the authority certificate pem: haskap_caddy_data_ and the
+#   start of its SHA-256. Caddy keeps the certificates it signed (and its intermediate) there and
+#   reuses them, so a new authority gets a volume of its own and never serves one signed by the
+#   last.
+def data_volume(pem: bytes) -> str:
+    import hashlib
+
+    return "haskap_caddy_data_" + hashlib.sha256(pem).hexdigest()[:12]
+
+
+# Haskap's gateway authority in gateway_dir(): its certificate (the one another device trusts
+# for the gateway's HTTPS, put in every device's file) and its key (0600; the gateway's container
+# reads it, as root, to sign its own certificates). Caddy's pki option makes it the root of Caddy's
+# local authority (caddyfile).
+ROOT_FILE = "gateway-ca.crt"
+ROOT_KEY_FILE = "gateway-ca.key"
+# What the authority may vouch for (its name constraints, RFC 5280 4.2.1.10): private, shared and
+# link-local network addresses, and names under the suffixes local networks use. A public name or
+# address is outside them, so a stolen key still cannot pass for a public site.
+PERMITTED_NETS = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10",
+                  "169.254.0.0/16", "fc00::/7", "fe80::/10")
+PERMITTED_SUFFIXES = ("local", "lan", "home.arpa", "internal", "home", "localdomain")
+ROOT_DAYS = 3650
+
+
+# Returns: whether host is inside the name constraints nets (IP networks) and names (DNS suffixes).
+def _covered(host: str, nets: list, names: list) -> bool:
+    try:
+        ip = ipaddress.ip_address(host)
+        return any(ip in n for n in nets if n.version == ip.version)
+    except ValueError:
+        return any(host == n or host.endswith("." + n) for n in names)
+
+
+# Makes Haskap's gateway authority in folder when it is missing, or when origin's host is outside
+# its name constraints (an address that is not private, or a name under none of the local
+# suffixes: that host is then added to them, and devices need new files).
+# Returns: The authority's certificate (PEM bytes).
+# Side effects: Writes ROOT_FILE (0644) and ROOT_KEY_FILE (0600) in folder.
+def ensure_gateway_ca(origin: str, folder: Path | None = None) -> bytes:
+    import datetime
+
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+
+    folder = folder or gateway_dir()
+    host = urlsplit(normalise_origin(origin)).hostname or ""
+    crt, key_path = folder / ROOT_FILE, folder / ROOT_KEY_FILE
+    try:
+        have = x509.load_pem_x509_certificate(crt.read_bytes())
+        nc = have.extensions.get_extension_for_class(x509.NameConstraints).value
+        nets = [g.value for g in nc.permitted_subtrees or [] if isinstance(g, x509.IPAddress)]
+        names = [g.value for g in nc.permitted_subtrees or [] if isinstance(g, x509.DNSName)]
+        if key_path.is_file() and _covered(host, nets, names):
+            return crt.read_bytes()
+    except (OSError, ValueError, x509.ExtensionNotFound):
+        pass
+    nets = [ipaddress.ip_network(n) for n in PERMITTED_NETS]
+    names = list(PERMITTED_SUFFIXES)
+    if not _covered(host, nets, names):
+        try:
+            ip = ipaddress.ip_address(host)
+            nets.append(ipaddress.ip_network(f"{ip}/{ip.max_prefixlen}"))
+        except ValueError:
+            names.append(host)
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Haskap gateway"),
+                      x509.NameAttribute(NameOID.ORGANIZATION_NAME, "Haskap")])
+    now = datetime.datetime.now(datetime.timezone.utc)
+    cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name)
+            .public_key(key.public_key()).serial_number(x509.random_serial_number())
+            .not_valid_before(now - datetime.timedelta(minutes=5))
+            .not_valid_after(now + datetime.timedelta(days=ROOT_DAYS))
+            .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+            .add_extension(x509.KeyUsage(digital_signature=False, content_commitment=False,
+                                         key_encipherment=False, data_encipherment=False,
+                                         key_agreement=False, key_cert_sign=True, crl_sign=True,
+                                         encipher_only=False, decipher_only=False), critical=True)
+            .add_extension(x509.NameConstraints(
+                permitted_subtrees=[x509.IPAddress(n) for n in nets] + [x509.DNSName(n) for n in names],
+                excluded_subtrees=None), critical=True)
+            .add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()), critical=False)
+            .sign(key, hashes.SHA256()))
+    folder.mkdir(parents=True, exist_ok=True)
+    pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                            serialization.NoEncryption())
+    fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=folder)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(pem)
+        os.replace(tmp, key_path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+    out = cert.public_bytes(serialization.Encoding.PEM)
+    _write_public(crt, out.decode())
+    return out
 
 
 # Runs docker with args; never raises.
@@ -511,7 +621,7 @@ def gateway_state() -> str:
     return "running" if said == "true" else "stopped"
 
 
-# Returns the gateway's root certificate as Haskap last copied it: {"pem", "sha256"} (the
+# Returns the gateway authority's certificate (ROOT_FILE): {"pem", "sha256"} (the
 #   SHA-256 fingerprint as openssl prints it, AA:BB:...), or None when there is no copy.
 def root_cert() -> dict | None:
     import hashlib
@@ -542,8 +652,8 @@ def firewall() -> str:
 # Sets up and starts the gateway for origin in one go: saves its file and trust files
 # (save_caddyfile; a file the person edited is kept and used), starts its container (made with
 # docker_args when there is none, started when stopped, restarted when running so it reads the
-# files again), copies its root certificate to gateway_dir()/ROOT_FILE, and checks it answers
-# with Haskap behind it (check_gateway, verified with that certificate).
+# files again), and checks it answers with Haskap behind it (check_gateway, verified with the
+# gateway authority's certificate, ROOT_FILE, which save_caddyfile makes with ensure_gateway_ca).
 # Returns: {"ok", "state", "detail"}; state "running" (ok), "no_docker", "failed" (docker's words) or "no_answer" (the check's words). With a
 #   customised file "kept" is True.
 # Side effects: Writes in gateway_dir(); runs docker (run may pull caddy:2 first); one HTTPS
@@ -555,8 +665,18 @@ def start_gateway(origin: str, upstream_port: int, wait: float = 90.0) -> dict:
     if state == "no_docker":
         return {"ok": False, "state": "no_docker",
                 "detail": "Docker is not on this computer. Install Docker, then press Turn on again."}
+    data = data_volume((gateway_dir() / ROOT_FILE).read_bytes())
+    if state != "absent":
+        # A container made for another authority (or before there was one) is made again.
+        _, mounts = _docker(["inspect", "-f", "{{range .Mounts}}{{.Name}} {{end}}", CONTAINER], 20)
+        if data not in mounts.split():
+            _docker(["rm", "-f", CONTAINER], 60)
+            for old in mounts.split():
+                if old.startswith("haskap_caddy_data"):
+                    _docker(["volume", "rm", old], 60)
+            state = "absent"
     if state == "absent":
-        code, said = _docker(docker_args(str(gateway_dir()))[1:], 600)
+        code, said = _docker(docker_args(str(gateway_dir()), data)[1:], 600)
     elif state == "stopped":
         code, said = _docker(["start", CONTAINER], 60)
     else:
@@ -568,15 +688,10 @@ def start_gateway(origin: str, upstream_port: int, wait: float = 90.0) -> dict:
     deadline = time.monotonic() + wait
     last = {"detail": "The gateway did not answer."}
     while True:
-        tmp = gateway_dir() / (".tmp-" + ROOT_FILE)
-        code, _ = _docker(["cp", f"{CONTAINER}:{ROOT_IN_CONTAINER}", str(tmp)], 20)
-        if code == 0 and tmp.is_file():
-            os.chmod(tmp, 0o644)
-            os.replace(tmp, root)
-            last = check_gateway(origin, str(root), timeout=5)
-            if last.get("ok"):
-                return {"ok": True, "state": "running", "kept": kept,
-                        "detail": "The gateway is running for " + normalise_origin(origin) + "."}
+        last = check_gateway(origin, str(root), timeout=5)
+        if last.get("ok"):
+            return {"ok": True, "state": "running", "kept": kept,
+                    "detail": "The gateway is running for " + normalise_origin(origin) + "."}
         if time.monotonic() >= deadline:
             return {"ok": False, "state": "no_answer", "kept": kept, "detail": last["detail"]}
         time.sleep(0.5)

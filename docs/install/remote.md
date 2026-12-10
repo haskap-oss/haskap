@@ -36,7 +36,7 @@ docker run -d --name haskap-gateway --restart unless-stopped --network host -v ~
 
 The generated gateway:
 
-* serves HTTPS with Caddy's own local certificate authority (`tls internal`);
+* serves HTTPS with certificates Caddy signs with Haskap's gateway authority (`tls internal`, with that authority as its root);
 * requires a device certificate in the TLS handshake: one signed by Haskap's device certificate authority (`client-ca.pem`) and on the list of device certificates (`devices.pem`);
 * refuses connections from outside private network ranges;
 * forwards to `127.0.0.1:<port>`, and sets `X-Forwarded-For` to the address the browser connected from, replacing any value the browser sent;
@@ -49,11 +49,11 @@ To use a reverse proxy you already run instead, forward the address to `http://1
 
 ### On the other device
 
-The device's one file holds its own certificate and the gateway's root certificate, so the device both proves it is yours and trusts the gateway's HTTPS.
+The device's one file holds its own certificate and the certificate of Haskap's gateway authority, so the device both proves it is yours and trusts the gateway's HTTPS. That authority may vouch only for private network addresses and local names (`.local`, `.lan`, `.home.arpa`, `.internal`, `.home`; its X.509 name constraints): even with its key, no one could pass for a public site to the device. Its key is `gateway-ca.key` in `~/haskap-gateway/` (0600); Caddy signs the gateway's certificates with it.
 
 * **iPhone or iPad:** the file is a configuration profile. Open it, then in **Settings** tap **Profile Downloaded**, **Install**, and enter the password. Then turn on **Haskap gateway** under **Settings > General > About > Certificate Trust Settings**.
 * **Android:** **Settings > Security > Encryption & credentials > Install a certificate > VPN & app user certificate** (the names vary by maker), pick the file and enter the password. Open the address in Chrome.
-* **Computer:** open the file and import it with the password. On a Mac, also set **Caddy Local Authority** to **Always Trust** in Keychain Access; in Firefox, import it under **Settings > Privacy & Security > Certificates**.
+* **Computer:** open the file and import it with the password. On a Mac, also set **Haskap gateway** to **Always Trust** in Keychain Access; in Firefox, import it under **Settings > Privacy & Security > Certificates**.
 
 Then open the address. When the browser asks which certificate to use, choose the device's. Sign in with the owner's email address and password, then the emailed code.
 

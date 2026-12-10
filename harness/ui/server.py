@@ -1799,6 +1799,11 @@ class Handler(BaseHTTPRequestHandler):
                 # (once the gateway ran); for an iPhone or iPad, both in one profile, with the
                 # older encryption every iOS version opens.
                 kind = str(body.get("kind") or "")
+                was = self.state.remote
+                if was.enabled and remote_access.root_cert() is None:
+                    # A gateway set up before Haskap had its own authority: set it up again
+                    # first, so the file holds the authority it then uses.
+                    remote_access.start_gateway(was.origin, getattr(self.state, "port", 8765))
                 root = remote_access.root_cert()
                 trust = root["pem"].encode() if root else None
                 made = device_certs.make(body.get("name"), trust=trust,

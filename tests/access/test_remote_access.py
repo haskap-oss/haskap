@@ -274,19 +274,21 @@ def test_a_provider_key_is_accepted_remotely_only_over_https(journey):
 
 
 # A stand-in for docker on PATH: records each call in $FAKE_DOCKER_LOG, keeps the container's
-# state in $FAKE_DOCKER_STATE (absent, running or stopped), and for `cp` writes $FAKE_ROOT where
-# it is asked to. $FAKE_DOCKER_FAIL makes `run` fail with that message.
+# state in $FAKE_DOCKER_STATE (absent, running or stopped) and its data volume beside it.
+# $FAKE_DOCKER_FAIL makes `run` fail with that message.
 FAKE_DOCKER = """#!/bin/sh
 echo "$*" >> "$FAKE_DOCKER_LOG"
 state=$(cat "$FAKE_DOCKER_STATE" 2>/dev/null || echo absent)
 case "$1" in
   inspect) [ "$state" = absent ] && { echo "Error: No such object" >&2; exit 1; }
+           case "$*" in *Mounts*) cat "$FAKE_DOCKER_STATE.vol"; exit 0 ;; esac
            [ "$state" = running ] && echo true || echo false ;;
   run) [ -n "$FAKE_DOCKER_FAIL" ] && { echo "$FAKE_DOCKER_FAIL" >&2; exit 125; }
+       for a in "$@"; do case "$a" in haskap_caddy_data*) echo "${a%%:*}" > "$FAKE_DOCKER_STATE.vol" ;; esac; done
        echo running > "$FAKE_DOCKER_STATE" ;;
   start|restart) echo running > "$FAKE_DOCKER_STATE" ;;
   stop) echo stopped > "$FAKE_DOCKER_STATE" ;;
-  cp) [ "$state" = running ] || exit 1; cat "$FAKE_ROOT" > "$3" ;;
+  rm) echo absent > "$FAKE_DOCKER_STATE" ;;
 esac
 """
 
@@ -329,11 +331,15 @@ def test_turn_on_sets_up_starts_and_checks_the_gateway_in_one_press(journey, tmp
     folder = remote_access.gateway_dir()
     for name in ("Caddyfile", "client-ca.pem", "devices.pem", remote_access.ROOT_FILE):
         assert (folder / name).is_file(), name
+    key = folder / remote_access.ROOT_KEY_FILE
+    assert key.is_file() and key.stat().st_mode & 0o777 == 0o600
     calls = fake["log"].read_text().splitlines()
     run = next(c for c in calls if c.startswith("run "))
     assert f"--name {remote_access.CONTAINER} " in run and "--restart unless-stopped" in run, run
     assert remote_access.CONTAINER != "haskap-gateway", "a test never touches the real gateway"
     assert f"{folder}:/etc/caddy:ro" in run and run.endswith("caddy:2"), run
+    volume = remote_access.data_volume((folder / remote_access.ROOT_FILE).read_bytes())
+    assert f"{volume}:/data" in run, run
     assert fake["checked"] == [(ORIGIN, str(folder / remote_access.ROOT_FILE))]
     root = r["gateway"]["root"]
     assert root["pem"].startswith("-----BEGIN CERTIFICATE-----") and len(root["sha256"].split(":")) == 32, root
@@ -344,6 +350,12 @@ def test_turn_on_sets_up_starts_and_checks_the_gateway_in_one_press(journey, tmp
     assert r["ok"] and r["started"]["kept"] and r["origin"] == ORIGIN, r
     assert path.read_text().endswith("# mine\n")
     assert any(c.startswith("restart ") for c in fake["log"].read_text().splitlines())
+    # A new authority (here: its files removed) gets a container and data volume of its own.
+    (folder / remote_access.ROOT_FILE).unlink()
+    status, r = _req(journey, "POST", "/api/access/start", body={}, session=sid)
+    calls = fake["log"].read_text().splitlines()
+    assert r["ok"] and f"rm -f {remote_access.CONTAINER}" in calls and f"volume rm {volume}" in calls, calls
+    assert any(c.startswith("run ") and volume not in c for c in calls), calls
     status, r = _req(journey, "POST", "/api/access/stop", session=sid)
     assert r["ok"] and not r["enabled"] and r["gateway"]["container"] == "stopped", r
     assert not remote_access.load().enabled
@@ -369,6 +381,50 @@ def test_the_address_prefers_the_ip_and_follows_a_new_one(monkeypatch):
     assert remote_access.moved("https://192.168.1.20:8443") == "https://192.168.1.30:8443"
     assert remote_access.moved("https://192.168.1.30:8443") == ""
     assert remote_access.moved("https://pc1.local:8443") == ""
+
+
+# Checks the gateway's authority may vouch only for private addresses and local names: a server
+# certificate it signs for a public name or address does not verify, one for a private address or
+# a .local name does; an origin outside those gets an authority that also covers that host.
+@pytest.mark.parametrize(("san", "ok"), [("www.mybank.com", False), ("8.8.8.8", False),
+                                         ("192.168.1.20", True), ("pc1.local", True)])
+def test_the_gateway_authority_vouches_only_for_local_addresses(tmp_path, san, ok):
+    import datetime
+    import ipaddress
+
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509 import verification
+
+    pem = remote_access.ensure_gateway_ca("https://192.168.1.20:8443", tmp_path)
+    assert remote_access.ensure_gateway_ca("https://pc1.local:8443", tmp_path) == pem, "covered: kept"
+    ca = x509.load_pem_x509_certificate(pem)
+    key = serialization.load_pem_private_key((tmp_path / remote_access.ROOT_KEY_FILE).read_bytes(), None)
+    try:
+        name = x509.IPAddress(ipaddress.ip_address(san))
+    except ValueError:
+        name = x509.DNSName(san)
+    leaf_key = ec.generate_private_key(ec.SECP256R1())
+    now = datetime.datetime.now(datetime.timezone.utc)
+    leaf = (x509.CertificateBuilder().subject_name(x509.Name([])).issuer_name(ca.subject)
+            .public_key(leaf_key.public_key()).serial_number(x509.random_serial_number())
+            .not_valid_before(now - datetime.timedelta(minutes=1)).not_valid_after(now + datetime.timedelta(days=30))
+            .add_extension(x509.SubjectAlternativeName([name]), critical=True)
+            .add_extension(x509.ExtendedKeyUsage([x509.oid.ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
+            .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(key.public_key()), critical=False)
+            .sign(key, hashes.SHA256()))
+    verifier = verification.PolicyBuilder().store(verification.Store([ca])).build_server_verifier(name)
+    if ok:
+        verifier.verify(leaf, [])
+    else:
+        with pytest.raises(verification.VerificationError):
+            verifier.verify(leaf, [])
+    # A public host name as the address: a new authority that covers it too.
+    other = remote_access.ensure_gateway_ca("https://haskap.example.com:8443", tmp_path)
+    assert other != pem
+    nc = x509.load_pem_x509_certificate(other).extensions.get_extension_for_class(x509.NameConstraints).value
+    assert x509.DNSName("haskap.example.com") in nc.permitted_subtrees
 
 
 # Checks that ufw counts as on only when its settings say ENABLED=yes.
@@ -479,21 +535,18 @@ def gateway(journey, tmp_path, monkeypatch):
                   remote_access.caddyfile(origin, journey["state"].port), flags=re.DOTALL)
     text = text.replace("{http.request.tls.client.fingerprint}", device[remote_access.CERT_HEADER])
     (conf / "Caddyfile").write_text(text)
+    remote_access.ensure_gateway_ca(origin, conf)
     name = f"haskap-gateway-test-{port}"
     subprocess.run(["docker", "run", "-d", "--rm", "--name", name, "--network", "host",
                     "-v", f"{conf}:/etc/caddy:ro", "caddy:2"], check=True, capture_output=True)
     try:
-        ca = tmp_path / "root.crt"
-        # Caddy makes its local authority on first start; under a loaded machine that
-        # can take well over half a minute, so wait up to two.
+        ca = conf / remote_access.ROOT_FILE
+        # Under a loaded machine Caddy can take well over half a minute to start, so wait up to two.
         deadline = time.monotonic() + 120
         while time.monotonic() < deadline:
-            got = subprocess.run(["docker", "cp", f"{name}:/data/caddy/pki/authorities/local/root.crt",
-                                  str(ca)], capture_output=True, check=False)
-            if got.returncode == 0:
-                with contextlib.suppress(Exception):   # still starting
-                    if remote_access.check_gateway(origin, str(ca))["ok"]:
-                        break
+            with contextlib.suppress(Exception):   # still starting
+                if remote_access.check_gateway(origin, str(ca))["ok"]:
+                    break
             time.sleep(0.3)
         else:
             pytest.fail(f"the Caddy gateway {name} did not serve its certificate within 120 s")
@@ -672,6 +725,7 @@ def test_the_gateway_rides_out_one_slow_check_and_marks_a_down_haskap_until_it_r
     folder = remote_access.write_trust_files()
     for f in (remote_access.CLIENT_CA_FILE, remote_access.DEVICES_FILE):
         shutil.copy(folder / f, conf / f)
+    remote_access.ensure_gateway_ca(origin, conf)
     name = f"haskap-gateway-health-{port}"
     subprocess.run(["docker", "run", "-d", "--rm", "--name", name, "--network", "host",
                     "-v", f"{conf}:/etc/caddy:ro", "caddy:2"], check=True, capture_output=True)
