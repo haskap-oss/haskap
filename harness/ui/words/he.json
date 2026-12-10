@@ -5128,5 +5128,6 @@
  "Press Generate token, copy it and paste it above. GitHub shows it only once.": "לחצו על Generate token, העתיקו את הטוקן והדביקו אותו למעלה. GitHub מציג אותו פעם אחת בלבד.",
  "Or make a {link} with the repo scope.": "או צרו {link} עם ההרשאה repo.",
  "classic token": "טוקן קלאסי",
- "one of your GitHub repositories": "אחד ממאגרי ה-GitHub שלכם"
+ "one of your GitHub repositories": "אחד ממאגרי ה-GitHub שלכם",
+ "Light or dark": "בהיר או כהה"
 }

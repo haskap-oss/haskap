@@ -5128,5 +5128,6 @@
  "Press Generate token, copy it and paste it above. GitHub shows it only once.": "Generate token दबाएँ, उसे कॉपी करें और ऊपर पेस्ट करें। GitHub इसे केवल एक बार दिखाता है।",
  "Or make a {link} with the repo scope.": "या repo स्कोप वाला एक {link} बनाएँ।",
  "classic token": "क्लासिक टोकन",
- "one of your GitHub repositories": "आपकी GitHub रिपॉज़िटरी में से एक"
+ "one of your GitHub repositories": "आपकी GitHub रिपॉज़िटरी में से एक",
+ "Light or dark": "लाइट या डार्क"
 }

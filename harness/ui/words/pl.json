@@ -6393,5 +6393,6 @@
  "Press Generate token, copy it and paste it above. GitHub shows it only once.": "Kliknij Generate token, skopiuj go i wklej powyżej. GitHub pokazuje go tylko raz.",
  "Or make a {link} with the repo scope.": "Albo utwórz {link} z zakresem repo.",
  "classic token": "klasyczny token",
- "one of your GitHub repositories": "jedno z twoich repozytoriów GitHub"
+ "one of your GitHub repositories": "jedno z twoich repozytoriów GitHub",
+ "Light or dark": "Jasny czy ciemny"
 }

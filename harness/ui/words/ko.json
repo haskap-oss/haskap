@@ -5128,5 +5128,6 @@
  "Press Generate token, copy it and paste it above. GitHub shows it only once.": "Generate token을 누르고 토큰을 복사해 위에 붙여넣으세요. GitHub는 토큰을 한 번만 보여줍니다.",
  "Or make a {link} with the repo scope.": "또는 repo 범위로 {link}을 만드세요.",
  "classic token": "클래식 토큰",
- "one of your GitHub repositories": "내 GitHub 저장소 중 하나"
+ "one of your GitHub repositories": "내 GitHub 저장소 중 하나",
+ "Light or dark": "라이트 또는 다크"
 }

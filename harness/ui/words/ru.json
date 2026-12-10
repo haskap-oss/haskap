@@ -6123,5 +6123,6 @@
  "Press Generate token, copy it and paste it above. GitHub shows it only once.": "Нажмите Generate token, скопируйте токен и вставьте его выше. GitHub показывает его только один раз.",
  "Or make a {link} with the repo scope.": "Или создайте {link} с областью repo.",
  "classic token": "классический токен",
- "one of your GitHub repositories": "один из ваших репозиториев GitHub"
+ "one of your GitHub repositories": "один из ваших репозиториев GitHub",
+ "Light or dark": "Светлая или тёмная"
 }

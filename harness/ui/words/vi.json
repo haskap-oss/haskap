@@ -5128,5 +5128,6 @@
  "Press Generate token, copy it and paste it above. GitHub shows it only once.": "Nhấn Generate token, sao chép rồi dán vào ô phía trên. GitHub chỉ hiện token một lần.",
  "Or make a {link} with the repo scope.": "Hoặc tạo một {link} với scope repo.",
  "classic token": "token cổ điển",
- "one of your GitHub repositories": "một repository GitHub của bạn"
+ "one of your GitHub repositories": "một repository GitHub của bạn",
+ "Light or dark": "Sáng hoặc tối"
 }

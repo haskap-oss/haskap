@@ -5128,5 +5128,6 @@
  "Press Generate token, copy it and paste it above. GitHub shows it only once.": "点击 Generate token，复制令牌并粘贴到上方。GitHub 只显示一次。",
  "Or make a {link} with the repo scope.": "或者创建一个带 repo 权限范围的{link}。",
  "classic token": "经典令牌",
- "one of your GitHub repositories": "你的一个 GitHub 仓库"
+ "one of your GitHub repositories": "你的一个 GitHub 仓库",
+ "Light or dark": "浅色或深色"
 }

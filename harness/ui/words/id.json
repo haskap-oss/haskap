@@ -5128,5 +5128,6 @@
  "Press Generate token, copy it and paste it above. GitHub shows it only once.": "Tekan Generate token, salin, lalu tempel di atas. GitHub hanya menampilkannya sekali.",
  "Or make a {link} with the repo scope.": "Atau buat {link} dengan cakupan repo.",
  "classic token": "token klasik",
- "one of your GitHub repositories": "salah satu repositori GitHub Anda"
+ "one of your GitHub repositories": "salah satu repositori GitHub Anda",
+ "Light or dark": "Terang atau gelap"
 }

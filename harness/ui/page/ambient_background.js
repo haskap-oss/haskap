@@ -27,7 +27,8 @@
 //   see-through pop-up) from a small grid of samples, and an area over a dark part takes on the
 //   theme's dark look all around (light text, dark panels, borders, buttons and fields: data-tone
 //   on the area, page/appearance_studio.js and index.html), an area over a light part the light
-//   look, whichever reads better (aiming at 4.5 to 1). An area keeps its look until the other
+//   look, whichever reads better (aiming at 4.5 to 1). The look most of the page has is given to
+//   the body too, so pop-ups, menus and the phone's sidebar opening match the page around them. An area keeps its look until the other
 //   reads clearly better, so a drifting animation does not make it flicker; the areas are looked
 //   at again every two seconds and on resize, the background sampled again every four. Pictures
 //   and videos are sampled as shown. Code runs where Haskap cannot read it: Haskap's helper in the
@@ -553,17 +554,26 @@ void main(){
   // grid, top row first, or null), w, h, base (the colour under the background, hex), inks
   // ({light, dark}: each look's text colour), scheme (the page's look), fallback ('dark' when
   // nothing can be read, as for code that reports nothing; '' keeps each area as it is), match
-  // (false: every area keeps the page's look), paint(node, tone or null) after a change}.
+  // (false: every area keeps the page's look), paint(node, tone or null) after a change, top (the page
+  // around the areas, the body by default), under (the look top has been given, so pop-ups have
+  // it too; by default top's data-tone): an area that differs from it keeps a look of its own even when that is
+  // the page's}.
   // Returns: {tones: each area's look, contrast: the lowest contrast its text reaches now, plain:
   //   the lowest the page's own look would reach} (Infinity when nothing could be read).
   function applyTones(areas, opts){
     const out = {tones: [], contrast: Infinity, plain: Infinity}, inks = opts.inks;
+    // By default the page around is the body, with the look it has been given (a preview's areas
+    // in a pop-up are looked at the same way).
+    const top = opts.top !== undefined ? opts.top : (typeof document !== 'undefined' && document.body) || null;
+    const under = opts.under !== undefined ? opts.under : (top && top.getAttribute && top.getAttribute('data-tone')) || null;
     for (const {node, rect} of areas || []) {
       const up = node.parentElement && node.parentElement.closest ? node.parentElement.closest('[data-tone]') : null;
-      const inherited = (up && up.getAttribute('data-tone')) || opts.scheme, now = node.getAttribute('data-tone') || inherited;
+      const own = up && up !== top ? up.getAttribute('data-tone') : null;
+      // inherited: the area's look without the page's; shown: what it shows with no look of its own.
+      const inherited = own || opts.scheme, shown = own || under || opts.scheme, now = node.getAttribute('data-tone') || shown;
       const cells = opts.samples ? cellsIn(opts.samples, rect, opts.w, opts.h) : [];
       const tone = opts.match === false ? inherited : cells.length ? toneFor(cells, inks, opts.base, now) : opts.fallback || now;
-      const want = tone === inherited ? null : tone;
+      const want = tone === inherited && tone === shown ? null : tone;
       if ((node.getAttribute('data-tone') || null) !== want) { if (want) node.setAttribute('data-tone', want); else node.removeAttribute('data-tone'); if (opts.paint) opts.paint(node, want); }
       out.tones.push(tone);
       if (cells.length) { out.contrast = Math.min(out.contrast, lowContrast(cells, inks[tone], opts.base)); out.plain = Math.min(out.plain, lowContrast(cells, inks[opts.scheme], opts.base)); }
@@ -825,7 +835,7 @@ void main(){
 .haskap-backdrop[data-renderer=shader]>[data-only~=shader],.haskap-backdrop[data-renderer=image]>[data-only~=image],.haskap-backdrop[data-renderer=video]>[data-only~=video],.haskap-backdrop[data-renderer=code]>[data-only~=code]{display:block}
 .haskap-backdrop video,.haskap-backdrop img{object-fit:cover}
 .haskap-backdrop-picture canvas{transform:scale(var(--ab-zoom,1))}
-.haskap-backdrop-dim{position:absolute;inset:0;background:var(--bg);opacity:var(--ab-dim,0)}
+.haskap-backdrop-dim{position:absolute;inset:0;background:var(--ab-base,var(--bg));opacity:var(--ab-dim,0)}
 ${CALM_CSS}
 @media(forced-colors:active){.haskap-backdrop{display:none!important}}
 @media(prefers-reduced-transparency:reduce){.haskap-backdrop:not([data-renderer=image]):not([data-renderer=video]){display:none!important}}
@@ -944,17 +954,39 @@ ${CALM_CSS}
       if (state.renderer === 'code') return reported;
       return state.renderer === 'image' ? dimmed(samples, colors.bg, prefs.dim / 100) : samples;
     }
-    function clearTones(){ for (const n of toned) { try { n.removeAttribute('data-tone'); } catch (_) {} } toned.clear(); tones = {}; contrastNow = plainNow = Infinity; }
+    // The look the page around its areas is given (on the body, so a pop-up, a menu or the phone's
+    // sidebar opening has it at once): the one most of the page's areas have, by size, when that
+    // is not the page's own; none otherwise. The body keeps the page's own colour under the
+    // background.
+    let pageTone = null;
+    function setPageTone(t){
+      if (t === pageTone || !document.body) return; pageTone = t;
+      try { if (t) { document.body.setAttribute('data-tone', t); document.body.style.backgroundColor = colors.bg; }
+        else { document.body.removeAttribute('data-tone'); document.body.style.backgroundColor = ''; } } catch (_) {}
+    }
+    function mostOf(areas, got, scheme){
+      const size = {light: 0, dark: 0};
+      areas.forEach((a, i) => { if (!(a.node.classList && a.node.classList.contains('sheet')) && size[got.tones[i]] !== undefined) size[got.tones[i]] += a.rect.width * a.rect.height; });
+      if (!size.light && !size.dark) return pageTone;
+      const most = size.dark > size.light ? 'dark' : 'light';
+      return most === scheme ? null : most;
+    }
+    function clearTones(){ for (const n of toned) { try { n.removeAttribute('data-tone'); } catch (_) {} } toned.clear(); setPageTone(null); tones = {}; contrastNow = plainNow = Infinity; }
     // Gives each area its look and places the calm behind the conversation.
     function paintTones(){
       if (destroyed) return;
       if (!state.visible) { clearTones(); calm.hidden = true; return; }
       const w = window.innerWidth || 1, h = window.innerHeight || 1, areas = pageAreas(w, h);
-      const got = applyTones(areas, {samples: behind(), w, h, base: colors.bg, inks: lookInks(), scheme: pageScheme(),
-        fallback: state.renderer === 'code' ? 'dark' : '', match: prefs.match, paint: node => toned.add(node)});
-      // An area no longer shown (a page that hides the composer, say) gives up its look.
+      const scheme = pageScheme(), args = {samples: behind(), w, h, base: colors.bg, inks: lookInks(), scheme, top: document.body, under: pageTone,
+        fallback: state.renderer === 'code' ? 'dark' : '', match: prefs.match, paint: node => toned.add(node)};
+      let got = applyTones(areas, args);
+      const most = prefs.match === false ? null : mostOf(areas, got, scheme);
+      if (most !== pageTone) { setPageTone(most); got = applyTones(areas, {...args, under: most}); }
+      // An area gone from the page gives up its look. One hidden for now (the phone's sidebar
+      // while it is closed) keeps a look that differs from the page around it, so it opens in
+      // the look it had, not a flash of the other; with matching off it gives it up too.
       const now = new Set(areas.map(a => a.node));
-      for (const n of [...toned]) if (!now.has(n)) { try { n.removeAttribute('data-tone'); } catch (_) {} toned.delete(n); }
+      for (const n of [...toned]) if (!now.has(n) && (!n.isConnected || prefs.match === false || n.getAttribute('data-tone') === (pageTone || scheme))) { try { n.removeAttribute('data-tone'); } catch (_) {} toned.delete(n); }
       tones = {}; areas.forEach((a, i) => { tones[String(a.node.classList?.[0] || a.node.id || 'area')] = got.tones[i]; });
       contrastNow = got.contrast; plainNow = got.plain;
       if (!prefs.calm) { calm.hidden = true; return; }
@@ -975,6 +1007,8 @@ ${CALM_CSS}
       state = rendererState(prefs, env);
       layer.hidden = !state.visible; layer.dataset.animate = String(state.animate); layer.dataset.renderer = state.renderer;
       layer.style.setProperty('--ab-dim', prefs.effect === 'image' ? String(prefs.dim / 100) : '0');
+      // The dim is the page's own colour, whatever look the page around the areas has been given.
+      layer.style.setProperty('--ab-base', colors.bg); if (pageTone && document.body) document.body.style.backgroundColor = colors.bg;
       // Shaders: built once per source, drawn with the latest settings, moving or still.
       const wanted = state.visible && state.renderer === 'shader' ? shaderSource() : '';
       // A lost context keeps its view (it is drawn again when the context comes back).

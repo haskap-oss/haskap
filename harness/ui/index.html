@@ -2592,9 +2592,8 @@ function billedWord(kind, name){
 // ------------------------------------------------------------------ theme
 // Three states, because "follow the system" is a real preference and not the
 // absence of one: unset means follow, and the two explicit values win.
-// Chosen in Settings, System, Conversations.
+// Chosen in Settings, Voice and look (themeModeRow).
 const THEMES = ['system', 'light', 'dark'];
-const THEME_LABEL = {system: T('Match the system'), light: T('Light'), dark: T('Dark')};
 // Sets the page's data-theme ('light' or 'dark'), or removes it to follow the system.
 function applyTheme(t){
   if (t === 'system') document.documentElement.removeAttribute('data-theme');
@@ -3576,6 +3575,24 @@ async function drawSystemSection(page, mine, tab){
   // (page/entry_setup.js); no row when there is none.
   if (typeof drawInstalledEntriesRow === 'function') await drawInstalledEntriesRow(page);
 }
+// Settings, Voice and look: Light or dark (Match the system, Light, Dark; this browser's, as the
+// theme is), one segmented choice. Returns: the row.
+function themeModeRow(){
+  const g = el('div', 'set-seg'); g.setAttribute('role', 'group'); g.setAttribute('aria-label', T('Light or dark'));
+  g.id = 'theme-mode'; g.dataset.part = 'theme-mode';
+  const words = {system: T('Match the system'), light: T('Light'), dark: T('Dark')};
+  for (const t of THEMES) {
+    const b = el('button', null, words[t]); b.type = 'button'; b.id = 'theme-mode-' + t; b.dataset.value = t;
+    b.setAttribute('aria-pressed', String(theme === t));
+    b.onclick = () => {
+      if (theme === t) return;
+      theme = t; store.set('theme', t); applyTheme(t);
+      for (const x of g.children) x.setAttribute('aria-pressed', String(x.dataset.value === t));
+    };
+    g.append(b);
+  }
+  return setRow(T('Light or dark'), null, g);
+}
 // Settings, Voice and look: every theme as a tile with Create a theme, the background and the
 // sidebar's width (page/appearance_studio.js; Create a theme and Change background open the
 // theme pop-up, page/theme_wizard.js); then the Voice card: under its heading and its one line on
@@ -3587,6 +3604,7 @@ async function drawLookSettings(page, mine, tab){
   const look = setCard(T('Theme'), null, 'settings-group-appearance');
   look.dataset.part = 'appearance-card';
   page.append(look);
+  look.append(themeModeRow());
   const box = el('div', 'set-row set-appearance'); look.append(box);
   if (window.HaskapAppearance) window.HaskapAppearance.mount(box);
   if (tab === 'customize' && window.HaskapThemeWizard) window.HaskapThemeWizard.open({});

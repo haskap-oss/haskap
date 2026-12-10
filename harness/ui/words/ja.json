@@ -5128,5 +5128,6 @@
  "Press Generate token, copy it and paste it above. GitHub shows it only once.": "Generate token を押してトークンをコピーし、上の欄に貼り付けます。トークンは一度しか表示されません。",
  "Or make a {link} with the repo scope.": "または、repo スコープ付きの{link}を作成することもできます。",
  "classic token": "クラシックトークン",
- "one of your GitHub repositories": "あなたの GitHub リポジトリのいずれか"
+ "one of your GitHub repositories": "あなたの GitHub リポジトリのいずれか",
+ "Light or dark": "ライトかダークか"
 }

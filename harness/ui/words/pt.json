@@ -5128,5 +5128,6 @@
  "Press Generate token, copy it and paste it above. GitHub shows it only once.": "Clique em Generate token, copie-o e cole-o acima. O GitHub o mostra só uma vez.",
  "Or make a {link} with the repo scope.": "Ou crie um {link} com o escopo repo.",
  "classic token": "token clássico",
- "one of your GitHub repositories": "um dos seus repositórios do GitHub"
+ "one of your GitHub repositories": "um dos seus repositórios do GitHub",
+ "Light or dark": "Claro ou escuro"
 }

@@ -5128,5 +5128,6 @@
  "Press Generate token, copy it and paste it above. GitHub shows it only once.": "اضغط Generate token، وانسخ الرمز والصقه في الأعلى. يعرضه GitHub مرة واحدة فقط.",
  "Or make a {link} with the repo scope.": "أو أنشئ {link} بنطاق repo.",
  "classic token": "رمزًا كلاسيكيًا",
- "one of your GitHub repositories": "أحد مستودعاتك على GitHub"
+ "one of your GitHub repositories": "أحد مستودعاتك على GitHub",
+ "Light or dark": "فاتح أو داكن"
 }

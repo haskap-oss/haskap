@@ -5128,5 +5128,6 @@
  "a later Haskap app update (owner recovery is not available in the no-VM Mac app yet)": "sonraki bir Haskap uygulaması güncellemesi (sahip kurtarma henüz VM'siz Mac uygulamasında yok)",
  "the app’s Startup and requirements window": "uygulamanın Başlangıç ve gereksinimler penceresi",
  "the app’s Start / reconnect menu command (it runs the installer)": "uygulamanın Başlat / yeniden bağlan menü komutu (yükleyiciyi çalıştırır)",
- "the app’s Start / reconnect menu command (a later run repairs it)": "uygulamanın Başlat / yeniden bağlan menü komutu (sonraki bir çalıştırma onarır)"
+ "the app’s Start / reconnect menu command (a later run repairs it)": "uygulamanın Başlat / yeniden bağlan menü komutu (sonraki bir çalıştırma onarır)",
+ "Light or dark": "Açık veya koyu"
 }

@@ -793,6 +793,62 @@ def test_readability_matches_text_to_the_background(served, tmp_path, scheme):
     assert off["calm_node"]["bg"] == "rgba(0, 0, 0, 0)", off["calm_node"]
 
 
+# Light or dark is chosen in Settings, Voice and look: Match the system, Light or Dark, kept in
+# this browser. With a light page over a dark background (Northern lights) the areas take the dark
+# look, and so does the page around them: a pop-up opened over it (Change background) is dark too,
+# while the body keeps the page's own colour under the background. On a phone the sidebar opens
+# in the dark look from its first frame, never white turning dark. All with real clicks.
+def test_light_or_dark_and_the_look_around_the_areas(served, tmp_path):
+    page = _open(served, tmp_path, scheme="light")
+    try:
+        _look(page)
+        buttons = page.js("return [...document.querySelectorAll('#theme-mode button')].map(b => [b.id, b.textContent, b.getAttribute('aria-pressed')])")
+        title = page.js("return document.getElementById('theme-mode').closest('.set-row').querySelector('.set-t').textContent")
+        page.click("#theme-mode-dark")
+        dark = page.js("return [document.documentElement.getAttribute('data-theme'), getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(), document.getElementById('theme-mode-dark').getAttribute('aria-pressed')]")
+        page.js("location.reload(); return 1")
+        _ready(page)
+        kept = page.js("return document.documentElement.getAttribute('data-theme')")
+        _look(page)
+        page.click("#theme-mode-system")
+        system = page.js("return [document.documentElement.getAttribute('data-theme'), document.getElementById('theme-mode-system').getAttribute('aria-pressed')]")
+        page.js("location.hash = '#'; HaskapBackdrop.apply({effect: 'northern'}); await until(() => HaskapBackdrop.state().tones.chat === 'dark', 20000);"
+                " await new Promise(r => setTimeout(r, 300)); return 1", timeout=60)
+        around = page.js("return [document.body.getAttribute('data-tone'), getComputedStyle(document.body).backgroundColor]")
+        _background_popup(page)
+        popup = page.js("""const n = document.querySelector('[data-part=theme-wizard]'), cs = getComputedStyle(n);
+            return {ink: cs.getPropertyValue('--ink').trim(), raised: cs.getPropertyValue('--raised').trim(), color: cs.color}""")
+        _shot(page, "dark-background-popup-light-page")
+        assert page.errors == [], page.errors
+    finally:
+        page.close()
+    assert title == "Light or dark", title
+    assert buttons == [["theme-mode-system", "Match the system", "true"], ["theme-mode-light", "Light", "false"], ["theme-mode-dark", "Dark", "false"]], buttons
+    assert dark == ["dark", "#141618", "true"], dark
+    assert kept == "dark", kept
+    assert system == [None, "true"], system
+    # The page around the areas is dark; the body keeps the light page's own colour under it.
+    assert around[0] == "dark" and _lum(around[1]) > 0.8, around
+    assert popup["ink"].upper() == "#ECEFF1" and popup["raised"].upper() == "#24272B" and _lum(popup["color"]) > 0.45, popup
+
+    page = _open(served, tmp_path, scheme="light", width=390, height=844)
+    try:
+        page.js("HaskapBackdrop.apply({effect: 'northern'}); await until(() => HaskapBackdrop.state().tones.chat === 'dark', 20000);"
+                " await new Promise(r => setTimeout(r, 300)); return 1", timeout=60)
+        page.js("""window.__side = []; const side = document.querySelector('.app > .side'), t0 = performance.now();
+            (function tick(){ const cs = getComputedStyle(side); window.__side.push({shown: cs.display !== 'none', ink: cs.getPropertyValue('--ink').trim()});
+              if (performance.now() - t0 < 500) requestAnimationFrame(tick); })(); return 1""")
+        page.click("#menu")
+        page.js("await new Promise(r => setTimeout(r, 600)); return 1")
+        frames = page.js("return window.__side")
+        _shot(page, "dark-background-phone-drawer")
+        assert page.errors == [], page.errors
+    finally:
+        page.close()
+    shown = [f for f in frames if f["shown"]]
+    assert shown and all(f["ink"].upper() == "#ECEFF1" for f in shown), frames
+
+
 # Old saved readability settings (the veil, automatic off, the column) load without error: the
 # veil is ignored and automatic off becomes Match off.
 def test_old_veil_settings_load(served, tmp_path):
