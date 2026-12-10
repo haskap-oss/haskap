@@ -8,7 +8,9 @@
 #   Haskap's for a message only for people; a teammate's message reaching the host and Haskap's
 #   answer reaching them; on a member's Haskap the conversation's chat box sending to the host
 #   and every other action refused; a member's Crew settings (rules for the lead only, pause,
-#   leave). Nothing leaves this computer.
+#   leave); Crews from the owner's phone through the gateway, with nothing of the gateway's
+#   reaching a teammate and the crew going on once the phone is shut out. Nothing leaves this
+#   computer.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -329,6 +331,73 @@ def test_a_crew_someone_else_hosts_on_this_haskap(auth, sam):
     assert _post(w, sid, f"/api/crews/c/{crew_id}/vote", {"version": 1})[0] == 400
     assert _post(w, sid, f"/api/crews/c/{crew_id}/pause", {"scope": "mine"})[0] == 400
     assert _post(w, sid, "/api/crews/nope")[0] == 404
+
+
+# Checks Crews from the owner's phone through this Haskap's own gateway (browser access on, with
+# a Tailscale address for From anywhere): turning Crews on (the code's email names the address the
+# phone is on, the owner's own), adding Sam and talking in Sam's crew; that nothing Sam's Haskap
+# is given (the link, the hello) names an address of the gateway's; and that revoking the phone's
+# certificate, then turning browser access off, shuts the phone out but leaves the crew working.
+def test_crews_from_a_phone_through_the_gateway_and_after_access_goes(auth, sam):
+    from harness.access import device_certs
+    from harness.crews import chat, invite
+    from harness.runtime import remote_access
+    from tests.support import signin
+
+    w = auth
+    w.enroll()
+    lan, vpn = "https://192.168.1.10:8443", "https://100.101.102.103:8443"
+    remote_access.enable(lan, extra=[vpn], anywhere=True)
+    phone = signin.mint(label="Safari on iPhone", client="100.64.0.7")
+    cert = signin.device_cert_header("My iPhone")
+    via = {"Host": vpn.split("//")[1], "Origin": vpn, "X-Forwarded-For": "100.64.0.7",
+           "X-Forwarded-Proto": "https", **cert}
+
+    def on_phone(path, body=None):
+        st, out, _ = call(w.base, path, method="POST" if body is not None else "GET",
+                          session=phone, body=body, headers=via)
+        return st, out
+
+    node_mod.current().local = True
+    w.smtp.messages.clear()
+    st, sent = on_phone("/api/crews/turn-on", {"current_password": PASSWORD, "name": "Ray Lee"})
+    assert st == 200, sent
+    assert vpn in w.smtp.to(EMAIL)[-1]["body"]
+    st, done = on_phone("/api/crews/turn-on/verify",
+                        {"pending": sent["pending"], "code": w.smtp.code_for(EMAIL)})
+    assert st == 200 and done["me"]["on"], done
+    st, made = on_phone("/api/crews/link", {})
+    assert st == 200, made
+    link = invite.read_link(made["link"], time.time())
+    joined = sam.node.open_link(made["link"])
+    st, out = on_phone("/api/crews/match", {"adding": made["adding"]["id"]})
+    assert st == 200, out
+    assert sam.node.match(joined["id"])["state"] == "done"
+    me = node_mod.current().place.my_id()
+    until(lambda: sam.node.peers.get(me))
+    told = json.dumps([link.relay, link.addrs, sam.node.peers[me], sam.place.person(me)])
+    for gone in ("192.168.1.10", "100.101.102.103", ":8443"):
+        assert gone not in told, gone
+    # Sam's crew, from the phone.
+    host_cid = sam.conversation()
+    crew_id = sam.node.start_crew(host_cid, "Sam's crew")["id"]
+    sam.node.bring(crew_id, me)
+    server = node_mod.current()
+    until(lambda: server.place.crew_doc(crew_id))
+    mirror = server.place.crew_doc(crew_id)["conversation"]
+    st, out = on_phone(f"/api/agents/c/{mirror}/say", {"text": "From my phone"})
+    assert st == 202 and out["crew"], out
+    until(lambda: any(m.get("mid") == out["mid"] for m in sam.conv(host_cid)["messages"]))
+    # The phone's certificate revoked, then browser access off: the phone is shut out, the crew
+    # goes on.
+    device_certs.revoke(cert[remote_access.CERT_HEADER])
+    assert on_phone("/api/crews")[0] in (401, 403)
+    remote_access.disable()
+    assert on_phone("/api/crews")[0] in (401, 403)
+    assert server.running()
+    chat.edit(sam.conversations, host_cid, lambda c: c["messages"].append(
+        {"who": "planner", "text": "Still here", "at": 1.0}))
+    until(lambda: any(m.get("text") == "Still here" for m in _conv(mirror)["messages"]))
 
 
 # Sends a step offer from ``host`` (a test Haskap hosting crew ``crew_id``) to ``to`` over Iroh,

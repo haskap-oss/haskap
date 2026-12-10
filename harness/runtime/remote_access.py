@@ -842,7 +842,8 @@ def stop_gateway() -> dict:
 
 # Private networks (VPNs) this computer is on that other devices of the person's can also join
 # from anywhere, by the interface name each one's software gives it.
-_VPN_KINDS = (("tailscale", "Tailscale"), ("zt", "ZeroTier"), ("haskap-wg", "WireGuard"),
+# (Headscale's devices use Tailscale's own client, so they show as Tailscale.)
+_VPN_KINDS = (("tailscale", "Tailscale"), ("wt", "NetBird"), ("zt", "ZeroTier"),
               ("wg", "WireGuard"), ("nebula", "Nebula"))
 
 

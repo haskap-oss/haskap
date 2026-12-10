@@ -450,7 +450,7 @@ def test_the_gateway_certificate_names_every_address_and_is_made_again_when_due(
     assert remote_access.ensure_server_cert(both[:1], tmp_path, now=late), "near its end"
 
 
-# Checks VPN detection from `ip -j -4 addr show`: Tailscale, ZeroTier and WireGuard interfaces
+# Checks VPN detection from `ip -j -4 addr show`: Tailscale, ZeroTier, NetBird and WireGuard interfaces
 # that are up, with a private or shared address; not Wi-Fi, Docker, a down interface or a public
 # address. From anywhere then offers https on the port at each.
 def test_vpns_are_found_by_their_interfaces(monkeypatch, tmp_path):
@@ -459,6 +459,7 @@ def test_vpns_are_found_by_their_interfaces(monkeypatch, tmp_path):
         {"ifname": "docker0", "flags": ["UP"], "addr_info": [{"local": "172.17.0.1"}]},
         {"ifname": "tailscale0", "flags": ["UP", "LOWER_UP"], "addr_info": [{"local": "100.101.102.103"}]},
         {"ifname": "ztabcdef12", "flags": ["UP"], "addr_info": [{"local": "10.147.17.5"}]},
+        {"ifname": "wt0", "flags": ["UP"], "addr_info": [{"local": "100.92.4.17"}]},
         {"ifname": "wg0", "flags": [], "addr_info": [{"local": "10.8.0.1"}]},
         {"ifname": "wg1", "flags": ["UP"], "addr_info": [{"local": "203.0.113.9"}]}]
     fake = tmp_path / "ip"
@@ -467,8 +468,10 @@ def test_vpns_are_found_by_their_interfaces(monkeypatch, tmp_path):
     monkeypatch.setattr(remote_access.shutil, "which", lambda name: str(fake) if name == "ip" else None)
     assert remote_access.vpns() == [
         {"name": "Tailscale", "interface": "tailscale0", "address": "100.101.102.103"},
-        {"name": "ZeroTier", "interface": "ztabcdef12", "address": "10.147.17.5"}]
-    assert remote_access.anywhere_origins(8443) == ["https://100.101.102.103:8443", "https://10.147.17.5:8443"]
+        {"name": "ZeroTier", "interface": "ztabcdef12", "address": "10.147.17.5"},
+        {"name": "NetBird", "interface": "wt0", "address": "100.92.4.17"}]
+    assert remote_access.anywhere_origins(8443) == ["https://100.101.102.103:8443", "https://10.147.17.5:8443",
+                                                    "https://100.92.4.17:8443"]
 
 
 # Checks from anywhere through the server: Turn on with anywhere adds this computer's VPN address;

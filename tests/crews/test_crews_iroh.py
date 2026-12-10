@@ -3,7 +3,8 @@
 #   in this process, bound to 127.0.0.1 with no relay and no discovery: adding a person through
 #   the link and the six emoji, a crew's conversation reaching a member, a member's message
 #   reaching the host, a large body arriving whole, and a Crew ID no one added being refused
-#   before anything is read. Nothing leaves this computer.
+#   before anything is read; and the direct addresses a link gives, public ones first. Nothing
+#   leaves this computer.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -71,3 +72,19 @@ def test_a_body_arrives_whole_and_strangers_are_refused(iroh_haskaps, tmp_path):
     out = sam.node.send(ray.id, {"t": "test.blob"}, body=f)
     assert out["ok"] is False and "no file" in out["error"]
     assert list((ray.place.root / "incoming").iterdir()) == []
+
+
+# Checks the direct addresses a link or a hello gives on a computer on Tailscale with a few Docker
+# bridges: the public ones first (Iroh lists them by number, so one past 192.x came last and was
+# cut off), then the private networks', then Tailscale's 100.x and link-local; never more than
+# MOST_ADDRS.
+def test_a_link_gives_the_public_addresses_first_on_a_computer_on_a_vpn():
+    found = ["10.0.0.5:4000", "100.101.102.103:4000", "172.17.0.1:4000", "172.18.0.1:4000",
+             "172.19.0.1:4000", "172.20.0.1:4000", "192.168.1.4:4000", "192.168.122.1:4000",
+             "[fe80::1]:4000", "81.2.69.160:4000", "[2a01:4f8::1]:4000"]
+    got = transport.reachable_first(found)
+    assert got[:2] == ["81.2.69.160:4000", "[2a01:4f8::1]:4000"]
+    assert got[2:] == found[:1] + found[2:7]
+    assert len(got) == transport.MOST_ADDRS
+    assert transport.reachable_first(["100.101.102.103:4000", "192.168.1.4:4000"]) == \
+        ["192.168.1.4:4000", "100.101.102.103:4000"]

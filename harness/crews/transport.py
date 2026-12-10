@@ -18,13 +18,16 @@
 # Iroh's own discovery (n0's DNS, preset_n0) lets a Crew ID alone be reached: your Haskap
 # publishes which relay it is at and how to reach it directly, signed with your key, and finds
 # others' the same way. ``local``: no relay and no discovery, only addresses the caller gives
-# (tests, on 127.0.0.1).
+# (tests, on 127.0.0.1). The direct addresses a link or a hello gives (addr) are the public ones
+# first (reachable_first): a computer on a VPN (Tailscale's 100.x, say) or with Docker's bridges
+# has more than MOST_ADDRS, and a teammate who cannot reach the rest still has the relay.
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
 import hashlib
+import ipaddress
 import logging
 import os
 import secrets
@@ -48,6 +51,8 @@ CHUNK = 256 * 1024
 BODIES_PER_PEER = 2
 BODIES_MOST = 8
 KEEP_FREE = 1024 * 1024 * 1024
+# The most direct addresses a link or a hello gives.
+MOST_ADDRS = 8
 
 # authorize(crew_id) -> "trusted" | "crew" | "adding" | "" ; handler(crew_id, how, msg, body)
 Authorize = Callable[[str], str]
@@ -65,6 +70,24 @@ def _sha256(path: Path) -> str:
         for chunk in iter(lambda: fh.read(CHUNK), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+# Returns: Direct addresses ``addrs`` ("ip:port", "[ip]:port") in the order a teammate can most
+#   likely use them, at most MOST_ADDRS: public ones first, then private networks' (a LAN,
+#   Docker's bridges, ZeroTier's), then the rest (a VPN's 100.64.0.0/10 such as Tailscale's or
+#   NetBird's, link-local, anything unreadable); each group keeps the order given. Iroh lists
+#   them by number, so a computer with a VPN and a few Docker bridges would otherwise cut off the
+#   public address its relay found.
+def reachable_first(addrs) -> list[str]:
+    def rank(text: str) -> int:
+        host = text.rsplit(":", 1)[0].strip("[]")
+        try:
+            ip = ipaddress.ip_address(host.split("%", 1)[0])
+        except ValueError:
+            return 3
+        return 0 if ip.is_global else 1 if ip.is_private and not ip.is_link_local else 2
+
+    return sorted((str(a) for a in addrs), key=rank)[:MOST_ADDRS]
 
 
 # Returns: The answer a handler error gives: {"ok": False, "error": ..., "say"?}: a refusal's own words
@@ -219,7 +242,7 @@ class IrohTransport(_Base):
     def addr(self) -> dict:
         a = self.ep.addr()
         return {"id": str(a.id()), "relay": a.relay_url() or "",
-                "addrs": [str(x) for x in a.direct_addresses()][:8]}
+                "addrs": reachable_first(a.direct_addresses())}
 
     # Waits (at most ``seconds``) until this Haskap is at a relay; local: at once.
     def online(self, seconds: float = 10.0) -> bool:

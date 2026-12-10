@@ -80,8 +80,8 @@ function addDevice(d, redraw, certs){
 
 // Shows the made device's setup in pop-up s, as numbered steps: download its file and open it on
 // the device; the file's password (shown only now); the step that device needs to trust the
-// gateway; the address to open at home; and, with Haskap's WireGuard, the WireGuard app's QR code
-// and the address to open away from home. Done draws the page again.
+// gateway; the address to open at home; and, with From anywhere on, the VPN to turn on and the
+// address to open away from home. Done draws the page again.
 function showMadeCert(s, r, redraw, kind, d){
   const bytes = Uint8Array.from(atob(r.file || r.p12), ch => ch.charCodeAt(0));
   const type = /\.mobileconfig$/.test(r.filename) ? 'application/x-apple-aspen-config' : 'application/x-pkcs12';
@@ -100,15 +100,10 @@ function showMadeCert(s, r, redraw, kind, d){
     [el('div', null, trust)],
     [el('div', null, T('At home, open {address} on the device and sign in as usual.', {address: home}))]];
   const how = el('div'); how.id = 'access-cert-how';
-  if (r.wireguard) {
-    const far = (((d && d.gateway) || {}).extra || [])[0] || 'https://10.77.0.1';
-    const box = el('div', 'access-wg'); box.id = 'access-cert-wireguard';
-    box.append(el('div', null, T('Away from home: install the free WireGuard app on the device, scan this code in it, turn it on, and open {address}.', {address: far})));
-    if (r.wireguard.qr) { const img = el('img'); img.src = r.wireguard.qr; img.alt = T('WireGuard QR code'); img.width = 200; img.height = 200; box.append(img); }
-    const wurl = URL.createObjectURL(new Blob([r.wireguard.config], {type: 'text/plain'}));
-    const wf = el('a', 'link small', T('Download {file}', {file: 'haskap-wg.conf'})); wf.href = wurl; wf.download = 'haskap-wg.conf';
-    box.append(el('br'), wf);
-    steps.push([box]);
+  const g = (d && d.gateway) || {}, far = g.anywhere ? (g.extra || []) : [];
+  if (far.length) {
+    const names = [...new Set((g.vpns || []).map(v => v.name))].join(', ');
+    steps.push([el('div', null, T('Away from home: turn on {names} on the device and open {address}.', {names, address: far.join(', ')}))]);
   }
   const list = setSteps(steps);
   how.append(list);

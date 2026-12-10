@@ -51,12 +51,13 @@ To use a reverse proxy you already run instead, forward the address to `http://1
 
 Away from home, a device reaches Haskap through a VPN that this computer and the device are both on. The gateway is never opened to the internet: the VPN carries the device to the gateway, where its certificate and the sign-in still apply.
 
-Under **Open Haskap from another device**, the **From anywhere** row shows only what fits this computer:
+Haskap runs no VPN of its own and needs no account anywhere. Install one on this computer and on each device, signed in to the same account on each; free ones include:
 
-* **A VPN this computer is already on** (Tailscale, ZeroTier, WireGuard, Nebula, found by their network interfaces): click **Turn on**. The gateway then also answers at this computer's address on that VPN, shown with **Copy**; a device on the same VPN opens it. Haskap sets up no account and depends on none of these services. If the computer's VPN address changes, the row offers **Use it**.
-* **No VPN:** click **Set it up**. Haskap runs WireGuard in a container (`haskap-vpn`, the `lscr.io/linuxserver/wireguard` image pinned by digest, on the host's network with `NET_ADMIN` only), on UDP port 51820, at `10.77.0.1`. Each device then added with **Add a device** also gets a QR code for the WireGuard app (shown once; its private key is kept nowhere). A device's tunnel carries only Haskap (`AllowedIPs = 10.77.0.1/32`), and the server allows each device only its own address. Revoking the device removes its tunnel.
+* [Tailscale](https://tailscale.com/download): the easiest; works on mobile data, campus and office Wi-Fi and behind an internet provider that shares one address between customers, with no router changes. Its apps are open source; its coordination server is Tailscale's, and [Headscale](https://github.com/juanfont/headscale) is an open-source one you can run yourself.
+* [NetBird](https://netbird.io/download): open source, with a free hosted plan, and all of it can be run yourself.
+* ZeroTier, WireGuard or Nebula, if you already use one.
 
-Haskap's WireGuard needs the router to send UDP port 51820 to this computer; until it does, the row says **Almost done**. **Let them in** asks the router over UPnP and takes the public address it reports; without UPnP, **Do it by hand** shows the port to forward and a field for the home's public address (or a name for it). If the router's own public address is private or in `100.64.0.0/10`, the internet provider shares one address between customers (carrier-grade NAT), and nothing outside can reach the home: use a VPN service instead, or a server of your own that relays. Wi-Fi you do not control (a campus or office network) cannot forward ports either. If ufw is on, the card's firewall command also allows `51820/udp`.
+Then, under **Open Haskap from another device**, the **From anywhere** row says which VPN this computer is on (found by its network interface: `tailscale*`, `wt*`, `zt*`, `wg*`, `nebula*`). Click **Turn on**: the gateway also answers at this computer's address on that VPN, shown with **Copy**. **Add a device** then lists it as the address to open away from home, with that VPN turned on on the device. If the computer's VPN address changes, the row offers **Use it**.
 
 The gateway's certificate names every address it answers at; Haskap makes it again when the addresses change and well before it ends (it lasts 397 days), and restarts the gateway.
 
@@ -115,7 +116,7 @@ Importing a `.p12` file on a real phone or into a real system store was not test
 * A ChatGPT plan must be connected from a browser on the execution computer: OpenAI sends the browser back to `127.0.0.1`. Once connected, runs started from any device can use it ([providers.md](../models/providers.md#openai)).
 * When the execution computer is off or off the network, other devices get a connection error. A status page that stays up needs a gateway on another computer that is always on.
 
-The gateway and Haskap's WireGuard were tested on one computer, with a stand-in device in a container; reaching them over the internet through a real router was not tested.
+The gateway was tested on one computer, with stand-in devices; From anywhere through a real VPN app on a real phone was not tested.
 
 ## Machines
 
