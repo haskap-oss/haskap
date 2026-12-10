@@ -38,9 +38,13 @@ const HELP_CHAT_CSS = `
 .help-chat-list{flex:1;min-height:120px;overflow-y:auto;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
 .help-chat-intro{margin:0;color:var(--dim);font-size:13px}
 .help-chat-try{align-self:flex-start;text-align:start;font-size:13px;padding:6px 10px;min-height:0;border-radius:min(999px,var(--r-cap))}
-.help-chat-msg{max-width:88%;font-size:13.5px;line-height:1.45;padding:8px 11px;border-radius:min(12px,var(--r-cap));overflow-wrap:anywhere}
-.help-chat-msg.mine{align-self:flex-end;background:var(--accent);color:var(--on-accent)}
-.help-chat-msg.theirs{align-self:flex-start;background:var(--line-soft)}
+.help-chat-list.np-msgs{display:flex;flex-direction:column;gap:10px}
+.help-chat-list>.np-msg{flex:none;font-size:13.5px;line-height:1.45;min-width:0;overflow-wrap:anywhere;word-break:break-word}
+.help-chat-list>.np-msg[data-who=person]{align-self:flex-end;max-width:80%;white-space:pre-wrap}
+.help-chat-list>.np-msg[data-who=planner]{align-self:flex-start;width:calc(100% - 40px);box-sizing:border-box}
+.help-chat-foot{padding:10px 12px;border-top:1px solid var(--line-soft)}
+.help-chat-composer{position:static;padding:0;margin:0;background:none;border:0;box-shadow:none;width:100%}
+.help-chat-composer .inner{max-width:none;padding:0}
 .help-chat-text{white-space:pre-wrap}
 .help-chat-wait{color:var(--dim)}
 .help-chat-sources{display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:6px;font-size:12px}
@@ -95,6 +99,7 @@ function helpChatToggle(force){
   helpChat.fab.setAttribute('aria-expanded', String(open));
   const p0 = helpChat.panel;
   if (!open) {
+    helpChat.comp?.endVoice?.();
     if (p0) { p0.classList.remove('open');
       const gone = () => { if (!helpChat.open) p0.hidden = true; };
       if (matchMedia('(prefers-reduced-motion: reduce)').matches) gone(); else setTimeout(gone, 220); }
@@ -117,15 +122,26 @@ function helpChatBuild(){
   fresh.onclick = async () => { const r = await post('/api/help-chat/new', {}).catch(() => null); if (r) { helpChat.data = r; helpChatDraw(); } };
   const close = el('button', 'ghost small', '×'); close.type = 'button'; close.setAttribute('aria-label', T('Close')); close.onclick = () => helpChatToggle(false);
   head.append(el('span', 'grow'), fresh, close);
-  const list = el('div', 'help-chat-list'); list.id = 'help-chat-list'; list.setAttribute('aria-live', 'polite');
-  const form = el('form', 'help-chat-form');
-  const box = el('textarea'); box.id = 'help-chat-text'; box.rows = 2; box.maxLength = 2000;
-  box.placeholder = T('Ask about Haskap…'); box.setAttribute('aria-label', T('Ask about Haskap…'));
-  box.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); } };
-  const send = el('button', 'primary', T('Send')); send.type = 'submit'; send.id = 'help-chat-send';
-  form.append(box, send);
-  form.onsubmit = e => { e.preventDefault(); helpChatAsk(box.value); };
-  p.append(head, list, form);
+  const list = el('div', 'help-chat-list np-msgs'); list.id = 'help-chat-list'; list.setAttribute('aria-live', 'polite');
+  // The message box: the page's own composer (page/composer.js), as Describe a theme has it: its
+  // voice (the round button talks while the box is empty, voice mode included) and its send
+  // arrow; no call, no @ list, no model or approval chip.
+  let foot, box, send;
+  if (window.HaskapComposer) {
+    const comp = window.HaskapComposer.create({placeholder: T('Ask about Haskap…'), label: T('Help'), onSend: t => helpChatAsk(t),
+      model: null, call: null, approval: false, voice: true, mentions: () => Promise.resolve([])});
+    comp.el.classList.add('help-chat-composer'); comp.el.dataset.part = 'help-chat-composer';
+    box = comp.el.querySelector('textarea'); send = comp.el.querySelector('.send');
+    helpChat.comp = comp; foot = el('div', 'help-chat-foot'); foot.append(comp.el);
+  } else {
+    foot = el('form', 'help-chat-form');
+    box = el('textarea'); box.rows = 2; box.placeholder = T('Ask about Haskap…');
+    box.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); foot.requestSubmit(); } };
+    send = el('button', 'primary', T('Send')); send.type = 'submit';
+    foot.append(box, send); foot.onsubmit = e => { e.preventDefault(); helpChatAsk(box.value); };
+  }
+  box.id = 'help-chat-text'; box.maxLength = 2000; box.setAttribute('aria-label', T('Ask about Haskap…')); send.id = 'help-chat-send';
+  p.append(head, list, foot);
   p.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); helpChatToggle(false); } });
   document.body.append(p);
   helpChat.panel = p;
@@ -141,13 +157,13 @@ async function helpChatLoad(){
 async function helpChatAsk(text){
   const t = (text || '').trim();
   if (!t || helpChat.busy) return;
-  const box = document.getElementById('help-chat-text'); box.value = '';
-  helpChat.busy = true;
+  if (helpChat.comp) helpChat.comp.clear(); else document.getElementById('help-chat-text').value = '';
+  helpChat.busy = true; helpChat.comp?.setBusy(true);
   const d = helpChat.data || {messages: []};
   d.messages = [...(d.messages || []), {who: 'person', text: t}];
   helpChat.data = d; helpChatDraw();
   const r = await post('/api/help-chat', {text: t}).catch(e => ({error: String(e)}));
-  helpChat.busy = false;
+  helpChat.busy = false; helpChat.comp?.setBusy(false);
   if (r && r.messages) helpChat.data = r;
   else { d.messages.push({who: 'helper', text: (r && r.error) || T('That did not work.'), failed: true}); }
   helpChatDraw();
@@ -166,9 +182,14 @@ function helpChatDraw(){
     }
     if (d.model && !d.model.ready) list.append(el('p', 'dim', T('No model is connected, so answers are the matching parts of the help.')));
   }
+  // Each message drawn like a conversation with Haskap (page/new_planner.js np-msg), as Describe a
+  // theme draws its own: Haskap's in its bubble, its logo beside it and its name inside; the
+  // person's on the right.
   for (const m of d.messages || []) {
     const mine = m.who === 'person';
-    const msg = el('div', 'help-chat-msg ' + (mine ? 'mine' : 'theirs')); msg.dataset.part = 'help-chat-msg';
+    const msg = el('div', 'np-msg help-chat-msg'); msg.dataset.part = 'help-chat-msg';
+    if (mine) msg.dataset.who = 'person';
+    else { msg.dataset.who = 'planner'; msg.dataset.logo = ''; msg.dataset.mark = ''; msg.append(el('div', 'np-who', 'Haskap')); }
     msg.append(el('div', 'help-chat-text', m.text || ''));
     if ((m.sources || []).length) {
       const src = el('div', 'help-chat-sources');
@@ -182,11 +203,11 @@ function helpChatDraw(){
     list.append(msg);
   }
   if (helpChat.busy) {
-    const w = el('div', 'help-chat-msg theirs help-chat-wait'); w.id = 'help-chat-wait';
+    const w = el('div', 'np-msg help-chat-msg help-chat-wait'); w.id = 'help-chat-wait';
+    w.dataset.who = 'planner'; w.dataset.logo = ''; w.dataset.mark = ''; w.append(el('div', 'np-who', 'Haskap'));
     const dots = el('span', 'help-chat-dots'); dots.setAttribute('role', 'status'); dots.setAttribute('aria-label', T('Thinking…'));
     dots.append(el('i'), el('i'), el('i')); w.append(dots); list.append(w);
   }
-  const send = document.getElementById('help-chat-send'); if (send) send.disabled = helpChat.busy;
   list.scrollTop = list.scrollHeight;
 }
 

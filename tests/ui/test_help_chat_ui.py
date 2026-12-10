@@ -8,6 +8,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from harness.runtime import confine
@@ -33,10 +35,14 @@ def test_the_help_pop_up_answers_from_the_help_and_acts_only_on_confirm(journey,
           return {tries: [...document.querySelectorAll('.help-chat-try')].map(b => b.innerText),
                   open: document.getElementById('help-fab').getAttribute('aria-expanded')}""")
         assert len(first["tries"]) == 3 and first["open"] == "true", first
-        got = page.js("""const box = document.getElementById('help-chat-text');
-          box.value = 'How do I open Haskap away from home?';
-          document.getElementById('help-chat-send').click();
-          await until(() => document.querySelectorAll('[data-part=help-chat-msg]').length >= 2, 20000);
+        # The shared composer, as in Describe a theme: voice while empty, the send arrow once typed.
+        mode = page.js("return document.getElementById('help-chat-send').dataset.mode")
+        assert mode == "voice", mode
+        page.click("#help-chat-text")
+        page.call("Input.insertText", text="How do I open Haskap away from home?")
+        assert page.js("return document.getElementById('help-chat-send').dataset.mode") != "voice"
+        page.press("Enter")
+        got = page.js("""await until(() => document.querySelectorAll('[data-part=help-chat-msg]').length >= 2, 20000);
           const last = [...document.querySelectorAll('[data-part=help-chat-msg]')].pop();
           return {text: last.innerText, links: [...last.querySelectorAll('.help-chat-sources a')].map(a => a.href)}""")
         assert "No model" in got["text"] or "no model" in got["text"], got
@@ -51,9 +57,11 @@ def test_the_help_pop_up_answers_from_the_help_and_acts_only_on_confirm(journey,
                     {"action": "open:settings/access", "label": "Open Access & devices"},
                     {"action": "delete:everything", "label": "Never drawn"}]}]}
         monkeypatch.setattr(helper, "ask", ask)
-        acts = page.js("""const before = document.documentElement.getAttribute('data-theme');
-          const box = document.getElementById('help-chat-text'); box.value = 'dark please';
-          document.getElementById('help-chat-send').click();
+        before = page.js("return document.documentElement.getAttribute('data-theme')")
+        page.click("#help-chat-text")
+        page.call("Input.insertText", text="dark please")
+        page.press("Enter")
+        acts = page.js("""const before = """ + json.dumps(before) + """;
           await until(() => document.querySelectorAll('.help-chat-action button').length >= 2, 20000);
           const buttons = [...document.querySelectorAll('.help-chat-action button')].map(b => b.innerText);
           const still = document.documentElement.getAttribute('data-theme');
