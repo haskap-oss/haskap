@@ -80,3 +80,27 @@ def test_the_help_pop_up_answers_from_the_help_and_acts_only_on_confirm(journey,
         assert not page.errors, page.errors
     finally:
         page.close()
+
+
+# Settings, Voice and look, Help button: off hides the button at once and after a reload; on
+# shows it again.
+def test_the_help_button_can_be_turned_off_in_settings(journey, tmp_path):
+    page = _page(journey, tmp_path)
+    try:
+        page.js("location.hash = '#settings/look'; await until(() => document.getElementById('help-button-switch') && document.getElementById('help-fab'), 20000); return 1")
+        assert page.js("return document.getElementById('help-button-switch').getAttribute('aria-checked')") == "true"
+        page.click("#help-button-switch")
+        page.js("await until(() => document.getElementById('help-fab').hidden, 5000); return 1")
+        page.js("location.reload(); return 1")
+        hidden = page.js("""await until(() => document.getElementById('help-fab'), 20000);
+          return getComputedStyle(document.getElementById('help-fab')).display""")
+        assert hidden == "none", hidden
+        page.js("location.hash = '#settings/look'; await until(() => document.getElementById('help-button-switch'), 20000); return 1")
+        assert page.js("return document.getElementById('help-button-switch').getAttribute('aria-checked')") == "false"
+        page.click("#help-button-switch")
+        shown = page.js("""await until(() => !document.getElementById('help-fab').hidden, 5000);
+          return getComputedStyle(document.getElementById('help-fab')).display""")
+        assert shown != "none", shown
+        assert not page.errors, page.errors
+    finally:
+        page.close()

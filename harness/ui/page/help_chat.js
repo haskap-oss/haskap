@@ -17,6 +17,7 @@ const HELP_CHAT_CSS = `
   transition:transform .18s cubic-bezier(.2,.8,.2,1),box-shadow .18s ease,background .15s ease,bottom .2s ease}
 .help-fab svg{width:20px;height:20px;display:block;flex:none}
 .help-fab:hover{transform:translateY(-1px);box-shadow:0 8px 22px rgba(0,0,0,.18)}
+.help-fab[hidden]{display:none}
 .help-fab[aria-expanded=true]{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
 .help-fab:focus-visible{outline:2px solid var(--link);outline-offset:2px}
 .help-chat{position:fixed;right:22px;bottom:calc(78px + var(--help-fab-up, 0px));z-index:61;
@@ -58,7 +59,20 @@ const HELP_CHAT_CSS = `
 (() => { const s = document.createElement('style'); s.id = 'help-chat-css'; s.textContent = HELP_CHAT_CSS; document.head.append(s); })();
 let helpChat = {open: false, busy: false, data: null, panel: null, fab: null};
 
-// Puts the "?" button on the page (once) and keeps it clear of the composer.
+// Returns: whether the person wants the Help button shown (Settings, Voice and look; this browser,
+// on unless turned off).
+function helpChatWanted(){ return store.get('help-button', '1') !== '0'; }
+
+// Shows or hides the Help button (and closes the panel when hidden), and remembers it.
+function helpChatShow(on){
+  store.set('help-button', on ? '1' : '0');
+  if (!helpChat.fab) { if (on) helpChatStart(); return; }
+  if (!on && helpChat.open) helpChatToggle(false);
+  helpChat.fab.hidden = !on;
+}
+
+// Puts the "?" button on the page (once) and keeps it clear of the composer; hidden while the
+// person turned it off (helpChatShow).
 function helpChatStart(){
   if (helpChat.fab) return;
   const fab = el('button', 'help-fab'); fab.type = 'button'; fab.id = 'help-fab';
@@ -73,6 +87,7 @@ function helpChatStart(){
     const e = document.createElementNS(ns, tag); for (const k in at) e.setAttribute(k, at[k]); svg.append(e); }
   fab.append(svg);
   fab.onclick = () => helpChatToggle();
+  fab.hidden = !helpChatWanted();
   document.body.append(fab);
   helpChat.fab = fab;
   // Up above the composer only when the composer reaches under the button's corner (a narrow
