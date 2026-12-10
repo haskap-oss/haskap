@@ -6353,5 +6353,14 @@
  "Away from home: turn on {names} on the device and open {address}.": "Poza domem: włącz {names} na urządzeniu i otwórz {address}.",
  "Download Tailscale": "Pobierz Tailscale",
  "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this Mac and on your devices, and sign in to the same account on each. Haskap then finds it here.": "Wyłączone. Aby otwierać Haskap przez dane mobilne lub inną sieć Wi-Fi, zainstaluj bezpłatną aplikację Tailscale na tym Macu i na swoich urządzeniach, i zaloguj się na to samo konto na każdym z nich. Haskap znajdzie ją wtedy tutaj.",
- "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this computer and on your devices, and sign in to the same account on each. Haskap then finds it here.": "Wyłączone. Aby otwierać Haskap przez dane mobilne lub inną sieć Wi-Fi, zainstaluj bezpłatną aplikację Tailscale na tym komputerze i na swoich urządzeniach, i zaloguj się na to samo konto na każdym z nich. Haskap znajdzie ją wtedy tutaj."
+ "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this computer and on your devices, and sign in to the same account on each. Haskap then finds it here.": "Wyłączone. Aby otwierać Haskap przez dane mobilne lub inną sieć Wi-Fi, zainstaluj bezpłatną aplikację Tailscale na tym komputerze i na swoich urządzeniach, i zaloguj się na to samo konto na każdym z nich. Haskap znajdzie ją wtedy tutaj.",
+ "Ask about Haskap…": "Zapytaj o Haskap…",
+ "Ask anything about using Haskap. Answers come from Haskap’s own help, with links to it.": "Zapytaj o cokolwiek, co dotyczy korzystania z Haskap. Odpowiedzi pochodzą z pomocy Haskap, z linkami do niej.",
+ "Ask for help": "Poproś o pomoc",
+ "Confirm": "Potwierdź",
+ "How do I connect a model?": "Jak połączyć model?",
+ "How do I open Haskap on my phone?": "Jak otworzyć Haskap na telefonie?",
+ "New chat": "Nowy czat",
+ "No model is connected, so answers are the matching parts of the help.": "Nie połączono żadnego modelu, więc odpowiedzi to pasujące fragmenty pomocy.",
+ "What is a crew?": "Czym jest ekipa?"
 }

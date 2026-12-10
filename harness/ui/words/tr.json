@@ -5093,5 +5093,14 @@
  "Away from home: turn on {names} on the device and open {address}.": "Evden uzaktayken: cihazda {names} uygulamasını açın ve {address} adresini açın.",
  "Download Tailscale": "Tailscale'i indir",
  "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this Mac and on your devices, and sign in to the same account on each. Haskap then finds it here.": "Kapalı. Haskap'ı mobil veriyle veya başka bir Wi-Fi ağında açmak için bu Mac'e ve cihazlarınıza ücretsiz Tailscale uygulamasını yükleyin ve her birinde aynı hesapla oturum açın. Haskap onu burada bulur.",
- "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this computer and on your devices, and sign in to the same account on each. Haskap then finds it here.": "Kapalı. Haskap'ı mobil veriyle veya başka bir Wi-Fi ağında açmak için bu bilgisayara ve cihazlarınıza ücretsiz Tailscale uygulamasını yükleyin ve her birinde aynı hesapla oturum açın. Haskap onu burada bulur."
+ "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this computer and on your devices, and sign in to the same account on each. Haskap then finds it here.": "Kapalı. Haskap'ı mobil veriyle veya başka bir Wi-Fi ağında açmak için bu bilgisayara ve cihazlarınıza ücretsiz Tailscale uygulamasını yükleyin ve her birinde aynı hesapla oturum açın. Haskap onu burada bulur.",
+ "Ask about Haskap…": "Haskap hakkında sorun…",
+ "Ask anything about using Haskap. Answers come from Haskap’s own help, with links to it.": "Haskap'ı kullanmakla ilgili her şeyi sorabilirsiniz. Yanıtlar Haskap'ın kendi yardımından, ona bağlantılarla gelir.",
+ "Ask for help": "Yardım iste",
+ "Confirm": "Onayla",
+ "How do I connect a model?": "Nasıl model bağlarım?",
+ "How do I open Haskap on my phone?": "Haskap'ı telefonumda nasıl açarım?",
+ "New chat": "Yeni sohbet",
+ "No model is connected, so answers are the matching parts of the help.": "Bağlı model yok, bu yüzden yanıtlar yardımın eşleşen bölümleridir.",
+ "What is a crew?": "Ekip nedir?"
 }

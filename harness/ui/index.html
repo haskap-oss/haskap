@@ -6648,6 +6648,8 @@ async function startApp(){
   Promise.all([loadMeta(), loadGithub()]).then(render); loadSidebar().catch(() => {}); loadPlanner();
   // The notifications (page/notifications.js): the bell's list, the cards and, away, the alerts.
   if (typeof notifStart === 'function') notifStart();
+  // The help assistant's "?" button (page/help_chat.js).
+  if (typeof helpChatStart === 'function') helpChatStart();
   if (keptSignin(WELCOME_KEY)) { keepSignin(WELCOME_KEY, null); showReady(); }
   pacePolls();
 }

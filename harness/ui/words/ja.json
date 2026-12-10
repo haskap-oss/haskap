@@ -5093,5 +5093,14 @@
  "Away from home: turn on {names} on the device and open {address}.": "外出先では、デバイスで {names} をオンにして {address} を開きます。",
  "Download Tailscale": "Tailscale をダウンロード",
  "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this Mac and on your devices, and sign in to the same account on each. Haskap then finds it here.": "オフです。モバイルデータや別の Wi-Fi で Haskap を開くには、無料の Tailscale アプリをこの Mac とお使いのデバイスにインストールし、それぞれで同じアカウントにサインインしてください。すると Haskap がここで見つけます。",
- "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this computer and on your devices, and sign in to the same account on each. Haskap then finds it here.": "オフです。モバイルデータや別の Wi-Fi で Haskap を開くには、無料の Tailscale アプリをこのコンピューターとお使いのデバイスにインストールし、それぞれで同じアカウントにサインインしてください。すると Haskap がここで見つけます。"
+ "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this computer and on your devices, and sign in to the same account on each. Haskap then finds it here.": "オフです。モバイルデータや別の Wi-Fi で Haskap を開くには、無料の Tailscale アプリをこのコンピューターとお使いのデバイスにインストールし、それぞれで同じアカウントにサインインしてください。すると Haskap がここで見つけます。",
+ "Ask about Haskap…": "Haskap について質問…",
+ "Ask anything about using Haskap. Answers come from Haskap’s own help, with links to it.": "Haskap の使い方について何でも聞いてください。回答は Haskap 自身のヘルプから、リンク付きでお届けします。",
+ "Ask for help": "ヘルプを求める",
+ "Confirm": "確認",
+ "How do I connect a model?": "モデルを接続するには？",
+ "How do I open Haskap on my phone?": "スマートフォンで Haskap を開くには？",
+ "New chat": "新しいチャット",
+ "No model is connected, so answers are the matching parts of the help.": "モデルが接続されていないため、回答はヘルプの該当部分です。",
+ "What is a crew?": "クルーとは？"
 }

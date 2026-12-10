@@ -2386,5 +2386,11 @@
  "Is this what you asked for? Stop if: {kill}.": "האם זה מה שביקשתם? לעצור אם: {kill}.",
  "{licence} · non-free": "{licence} · לא חופשי",
  "{licence} · needs {what}": "{licence} · צריך {what}",
- "proprietary{#a program's licence: not open}": "קניינית"
+ "proprietary{#a program's licence: not open}": "קניינית",
+ "Type a question first.": "יש להקליד שאלה קודם.",
+ "A question can be at most 2000 characters.": "שאלה יכולה להכיל עד 2000 תווים.",
+ "Help is still answering your last question.": "העזרה עדיין עונה על השאלה האחרונה שלכם.",
+ "No model is connected, so here are the parts of Haskap’s documentation that match your question.": "אין מודל מחובר, ולכן הנה החלקים בתיעוד של Haskap שתואמים לשאלה שלכם.",
+ "No model is connected, and no part of Haskap’s documentation matches your question.": "אין מודל מחובר, ואף חלק בתיעוד של Haskap אינו תואם לשאלה שלכם.",
+ "Connect a model": "חיבור מודל"
 }

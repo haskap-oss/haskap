@@ -5093,5 +5093,14 @@
  "Away from home: turn on {names} on the device and open {address}.": "خارج المنزل: شغّل {names} على الجهاز وافتح {address}.",
  "Download Tailscale": "نزّل Tailscale",
  "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this Mac and on your devices, and sign in to the same account on each. Haskap then finds it here.": "متوقف. لفتح Haskap عبر بيانات الجوال أو شبكة Wi-Fi أخرى، ثبّت تطبيق Tailscale المجاني على جهاز Mac هذا وعلى أجهزتك، وسجّل الدخول إلى الحساب نفسه على كل منها. بعد ذلك يعثر عليه Haskap هنا.",
- "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this computer and on your devices, and sign in to the same account on each. Haskap then finds it here.": "متوقف. لفتح Haskap عبر بيانات الجوال أو شبكة Wi-Fi أخرى، ثبّت تطبيق Tailscale المجاني على هذا الكمبيوتر وعلى أجهزتك، وسجّل الدخول إلى الحساب نفسه على كل منها. بعد ذلك يعثر عليه Haskap هنا."
+ "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this computer and on your devices, and sign in to the same account on each. Haskap then finds it here.": "متوقف. لفتح Haskap عبر بيانات الجوال أو شبكة Wi-Fi أخرى، ثبّت تطبيق Tailscale المجاني على هذا الكمبيوتر وعلى أجهزتك، وسجّل الدخول إلى الحساب نفسه على كل منها. بعد ذلك يعثر عليه Haskap هنا.",
+ "Ask about Haskap…": "اسأل عن Haskap…",
+ "Ask anything about using Haskap. Answers come from Haskap’s own help, with links to it.": "اسأل عن أي شيء في استخدام Haskap. الإجابات تأتي من مساعدة Haskap نفسها، مع روابط إليها.",
+ "Ask for help": "اطلب المساعدة",
+ "Confirm": "تأكيد",
+ "How do I connect a model?": "كيف أربط نموذجًا؟",
+ "How do I open Haskap on my phone?": "كيف أفتح Haskap على هاتفي؟",
+ "New chat": "محادثة جديدة",
+ "No model is connected, so answers are the matching parts of the help.": "لا يوجد نموذج مربوط، لذا الإجابات هي الأجزاء المطابقة من المساعدة.",
+ "What is a crew?": "ما هو الطاقم؟"
 }

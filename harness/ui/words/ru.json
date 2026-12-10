@@ -6083,5 +6083,14 @@
  "Away from home: turn on {names} on the device and open {address}.": "Вне дома: включите {names} на устройстве и откройте {address}.",
  "Download Tailscale": "Скачать Tailscale",
  "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this Mac and on your devices, and sign in to the same account on each. Haskap then finds it here.": "Выключено. Чтобы открывать Haskap через мобильный интернет или другую сеть Wi-Fi, установите бесплатное приложение Tailscale на этот Mac и на свои устройства и войдите в один и тот же аккаунт на каждом. После этого Haskap найдёт его здесь.",
- "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this computer and on your devices, and sign in to the same account on each. Haskap then finds it here.": "Выключено. Чтобы открывать Haskap через мобильный интернет или другую сеть Wi-Fi, установите бесплатное приложение Tailscale на этот компьютер и на свои устройства и войдите в один и тот же аккаунт на каждом. После этого Haskap найдёт его здесь."
+ "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this computer and on your devices, and sign in to the same account on each. Haskap then finds it here.": "Выключено. Чтобы открывать Haskap через мобильный интернет или другую сеть Wi-Fi, установите бесплатное приложение Tailscale на этот компьютер и на свои устройства и войдите в один и тот же аккаунт на каждом. После этого Haskap найдёт его здесь.",
+ "Ask about Haskap…": "Спросите о Haskap…",
+ "Ask anything about using Haskap. Answers come from Haskap’s own help, with links to it.": "Спросите что угодно о работе с Haskap. Ответы берутся из справки самого Haskap, со ссылками на неё.",
+ "Ask for help": "Попросить помощи",
+ "Confirm": "Подтвердить",
+ "How do I connect a model?": "Как подключить модель?",
+ "How do I open Haskap on my phone?": "Как открыть Haskap на телефоне?",
+ "New chat": "Новый чат",
+ "No model is connected, so answers are the matching parts of the help.": "Модель не подключена, поэтому ответы — это подходящие разделы справки.",
+ "What is a crew?": "Что такое команда?"
 }

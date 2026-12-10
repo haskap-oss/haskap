@@ -2386,5 +2386,11 @@
  "Is this what you asked for? Stop if: {kill}.": "Ist das, worum du gebeten hast? Abbrechen, wenn: {kill}.",
  "{licence} · non-free": "{licence} · unfrei",
  "{licence} · needs {what}": "{licence} · braucht {what}",
- "proprietary{#a program's licence: not open}": "proprietär"
+ "proprietary{#a program's licence: not open}": "proprietär",
+ "Type a question first.": "Gib zuerst eine Frage ein.",
+ "A question can be at most 2000 characters.": "Eine Frage darf höchstens 2000 Zeichen lang sein.",
+ "Help is still answering your last question.": "Die Hilfe beantwortet noch deine letzte Frage.",
+ "No model is connected, so here are the parts of Haskap’s documentation that match your question.": "Kein Modell ist verbunden, deshalb hier die Teile der Haskap-Dokumentation, die zu deiner Frage passen.",
+ "No model is connected, and no part of Haskap’s documentation matches your question.": "Kein Modell ist verbunden, und kein Teil der Haskap-Dokumentation passt zu deiner Frage.",
+ "Connect a model": "Modell verbinden"
 }

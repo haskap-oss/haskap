@@ -5093,5 +5093,14 @@
  "Away from home: turn on {names} on the device and open {address}.": "Fora de casa: ative o {names} no dispositivo e abra {address}.",
  "Download Tailscale": "Baixar o Tailscale",
  "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this Mac and on your devices, and sign in to the same account on each. Haskap then finds it here.": "Desativado. Para abrir o Haskap nos dados móveis ou em outra rede Wi-Fi, instale o app gratuito Tailscale neste Mac e nos seus dispositivos, e entre na mesma conta em cada um. O Haskap então o encontra aqui.",
- "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this computer and on your devices, and sign in to the same account on each. Haskap then finds it here.": "Desativado. Para abrir o Haskap nos dados móveis ou em outra rede Wi-Fi, instale o app gratuito Tailscale neste computador e nos seus dispositivos, e entre na mesma conta em cada um. O Haskap então o encontra aqui."
+ "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this computer and on your devices, and sign in to the same account on each. Haskap then finds it here.": "Desativado. Para abrir o Haskap nos dados móveis ou em outra rede Wi-Fi, instale o app gratuito Tailscale neste computador e nos seus dispositivos, e entre na mesma conta em cada um. O Haskap então o encontra aqui.",
+ "Ask about Haskap…": "Pergunte sobre o Haskap…",
+ "Ask anything about using Haskap. Answers come from Haskap’s own help, with links to it.": "Pergunte qualquer coisa sobre como usar o Haskap. As respostas vêm da própria ajuda do Haskap, com links para ela.",
+ "Ask for help": "Pedir ajuda",
+ "Confirm": "Confirmar",
+ "How do I connect a model?": "Como conecto um modelo?",
+ "How do I open Haskap on my phone?": "Como abro o Haskap no meu celular?",
+ "New chat": "Novo chat",
+ "No model is connected, so answers are the matching parts of the help.": "Nenhum modelo está conectado, então as respostas são as partes correspondentes da ajuda.",
+ "What is a crew?": "O que é uma equipe?"
 }

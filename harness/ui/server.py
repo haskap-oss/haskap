@@ -2327,6 +2327,11 @@ class Handler(BaseHTTPRequestHandler):
 
         if language_routes.get(self, path, query):
             return None
+        # The help chat, the "?" button (harness.ui.help_chat_routes).
+        from harness.ui import help_chat_routes
+
+        if help_chat_routes.get(self, path, query):
+            return None
 
         if path == "/api/voice/status":
             # Whether voice input is ready here (harness.voice.route.status): a read, so a page
@@ -2725,6 +2730,10 @@ class Handler(BaseHTTPRequestHandler):
         from harness.ui import language_routes
 
         if language_routes.post(self, path, body):
+            return None
+        from harness.ui import help_chat_routes
+
+        if help_chat_routes.post(self, path, body):
             return None
 
         if path.startswith("/api/attachments/") and path.endswith("/remove"):

@@ -2437,5 +2437,11 @@
  "Start Haskap from the Mac app (Backend > Start / reconnect): it opens the setup page with its link.": "Hãy khởi động Haskap từ ứng dụng Mac (Backend > Khởi động / kết nối lại): nó sẽ mở trang thiết lập kèm liên kết.",
  "Setup works only in the Haskap app on this Mac.": "Thiết lập chỉ hoạt động trong ứng dụng Haskap trên máy Mac này.",
  "There is no owner to recover: in the Haskap app, choose Backend > Start / reconnect to set Haskap up.": "Không có chủ sở hữu để khôi phục: trong ứng dụng Haskap, hãy chọn Backend > Khởi động / kết nối lại để thiết lập Haskap.",
- "No speech model is downloaded yet. Download one in Settings, Voice and look, and it runs on this Mac.": "Chưa tải xuống model giọng nói nào. Hãy tải một model trong Cài đặt, Giọng nói và giao diện, và nó sẽ chạy trên máy Mac này."
+ "No speech model is downloaded yet. Download one in Settings, Voice and look, and it runs on this Mac.": "Chưa tải xuống model giọng nói nào. Hãy tải một model trong Cài đặt, Giọng nói và giao diện, và nó sẽ chạy trên máy Mac này.",
+ "Type a question first.": "Hãy nhập câu hỏi trước.",
+ "A question can be at most 2000 characters.": "Một câu hỏi có tối đa 2000 ký tự.",
+ "Help is still answering your last question.": "Trợ giúp vẫn đang trả lời câu hỏi trước của bạn.",
+ "No model is connected, so here are the parts of Haskap’s documentation that match your question.": "Chưa có model nào được kết nối, vì vậy đây là các phần tài liệu của Haskap khớp với câu hỏi của bạn.",
+ "No model is connected, and no part of Haskap’s documentation matches your question.": "Chưa có model nào được kết nối, và không phần nào trong tài liệu của Haskap khớp với câu hỏi của bạn.",
+ "Connect a model": "Kết nối model"
 }

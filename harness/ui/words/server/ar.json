@@ -2386,5 +2386,11 @@
  "Is this what you asked for? Stop if: {kill}.": "هل هذا ما طلبته؟ توقف إذا: {kill}.",
  "{licence} · non-free": "{licence} · غير حر",
  "{licence} · needs {what}": "{licence} · يحتاج إلى {what}",
- "proprietary{#a program's licence: not open}": "مملوكة"
+ "proprietary{#a program's licence: not open}": "مملوكة",
+ "Type a question first.": "اكتب سؤالًا أولًا.",
+ "A question can be at most 2000 characters.": "يمكن أن يتكون السؤال من 2000 حرف على الأكثر.",
+ "Help is still answering your last question.": "لا يزال المساعد يجيب عن سؤالك الأخير.",
+ "No model is connected, so here are the parts of Haskap’s documentation that match your question.": "لا يوجد نموذج متصل، لذا إليك أجزاء وثائق Haskap التي تطابق سؤالك.",
+ "No model is connected, and no part of Haskap’s documentation matches your question.": "لا يوجد نموذج متصل، ولا يطابق أي جزء من وثائق Haskap سؤالك.",
+ "Connect a model": "اربط نموذجًا"
 }

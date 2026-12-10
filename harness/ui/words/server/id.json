@@ -2386,5 +2386,11 @@
  "Is this what you asked for? Stop if: {kill}.": "Apakah ini yang Anda minta? Hentikan jika: {kill}.",
  "{licence} · non-free": "{licence} · tidak bebas",
  "{licence} · needs {what}": "{licence} · membutuhkan {what}",
- "proprietary{#a program's licence: not open}": "proprietary"
+ "proprietary{#a program's licence: not open}": "proprietary",
+ "Type a question first.": "Ketik pertanyaan terlebih dahulu.",
+ "A question can be at most 2000 characters.": "Pertanyaan paling banyak 2000 karakter.",
+ "Help is still answering your last question.": "Bantuan masih menjawab pertanyaan terakhir Anda.",
+ "No model is connected, so here are the parts of Haskap’s documentation that match your question.": "Tidak ada model yang terhubung, jadi berikut bagian dokumentasi Haskap yang cocok dengan pertanyaan Anda.",
+ "No model is connected, and no part of Haskap’s documentation matches your question.": "Tidak ada model yang terhubung, dan tidak ada bagian dokumentasi Haskap yang cocok dengan pertanyaan Anda.",
+ "Connect a model": "Hubungkan model"
 }

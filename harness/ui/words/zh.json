@@ -5093,5 +5093,14 @@
  "Away from home: turn on {names} on the device and open {address}.": "不在家时：在设备上打开 {names}，然后打开 {address}。",
  "Download Tailscale": "下载 Tailscale",
  "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this Mac and on your devices, and sign in to the same account on each. Haskap then finds it here.": "已关闭。要在移动数据或其他 Wi-Fi 下打开 Haskap，请在这台 Mac 和你的设备上安装免费的 Tailscale 应用，并在每台设备上登录同一个账号。之后 Haskap 会在这里找到它。",
- "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this computer and on your devices, and sign in to the same account on each. Haskap then finds it here.": "已关闭。要在移动数据或其他 Wi-Fi 下打开 Haskap，请在这台电脑和你的设备上安装免费的 Tailscale 应用，并在每台设备上登录同一个账号。之后 Haskap 会在这里找到它。"
+ "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this computer and on your devices, and sign in to the same account on each. Haskap then finds it here.": "已关闭。要在移动数据或其他 Wi-Fi 下打开 Haskap，请在这台电脑和你的设备上安装免费的 Tailscale 应用，并在每台设备上登录同一个账号。之后 Haskap 会在这里找到它。",
+ "Ask about Haskap…": "询问有关 Haskap 的问题…",
+ "Ask anything about using Haskap. Answers come from Haskap’s own help, with links to it.": "关于使用 Haskap 的任何问题都可以问。回答来自 Haskap 自带的帮助，并附有链接。",
+ "Ask for help": "寻求帮助",
+ "Confirm": "确认",
+ "How do I connect a model?": "如何连接模型？",
+ "How do I open Haskap on my phone?": "如何在手机上打开 Haskap？",
+ "New chat": "新聊天",
+ "No model is connected, so answers are the matching parts of the help.": "未连接模型，因此回答是帮助中匹配的部分。",
+ "What is a crew?": "什么是团队？"
 }

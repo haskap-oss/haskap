@@ -2437,5 +2437,11 @@
  "Start Haskap from the Mac app (Backend > Start / reconnect): it opens the setup page with its link.": "Haskap'ı Mac uygulamasından başlatın (Arka uç > Başlat / yeniden bağlan): kurulum sayfasını bağlantısıyla açar.",
  "Setup works only in the Haskap app on this Mac.": "Kurulum yalnızca bu Mac'teki Haskap uygulamasında çalışır.",
  "There is no owner to recover: in the Haskap app, choose Backend > Start / reconnect to set Haskap up.": "Kurtarılacak bir sahip yok: Haskap'ı kurmak için Haskap uygulamasında Arka uç > Başlat / yeniden bağlan'ı seçin.",
- "No speech model is downloaded yet. Download one in Settings, Voice and look, and it runs on this Mac.": "Henüz indirilmiş konuşma modeli yok. Ayarlar, Ses ve görünüm'den birini indirin; bu Mac'te çalışır."
+ "No speech model is downloaded yet. Download one in Settings, Voice and look, and it runs on this Mac.": "Henüz indirilmiş konuşma modeli yok. Ayarlar, Ses ve görünüm'den birini indirin; bu Mac'te çalışır.",
+ "Type a question first.": "Önce bir soru yazın.",
+ "A question can be at most 2000 characters.": "Bir soru en fazla 2000 karakter olabilir.",
+ "Help is still answering your last question.": "Yardım hâlâ son sorunuzu yanıtlıyor.",
+ "No model is connected, so here are the parts of Haskap’s documentation that match your question.": "Bağlı bir model yok, bu yüzden sorunuzla eşleşen Haskap belgelerinin bölümleri burada.",
+ "No model is connected, and no part of Haskap’s documentation matches your question.": "Bağlı bir model yok ve Haskap belgelerinin hiçbir bölümü sorunuzla eşleşmiyor.",
+ "Connect a model": "Model bağla"
 }

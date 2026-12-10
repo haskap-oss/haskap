@@ -2386,5 +2386,11 @@
  "Is this what you asked for? Stop if: {kill}.": "这是你要的吗？出现以下情况时停止：{kill}。",
  "{licence} · non-free": "{licence} · 非自由",
  "{licence} · needs {what}": "{licence} · 需要 {what}",
- "proprietary{#a program's licence: not open}": "专有"
+ "proprietary{#a program's licence: not open}": "专有",
+ "Type a question first.": "请先输入问题。",
+ "A question can be at most 2000 characters.": "问题最多 2000 个字符。",
+ "Help is still answering your last question.": "帮助仍在回答你的上一个问题。",
+ "No model is connected, so here are the parts of Haskap’s documentation that match your question.": "没有连接任何模型，所以这里列出 Haskap 文档中与你的问题相符的部分。",
+ "No model is connected, and no part of Haskap’s documentation matches your question.": "没有连接任何模型，Haskap 文档中也没有与你的问题相符的部分。",
+ "Connect a model": "连接模型"
 }

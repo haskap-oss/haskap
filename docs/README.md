@@ -25,6 +25,7 @@ Each folder below is one part of the documentation:
 - [Windows](install/windows.md): native Windows support (experimental, off by default).
 - [Signing in](install/access.md): the owner, the first run, signing in, recovery and
   signed-in browsers.
+- [Help assistant](guides/help-assistant.md): the "?" chat in the lower right.
 - [Remote access](install/remote.md): opening Haskap from another device through the HTTPS gateway, and SSH hosts.
 - [Troubleshooting](install/troubleshooting.md): installation, sign-in, providers,
   limits, the sandbox, runs and the commands from a terminal.

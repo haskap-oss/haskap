@@ -5093,5 +5093,14 @@
  "Away from home: turn on {names} on the device and open {address}.": "Fuera de casa: activa {names} en el dispositivo y abre {address}.",
  "Download Tailscale": "Descargar Tailscale",
  "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this Mac and on your devices, and sign in to the same account on each. Haskap then finds it here.": "Desactivado. Para abrir Haskap con datos móviles u otra red Wi-Fi, instala la app gratuita Tailscale en este Mac y en tus dispositivos, e inicia sesión con la misma cuenta en cada uno. Haskap la encontrará aquí.",
- "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this computer and on your devices, and sign in to the same account on each. Haskap then finds it here.": "Desactivado. Para abrir Haskap con datos móviles u otra red Wi-Fi, instala la app gratuita Tailscale en este ordenador y en tus dispositivos, e inicia sesión con la misma cuenta en cada uno. Haskap la encontrará aquí."
+ "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this computer and on your devices, and sign in to the same account on each. Haskap then finds it here.": "Desactivado. Para abrir Haskap con datos móviles u otra red Wi-Fi, instala la app gratuita Tailscale en este ordenador y en tus dispositivos, e inicia sesión con la misma cuenta en cada uno. Haskap la encontrará aquí.",
+ "Ask about Haskap…": "Pregunta sobre Haskap…",
+ "Ask anything about using Haskap. Answers come from Haskap’s own help, with links to it.": "Pregunta lo que quieras sobre cómo usar Haskap. Las respuestas vienen de la propia ayuda de Haskap, con enlaces a ella.",
+ "Ask for help": "Pedir ayuda",
+ "Confirm": "Confirmar",
+ "How do I connect a model?": "¿Cómo conecto un modelo?",
+ "How do I open Haskap on my phone?": "¿Cómo abro Haskap en mi teléfono?",
+ "New chat": "Nuevo chat",
+ "No model is connected, so answers are the matching parts of the help.": "No hay ningún modelo conectado, así que las respuestas son las partes de la ayuda que coinciden.",
+ "What is a crew?": "¿Qué es un equipo?"
 }

@@ -5093,5 +5093,14 @@
  "Away from home: turn on {names} on the device and open {address}.": "Unterwegs: Schalte {names} auf dem Gerät ein und öffne {address}.",
  "Download Tailscale": "Tailscale herunterladen",
  "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this Mac and on your devices, and sign in to the same account on each. Haskap then finds it here.": "Aus. Um Haskap über mobile Daten oder ein anderes WLAN zu öffnen, installiere die kostenlose App Tailscale auf diesem Mac und auf deinen Geräten und melde dich überall mit demselben Konto an. Haskap findet sie dann hier.",
- "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this computer and on your devices, and sign in to the same account on each. Haskap then finds it here.": "Aus. Um Haskap über mobile Daten oder ein anderes WLAN zu öffnen, installiere die kostenlose App Tailscale auf diesem Computer und auf deinen Geräten und melde dich überall mit demselben Konto an. Haskap findet sie dann hier."
+ "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this computer and on your devices, and sign in to the same account on each. Haskap then finds it here.": "Aus. Um Haskap über mobile Daten oder ein anderes WLAN zu öffnen, installiere die kostenlose App Tailscale auf diesem Computer und auf deinen Geräten und melde dich überall mit demselben Konto an. Haskap findet sie dann hier.",
+ "Ask about Haskap…": "Frag etwas zu Haskap…",
+ "Ask anything about using Haskap. Answers come from Haskap’s own help, with links to it.": "Frag alles rund um die Nutzung von Haskap. Die Antworten stammen aus Haskaps eigener Hilfe, mit Links dorthin.",
+ "Ask for help": "Hilfe holen",
+ "Confirm": "Bestätigen",
+ "How do I connect a model?": "Wie verbinde ich ein Modell?",
+ "How do I open Haskap on my phone?": "Wie öffne ich Haskap auf meinem Handy?",
+ "New chat": "Neuer Chat",
+ "No model is connected, so answers are the matching parts of the help.": "Es ist kein Modell verbunden, deshalb bestehen die Antworten aus den passenden Teilen der Hilfe.",
+ "What is a crew?": "Was ist eine Crew?"
 }

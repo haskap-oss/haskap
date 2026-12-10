@@ -97,8 +97,9 @@ class TurnStopped(AgentError):
     pass
 
 
-# How each agent is named to the person: the planner is Haskap itself.
-AGENT_NAMES = {"planner": "Haskap"}
+# How each agent is named to the person: the planner is Haskap itself; the help assistant
+# (harness.haskap_agents.helper) is Help.
+AGENT_NAMES = {"planner": "Haskap", "helper": "Help"}
 # The failure kinds (harness.subscription.classify) that are a plan's usage limit.
 LIMIT_KINDS = frozenset({"allowance_exhausted", "rate_limited", "rate_limit_unknown"})
 # The most "Approve the larger budget" raises a conversation's request allowance to, and its

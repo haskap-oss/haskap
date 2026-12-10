@@ -5093,5 +5093,14 @@
  "Away from home: turn on {names} on the device and open {address}.": "מחוץ לבית: הפעילו את {names} במכשיר ופתחו את {address}.",
  "Download Tailscale": "הורדת Tailscale",
  "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this Mac and on your devices, and sign in to the same account on each. Haskap then finds it here.": "כבוי. כדי לפתוח את Haskap בחבילת גלישה או ברשת Wi-Fi אחרת, התקינו את אפליקציית Tailscale החינמית על ה-Mac הזה ועל המכשירים שלכם, והתחברו לאותו חשבון בכל אחד מהם. אחר כך Haskap ימצא אותה כאן.",
- "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this computer and on your devices, and sign in to the same account on each. Haskap then finds it here.": "כבוי. כדי לפתוח את Haskap בחבילת גלישה או ברשת Wi-Fi אחרת, התקינו את אפליקציית Tailscale החינמית על המחשב הזה ועל המכשירים שלכם, והתחברו לאותו חשבון בכל אחד מהם. אחר כך Haskap ימצא אותה כאן."
+ "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this computer and on your devices, and sign in to the same account on each. Haskap then finds it here.": "כבוי. כדי לפתוח את Haskap בחבילת גלישה או ברשת Wi-Fi אחרת, התקינו את אפליקציית Tailscale החינמית על המחשב הזה ועל המכשירים שלכם, והתחברו לאותו חשבון בכל אחד מהם. אחר כך Haskap ימצא אותה כאן.",
+ "Ask about Haskap…": "שאלו על Haskap…",
+ "Ask anything about using Haskap. Answers come from Haskap’s own help, with links to it.": "שאלו כל דבר על השימוש ב-Haskap. התשובות מגיעות מהעזרה של Haskap עצמה, עם קישורים אליה.",
+ "Ask for help": "בקשת עזרה",
+ "Confirm": "אישור",
+ "How do I connect a model?": "איך מחברים מודל?",
+ "How do I open Haskap on my phone?": "איך פותחים את Haskap בטלפון שלי?",
+ "New chat": "צ׳אט חדש",
+ "No model is connected, so answers are the matching parts of the help.": "אין מודל מחובר, ולכן התשובות הן החלקים המתאימים מהעזרה.",
+ "What is a crew?": "מה זה צוות?"
 }

@@ -5093,5 +5093,14 @@
  "Away from home: turn on {names} on the device and open {address}.": "घर से बाहर: डिवाइस पर {names} चालू करें और {address} खोलें।",
  "Download Tailscale": "Tailscale डाउनलोड करें",
  "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this Mac and on your devices, and sign in to the same account on each. Haskap then finds it here.": "बंद। मोबाइल डेटा या किसी दूसरे Wi-Fi पर Haskap खोलने के लिए, इस Mac पर और अपने डिवाइस पर मुफ़्त Tailscale ऐप इंस्टॉल करें, और हर एक पर एक ही खाते से साइन इन करें। फिर Haskap उसे यहाँ ढूँढ लेगा।",
- "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this computer and on your devices, and sign in to the same account on each. Haskap then finds it here.": "बंद। मोबाइल डेटा या किसी दूसरे Wi-Fi पर Haskap खोलने के लिए, इस कंप्यूटर पर और अपने डिवाइस पर मुफ़्त Tailscale ऐप इंस्टॉल करें, और हर एक पर एक ही खाते से साइन इन करें। फिर Haskap उसे यहाँ ढूँढ लेगा।"
+ "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this computer and on your devices, and sign in to the same account on each. Haskap then finds it here.": "बंद। मोबाइल डेटा या किसी दूसरे Wi-Fi पर Haskap खोलने के लिए, इस कंप्यूटर पर और अपने डिवाइस पर मुफ़्त Tailscale ऐप इंस्टॉल करें, और हर एक पर एक ही खाते से साइन इन करें। फिर Haskap उसे यहाँ ढूँढ लेगा।",
+ "Ask about Haskap…": "Haskap के बारे में पूछें…",
+ "Ask anything about using Haskap. Answers come from Haskap’s own help, with links to it.": "Haskap के उपयोग के बारे में कुछ भी पूछें। जवाब Haskap की अपनी सहायता से आते हैं, उसके लिंक के साथ।",
+ "Ask for help": "सहायता माँगें",
+ "Confirm": "पुष्टि करें",
+ "How do I connect a model?": "मैं मॉडल कैसे कनेक्ट करूँ?",
+ "How do I open Haskap on my phone?": "मैं अपने फ़ोन पर Haskap कैसे खोलूँ?",
+ "New chat": "नई चैट",
+ "No model is connected, so answers are the matching parts of the help.": "कोई मॉडल कनेक्ट नहीं है, इसलिए जवाब सहायता के मिलते-जुलते हिस्से हैं।",
+ "What is a crew?": "क्रू क्या है?"
 }

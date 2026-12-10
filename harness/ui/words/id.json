@@ -5093,5 +5093,14 @@
  "Away from home: turn on {names} on the device and open {address}.": "Saat di luar rumah: nyalakan {names} di perangkat dan buka {address}.",
  "Download Tailscale": "Unduh Tailscale",
  "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this Mac and on your devices, and sign in to the same account on each. Haskap then finds it here.": "Mati. Untuk membuka Haskap lewat data seluler atau Wi-Fi lain, instal aplikasi Tailscale yang gratis di Mac ini dan di perangkat Anda, lalu masuk ke akun yang sama di masing-masing. Haskap lalu menemukannya di sini.",
- "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this computer and on your devices, and sign in to the same account on each. Haskap then finds it here.": "Mati. Untuk membuka Haskap lewat data seluler atau Wi-Fi lain, instal aplikasi Tailscale yang gratis di komputer ini dan di perangkat Anda, lalu masuk ke akun yang sama di masing-masing. Haskap lalu menemukannya di sini."
+ "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this computer and on your devices, and sign in to the same account on each. Haskap then finds it here.": "Mati. Untuk membuka Haskap lewat data seluler atau Wi-Fi lain, instal aplikasi Tailscale yang gratis di komputer ini dan di perangkat Anda, lalu masuk ke akun yang sama di masing-masing. Haskap lalu menemukannya di sini.",
+ "Ask about Haskap…": "Tanyakan tentang Haskap…",
+ "Ask anything about using Haskap. Answers come from Haskap’s own help, with links to it.": "Tanyakan apa saja tentang cara memakai Haskap. Jawaban berasal dari bantuan Haskap sendiri, dengan tautan ke sana.",
+ "Ask for help": "Minta bantuan",
+ "Confirm": "Konfirmasi",
+ "How do I connect a model?": "Bagaimana cara menghubungkan model?",
+ "How do I open Haskap on my phone?": "Bagaimana cara membuka Haskap di ponsel saya?",
+ "New chat": "Chat baru",
+ "No model is connected, so answers are the matching parts of the help.": "Tidak ada model yang terhubung, jadi jawabannya adalah bagian bantuan yang cocok.",
+ "What is a crew?": "Apa itu kru?"
 }

@@ -2787,5 +2787,11 @@
  "Start Haskap from the Mac app (Backend > Start / reconnect): it opens the setup page with its link.": "Uruchom Haskap z aplikacji na Maca (Backend > Uruchom / połącz ponownie): otworzy stronę konfiguracji z jej linkiem.",
  "Setup works only in the Haskap app on this Mac.": "Konfiguracja działa tylko w aplikacji Haskap na tym Macu.",
  "There is no owner to recover: in the Haskap app, choose Backend > Start / reconnect to set Haskap up.": "Nie ma właściciela do odzyskania: w aplikacji Haskap wybierz Backend > Uruchom / połącz ponownie, żeby skonfigurować Haskap.",
- "No speech model is downloaded yet. Download one in Settings, Voice and look, and it runs on this Mac.": "Nie pobrano jeszcze żadnego modelu mowy. Pobierz go w Ustawienia, Głos i wygląd, a będzie działał na tym Macu."
+ "No speech model is downloaded yet. Download one in Settings, Voice and look, and it runs on this Mac.": "Nie pobrano jeszcze żadnego modelu mowy. Pobierz go w Ustawienia, Głos i wygląd, a będzie działał na tym Macu.",
+ "Type a question first.": "Najpierw wpisz pytanie.",
+ "A question can be at most 2000 characters.": "Pytanie może mieć najwyżej 2000 znaków.",
+ "Help is still answering your last question.": "Pomoc wciąż odpowiada na Twoje ostatnie pytanie.",
+ "No model is connected, so here are the parts of Haskap’s documentation that match your question.": "Nie połączono żadnego modelu, więc oto fragmenty dokumentacji Haskap pasujące do Twojego pytania.",
+ "No model is connected, and no part of Haskap’s documentation matches your question.": "Nie połączono żadnego modelu i żaden fragment dokumentacji Haskap nie pasuje do Twojego pytania.",
+ "Connect a model": "Połącz model"
 }

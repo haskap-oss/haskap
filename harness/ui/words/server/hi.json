@@ -2386,5 +2386,11 @@
  "Is this what you asked for? Stop if: {kill}.": "क्या यही आपने माँगा था? रुकें अगर: {kill}.",
  "{licence} · non-free": "{licence} · मुक्त नहीं",
  "{licence} · needs {what}": "{licence} · {what} चाहिए",
- "proprietary{#a program's licence: not open}": "स्वामित्व वाली"
+ "proprietary{#a program's licence: not open}": "स्वामित्व वाली",
+ "Type a question first.": "पहले एक सवाल लिखें।",
+ "A question can be at most 2000 characters.": "एक सवाल में अधिकतम 2000 अक्षर हो सकते हैं।",
+ "Help is still answering your last question.": "सहायता अभी भी आपके पिछले सवाल का जवाब दे रही है।",
+ "No model is connected, so here are the parts of Haskap’s documentation that match your question.": "कोई मॉडल कनेक्ट नहीं है, इसलिए यहाँ Haskap के दस्तावेज़ के वे हिस्से हैं जो आपके सवाल से मेल खाते हैं।",
+ "No model is connected, and no part of Haskap’s documentation matches your question.": "कोई मॉडल कनेक्ट नहीं है, और Haskap के दस्तावेज़ का कोई हिस्सा आपके सवाल से मेल नहीं खाता।",
+ "Connect a model": "मॉडल कनेक्ट करें"
 }

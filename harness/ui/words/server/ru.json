@@ -2727,5 +2727,11 @@
  "Start Haskap from the Mac app (Backend > Start / reconnect): it opens the setup page with its link.": "Запустите Haskap из приложения для Mac (Бэкенд > Запустить / переподключить): оно откроет страницу настройки со ссылкой.",
  "Setup works only in the Haskap app on this Mac.": "Настройка работает только в приложении Haskap на этом Mac.",
  "There is no owner to recover: in the Haskap app, choose Backend > Start / reconnect to set Haskap up.": "Нет владельца для восстановления: в приложении Haskap выберите Бэкенд > Запустить / переподключить, чтобы настроить Haskap.",
- "No speech model is downloaded yet. Download one in Settings, Voice and look, and it runs on this Mac.": "Модель распознавания речи пока не скачана. Скачайте её в Настройки, Голос и вид, и она будет работать на этом Mac."
+ "No speech model is downloaded yet. Download one in Settings, Voice and look, and it runs on this Mac.": "Модель распознавания речи пока не скачана. Скачайте её в Настройки, Голос и вид, и она будет работать на этом Mac.",
+ "Type a question first.": "Сначала введите вопрос.",
+ "A question can be at most 2000 characters.": "Вопрос может содержать не более 2000 символов.",
+ "Help is still answering your last question.": "Справка ещё отвечает на ваш последний вопрос.",
+ "No model is connected, so here are the parts of Haskap’s documentation that match your question.": "Ни одна модель не подключена, поэтому вот разделы документации Haskap, подходящие к вашему вопросу.",
+ "No model is connected, and no part of Haskap’s documentation matches your question.": "Ни одна модель не подключена, и ни один раздел документации Haskap не подходит к вашему вопросу.",
+ "Connect a model": "Подключить модель"
 }

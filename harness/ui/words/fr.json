@@ -5093,5 +5093,14 @@
  "Away from home: turn on {names} on the device and open {address}.": "Hors de chez vous : activez {names} sur l’appareil et ouvrez {address}.",
  "Download Tailscale": "Télécharger Tailscale",
  "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this Mac and on your devices, and sign in to the same account on each. Haskap then finds it here.": "Désactivé. Pour ouvrir Haskap en données mobiles ou sur un autre Wi-Fi, installez l’app gratuite Tailscale sur ce Mac et sur vos appareils, et connectez-vous au même compte sur chacun. Haskap la trouvera alors ici.",
- "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this computer and on your devices, and sign in to the same account on each. Haskap then finds it here.": "Désactivé. Pour ouvrir Haskap en données mobiles ou sur un autre Wi-Fi, installez l’app gratuite Tailscale sur cet ordinateur et sur vos appareils, et connectez-vous au même compte sur chacun. Haskap la trouvera alors ici."
+ "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this computer and on your devices, and sign in to the same account on each. Haskap then finds it here.": "Désactivé. Pour ouvrir Haskap en données mobiles ou sur un autre Wi-Fi, installez l’app gratuite Tailscale sur cet ordinateur et sur vos appareils, et connectez-vous au même compte sur chacun. Haskap la trouvera alors ici.",
+ "Ask about Haskap…": "Posez une question sur Haskap…",
+ "Ask anything about using Haskap. Answers come from Haskap’s own help, with links to it.": "Posez n’importe quelle question sur l’utilisation de Haskap. Les réponses viennent de l’aide de Haskap, avec des liens vers celle-ci.",
+ "Ask for help": "Demander de l’aide",
+ "Confirm": "Confirmer",
+ "How do I connect a model?": "Comment connecter un modèle ?",
+ "How do I open Haskap on my phone?": "Comment ouvrir Haskap sur mon téléphone ?",
+ "New chat": "Nouvelle discussion",
+ "No model is connected, so answers are the matching parts of the help.": "Aucun modèle n’est connecté : les réponses sont donc les passages correspondants de l’aide.",
+ "What is a crew?": "Qu’est-ce qu’une équipe ?"
 }

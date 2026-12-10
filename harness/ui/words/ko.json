@@ -5093,5 +5093,14 @@
  "Away from home: turn on {names} on the device and open {address}.": "집 밖에서는 기기에서 {names}을(를) 켜고 {address}을(를) 여세요.",
  "Download Tailscale": "Tailscale 다운로드",
  "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this Mac and on your devices, and sign in to the same account on each. Haskap then finds it here.": "꺼짐. 모바일 데이터나 다른 Wi-Fi에서 Haskap을 열려면 무료 Tailscale 앱을 이 Mac과 사용하는 기기에 설치하고 각각 같은 계정으로 로그인하세요. 그러면 Haskap이 여기서 찾습니다.",
- "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this computer and on your devices, and sign in to the same account on each. Haskap then finds it here.": "꺼짐. 모바일 데이터나 다른 Wi-Fi에서 Haskap을 열려면 무료 Tailscale 앱을 이 컴퓨터와 사용하는 기기에 설치하고 각각 같은 계정으로 로그인하세요. 그러면 Haskap이 여기서 찾습니다."
+ "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this computer and on your devices, and sign in to the same account on each. Haskap then finds it here.": "꺼짐. 모바일 데이터나 다른 Wi-Fi에서 Haskap을 열려면 무료 Tailscale 앱을 이 컴퓨터와 사용하는 기기에 설치하고 각각 같은 계정으로 로그인하세요. 그러면 Haskap이 여기서 찾습니다.",
+ "Ask about Haskap…": "Haskap에 대해 질문하기…",
+ "Ask anything about using Haskap. Answers come from Haskap’s own help, with links to it.": "Haskap 사용에 관해 무엇이든 물어보세요. 답변은 Haskap 자체 도움말에서 가져오며, 해당 도움말 링크가 함께 표시됩니다.",
+ "Ask for help": "도움 요청",
+ "Confirm": "확인",
+ "How do I connect a model?": "모델은 어떻게 연결하나요?",
+ "How do I open Haskap on my phone?": "휴대폰에서 Haskap을 어떻게 여나요?",
+ "New chat": "새 채팅",
+ "No model is connected, so answers are the matching parts of the help.": "연결된 모델이 없어서 답변은 도움말에서 일치하는 부분입니다.",
+ "What is a crew?": "크루란 무엇인가요?"
 }

@@ -5093,5 +5093,14 @@
  "Away from home: turn on {names} on the device and open {address}.": "Khi ra ngoài: bật {names} trên thiết bị và mở {address}.",
  "Download Tailscale": "Tải xuống Tailscale",
  "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this Mac and on your devices, and sign in to the same account on each. Haskap then finds it here.": "Tắt. Để mở Haskap bằng dữ liệu di động hoặc Wi-Fi khác, hãy cài ứng dụng Tailscale miễn phí trên máy Mac này và trên các thiết bị của bạn, rồi đăng nhập cùng một tài khoản trên từng máy. Sau đó Haskap sẽ tìm thấy nó ở đây.",
- "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this computer and on your devices, and sign in to the same account on each. Haskap then finds it here.": "Tắt. Để mở Haskap bằng dữ liệu di động hoặc Wi-Fi khác, hãy cài ứng dụng Tailscale miễn phí trên máy tính này và trên các thiết bị của bạn, rồi đăng nhập cùng một tài khoản trên từng máy. Sau đó Haskap sẽ tìm thấy nó ở đây."
+ "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this computer and on your devices, and sign in to the same account on each. Haskap then finds it here.": "Tắt. Để mở Haskap bằng dữ liệu di động hoặc Wi-Fi khác, hãy cài ứng dụng Tailscale miễn phí trên máy tính này và trên các thiết bị của bạn, rồi đăng nhập cùng một tài khoản trên từng máy. Sau đó Haskap sẽ tìm thấy nó ở đây.",
+ "Ask about Haskap…": "Hỏi về Haskap…",
+ "Ask anything about using Haskap. Answers come from Haskap’s own help, with links to it.": "Hỏi bất cứ điều gì về cách dùng Haskap. Câu trả lời lấy từ phần trợ giúp của chính Haskap, kèm liên kết đến đó.",
+ "Ask for help": "Nhờ trợ giúp",
+ "Confirm": "Xác nhận",
+ "How do I connect a model?": "Làm sao để kết nối một model?",
+ "How do I open Haskap on my phone?": "Làm sao để mở Haskap trên điện thoại?",
+ "New chat": "Cuộc trò chuyện mới",
+ "No model is connected, so answers are the matching parts of the help.": "Chưa kết nối model nào, nên câu trả lời là các phần phù hợp trong trợ giúp.",
+ "What is a crew?": "Nhóm là gì?"
 }

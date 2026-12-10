@@ -2386,5 +2386,11 @@
  "Is this what you asked for? Stop if: {kill}.": "これは依頼した内容ですか？ 中止する条件: {kill}。",
  "{licence} · non-free": "{licence} · 非フリー",
  "{licence} · needs {what}": "{licence} · {what} が必要",
- "proprietary{#a program's licence: not open}": "プロプライエタリ"
+ "proprietary{#a program's licence: not open}": "プロプライエタリ",
+ "Type a question first.": "先に質問を入力してください。",
+ "A question can be at most 2000 characters.": "質問は 2000 文字までです。",
+ "Help is still answering your last question.": "ヘルプはまだ前の質問に回答中です。",
+ "No model is connected, so here are the parts of Haskap’s documentation that match your question.": "モデルが接続されていないため、質問に合う Haskap のドキュメントの箇所を示します。",
+ "No model is connected, and no part of Haskap’s documentation matches your question.": "モデルが接続されておらず、質問に合う Haskap のドキュメントの箇所もありません。",
+ "Connect a model": "モデルを接続"
 }
