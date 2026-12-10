@@ -5091,6 +5091,7 @@
  "What is it?": "어떤 기기인가요?",
  "When the device asks for the file’s password, enter:": "기기에서 파일 비밀번호를 물으면 다음을 입력하세요:",
  "Away from home: turn on {names} on the device and open {address}.": "집 밖에서는 기기에서 {names}을(를) 켜고 {address}을(를) 여세요.",
- "Off. To open Haskap on mobile data or another Wi-Fi, install a free VPN app on this Mac and on your devices, such as {tailscale} (easiest) or {netbird} (open source), and sign in to the same account on each. Haskap then finds it here.": "꺼짐. 모바일 데이터나 다른 Wi-Fi에서 Haskap을 열려면 {tailscale}(가장 쉬움)이나 {netbird}(오픈 소스) 같은 무료 VPN 앱을 이 Mac과 사용하는 기기에 설치하고 각각 같은 계정으로 로그인하세요. 그러면 Haskap이 여기서 찾습니다.",
- "Off. To open Haskap on mobile data or another Wi-Fi, install a free VPN app on this computer and on your devices, such as {tailscale} (easiest) or {netbird} (open source), and sign in to the same account on each. Haskap then finds it here.": "꺼짐. 모바일 데이터나 다른 Wi-Fi에서 Haskap을 열려면 {tailscale}(가장 쉬움)이나 {netbird}(오픈 소스) 같은 무료 VPN 앱을 이 컴퓨터와 사용하는 기기에 설치하고 각각 같은 계정으로 로그인하세요. 그러면 Haskap이 여기서 찾습니다."
+ "Download Tailscale": "Tailscale 다운로드",
+ "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this Mac and on your devices, and sign in to the same account on each. Haskap then finds it here.": "꺼짐. 모바일 데이터나 다른 Wi-Fi에서 Haskap을 열려면 무료 Tailscale 앱을 이 Mac과 사용하는 기기에 설치하고 각각 같은 계정으로 로그인하세요. 그러면 Haskap이 여기서 찾습니다.",
+ "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this computer and on your devices, and sign in to the same account on each. Haskap then finds it here.": "꺼짐. 모바일 데이터나 다른 Wi-Fi에서 Haskap을 열려면 무료 Tailscale 앱을 이 컴퓨터와 사용하는 기기에 설치하고 각각 같은 계정으로 로그인하세요. 그러면 Haskap이 여기서 찾습니다."
 }

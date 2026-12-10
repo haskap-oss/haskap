@@ -5559,8 +5559,8 @@ function drawOtherDevice(d, redraw){
 // Returns: the From anywhere row of Open Haskap from another device (answer d; go starts the
 // gateway again with {anywhere}). Through a VPN this computer is on (harness.runtime.remote_access
 // .vpns): Turn on or off and, while on, each address devices on it open (Use it when this
-// computer's VPN address changed). With none: which free VPN apps to install (Tailscale, NetBird),
-// on this computer and the devices; Haskap finds it here afterwards.
+// computer's VPN address changed). With none: Download Tailscale, to install on this computer and
+// the devices; Haskap finds it here afterwards.
 function anywhereRow(d, go){
   const g = d.gateway || {}, vpns = g.vpns || [];
   const names = [...new Set(vpns.map(v => v.name))].join(', ');
@@ -5577,15 +5577,13 @@ function anywhereRow(d, go){
     desc.append(T('Through {names}, which this computer is on. The device must be on it too.', {names}));
     btn = el('button', null, T('Turn on')); btn.onclick = () => go('', {anywhere: true});
   } else {
-    // The two apps' names are links to their downloads.
-    const links = {tailscale: ['Tailscale', 'https://tailscale.com/download'], netbird: ['NetBird', 'https://netbird.io/download']};
-    const said = T('Off. To open Haskap on mobile data or another Wi-Fi, install a free VPN app on this computer and on your devices, such as {tailscale} (easiest) or {netbird} (open source), and sign in to the same account on each. Haskap then finds it here.');
-    desc.append(...said
-      .split(/\{(tailscale|netbird)\}/).map((x, i) => {
-        if (i % 2 === 0) return x;
-        const a = el('a', null, links[x][0]); a.href = links[x][1]; a.target = '_blank'; a.rel = 'noopener noreferrer'; return a; }).filter(x => x !== ''));
+    // One app to install: Tailscale (its download page picks the device's version). A VPN the
+    // person already uses (NetBird, ZeroTier, WireGuard, Nebula) is found all the same.
+    desc.append(T('Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this computer and on your devices, and sign in to the same account on each. Haskap then finds it here.'));
+    btn = el('a', 'button', T('Download Tailscale')); btn.href = 'https://tailscale.com/download';
+    btn.target = '_blank'; btn.rel = 'noopener noreferrer'; btn.id = 'access-anywhere-get';
   }
-  if (btn) { btn.type = 'button'; btn.id = 'access-anywhere'; }
+  if (btn && btn.tagName === 'BUTTON') { btn.type = 'button'; btn.id = 'access-anywhere'; }
   const row = setRow(T('From anywhere'), desc, btn);
   row.id = 'access-anywhere-row'; row.prepend(setDot(on ? 'on' : ''));
   return row;

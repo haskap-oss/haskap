@@ -298,3 +298,34 @@ def test_access_how_it_works_and_turn_on(journey, tmp_path, monkeypatch):
     finally:
         page.close()
 
+
+
+# From anywhere with no VPN on this computer: one line on what to install and Download Tailscale,
+# a link to Tailscale's own download page (it opens in a new tab), and no Turn on.
+def test_from_anywhere_without_a_vpn_offers_tailscale(journey, tmp_path, monkeypatch):
+    from harness.runtime import remote_access
+
+    box = {"gw": "absent"}
+    def start(origin, port, wait=90.0, extra=()):
+        remote_access.write_trust_files()
+        remote_access.ensure_server_cert([origin, *extra])
+        box["gw"] = "running"
+        return {"ok": True, "state": "running", "kept": False, "detail": "running"}
+    monkeypatch.setattr(remote_access, "start_gateway", start)
+    monkeypatch.setattr(remote_access, "gateway_state", lambda: box["gw"])
+    monkeypatch.setattr(remote_access, "vpns", lambda: [])
+    page = _page(journey, tmp_path)
+    try:
+        page.js("location.hash = '#settings/access'; await until(() => document.getElementById('access-turn'), 20000); return 1")
+        if page.js("return document.getElementById('access-turn').disabled"):
+            return
+        got = page.js("""document.getElementById('access-turn').click();
+          const a = await until(() => document.getElementById('access-anywhere-get'), 10000);
+          return {text: document.getElementById('access-anywhere-row').innerText, href: a.href, target: a.target,
+                  rel: a.rel, on: !!document.getElementById('access-anywhere')}""")
+        assert "free Tailscale app" in got["text"] and "Download Tailscale" in got["text"], got
+        assert got["href"] == "https://tailscale.com/download" and got["target"] == "_blank", got
+        assert "noopener" in got["rel"] and not got["on"], got
+        assert not page.errors, page.errors
+    finally:
+        page.close()

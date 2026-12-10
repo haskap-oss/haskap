@@ -51,11 +51,7 @@ To use a reverse proxy you already run instead, forward the address to `http://1
 
 Away from home, a device reaches Haskap through a VPN that this computer and the device are both on. The gateway is never opened to the internet: the VPN carries the device to the gateway, where its certificate and the sign-in still apply.
 
-Haskap runs no VPN of its own and needs no account anywhere. Install one on this computer and on each device, signed in to the same account on each; free ones include:
-
-* [Tailscale](https://tailscale.com/download): the easiest; works on mobile data, campus and office Wi-Fi and behind an internet provider that shares one address between customers, with no router changes. Its apps are open source; its coordination server is Tailscale's, and [Headscale](https://github.com/juanfont/headscale) is an open-source one you can run yourself.
-* [NetBird](https://netbird.io/download): open source, with a free hosted plan, and all of it can be run yourself.
-* ZeroTier, WireGuard or Nebula, if you already use one.
+Haskap runs no VPN of its own and needs no account of its own. The one it suggests is [Tailscale](https://tailscale.com/download) (free for personal use; **Download Tailscale** on the row): it has apps for Windows, macOS, Linux, iPhone and iPad, Android and more, and works on mobile data, campus and office Wi-Fi and behind an internet provider that shares one address between customers, with no router changes. Install it on this computer and on each device, signed in to the same account on each. Its apps are open source; its coordination server is Tailscale's, and [Headscale](https://github.com/juanfont/headscale) is an open-source one you can run yourself (its devices show as Tailscale). A VPN you already use (NetBird, ZeroTier, WireGuard, Nebula) works the same way.
 
 Then, under **Open Haskap from another device**, the **From anywhere** row says which VPN this computer is on (found by its network interface: `tailscale*`, `wt*`, `zt*`, `wg*`, `nebula*`). Click **Turn on**: the gateway also answers at this computer's address on that VPN, shown with **Copy**. **Add a device** then lists it as the address to open away from home, with that VPN turned on on the device. If the computer's VPN address changes, the row offers **Use it**.
 

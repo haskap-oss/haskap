@@ -5091,6 +5091,7 @@
  "What is it?": "这是什么设备？",
  "When the device asks for the file’s password, enter:": "设备要求输入文件密码时，请输入：",
  "Away from home: turn on {names} on the device and open {address}.": "不在家时：在设备上打开 {names}，然后打开 {address}。",
- "Off. To open Haskap on mobile data or another Wi-Fi, install a free VPN app on this Mac and on your devices, such as {tailscale} (easiest) or {netbird} (open source), and sign in to the same account on each. Haskap then finds it here.": "已关闭。要在移动数据或其他 Wi-Fi 下打开 Haskap，请在这台 Mac 和你的设备上安装一个免费的 VPN 应用，例如 {tailscale}（最简单）或 {netbird}（开源），并在每台设备上登录同一个账号。之后 Haskap 会在这里找到它。",
- "Off. To open Haskap on mobile data or another Wi-Fi, install a free VPN app on this computer and on your devices, such as {tailscale} (easiest) or {netbird} (open source), and sign in to the same account on each. Haskap then finds it here.": "已关闭。要在移动数据或其他 Wi-Fi 下打开 Haskap，请在这台电脑和你的设备上安装一个免费的 VPN 应用，例如 {tailscale}（最简单）或 {netbird}（开源），并在每台设备上登录同一个账号。之后 Haskap 会在这里找到它。"
+ "Download Tailscale": "下载 Tailscale",
+ "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this Mac and on your devices, and sign in to the same account on each. Haskap then finds it here.": "已关闭。要在移动数据或其他 Wi-Fi 下打开 Haskap，请在这台 Mac 和你的设备上安装免费的 Tailscale 应用，并在每台设备上登录同一个账号。之后 Haskap 会在这里找到它。",
+ "Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this computer and on your devices, and sign in to the same account on each. Haskap then finds it here.": "已关闭。要在移动数据或其他 Wi-Fi 下打开 Haskap，请在这台电脑和你的设备上安装免费的 Tailscale 应用，并在每台设备上登录同一个账号。之后 Haskap 会在这里找到它。"
 }
