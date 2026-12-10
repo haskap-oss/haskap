@@ -235,7 +235,7 @@ def test_access_how_it_works_and_the_switch(journey, tmp_path):
         if not made["disabled"]:
             assert "No device has a certificate yet" in made["why"] and made["on"] == "false", made
             assert made["file"] == "haskap-Phone.p12" and made["href"] == "blob:", made
-            assert len(made["password"]) == 23 and "iPhone or iPad" in made["text"], made
+            assert len(made["password"]) == 20 and made["password"].isalnum() and "iPhone or iPad" in made["text"], made
             assert len(made["rows"]) == 1 and made["rows"][0].startswith("Phone"), made
         sw = page.js("""const sw = document.getElementById('access-switch');
           if (sw.disabled) return {disabled: true};

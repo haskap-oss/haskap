@@ -49,11 +49,11 @@ VALID_DAYS = 730
 CA_DAYS = 3650
 # The longest device name kept.
 NAME_MAX = 60
-# The one-time password: groups of letters and digits that are easy to tell apart and to type on
-# a phone (no 0/o, 1/l/i). 4 groups of 5 from 31 symbols is about 99 bits: far beyond guessing,
+# The one-time password: letters and digits that are easy to tell apart and to type on a phone
+# (no 0/o, 1/l/i), with no dashes. 20 from 31 symbols is about 99 bits: far beyond guessing,
 # whichever PKCS#12 encryption the file uses.
 PASSWORD_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
-PASSWORD_GROUPS = (5, 5, 5, 5)
+PASSWORD_LENGTH = 20
 # How often a device's "last seen" is written at most (it is kept in memory in between).
 SEEN_EVERY = 300.0
 
@@ -292,10 +292,10 @@ def clean_name(name: object) -> str:
     return text
 
 
-# Returns: A new one-time password (PASSWORD_GROUPS of PASSWORD_ALPHABET joined by "-").
+# Returns: A new one-time password: PASSWORD_LENGTH letters and digits of PASSWORD_ALPHABET, with
+#   no dashes or spaces (a dash shown between groups reads as spacing, not part of the password).
 def new_password() -> str:
-    return "-".join("".join(secrets.choice(PASSWORD_ALPHABET) for _ in range(n))
-                    for n in PASSWORD_GROUPS)
+    return "".join(secrets.choice(PASSWORD_ALPHABET) for _ in range(PASSWORD_LENGTH))
 
 
 # Returns: The PKCS#12 encryption for password. Current devices (iOS 18 and later, macOS 15 and

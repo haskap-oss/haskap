@@ -84,7 +84,7 @@ def test_a_device_certificate_chains_to_the_authority_and_opens_only_with_its_pa
     made = device_certs.make("  Alex’s   phone ", legacy=legacy)
     assert made.record["name"] == "Alex’s phone" and made.record["state"] == "active"
     assert made.filename.endswith(".p12") and "/" not in made.filename
-    assert len(made.password) == 23 and made.password.count("-") == 3
+    assert len(made.password) == 20 and made.password.isalnum() and made.password.islower(), made.password
     ca, _ = device_certs.ensure_ca()
     cert, key = _open(made)
     cert.verify_directly_issued_by(ca)

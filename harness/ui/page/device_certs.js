@@ -127,7 +127,7 @@ function showMadeCert(s, r, redraw, phone){
   const bytes = Uint8Array.from(atob(r.p12), ch => ch.charCodeAt(0));
   const url = URL.createObjectURL(new Blob([bytes], {type: 'application/x-pkcs12'}));
   const dl = el('a', 'button primary', T('Download {file}', {file: r.filename})); dl.href = url; dl.download = r.filename; dl.id = 'access-cert-download';
-  const pw = el('code', 'set-mono', r.password); pw.id = 'access-cert-password';
+  const pw = el('code', 'set-mono', r.password); pw.id = 'access-cert-password'; pw.style.marginInlineEnd = '10px';
   const steps = [
     [el('div', null, T('Download the file and copy it to the device.')), dl],
     [el('div', null, T('Its password, shown only now:')), pw, copyBtn(r.password)],
