@@ -644,6 +644,13 @@ def install(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
         done = METHODS[m.method](entry, index_url=index_url, **data)
         if source_from and m.method in ("pip-venv", "npm-ci", "release"):
             _note_source(install_dir(entry), source_from)
+        # Each of its files another installation holds byte for byte is kept on disk once
+        # (harness.entries.shared_files: a clone, or on Linux a hard link where nothing can
+        # write either); never a reason for the install to fail.
+        if m.method in REMOVABLE and own_installed(entry) == install_dir(entry):
+            from harness.entries import shared_files
+
+            shared_files.after_install(install_dir(entry))
     # Its GPU environments (PyEnvironment.gpu) where this computer has an NVIDIA GPU, now or
     # when it is installed again once one is there; never on a computer without one.
     if gpu_environments(entry) and own_installed(entry) is not None and nvidia_here():
@@ -1044,6 +1051,10 @@ def install_gpu_environment(entry: Entry, installed_dir: Path, name: str,
                 partial.rename(dest)
             finally:
                 shutil.rmtree(partial, ignore_errors=True)
+        # Its files another installation holds, kept once (as a new installation's are).
+        from harness.entries import shared_files
+
+        shared_files.after_install(dest)
         return dest
 
 
@@ -2333,8 +2344,9 @@ def _remove_tree(path: Path) -> None:
 # the model cache it keeps between runs beside them (harness.entries.entry_cache), from its
 # folder under toolchains/entries/ (install_dir's parent, named by its id), then each
 # of its pinned data files the shared data store beside it keeps that no installation links
-# any more and no other listed entry pins. The folder is first renamed aside, so a half-removed
-# installation is never taken for one. Never its pinned source (catalog_upstream/,
+# any more and no other listed entry pins, and each file the store of shared files keeps
+# that nothing else names any more (harness.entries.shared_files.prune). The folder is first
+# renamed aside, so a half-removed installation is never taken for one. Never its pinned source (catalog_upstream/,
 # nonfree_upstream/), its container images, any run's records, or anything outside that
 # folder and its own data files. Whether a run uses it is the caller's question
 # (harness.entries.install_queue.uninstall).
@@ -2396,6 +2408,11 @@ def _uninstall_one(entry: Entry) -> Path | None:
             aside = folder
         _remove_tree(aside)
         _prune_data(entry, folder.parent)
+    # And the store's names for files no other installation names any more
+    # (harness.entries.shared_files).
+    from harness.entries import shared_files
+
+    shared_files.after_uninstall()
     return folder
 
 

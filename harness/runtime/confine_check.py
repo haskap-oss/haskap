@@ -137,7 +137,8 @@ def require_confined(site: str) -> None:
 # Returns: argv unchanged when every check passes.
 # Errors: ConfinementRefused("runtime", ...) when argv[0] is not named bwrap, or it lacks
 #   --unshare-pid, --unshare-ipc, --die-with-parent, "--tmpfs $HOME" or a "--", or it
-#   binds "/" onto "/".
+#   binds "/" onto "/", or it binds writable an installation or a folder holding one
+#   (harness.entries.shared_files.writable_refusal).
 # A structural check of an argument list Haskap built: flags are looked for among bwrap's
 # options only (before the first "--"; the command's own arguments cannot satisfy a
 # check), and only $HOME is checked, not the account's own home (the runtime sandbox
@@ -181,6 +182,14 @@ def jailed(argv: list[str]) -> list[str]:
         if any(op in ("--bind", "--ro-bind", "--dev-bind") and src == "/" and dest == "/"
                for op, src, dest in pairs):
             found.append("its sandbox shows the host's whole root")
+        # An installation is never writable in a jail, nor a folder holding one: its files may
+        # be hard links shared with other installations (harness.entries.shared_files).
+        from harness.entries.shared_files import WRITABLE_BINDS, writable_refusal
+
+        for op, src, _dest in pairs:
+            why = writable_refusal(src) if op in WRITABLE_BINDS else ""
+            if why:
+                found.append(why)
         home = str(Path(os.path.expanduser("~")))
         if not any(a == "--tmpfs" and b == home for a, b in itertools.pairwise(opts)):
             found.append(f"the home directory {home} is not hidden in it")
