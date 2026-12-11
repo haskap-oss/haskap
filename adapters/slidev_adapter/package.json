@@ -17,5 +17,11 @@
     "@slidev/theme-shibainu": "0.25.0",
     "lightningcss-linux-x64-gnu": "1.33.0",
     "playwright-chromium": "1.63.0"
+  },
+  "overrides": {
+    "image-size": "2.0.4",
+    "monaco-editor": {
+      "dompurify": "3.5.1"
+    }
   }
 }
