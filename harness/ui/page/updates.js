@@ -145,13 +145,14 @@ async function drawUpdateSettings(page){
       manual: T('Version {version} is available.', {version: s.version}), failed: T('Update failed — retry')};
     status.textContent = w[s.state] || '';
   };
-  // The desktop host answers a check through set(): none is its "up to date".
   // Forgotten at the first state after the card left the page (no observer kept running).
   const watch = s => { if (!document.contains(card)) { updWatchers.delete(watch); return; } say(s); };
   updWatchers.add(watch);
   btn.onclick = async () => {
     status.textContent = T('Checking…');
-    if (await updHost()) { requestDesktopAction('haskap://app/update-check'); return; }
+    // The desktop host answers with its own dialog (and set(), whose none says "up to date"); a
+    // check it skips or that fails pushes nothing, so "Checking…" is not left standing.
+    if (await updHost()) { requestDesktopAction('haskap://app/update-check'); status.textContent = ''; return; }
     btn.disabled = true;
     try {
       const a = await updAsk(true);
