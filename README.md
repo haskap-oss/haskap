@@ -51,8 +51,20 @@
 - **Your own agents and workflows.** Ask Haskap to make an agent for a job you do often,
   then @mention it in any conversation or use it as a step in a workflow
   ([Agents](docs/guides/agents.md), [Workflows](docs/guides/workflows.md)).
-- **Your models.** Connect a Claude, ChatGPT, Kimi or GLM plan, OpenRouter, or an API key
-  in Settings, Models ([Model providers](docs/models/providers.md)).
+- **Your models.** Connect a Claude, ChatGPT, Kimi or GLM plan, GitHub Copilot
+  (experimental), OpenRouter, an API key, or a local model server such as Ollama or
+  llama.cpp in Settings, Models ([Model providers](docs/models/providers.md)).
+- **Places to run.** Run a step on this computer, on a Linux VM on it, or on another
+  computer or server you add in Settings, Machines, each with the same controls
+  ([Machines](docs/guides/machines.md)).
+- **Crews.** Share a conversation with people you trust, each on their own Haskap; the
+  host's Haskap keeps the plan and runs it ([Crews](docs/guides/crews.md)).
+- **From your other devices.** Open Haskap from your phone or another computer, at home or
+  through a VPN such as Tailscale; work keeps running on this computer
+  ([Remote access](docs/install/remote.md)).
+- **Help on every page.** The **?** button answers questions about Haskap from its own
+  documentation ([Help assistant](docs/guides/help-assistant.md)). Haskap's pages are in
+  16 languages.
 
 ## Install
 
@@ -102,6 +114,9 @@ installation. `./setup.sh --required-only` skips the catalog entries, and
 
 - [Getting started](docs/install/getting-started.md)
 - [Catalog entries](docs/guides/entries.md)
+- [Agents](docs/guides/agents.md) and [workflows](docs/guides/workflows.md)
+- [Machines](docs/guides/machines.md) and [crews](docs/guides/crews.md)
+- [Remote access](docs/install/remote.md)
 - [Model providers](docs/models/providers.md) and [provider rules](docs/models/providers-policy.md)
 - [Billing and limits](docs/models/billing-and-limits.md)
 - [Security](docs/reference/security.md)
