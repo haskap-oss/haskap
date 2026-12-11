@@ -1,6 +1,31 @@
-# Berkontribusi ke Haskap
+<p align="center">
+  <img src="../../../assets/haskap-oss.png" alt="Haskap logo" width="112">
+</p>
 
-[English](../../../.github/CONTRIBUTING.md) · [简体中文](../zh-CN/CONTRIBUTING.md) · [Español](../es/CONTRIBUTING.md) · [हिन्दी](../hi/CONTRIBUTING.md) · [Português (Brasil)](../pt-BR/CONTRIBUTING.md) · [Français](../fr/CONTRIBUTING.md) · [日本語](../ja/CONTRIBUTING.md) · [한국어](../ko/CONTRIBUTING.md) · [Deutsch](../de/CONTRIBUTING.md) · [עברית](../he/CONTRIBUTING.md) · [العربية](../ar/CONTRIBUTING.md) · **Bahasa Indonesia** · [Русский](../ru/CONTRIBUTING.md) · [Türkçe](../tr/CONTRIBUTING.md) · [Tiếng Việt](../vi/CONTRIBUTING.md) · [Polski](../pl/CONTRIBUTING.md)
+<h1 align="center">Berkontribusi ke Haskap</h1>
+
+<p align="center">
+  <a href="../../../.github/CONTRIBUTING.md">English</a> ·
+  <a href="../zh-CN/CONTRIBUTING.md">简体中文</a> ·
+  <a href="../es/CONTRIBUTING.md">Español</a> ·
+  <a href="../hi/CONTRIBUTING.md">हिन्दी</a> ·
+  <a href="../pt-BR/CONTRIBUTING.md">Português (Brasil)</a> ·
+  <a href="../fr/CONTRIBUTING.md">Français</a> ·
+  <a href="../ja/CONTRIBUTING.md">日本語</a> ·
+  <a href="../ko/CONTRIBUTING.md">한국어</a> ·
+  <a href="../de/CONTRIBUTING.md">Deutsch</a> ·
+  <a href="../he/CONTRIBUTING.md">עברית</a> ·
+  <a href="../ar/CONTRIBUTING.md">العربية</a> ·
+  <b>Bahasa Indonesia</b> ·
+  <a href="../ru/CONTRIBUTING.md">Русский</a> ·
+  <a href="../tr/CONTRIBUTING.md">Türkçe</a> ·
+  <a href="../vi/CONTRIBUTING.md">Tiếng Việt</a> ·
+  <a href="../pl/CONTRIBUTING.md">Polski</a>
+</p>
+
+<p align="center">
+  Ini adalah terjemahan dari <a href="../../../.github/CONTRIBUTING.md">versi asli berbahasa Inggris</a>; jika keduanya berbeda, versi bahasa Inggris yang berlaku.
+</p>
 
 Terima kasih sudah mampir. Haskap masih di tahap awal, dan bantuan sekecil apa pun benar-benar
 berarti: laporan bug, perbaikan, terjemahan, pekerjaan di versi Mac atau Windows, entri katalog

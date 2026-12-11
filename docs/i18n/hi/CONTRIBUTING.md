@@ -1,6 +1,31 @@
-# Haskap में योगदान
+<p align="center">
+  <img src="../../../assets/haskap-oss.png" alt="Haskap logo" width="112">
+</p>
 
-[English](../../../.github/CONTRIBUTING.md) · [简体中文](../zh-CN/CONTRIBUTING.md) · [Español](../es/CONTRIBUTING.md) · **हिन्दी** · [Português (Brasil)](../pt-BR/CONTRIBUTING.md) · [Français](../fr/CONTRIBUTING.md) · [日本語](../ja/CONTRIBUTING.md) · [한국어](../ko/CONTRIBUTING.md) · [Deutsch](../de/CONTRIBUTING.md) · [עברית](../he/CONTRIBUTING.md) · [العربية](../ar/CONTRIBUTING.md) · [Bahasa Indonesia](../id/CONTRIBUTING.md) · [Русский](../ru/CONTRIBUTING.md) · [Türkçe](../tr/CONTRIBUTING.md) · [Tiếng Việt](../vi/CONTRIBUTING.md) · [Polski](../pl/CONTRIBUTING.md)
+<h1 align="center">Haskap में योगदान</h1>
+
+<p align="center">
+  <a href="../../../.github/CONTRIBUTING.md">English</a> ·
+  <a href="../zh-CN/CONTRIBUTING.md">简体中文</a> ·
+  <a href="../es/CONTRIBUTING.md">Español</a> ·
+  <b>हिन्दी</b> ·
+  <a href="../pt-BR/CONTRIBUTING.md">Português (Brasil)</a> ·
+  <a href="../fr/CONTRIBUTING.md">Français</a> ·
+  <a href="../ja/CONTRIBUTING.md">日本語</a> ·
+  <a href="../ko/CONTRIBUTING.md">한국어</a> ·
+  <a href="../de/CONTRIBUTING.md">Deutsch</a> ·
+  <a href="../he/CONTRIBUTING.md">עברית</a> ·
+  <a href="../ar/CONTRIBUTING.md">العربية</a> ·
+  <a href="../id/CONTRIBUTING.md">Bahasa Indonesia</a> ·
+  <a href="../ru/CONTRIBUTING.md">Русский</a> ·
+  <a href="../tr/CONTRIBUTING.md">Türkçe</a> ·
+  <a href="../vi/CONTRIBUTING.md">Tiếng Việt</a> ·
+  <a href="../pl/CONTRIBUTING.md">Polski</a>
+</p>
+
+<p align="center">
+  यह अंग्रेज़ी दस्तावेज़ <a href="../../../.github/CONTRIBUTING.md">CONTRIBUTING.md</a> का अनुवाद है; जहाँ दोनों में अंतर हो, वहाँ अंग्रेज़ी संस्करण सही माना जाए।
+</p>
 
 यहाँ आने के लिए शुक्रिया। Haskap अभी शुरुआती दौर में है, और किसी भी आकार की मदद सच में फ़र्क़ डालती है:
 एक bug report, एक fix, एक अनुवाद, Mac या Windows versions पर काम, एक नई catalog entry, या कोई ऐसा

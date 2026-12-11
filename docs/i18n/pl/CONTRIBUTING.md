@@ -1,6 +1,31 @@
-# Współtworzenie Haskapa
+<p align="center">
+  <img src="../../../assets/haskap-oss.png" alt="Haskap logo" width="112">
+</p>
 
-[English](../../../.github/CONTRIBUTING.md) · [简体中文](../zh-CN/CONTRIBUTING.md) · [Español](../es/CONTRIBUTING.md) · [हिन्दी](../hi/CONTRIBUTING.md) · [Português (Brasil)](../pt-BR/CONTRIBUTING.md) · [Français](../fr/CONTRIBUTING.md) · [日本語](../ja/CONTRIBUTING.md) · [한국어](../ko/CONTRIBUTING.md) · [Deutsch](../de/CONTRIBUTING.md) · [עברית](../he/CONTRIBUTING.md) · [العربية](../ar/CONTRIBUTING.md) · [Bahasa Indonesia](../id/CONTRIBUTING.md) · [Русский](../ru/CONTRIBUTING.md) · [Türkçe](../tr/CONTRIBUTING.md) · [Tiếng Việt](../vi/CONTRIBUTING.md) · **Polski**
+<h1 align="center">Współtworzenie Haskapa</h1>
+
+<p align="center">
+  <a href="../../../.github/CONTRIBUTING.md">English</a> ·
+  <a href="../zh-CN/CONTRIBUTING.md">简体中文</a> ·
+  <a href="../es/CONTRIBUTING.md">Español</a> ·
+  <a href="../hi/CONTRIBUTING.md">हिन्दी</a> ·
+  <a href="../pt-BR/CONTRIBUTING.md">Português (Brasil)</a> ·
+  <a href="../fr/CONTRIBUTING.md">Français</a> ·
+  <a href="../ja/CONTRIBUTING.md">日本語</a> ·
+  <a href="../ko/CONTRIBUTING.md">한국어</a> ·
+  <a href="../de/CONTRIBUTING.md">Deutsch</a> ·
+  <a href="../he/CONTRIBUTING.md">עברית</a> ·
+  <a href="../ar/CONTRIBUTING.md">العربية</a> ·
+  <a href="../id/CONTRIBUTING.md">Bahasa Indonesia</a> ·
+  <a href="../ru/CONTRIBUTING.md">Русский</a> ·
+  <a href="../tr/CONTRIBUTING.md">Türkçe</a> ·
+  <a href="../vi/CONTRIBUTING.md">Tiếng Việt</a> ·
+  <b>Polski</b>
+</p>
+
+<p align="center">
+  To jest tłumaczenie <a href="../../../.github/CONTRIBUTING.md">angielskiego oryginału</a>; tam, gdzie się różnią, obowiązuje wersja angielska.
+</p>
 
 Dzięki, że zaglądasz. Haskap jest jeszcze na wczesnym etapie i każda pomoc, mała czy duża, robi
 prawdziwą różnicę: zgłoszenie błędu, poprawka, tłumaczenie, praca nad wersją na Maca lub Windows,

@@ -1,6 +1,29 @@
-# Haskap へのコントリビュート
+<p align="center">
+  <img src="../../../assets/haskap-oss.png" alt="Haskap logo" width="112">
+</p>
 
-[English](../../../.github/CONTRIBUTING.md) · [简体中文](../zh-CN/CONTRIBUTING.md) · [Español](../es/CONTRIBUTING.md) · [हिन्दी](../hi/CONTRIBUTING.md) · [Português (Brasil)](../pt-BR/CONTRIBUTING.md) · [Français](../fr/CONTRIBUTING.md) · **日本語** · [한국어](../ko/CONTRIBUTING.md) · [Deutsch](../de/CONTRIBUTING.md) · [עברית](../he/CONTRIBUTING.md) · [العربية](../ar/CONTRIBUTING.md) · [Bahasa Indonesia](../id/CONTRIBUTING.md) · [Русский](../ru/CONTRIBUTING.md) · [Türkçe](../tr/CONTRIBUTING.md) · [Tiếng Việt](../vi/CONTRIBUTING.md) · [Polski](../pl/CONTRIBUTING.md)
+<h1 align="center">Haskap へのコントリビュート</h1>
+
+<p align="center">
+  <a href="../../../.github/CONTRIBUTING.md">English</a> ·
+  <a href="../zh-CN/CONTRIBUTING.md">简体中文</a> ·
+  <a href="../es/CONTRIBUTING.md">Español</a> ·
+  <a href="../hi/CONTRIBUTING.md">हिन्दी</a> ·
+  <a href="../pt-BR/CONTRIBUTING.md">Português (Brasil)</a> ·
+  <a href="../fr/CONTRIBUTING.md">Français</a> ·
+  <b>日本語</b> ·
+  <a href="../ko/CONTRIBUTING.md">한국어</a> ·
+  <a href="../de/CONTRIBUTING.md">Deutsch</a> ·
+  <a href="../he/CONTRIBUTING.md">עברית</a> ·
+  <a href="../ar/CONTRIBUTING.md">العربية</a> ·
+  <a href="../id/CONTRIBUTING.md">Bahasa Indonesia</a> ·
+  <a href="../ru/CONTRIBUTING.md">Русский</a> ·
+  <a href="../tr/CONTRIBUTING.md">Türkçe</a> ·
+  <a href="../vi/CONTRIBUTING.md">Tiếng Việt</a> ·
+  <a href="../pl/CONTRIBUTING.md">Polski</a>
+</p>
+
+この文書は[英語版](../../../.github/CONTRIBUTING.md)の翻訳であり、内容に食い違いがある場合は英語版が正となります。
 
 見に来てくれてありがとうございます。Haskap はまだ始まったばかりで、どんな大きさの手助けでも本当に大きな違いになります。バグ報告、修正、翻訳、Mac 版や Windows 版での作業、新しいカタログエントリー、あったらいいなと思う機能など、何でも歓迎です。このページでは、Haskap が目指しているもの、動かし方、そしてプルリクエストで私たちが見ているポイントを説明します。
 
