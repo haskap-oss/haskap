@@ -112,8 +112,26 @@ jobs:
       # data and config places and the loopback-only network.
       - name: Catalog entries that cover macOS, jails, the broker and sandbox needs
         run: python3 -m pytest -q tests/entries -k "macos or darwin or jail or broker or support or needs"
+      # The real Chrome tests (tests/native_runtime/test_chrome_policy.py) need a Google Chrome
+      # that passes Haskap's own checks, and the runner images do not always carry one: Haskap's
+      # installer puts the pinned one (Google's disk image, its Developer ID signature, team,
+      # bundle id and notarization checked) in a toolchains folder of its own, which only the
+      # next step is given. (Up to three tries: the download fails now and then.)
+      - name: Google Chrome through Haskap's installer
+        env:
+          HASKAP_TOOLCHAINS: ${{ runner.temp }}/haskap-chrome
+        run: |
+          for try in 1 2 3; do
+            python3 -c "from harness.runtime import toolchain_install as t; print(t.install_chrome()); assert t.resolve_chrome_executable()" && exit 0
+            echo "Chrome install failed (try $try of 3)"
+            sleep 20
+          done
+          exit 1
+      # Verbose, so each skipped test shows with its reason.
       - name: Native runtime tests
-        run: python3 -m unittest discover -s tests/native_runtime -q
+        env:
+          HASKAP_TOOLCHAINS: ${{ runner.temp }}/haskap-chrome
+        run: python3 -m unittest discover -s tests/native_runtime -v
       # When a step fails: what the Seatbelt sandbox denied in the last half hour, so a grant a
       # policy lacks (on one architecture only, say) shows by name.
       - name: Sandbox denials (on failure)
