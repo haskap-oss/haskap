@@ -95,8 +95,9 @@ tem os itens em aberto.
 **Traduções.** O app está disponível em 15 idiomas, e cada texto dele está traduzido para todos, em
 `harness/ui/words/<code>.json` (alguns textos também têm uma versão para Mac). Se você mudar ou
 adicionar texto no app, ele também precisa ser traduzido. Falantes nativos revisando as traduções
-que já existem ajudariam muito. A documentação fica em inglês, exceto o README e a página de
-segurança, que são traduzidos em `docs/i18n/`.
+que já existem ajudariam muito. A documentação fica em inglês, exceto o README, a página de
+segurança e este guia, que são traduzidos em `docs/i18n/`. Uma mudança em qualquer um deles precisa
+da mesma mudança nas 15 traduções.
 
 **Entradas do catálogo.** Cada entrada é um projeto original fixado em `catalog_upstream/<id>/`
 mais um adaptador em `adapters/<id>_adapter/`.

@@ -91,7 +91,8 @@ items.
 translated into all of them, in `harness/ui/words/<code>.json` (some strings also have a Mac
 version). If you change or add text in the app, it needs translating too. Native speakers
 checking the existing translations would help a lot. The docs stay in English, apart from the
-README and the security page, which are translated under `docs/i18n/`.
+README, the security page and this guide, which are translated under `docs/i18n/`. A change to
+any of them needs the same change in all 15 translations.
 
 **Catalog entries.** Each entry is an upstream project pinned in `catalog_upstream/<id>/` plus an
 adapter in `adapters/<id>_adapter/`. [How an entry is built](../docs/guides/entries.md#how-an-entry-is-built)

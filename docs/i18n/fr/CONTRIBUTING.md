@@ -100,7 +100,8 @@ et corriger des choses là-dessus fait partie du travail le plus utile en ce mom
 dans toutes, dans `harness/ui/words/<code>.json` (certains textes ont aussi une version Mac). Si
 vous modifiez ou ajoutez du texte dans l'application, il faut aussi le traduire. Des locuteurs
 natifs qui relisent les traductions existantes, ça aiderait énormément. La documentation reste en
-anglais, à part le README et la page sur la sécurité, qui sont traduits sous `docs/i18n/`.
+anglais, à part le README, la page sur la sécurité et ce guide, qui sont traduits sous `docs/i18n/`.
+Toute modification de l'un d'eux doit être reportée dans les 15 traductions.
 
 **Entrées du catalogue.** Chaque entrée est un projet d'origine épinglé dans
 `catalog_upstream/<id>/` plus un adaptateur dans `adapters/<id>_adapter/`.

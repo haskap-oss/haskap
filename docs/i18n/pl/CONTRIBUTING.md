@@ -96,7 +96,8 @@ naprawianie rzeczy właśnie tam to teraz jedna z najbardziej przydatnych prac. 
 wszystkie, w `harness/ui/words/<code>.json` (niektóre teksty mają też wersję na Maca). Jeśli
 zmieniasz albo dodajesz tekst w aplikacji, trzeba go też przetłumaczyć. Bardzo pomogliby rodzimi
 użytkownicy języków, którzy przejrzą istniejące tłumaczenia. Dokumentacja zostaje po angielsku,
-oprócz README i strony o bezpieczeństwie, które są przetłumaczone w `docs/i18n/`.
+oprócz README, strony o bezpieczeństwie i tego przewodnika, które są przetłumaczone w `docs/i18n/`.
+Każda zmiana w którymś z nich wymaga tej samej zmiany we wszystkich 15 tłumaczeniach.
 
 **Wpisy katalogu.** Każdy wpis to projekt upstream przypięty w `catalog_upstream/<id>/` plus
 adapter w `adapters/<id>_adapter/`.

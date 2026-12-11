@@ -94,10 +94,11 @@ gehört Testen und Beheben dort gerade zum Nützlichsten überhaupt. In
 [TO-DO-v2.md](../../../TO-DO-v2.md) stehen die offenen Punkte.
 
 **Übersetzungen.** Die App gibt es in 15 Sprachen, und jeder Text darin ist in alle übersetzt, in
-`harness/ui/words/<code>.json` (manche Texte haben zusätzlich eine Mac-Version). Wenn du Text in
-der App änderst oder hinzufügst, muss er ebenfalls übersetzt werden. Muttersprachler, die die
+`harness/ui/words/<code>.json` (manche Texte haben zusätzlich eine Mac-Version). Wenn du Text in der
+App änderst oder hinzufügst, muss er ebenfalls übersetzt werden. Muttersprachler, die die
 vorhandenen Übersetzungen durchsehen, wären eine große Hilfe. Die Doku bleibt auf Englisch, bis auf
-das README und die Sicherheitsseite, die unter `docs/i18n/` übersetzt sind.
+das README, die Sicherheitsseite und diesen Leitfaden, die unter `docs/i18n/` übersetzt sind.
+Änderst du eine dieser Seiten, braucht es dieselbe Änderung in allen 15 Übersetzungen.
 
 **Katalogeinträge.** Jeder Eintrag ist ein Upstream-Projekt, festgelegt in
 `catalog_upstream/<id>/`, plus ein Adapter in `adapters/<id>_adapter/`.

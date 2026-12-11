@@ -88,8 +88,9 @@ Tests `scripts/run_tests.py` से चलते हैं। आपने ज�
 
 **अनुवाद।** App 15 भाषाओं में उपलब्ध है, और इसका हर text उन सभी में अनुवादित है,
 `harness/ui/words/<code>.json` में (कुछ strings का Mac version भी है)। अगर आप app में कोई text बदलते
-या जोड़ते हैं, तो उसका भी अनुवाद होना चाहिए। Native speakers अगर मौजूदा अनुवादों को जाँचें तो बहुत मदद
-होगी। Docs अंग्रेज़ी में ही रहते हैं, सिवाय README और security पेज के, जिनका अनुवाद `docs/i18n/` में है।
+या जोड़ते हैं, तो उसका भी अनुवाद होना चाहिए। Native speakers अगर मौजूदा अनुवादों को जाँचें तो बहुत
+मदद होगी। Docs अंग्रेज़ी में ही रहते हैं, सिवाय README, security पेज और इस guide के, जिनका अनुवाद
+`docs/i18n/` में है। इनमें से किसी में भी बदलाव हो, तो वही बदलाव सभी 15 अनुवादों में भी करना होगा।
 
 **Catalog entries।** हर entry `catalog_upstream/<id>/` में pinned एक upstream project है, और साथ में
 `adapters/<id>_adapter/` में एक adapter।

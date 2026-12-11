@@ -94,8 +94,9 @@ ve sorunları düzeltmek şu an en faydalı işlerden biri. Açık maddeler
 **Çeviriler.** Uygulama 15 dilde sunuluyor ve içindeki her metin bunların hepsine çevrilmiş durumda,
 `harness/ui/words/<code>.json` içinde (bazı metinlerin ayrıca bir Mac sürümü var). Uygulamadaki bir
 metni değiştirir ya da yeni metin eklerseniz, onun da çevrilmesi gerekir. Mevcut çevirileri gözden
-geçiren anadili konuşurları çok yardımcı olur. Belgeler İngilizce kalır; yalnızca README ve güvenlik
-sayfası `docs/i18n/` altında çevrilmiştir.
+geçiren anadili konuşurları çok yardımcı olur. Belgeler İngilizce kalır; yalnızca README, güvenlik
+sayfası ve bu rehber `docs/i18n/` altında çevrilmiştir. Bunlardan herhangi birinde yapılan bir
+değişikliğin 15 çevirinin hepsinde de yapılması gerekir.
 
 **Katalog öğeleri.** Her öğe, `catalog_upstream/<id>/` içinde sabitlenmiş bir üst proje ile
 `adapters/<id>_adapter/` içindeki bir bağdaştırıcıdan oluşur.

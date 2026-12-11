@@ -92,10 +92,11 @@ dan memperbaiki hal-hal di sana termasuk pekerjaan paling berguna saat ini.
 [TO-DO-v2.md](../../../TO-DO-v2.md) berisi daftar hal yang masih terbuka.
 
 **Terjemahan.** Aplikasi ini tersedia dalam 15 bahasa, dan setiap teks di dalamnya diterjemahkan ke
-semua bahasa itu, di `harness/ui/words/<code>.json` (beberapa teks juga punya versi Mac). Kalau
-Anda mengubah atau menambah teks di aplikasi, teks itu juga perlu diterjemahkan. Penutur asli yang
+semua bahasa itu, di `harness/ui/words/<code>.json` (beberapa teks juga punya versi Mac). Kalau Anda
+mengubah atau menambah teks di aplikasi, teks itu juga perlu diterjemahkan. Penutur asli yang
 memeriksa terjemahan yang sudah ada akan sangat membantu. Dokumentasi tetap berbahasa Inggris,
-kecuali README dan halaman keamanan, yang diterjemahkan di bawah `docs/i18n/`.
+kecuali README, halaman keamanan, dan panduan ini, yang diterjemahkan di bawah `docs/i18n/`.
+Perubahan pada salah satunya perlu dilakukan juga di ke-15 terjemahannya.
 
 **Entri katalog.** Setiap entri adalah proyek hulu yang di-pin di `catalog_upstream/<id>/` ditambah
 adaptor di `adapters/<id>_adapter/`.

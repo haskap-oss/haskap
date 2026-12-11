@@ -92,8 +92,9 @@ mở.
 **Bản dịch.** Ứng dụng có sẵn bằng 15 ngôn ngữ, và mọi đoạn chữ trong đó đều được dịch sang tất cả,
 trong `harness/ui/words/<code>.json` (một số chuỗi còn có phiên bản cho Mac). Nếu bạn sửa hoặc thêm
 chữ trong ứng dụng, phần đó cũng cần được dịch. Người bản ngữ kiểm tra lại các bản dịch hiện có sẽ
-giúp ích rất nhiều. Tài liệu vẫn giữ bằng tiếng Anh, trừ README và trang bảo mật, được dịch trong
-`docs/i18n/`.
+giúp ích rất nhiều. Tài liệu vẫn giữ bằng tiếng Anh, trừ README, trang bảo mật và hướng dẫn này,
+được dịch trong `docs/i18n/`. Thay đổi ở bất kỳ trang nào trong số đó cũng cần được làm y như vậy ở
+cả 15 bản dịch.
 
 **Các mục trong danh mục.** Mỗi mục là một dự án upstream được ghim trong `catalog_upstream/<id>/`
 cộng với một adapter trong `adapters/<id>_adapter/`.
