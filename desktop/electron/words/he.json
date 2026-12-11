@@ -247,5 +247,20 @@
  "Language": "שפה",
  "You can change it later in Settings, System, Language.": "אפשר לשנות אותה בהמשך בהגדרות, מערכת, שפה.",
  "Automatic (this computer’s language)": "אוטומטית (השפה של המחשב הזה)",
- "Choose your language": "בחרו את השפה שלכם"
+ "Choose your language": "בחרו את השפה שלכם",
+ "Could not check for updates": "לא ניתן לבדוק עדכונים",
+ "Finish the current backend action, then choose Update again.": "יש לסיים את פעולת השרת הנוכחית ואז לבחור שוב עדכון.",
+ "Haskap downloads the update and checks its signature, then opens it in your software installer, which asks for your password.": "Haskap מוריד את העדכון ובודק את החתימה שלו, ואז פותח אותו במתקין התוכנות שלך, שמבקש את הסיסמה שלך.",
+ "Haskap downloads the update, checks its signature, then restarts. Running agents stop; your data is kept.": "Haskap מוריד את העדכון, בודק את החתימה שלו ואז מופעל מחדש. הסוכנים שרצים ייעצרו; הנתונים שלך נשמרים.",
+ "Haskap is up to date": "Haskap מעודכן",
+ "The update is downloaded and verified. Install it in your software installer, or run the command below.": "העדכון הורד ונבדק. יש להתקין אותו במתקין התוכנות שלך, או להריץ את הפקודה שלמטה.",
+ "This copy runs from source or has update checks turned off (HASKAP_UPDATE_CHECK=0). Run git pull and ./setup.sh to update a checkout.": "העותק הזה רץ מקוד המקור, או שבדיקות העדכון כבויות (HASKAP_UPDATE_CHECK=0). יש להריץ git pull ואז ./setup.sh כדי לעדכן עותק עבודה.",
+ "Update Haskap to {version}?": "לעדכן את Haskap לגרסה {version}?",
+ "Update": "עדכון",
+ "Updates are not checked in this copy of Haskap": "בעותק הזה של Haskap לא נבדקים עדכונים",
+ "You have version {version}, the newest release.": "יש לך את גרסה {version}, הגרסה האחרונה.",
+ "Update to {version}…": "עדכון לגרסה {version}…",
+ "Check for updates…": "בדיקת עדכונים…",
+ "Download the new version from its release page.": "הורידו את הגרסה החדשה מדף השחרור שלה.",
+ "This release has no package Haskap can install itself. Download it from its release page.": "לגרסה הזו אין חבילה ש-Haskap יכול להתקין בעצמו. הורידו אותה מדף השחרור שלה."
 }

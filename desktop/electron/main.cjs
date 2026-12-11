@@ -1,10 +1,10 @@
 'use strict';
-const {app,BrowserWindow,Menu,dialog,ipcMain,protocol,shell,clipboard,Notification,Tray}=require('electron');
+const {app,BrowserWindow,Menu,dialog,ipcMain,protocol,shell,clipboard,Notification,Tray,net}=require('electron');
 const path=require('node:path'),fs=require('node:fs');
 // Keep existing profiles, sessions and backend data when the OS display name changes.
 const profile=app.getPath('userData');
 if(path.basename(profile)==='Haskap OSS')app.setPath('userData',path.join(path.dirname(profile),'Haskap'));
-const policy=require('./policy.cjs'),runtime=require('./runtime.cjs'),signin=require('./signin.cjs'),removal=require('./removal.cjs'),legacy=require('./legacy.cjs'),setupFlow=require('./setup_flow.cjs');
+const policy=require('./policy.cjs'),runtime=require('./runtime.cjs'),signin=require('./signin.cjs'),removal=require('./removal.cjs'),legacy=require('./legacy.cjs'),setupFlow=require('./setup_flow.cjs'),updater=require('./updater.cjs');
 // The app's own words in the person's language (words.cjs): the one Haskap's server last named, remembered in the profile;
 // before it ever answered, the system's preferred language. t(English, values) is the text shown.
 // (Whether this start wrote the backend's language: the person may change it again before Start.)
@@ -132,8 +132,66 @@ async function runAppAction(action,from){
   if(action.name==='notify'||action.name==='tray'){return action.name==='notify'?notify(action.notification):setTray(action.on);}
   try{
     if(action.name==='open-browser')return await openWorkspaceInBrowser();
+    if(action.name==='update')return await installUpdate();
+    if(action.name==='update-check')return await checkForUpdates({manual:true});
     if(action.name==='remove')return void await beginRemoval(action.mode);
   }catch(error){await dialog.showMessageBox(workspace&&!workspace.isDestroyed()?workspace:startup,{type:'error',message:t('Haskap could not perform this action'),detail:said(error),buttons:[t('OK')]});}
+}
+// The app's updates (updater.cjs): looked for a little after start and every 6 hours while the app
+// runs (one request to GitHub; nothing is downloaded until the person chooses Update), shown on
+// the workspace page (window.HaskapUpdates.set, a fixed script with a JSON literal) and installed
+// only after its signature, checksum and size hold. updateState is what the page shows; updateOffer
+// the verified offer Update installs; nothing the page sends chooses what is installed.
+let updateState={state:'none'},updateOffer=null,updateTimer=null,updateChecking=false,updateInstalling=false,lastManualCheck=0;
+const updateKind=updater.installKind({isPackaged:app.isPackaged});
+function updatesOn(){return updater.enabled({isPackaged:app.isPackaged});}
+function setUpdateState(next){updateState=next;pushUpdateState();updateApplicationMenu();}
+function pushUpdateState(){if(workspace&&!workspace.isDestroyed()&&allowedOrigin&&policy.backendNavigation(workspace.webContents.getURL(),allowedOrigin))workspace.webContents.executeJavaScript(updater.pageScript(updateState),false).catch(()=>{});}
+function scheduleUpdateCheck(delay){if(!updatesOn())return;if(updateTimer)clearTimeout(updateTimer);updateTimer=setTimeout(()=>{updateTimer=null;void checkForUpdates().finally(()=>scheduleUpdateCheck(updater.CHECK_EVERY_MS));},delay);if(typeof updateTimer.unref==='function')updateTimer.unref();}
+// Looks for an update. manual: the person asked (the page's Check for updates, the menu), so the
+// answer is said even when there is none, at most one look every 30 seconds.
+async function checkForUpdates({manual=false}={}){
+  if(updateChecking||updateInstalling)return false;
+  // A check the person (or the page) asks for: at most one every 30 seconds, dialogs included.
+  if(manual&&Date.now()-lastManualCheck<updater.MANUAL_GAP_MS){pushUpdateState();return false;}if(manual)lastManualCheck=Date.now();
+  if(!updatesOn()){if(manual)await dialog.showMessageBox(workspace&&!workspace.isDestroyed()?workspace:startup,{type:'info',message:t('Updates are not checked in this copy of Haskap'),detail:t('This copy runs from source or has update checks turned off (HASKAP_UPDATE_CHECK=0). Run git pull and ./setup.sh to update a checkout.'),buttons:[t('OK')]});return false;}
+  updateChecking=true;
+  try{const found=await updater.check({fetch:(url,options)=>net.fetch(url,options),current:app.getVersion(),kind:updateKind});
+    updateOffer=found.state==='available'?found.offer:null;
+    setUpdateState(found.state==='available'?{state:'available',version:found.version,current:found.current,notes:found.notes}:found.state==='manual'?{state:'manual',version:found.version,current:found.current,notes:found.notes,message:t(found.message)}:{state:'none',current:found.current});
+    if(manual&&found.state==='none')await dialog.showMessageBox(workspace&&!workspace.isDestroyed()?workspace:startup,{type:'info',message:t('Haskap is up to date'),detail:t('You have version {version}, the newest release.',{version:app.getVersion()}),buttons:[t('OK')]});
+    return true;}
+  catch(error){if(manual)await dialog.showMessageBox(workspace&&!workspace.isDestroyed()?workspace:startup,{type:'warning',message:t('Could not check for updates'),detail:said(error),buttons:[t('OK')]});return false;}
+  finally{updateChecking=false;}
+}
+// Update: asks once, downloads and verifies the offer, stops the backend, puts the new version in
+// place and starts it. A .deb is handed to the system's installer (installing it needs root).
+async function installUpdate(){
+  if(updateInstalling)return;
+  if(!updateOffer){if(updateState.state==='manual'&&updateState.notes)return void openExternal(updateState.notes);return void checkForUpdates({manual:true});}
+  if(busy){await dialog.showMessageBox(workspace&&!workspace.isDestroyed()?workspace:startup,{type:'info',message:t('Haskap is busy'),detail:t('Finish the current backend action, then choose Update again.'),buttons:[t('OK')]});return;}
+  const offer=updateOffer,version=offer.manifest.version,owner=workspace&&!workspace.isDestroyed()?workspace:startup;
+  // One question at a time: a page asking again while it is open is ignored.
+  updateInstalling=true;let answer;
+  try{answer=await dialog.showMessageBox(owner,{type:'question',message:t('Update Haskap to {version}?',{version}),detail:offer.kind==='deb'?t('Haskap downloads the update and checks its signature, then opens it in your software installer, which asks for your password.'):t('Haskap downloads the update, checks its signature, then restarts. Running agents stop; your data is kept.'),buttons:[t('Cancel'),t('Update')],defaultId:0,cancelId:0});}catch(error){updateInstalling=false;throw error;}
+  if(answer.response!==1){updateInstalling=false;return;}
+  const base={version,current:app.getVersion(),notes:updateState.notes};
+  try{
+    setUpdateState({...base,state:'downloading',progress:0});
+    let lastSent=-1;const file=await updater.download(offer,{fetch:(url,options)=>net.fetch(url,options),userData:app.getPath('userData'),onProgress:p=>{const step=Math.floor(p*100);if(step!==lastSent){lastSent=step;updateState={...base,state:'downloading',progress:p};pushUpdateState();}}});
+    setUpdateState({...base,state:'verifying'});
+    await updater.confirmFile(file,offer.asset);
+    if(offer.kind==='deb'){const result=await updater.apply(offer,file);setUpdateState({...base,state:'manual',message:t('The update is downloaded and verified. Install it in your software installer, or run the command below.'),command:result.manual.command});const opened=await shell.openPath(result.manual.file);if(opened)shell.showItemInFolder(result.manual.file);return;}
+    setUpdateState({...base,state:'installing'});
+    // The backend stops first, as removal does: the new version starts its own.
+    busy=true;updateApplicationMenu();
+    try{if(localApi)await runtime.stopLocal();else if(backendStarted&&nativeRoot&&(backend!=='native'||fs.existsSync(path.join(nativeRoot,'.venv','bin','python'))))await runtime.launch(nativeRoot,'stop',{backend,dataHome});}catch(_){/* the new version stops or reuses it */}
+    let result;try{result=await updater.apply(offer,file);}catch(error){busy=false;updateApplicationMenu();if(backendStarted||localApi)void startBackend();throw error;}
+    quitting=true;
+    if(result.relaunch){app.relaunch(result.relaunch.execPath?{execPath:result.relaunch.execPath,args:process.argv.slice(1)}:undefined);app.exit(0);return;}
+    app.quit();
+  }catch(error){setUpdateState({...base,state:'failed',message:said(error)});}
+  finally{updateInstalling=false;}
 }
 function copyWorkspaceAddress(){if(allowedOrigin&&clipboard)clipboard.writeText(allowedOrigin);}
 // Removal, fully inside the app (macOS and Linux packages): the bundled helper runs
@@ -169,12 +227,13 @@ async function performRemoval(mode){
 function updateApplicationMenu(){
   const mac=process.platform==='darwin',translated=words.code()!=='en',appName='Haskap OSS',separator={type:'separator'};
   const role=(name,key,values)=>translated?{role:name,label:t(key,values)}:{role:name};
+  const updateItem={id:'check-updates',label:t(updateOffer?'Update to {version}…':'Check for updates…',{version:updateState.version||''}),enabled:!updateInstalling,click:()=>void(updateOffer?installUpdate():checkForUpdates({manual:true}))};
   const quit=()=>role('quit',mac?'Quit {app}':process.platform==='win32'?'Exit':'Quit',{app:appName});
   const workspaceItem=(id,label,command,accelerator)=>({id,label:t(label),enabled:workspaceAvailable(),...(accelerator?{accelerator}:{}),click:()=>runWorkspaceCommand(command)});
   const settings=()=>workspaceItem('workspace-settings','Settings…','settings','CmdOrCtrl+,');
   const file={label:t('File'),submenu:[workspaceItem('workspace-new','New conversation','newConversation','CmdOrCtrl+N'),workspaceItem('workspace-home','Home','home'),...(mac?[]:[separator,settings()]),separator,role('close',mac?'Close Window':'Close'),...(mac?[]:[quit()])]};
-  const backendMenu={label:t('Backend'),submenu:[{label:t('Start / reconnect'),click:()=>void startBackend()},{label:t('Open workspace in browser'),enabled:Boolean(allowedOrigin)&&!busy,click:()=>void openWorkspaceInBrowser().catch(()=>{})},{label:t('Copy workspace address'),enabled:Boolean(allowedOrigin),click:()=>copyWorkspaceAddress()},{label:t('Owner recovery'),click:()=>void startBackend('recover-owner')},{label:t('Startup and requirements'),click:()=>createStartup()},...(backend==='native'?[{id:'install-more',label:t('Install more…'),enabled:!busy&&Boolean(setupState&&setupState.mode==='installed'),click:()=>openInstallMore()}]:[]),separator,{label:t('Check backend sandbox'),click:()=>void startBackend('doctor')},{label:t('Stop backend…'),click:()=>void confirmedStop()},{label:t('Remove Haskap…'),enabled:!busy,click:()=>void beginRemoval('app')},...(backend==='native'||localApi?[]:[{label:t('Rebuild backend…'),click:()=>void confirmedRebuild()}])]};
-  const macApp={label:appName,submenu:[role('about','About {app}',{app:appName}),separator,settings(),separator,role('services','Services'),separator,role('hide','Hide {app}',{app:appName}),role('hideOthers','Hide Others'),role('unhide','Show All'),separator,quit()]};
+  const backendMenu={label:t('Backend'),submenu:[...(mac?[]:[updateItem,separator]),{label:t('Start / reconnect'),click:()=>void startBackend()},{label:t('Open workspace in browser'),enabled:Boolean(allowedOrigin)&&!busy,click:()=>void openWorkspaceInBrowser().catch(()=>{})},{label:t('Copy workspace address'),enabled:Boolean(allowedOrigin),click:()=>copyWorkspaceAddress()},{label:t('Owner recovery'),click:()=>void startBackend('recover-owner')},{label:t('Startup and requirements'),click:()=>createStartup()},...(backend==='native'?[{id:'install-more',label:t('Install more…'),enabled:!busy&&Boolean(setupState&&setupState.mode==='installed'),click:()=>openInstallMore()}]:[]),separator,{label:t('Check backend sandbox'),click:()=>void startBackend('doctor')},{label:t('Stop backend…'),click:()=>void confirmedStop()},{label:t('Remove Haskap…'),enabled:!busy,click:()=>void beginRemoval('app')},...(backend==='native'||localApi?[]:[{label:t('Rebuild backend…'),click:()=>void confirmedRebuild()}])]};
+    const macApp={label:appName,submenu:[role('about','About {app}',{app:appName}),updateItem,separator,settings(),separator,role('services','Services'),separator,role('hide','Hide {app}',{app:appName}),role('hideOthers','Hide Others'),role('unhide','Show All'),separator,quit()]};
   const edit=translated?{role:'editMenu',label:t('Edit'),submenu:[role('undo','Undo'),role('redo','Redo'),separator,role('cut','Cut'),role('copy','Copy'),role('paste','Paste'),...(mac?[role('pasteAndMatchStyle','Paste and Match Style'),role('delete','Delete'),role('selectAll','Select All'),separator,{label:t('Speech'),submenu:[role('startSpeaking','Start Speaking'),role('stopSpeaking','Stop Speaking')]}]:[role('delete','Delete'),separator,role('selectAll','Select All')])]}:{role:'editMenu'};
   const view={label:t('View'),submenu:[role('resetZoom','Actual Size'),role('zoomIn','Zoom In'),role('zoomOut','Zoom Out'),separator,role('togglefullscreen','Toggle Full Screen')]};
   const windowMenu=translated?{role:'windowMenu',label:t('Window'),submenu:[role('minimize','Minimize'),role('zoom','Zoom'),...(mac?[separator,role('front','Bring All to Front')]:[role('close','Close')])]}:{role:'windowMenu'};
@@ -197,7 +256,7 @@ function createWorkspace(url){const parsed=policy.backendURL(url);if(!parsed)thr
   workspace=new BrowserWindow({title:'Haskap OSS',width:1320,height:900,minWidth:720,minHeight:540,show:false,backgroundColor:'#f3f4f3',icon:path.join(__dirname,'build','icon.png'),webPreferences:{...policy.WORKSPACE_PREFERENCES,partition:'persist:haskap-workspace'}});
   // Kept in the tray when the person chose it: closing hides the window to its tray icon (Open, Quit) instead of quitting.
   workspace.on('close',event=>{if(keepInTray&&!quitting&&Tray){event.preventDefault();ensureTray();workspace.hide();}});workspace.on('focus',()=>{if(workspace&&!workspace.isDestroyed())workspace.flashFrame(false);});
-  guardWindow(workspace,workspace.webContents.session,allowedOrigin);workspace.once('ready-to-show',()=>{workspace.show();if(startup&&!startup.isDestroyed())startup.close();});workspace.on('closed',()=>{workspace=null;updateApplicationMenu();});workspace.webContents.on('did-finish-load',updateApplicationMenu);workspace.webContents.on('did-fail-load',(_event,code,_description,_url,isMainFrame)=>{if(isMainFrame&&code!==-3){createStartup();status('Haskap OSS stopped responding. Use Start Haskap to reconnect; your saved data is preserved.');}});void workspace.loadURL(url);
+  guardWindow(workspace,workspace.webContents.session,allowedOrigin);workspace.once('ready-to-show',()=>{workspace.show();if(startup&&!startup.isDestroyed())startup.close();});workspace.on('closed',()=>{workspace=null;updateApplicationMenu();});workspace.webContents.on('did-finish-load',()=>{updateApplicationMenu();pushUpdateState();});workspace.webContents.on('did-fail-load',(_event,code,_description,_url,isMainFrame)=>{if(isMainFrame&&code!==-3){createStartup();status('Haskap OSS stopped responding. Use Start Haskap to reconnect; your saved data is preserved.');}});void workspace.loadURL(url);
 }
 async function startBackend(action='run',{size=null}={}){
   if(busy)return;
@@ -252,6 +311,9 @@ if(!app.requestSingleInstanceLock())app.quit();else{
    ipcMain.handle('haskap:remove-cancel',event=>{verifySender(event);if(busy)throw Error(t('Removal is already in progress.'));void startup.loadURL(policy.STARTUP);});
     if(backend==='native')setupState=setupFlow.mode(app.getPath('userData'),dataHome);
     updateApplicationMenu();createStartup();
+    // Updates: what an earlier update left beside the Mac app goes; the first look is a little later.
+    if(process.platform==='darwin'&&app.isPackaged)updater.cleanMacLeftovers();
+    scheduleUpdateCheck(updater.FIRST_CHECK_MS);
     // A size chosen before that did not finish (the app was closed or restarted) carries on.
     if(setupState&&setupState.mode==='resume')void startInstall(setupState.size);
     if(process.env.HASKAP_SKIP_LEGACY_CHECK!=='1')void legacy.offerRemoval({dialog,shell,owner:startup,profile:app.getPath('userData'),packaged:app.isPackaged,t}).catch(()=>{});

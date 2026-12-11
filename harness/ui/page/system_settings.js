@@ -15,6 +15,7 @@ function requestDesktopAction(address) {
 async function drawSystemSettings(page) {
   await drawStorageSettings(page);
   if (typeof drawAppInstall === 'function') await drawAppInstall(page);   // the Mac app only (page/app_install.js)
+  if (typeof drawUpdateSettings === 'function') await drawUpdateSettings(page);   // page/updates.js
   const checks = setCard(T('This installation'), null, 'system-checks');
   const quick = el('button', null, T('Run checks')); quick.type = 'button'; quick.id = 'system-check-quick';
   const full = el('button', null, T('Run{#a button: run the checks}')); full.type = 'button'; full.id = 'system-check-full';

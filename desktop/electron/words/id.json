@@ -247,5 +247,20 @@
  "Language": "Bahasa",
  "You can change it later in Settings, System, Language.": "Anda dapat mengubahnya nanti di Setelan, Sistem, Bahasa.",
  "Automatic (this computer’s language)": "Otomatis (bahasa komputer ini)",
- "Choose your language": "Pilih bahasa Anda"
+ "Choose your language": "Pilih bahasa Anda",
+ "Could not check for updates": "Tidak dapat memeriksa pembaruan",
+ "Finish the current backend action, then choose Update again.": "Selesaikan tindakan backend yang sedang berjalan, lalu pilih Perbarui lagi.",
+ "Haskap downloads the update and checks its signature, then opens it in your software installer, which asks for your password.": "Haskap mengunduh pembaruan dan memeriksa tanda tangannya, lalu membukanya di penginstal perangkat lunak Anda, yang meminta sandi Anda.",
+ "Haskap downloads the update, checks its signature, then restarts. Running agents stop; your data is kept.": "Haskap mengunduh pembaruan, memeriksa tanda tangannya, lalu memulai ulang. Agen yang berjalan akan dihentikan; data Anda tetap disimpan.",
+ "Haskap is up to date": "Haskap sudah terbaru",
+ "The update is downloaded and verified. Install it in your software installer, or run the command below.": "Pembaruan sudah diunduh dan diverifikasi. Instal di penginstal perangkat lunak Anda, atau jalankan perintah di bawah.",
+ "This copy runs from source or has update checks turned off (HASKAP_UPDATE_CHECK=0). Run git pull and ./setup.sh to update a checkout.": "Salinan ini berjalan dari sumber atau pemeriksaan pembaruan dimatikan (HASKAP_UPDATE_CHECK=0). Jalankan git pull dan ./setup.sh untuk memperbarui checkout.",
+ "Update Haskap to {version}?": "Perbarui Haskap ke {version}?",
+ "Update": "Perbarui",
+ "Updates are not checked in this copy of Haskap": "Pembaruan tidak diperiksa di salinan Haskap ini",
+ "You have version {version}, the newest release.": "Anda memiliki versi {version}, rilis terbaru.",
+ "Update to {version}…": "Perbarui ke {version}…",
+ "Check for updates…": "Periksa pembaruan…",
+ "Download the new version from its release page.": "Unduh versi baru dari halaman rilisnya.",
+ "This release has no package Haskap can install itself. Download it from its release page.": "Rilis ini tidak memiliki paket yang dapat dipasang sendiri oleh Haskap. Unduh dari halaman rilisnya."
 }

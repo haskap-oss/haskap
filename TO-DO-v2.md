@@ -4,11 +4,12 @@ Everything still to do before every catalog entry works on Haskap exactly as it 
 on every connection and every compute. It holds every open item of the first TO-DO (removed
 2026-12-02; its record of what was done up to then is in git history) and what the 2026-12-02
 audit found. Linux first (sections 1 to 6), then macOS and Windows (sections 7 and 8).
-What it all serves, and the rules that follow from it, are in [goal.md](goal.md).
+What it all serves, and the rules that follow from it, are in
+[Contributing to Haskap](.github/CONTRIBUTING.md).
 
 Status: [ ] open, [~] in progress, [x] done. Size: (S) small, (M) medium, (L) large.
 "Needs" says what finishing an item takes when code alone cannot: hardware, an account, or the
-owner's decision. `audit.md` holds the full record behind each catalog item.
+owner's decision. The full record behind each catalog item (the former `audit.md`) is in git history.
 
 Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, no arm64).
 
@@ -55,7 +56,7 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       code.
 - [~] **Run the whole suite before a merge** (S): PRs #41 to #51 were opened and merged by their
       author without review while CI was not running; seven tests broke across five commits
-      unnoticed (fixed on `fix/desktop-build-ci`). The owner's rule (2026-12-07, goal.md): the
+      unnoticed (fixed on `fix/desktop-build-ci`). The owner's rule (2026-12-07, .github/CONTRIBUTING.md): the
       whole suite passes before a merge. Left: make it hold on GitHub (CI running
       `scripts/run_tests.py` on each pull request; branch protection needs GitHub Pro or a public
       repository).
@@ -240,7 +241,7 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS=true`; launches approved by --allow-all as
       upstream's; an extension's request for the grant's variable denied by
       `--deny-tool=extension-env-access` (upstream's --allow-all otherwise grants it). Listed
-      in docs/guides/entries.md and audit.md; tested jailed (tests/entries/test_copilot_cli_adapter.py).
+      in docs/guides/entries.md; tested jailed (tests/entries/test_copilot_cli_adapter.py).
       Also given 2026-12-02 in an orchestrator's sessions (Bernstein, Ralph, Spec Kit) and in
       Gas City's terminal, the same way: host_agents reads the orchestrator's task for those
       lines (kept out of the orchestrator's task, as the trust lines are) and tells Copilot
@@ -258,7 +259,7 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       worktree's extension loaded, its files checked, one refused and named, its process without
       the grant and unable to read the CLI's environment), tests/entries/test_gascity_adapter.py
       (a real city's polecat terminal loading its worktree's extension, checked, no question).
-      Done 2026-12-10 (branch fix/copilot-extensions-left; audit.md has the detail):
+      Done 2026-12-10 (branch fix/copilot-extensions-left; the detail is in its commit):
       code an extension builds from a string is checked as it is built (new Function and its
       async and generator kin, vm's Script, runIn*Context and compileFunction, a module
       compiled from a string, a worker's `eval: true`), as its files are; an extension that
@@ -642,6 +643,14 @@ Each needs the hardware; the owner chose to leave these open for now (2026-12-02
 - [ ] **Unity and Unreal** (S): a real serial activation (to confirm where Unity's licence file
       is written) and a real Unity or Unreal project build. Needs: the owner's Unity serial or
       Epic account.
+- [ ] **Every model-calling entry on every connection** (M): run
+      `tests/entries/test_routes_every_entry.py` (offline) on a machine with every entry installed.
+      On 2026-11-23 a fresh Ubuntu 25.10 container installed 75 of 98 entries and every cell that
+      ran passed; the rest download from hosts that container could not reach (the TeX mirror,
+      Blender, Unity, .NET, Hugging Face, Launchpad, LibreOffice, DuckDB's extensions, Google
+      Chrome). Needs: a machine that reaches them.
+- [ ] **A beta test with outside users** (M): the guide is docs/testing/beta-testing.md and the
+      issue forms are in `.github/ISSUE_TEMPLATE/`. Needs: testers invited.
 
 ## 7. macOS
 
@@ -656,12 +665,31 @@ Each needs the hardware; the owner chose to leave these open for now (2026-12-02
       files (typst2vast has no release build); lychee's mail checks through the VM; Hermes
       Agent's webhooks (a parent that listens and hands the socket over); Codex Security's
       Sonar import on Intel (no upstream build); Codex's Mac app.
+- [ ] macOS pins where entries and local model runtimes list only Linux today (S per entry).
 
 ## 8. Windows (L), after Linux and macOS
 
 - [ ] Native Windows support (a sandbox for Windows, or WSL 2), Haskap's controls there, every
       entry's Windows parts; goose's data folder; syft's `attest` (cosign for windows-amd64, a
       launcher without /bin/sh).
+- [ ] The native backend on a real Windows PC: it is built (entries in an AppContainer and job
+      object of their own, harness/runtime/windows_jail.py, windows_sandbox.py, windows_launch.py,
+      behind readiness checks that refuse every entry until they pass; the desktop app's opt-in
+      HASKAP_DESKTOP_BACKEND=native-windows) but not yet run on one. Run
+      `py -3.12 scripts\windows_check.py` on Windows 10 and 11 (x64 and Arm) and fix what it finds;
+      carry the backend's packages in the Windows installer (desktop/electron/stage_runtime.py);
+      check each entry pinned for Windows live; then make native the default over Docker.
+      Refused on Windows today, each with its reason: entries whose tools read the public web
+      themselves or need interception, a display, a browser, containers, the GPU, a live preview,
+      a login shell, and the exec-time command check.
+- [ ] Open on Windows, to settle on a real PC: whether a grant's ACL change follows junctions out
+      of the granted folder; harness/anthropic anchored.py opens folders with O_DIRECTORY and
+      dir_fd at import, so repo copies cannot be made on Windows yet; harness/github/drafts.py
+      still locks with fcntl.
+- [ ] Windows pins in each entry's install section (S per entry). Pinned: gitleaks, osv-scanner,
+      vale, opencode (x64 and Arm), opengrep, goose, auto-editor (x64), ruff, shellcheck, typos,
+      pandoc, syft, trivy. The rest have no Windows build at their pinned version, need a Python
+      shim or Linux-only extras, or are refused on Windows.
 - [x] The Windows desktop CI jobs pass (x64 and arm64, 2026-12-03; see section 1).
 
 ## 9. Crews (new)

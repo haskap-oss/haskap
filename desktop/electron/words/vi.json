@@ -247,5 +247,20 @@
  "Language": "Ngôn ngữ",
  "You can change it later in Settings, System, Language.": "Bạn có thể đổi sau trong Cài đặt, Hệ thống, Ngôn ngữ.",
  "Automatic (this computer’s language)": "Tự động (ngôn ngữ của máy tính này)",
- "Choose your language": "Chọn ngôn ngữ"
+ "Choose your language": "Chọn ngôn ngữ",
+ "Could not check for updates": "Không thể kiểm tra cập nhật",
+ "Finish the current backend action, then choose Update again.": "Hoàn tất thao tác backend hiện tại, rồi chọn Cập nhật lại.",
+ "Haskap downloads the update and checks its signature, then opens it in your software installer, which asks for your password.": "Haskap tải bản cập nhật và kiểm tra chữ ký, rồi mở nó trong trình cài đặt phần mềm của bạn; trình này sẽ yêu cầu mật khẩu.",
+ "Haskap downloads the update, checks its signature, then restarts. Running agents stop; your data is kept.": "Haskap tải bản cập nhật, kiểm tra chữ ký, rồi khởi động lại. Các agent đang chạy sẽ dừng; dữ liệu của bạn vẫn được giữ.",
+ "Haskap is up to date": "Haskap đã là bản mới nhất",
+ "The update is downloaded and verified. Install it in your software installer, or run the command below.": "Bản cập nhật đã được tải xuống và xác minh. Hãy cài đặt bằng trình cài đặt phần mềm, hoặc chạy lệnh bên dưới.",
+ "This copy runs from source or has update checks turned off (HASKAP_UPDATE_CHECK=0). Run git pull and ./setup.sh to update a checkout.": "Bản sao này chạy từ mã nguồn hoặc đã tắt kiểm tra cập nhật (HASKAP_UPDATE_CHECK=0). Chạy git pull và ./setup.sh để cập nhật một bản checkout.",
+ "Update Haskap to {version}?": "Cập nhật Haskap lên {version}?",
+ "Update": "Cập nhật",
+ "Updates are not checked in this copy of Haskap": "Bản Haskap này không kiểm tra cập nhật",
+ "You have version {version}, the newest release.": "Bạn đang dùng phiên bản {version}, bản mới nhất.",
+ "Update to {version}…": "Cập nhật lên {version}…",
+ "Check for updates…": "Kiểm tra cập nhật…",
+ "Download the new version from its release page.": "Tải bản mới từ trang phát hành của nó.",
+ "This release has no package Haskap can install itself. Download it from its release page.": "Bản phát hành này không có gói mà Haskap có thể tự cài đặt. Hãy tải về từ trang phát hành của nó."
 }

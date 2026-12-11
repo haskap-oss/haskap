@@ -5100,5 +5100,22 @@
  "The Certificate Import Wizard opens: choose Next on each page, keeping “Automatically select the certificate store”, then Finish. When Windows asks whether to install a certificate from “Haskap gateway”, choose Yes. Edge, Chrome and Firefox then use it.": "L’Assistant Importation de certificat s’ouvre : choisissez Suivant à chaque page, en gardant « Sélectionner automatiquement le magasin de certificats », puis Terminer. Quand Windows demande s’il faut installer un certificat de « Haskap gateway », choisissez Oui. Edge, Chrome et Firefox l’utilisent ensuite.",
  "Keychain Access opens and adds it. There, double-click “Haskap gateway”, open Trust and set “When using this certificate” to Always Trust. Safari, Chrome and Firefox then use it.": "Trousseau d’accès s’ouvre et l’ajoute. Double-cliquez-y sur « Haskap gateway », ouvrez Se fier et réglez « Lors de l’utilisation de ce certificat » sur Toujours approuver. Safari, Chrome et Firefox l’utilisent ensuite.",
  "Opening the file does nothing on Linux: add both files in the browser. In Chrome: Settings > Privacy and security > Security > Manage certificates; import the .p12 file as your certificate and haskap-gateway.crt as a trusted certificate. In Firefox: Settings > Privacy & Security > View Certificates; import the .p12 file under Your Certificates and haskap-gateway.crt under Authorities, ticking “Trust this CA to identify websites”.": "Ouvrir le fichier ne fait rien sous Linux : ajoutez les deux fichiers dans le navigateur. Dans Chrome : Paramètres > Confidentialité et sécurité > Sécurité > Gérer les certificats ; importez le fichier .p12 comme votre certificat et haskap-gateway.crt comme certificat de confiance. Dans Firefox : Paramètres > Vie privée et sécurité > Afficher les certificats ; importez le fichier .p12 sous Vos certificats et haskap-gateway.crt sous Autorités, en cochant « Confirmer cette AC pour identifier des sites web ».",
- "Download these files to the device:": "Téléchargez ces fichiers sur l’appareil :"
+ "Download these files to the device:": "Téléchargez ces fichiers sur l’appareil :",
+ "Update to {version}": "Mettre à jour vers {version}",
+ "Downloading update… {percent}%": "Téléchargement de la mise à jour… {percent} %",
+ "Downloading update…": "Téléchargement de la mise à jour…",
+ "Checking the update…": "Vérification de la mise à jour…",
+ "Installing… Haskap restarts": "Installation… Haskap va redémarrer",
+ "Update failed — retry": "Échec de la mise à jour – réessayer",
+ "Update ready": "Mise à jour prête",
+ "What's new": "Nouveautés",
+ "Haskap {version} is available. To update, run this command in the folder Haskap is installed in, then start Haskap again.": "Haskap {version} est disponible. Pour mettre à jour, exécutez cette commande dans le dossier où Haskap est installé, puis relancez Haskap.",
+ "Haskap {version} is available.": "Haskap {version} est disponible.",
+ "Software update": "Mise à jour du logiciel",
+ "Check for updates": "Rechercher des mises à jour",
+ "Version {version} is available.": "La version {version} est disponible.",
+ "Update checks are turned off.": "La recherche de mises à jour est désactivée.",
+ "Could not check for updates.": "Impossible de rechercher des mises à jour.",
+ "Haskap is up to date.": "Haskap est à jour.",
+ "Installed: {version}": "Installé : {version}"
 }

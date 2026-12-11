@@ -247,5 +247,20 @@
  "Language": "언어",
  "You can change it later in Settings, System, Language.": "나중에 설정의 시스템 > 언어에서 바꿀 수 있습니다.",
  "Automatic (this computer’s language)": "자동 (이 컴퓨터의 언어)",
- "Choose your language": "언어를 선택하세요"
+ "Choose your language": "언어를 선택하세요",
+ "Could not check for updates": "업데이트를 확인할 수 없습니다",
+ "Finish the current backend action, then choose Update again.": "진행 중인 백엔드 작업을 끝낸 다음 업데이트를 다시 선택하세요.",
+ "Haskap downloads the update and checks its signature, then opens it in your software installer, which asks for your password.": "Haskap이 업데이트를 다운로드하고 서명을 확인한 다음, 소프트웨어 설치 프로그램으로 엽니다. 설치 프로그램에서 비밀번호를 묻습니다.",
+ "Haskap downloads the update, checks its signature, then restarts. Running agents stop; your data is kept.": "Haskap이 업데이트를 다운로드하고 서명을 확인한 뒤 다시 시작합니다. 실행 중인 에이전트는 중지되며, 데이터는 보존됩니다.",
+ "Haskap is up to date": "Haskap이 최신 상태입니다",
+ "The update is downloaded and verified. Install it in your software installer, or run the command below.": "업데이트를 다운로드하고 검증했습니다. 소프트웨어 설치 프로그램에서 설치하거나 아래 명령을 실행하세요.",
+ "This copy runs from source or has update checks turned off (HASKAP_UPDATE_CHECK=0). Run git pull and ./setup.sh to update a checkout.": "이 복사본은 소스에서 실행되거나 업데이트 확인이 꺼져 있습니다(HASKAP_UPDATE_CHECK=0). 체크아웃을 업데이트하려면 git pull과 ./setup.sh를 실행하세요.",
+ "Update Haskap to {version}?": "Haskap을 {version} 버전으로 업데이트할까요?",
+ "Update": "업데이트",
+ "Updates are not checked in this copy of Haskap": "이 Haskap 복사본에서는 업데이트를 확인하지 않습니다",
+ "You have version {version}, the newest release.": "현재 버전은 {version}이며, 최신 릴리스입니다.",
+ "Update to {version}…": "{version}(으)로 업데이트…",
+ "Check for updates…": "업데이트 확인…",
+ "Download the new version from its release page.": "새 버전은 릴리스 페이지에서 다운로드하세요.",
+ "This release has no package Haskap can install itself. Download it from its release page.": "이 릴리스에는 Haskap이 직접 설치할 수 있는 패키지가 없습니다. 릴리스 페이지에서 다운로드하세요."
 }

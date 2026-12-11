@@ -1,5 +1,5 @@
 # tests/infra/test_translated_docs.py
-# Purpose: Checks the README and the security page in each other language (docs/i18n/<code>/): every language the English page's language bar names has its translation, each translation's bar links the English and every other one, its links and #anchors resolve (by GitHub's heading anchors), and it has the English page's sections, level by level.
+# Purpose: Checks the README, the security page and Contributing in each other language (docs/i18n/<code>/): every language the English page's language bar names has its translation, each translation's bar links the English and every other one, its links and #anchors resolve (by GitHub's heading anchors), and it has the English page's sections, level by level.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -11,9 +11,13 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-PAGES = (ROOT / "README.md", ROOT / "docs" / "reference" / "security.md")
-# Each language's translations: docs/i18n/<code>/ holds its README.md and security.md.
+PAGES = (ROOT / "README.md", ROOT / "docs" / "reference" / "security.md",
+         ROOT / ".github" / "CONTRIBUTING.md")
+# Each language's translations: docs/i18n/<code>/ holds its README.md, security.md and
+# CONTRIBUTING.md.
 I18N = ROOT / "docs" / "i18n"
+# The repository's files on GitHub, as a full address.
+BLOB = "https://github.com/haskap-oss/haskap/blob/main/"
 
 
 def _without_code(text: str) -> str:
@@ -44,8 +48,8 @@ def _links(text: str) -> list[str]:
 def _translations(page: Path) -> list[Path]:
     head = page.read_text(encoding="utf-8")[:3000]
     out = []
-    for link in re.findall(r"(?:\(|href=\")([\w./-]+\.md)", head):
-        t = (page.parent / link).resolve()
+    for link in _bar_links(head):
+        t = (page.parent / link).resolve() if not link.startswith("/") else ROOT / link[1:]
         if t.parent.parent == I18N and t.name == page.name and t not in out:
             out.append(t)
     return out
@@ -54,7 +58,16 @@ def _translations(page: Path) -> list[Path]:
 # Returns: The paths a page's language bar (its first lines) links to.
 def _bar(path: Path) -> set[Path]:
     head = path.read_text(encoding="utf-8")[:4000]
-    return {(path.parent / x).resolve() for x in re.findall(r"(?:\(|href=\")([\w./-]+\.md)", head)}
+    return {(path.parent / x).resolve() if not x.startswith("/") else ROOT / x[1:]
+            for x in _bar_links(head)}
+
+
+# Returns: The .md links in a page's first lines: relative ones as written, and the repository's
+#   own full GitHub addresses (BLOB, as the English Contributing guide links its translations:
+#   GitHub's Contributing tab drops the branch from a relative link) as "/<path from the root>".
+def _bar_links(head: str) -> list[str]:
+    return [("/" + x[len(BLOB):]) if x.startswith(BLOB) else x
+            for x in re.findall(r"(?:\(|href=\")((?:" + re.escape(BLOB) + r")?[\w./-]+\.md)", head)]
 
 
 # Each language's translations are in a folder of its own, docs/i18n/<code>/, and none is left

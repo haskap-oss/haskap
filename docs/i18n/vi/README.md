@@ -28,9 +28,10 @@
 </p>
 
 <p align="center">
-  Các agent và workflow AI mã nguồn mở phổ biến, chạy nguyên bản trên máy Linux hoặc Mac của chính bạn,
-  mỗi cái đều nằm trong cùng một bộ kiểm soát: sandbox riêng, hạn mức chi tiêu của bạn, và không giữ lại gì
-  cho đến khi bạn duyệt.
+  Một nhà máy phần mềm mã nguồn mở: những dự án AI mã nguồn mở tốt nhất, mỗi dự án đảm nhận phần
+  việc nó làm tốt nhất, được nối thành một pipeline từ ý tưởng của bạn đến một pull request đã
+  merge. Chạy nguyên bản trên máy tính của chính bạn, mỗi cái đều nằm trong cùng một bộ kiểm soát:
+  sandbox, hạn mức chi tiêu của bạn, và không giữ lại gì cho đến khi bạn duyệt.
 </p>
 
 <p align="center">
@@ -44,28 +45,42 @@
 
 ## Haskap làm gì
 
-- **Một danh mục các dự án mã nguồn mở.** Agent lập trình, công cụ nghiên cứu, trình quét bảo mật,
-  các bộ skill và nhiều thứ khác, mỗi cái được ghim vào một phiên bản và chạy đúng như tác giả đã làm ra
-  ([Các mục trong danh mục](../../guides/entries.md)).
-- **Một cuộc trò chuyện.** Mô tả điều bạn muốn. Haskap hỏi những gì nó cần, đề xuất một kế hoạch
-  dùng những gì đã cài, và chạy khi bạn bấm Bắt đầu chạy.
-- **Cùng một bộ kiểm soát cho mọi mục.** Mỗi lượt chạy đều nằm trong sandbox, dùng các kết nối của bạn,
-  không vượt hạn mức chi tiêu của bạn, có lệnh rủi ro được kiểm tra, và có những gì nó tạo ra được
-  kiểm tra. Bạn duyệt kết quả trước khi bất cứ thứ gì được giữ lại ([Bảo mật](security.md)).
-- **Agent và workflow của riêng bạn.** Nhờ Haskap tạo một agent cho việc bạn hay làm,
-  rồi @mention nó trong bất kỳ cuộc trò chuyện nào hoặc dùng nó làm một bước trong workflow
-  ([Agent](../../guides/agents.md), [Workflow](../../guides/workflows.md)).
-- **Model của bạn.** Kết nối gói Claude, ChatGPT, Kimi hoặc GLM, GitHub Copilot (thử nghiệm), OpenRouter, khóa
-  API, hoặc máy chủ model cục bộ như Ollama hay llama.cpp trong Cài đặt, Model ([Nhà cung cấp
-  model](../../models/providers.md)).
-- **Nơi chạy.** Chạy một bước trên máy tính này, trên một máy ảo Linux trong nó, hoặc trên máy tính hay máy
-  chủ khác mà bạn thêm trong Cài đặt, Máy, với cùng các kiểm soát ở mọi nơi ([Máy](../../guides/machines.md)).
-- **Nhóm.** Chia sẻ một cuộc trò chuyện với những người bạn tin tưởng, mỗi người dùng Haskap của riêng mình;
-  Haskap của người chủ trì giữ kế hoạch và chạy nó ([Nhóm](../../guides/crews.md)).
-- **Từ các thiết bị khác của bạn.** Mở Haskap từ điện thoại hoặc máy tính khác, ở nhà hoặc qua VPN như
-  Tailscale; công việc vẫn tiếp tục chạy trên máy tính này ([Truy cập từ xa](../../install/remote.md)).
-- **Trợ giúp ở mọi trang.** Nút **?** trả lời các câu hỏi về Haskap dựa trên chính tài liệu của Haskap ([Trợ
-  lý trợ giúp](../../guides/help-assistant.md)). Các trang của Haskap có 16 ngôn ngữ.
+Làm phần mềm tốt cần nhiều bước: định hình ý tưởng, lên kế hoạch, viết code, kiểm thử, quét tìm vấn
+đề bảo mật, review và phát hành. Các công cụ tất cả trong một làm tốt vài bước trong số đó, còn lại
+chỉ làm qua loa. Haskap giao mỗi bước cho một dự án mã nguồn mở được làm ra đúng cho bước đó, đã
+được nhiều người dùng và kiểm chứng, rồi nối chúng thành một pipeline mà bạn chạy từ một cuộc trò
+chuyện.
+
+- **Bàn bạc trước khi chạy bất cứ thứ gì.** Mở một cuộc trò chuyện và @mention các agent để thử
+  thách ý tưởng trước: Critic, **Red team**, **Assumption auditor**, Reviewer, Explainer và
+  Researcher, hoặc các agent bạn tự tạo. Không có gì bắt đầu cho đến khi bạn lên tiếng
+  ([Agent](../../guides/agents.md)).
+- **Kế hoạch dựng từ danh mục.** Mô tả điều bạn muốn. Haskap hỏi những gì nó cần và đề xuất một
+  workflow từ 117 mục trong danh mục: agent lập trình (OpenCode, Codex, OpenHands, Aider và nhiều
+  agent khác), trình quét bảo mật (Trivy, Gitleaks, OSV-Scanner, Opengrep), công cụ nghiên cứu, tài
+  liệu và đa phương tiện, cùng các bộ skill. Mỗi mục được ghim vào một phiên bản và chạy đúng như
+  tác giả đã làm ra ([Các mục trong danh mục](../../guides/entries.md)).
+- **Từ ý tưởng đến pull request đã merge.** Một lượt chạy tạo ra thay đổi, chạy test, kiểm tra nó và
+  nhờ một model thuộc họ khác review. Bạn duyệt, Haskap mở pull request và theo dõi các check và
+  review của nó cho đến khi bạn merge. Khi một check thất bại, Haskap đưa ra **Sửa**
+  ([Workflow](../../guides/workflows.md)).
+- **Cùng một bộ kiểm soát cho mọi công cụ.** Mỗi mục chạy trong sandbox riêng, trên các kết nối của
+  bạn, trong một hạn mức chi tiêu duy nhất, có lệnh rủi ro được kiểm tra và những gì nó tạo ra được
+  kiểm tra. Không giữ lại gì cho đến khi bạn duyệt ([Bảo mật](security.md)).
+- **Agent và workflow của riêng bạn.** Nhờ Haskap tạo một agent cho việc bạn hay làm, hoặc lưu một
+  workflow bạn thích. @mention các agent của bạn trong bất kỳ cuộc trò chuyện nào, dùng chúng làm
+  các bước, và xuất hoặc nhập agent và workflow để chia sẻ.
+- **Nhóm.** Chia sẻ một cuộc trò chuyện với những người bạn tin tưởng, mỗi người trên Haskap của
+  riêng mình, qua một kết nối mã hóa đầu cuối. Cùng lên kế hoạch, và chạy các bước trên Haskap của
+  đồng đội dưới bộ kiểm soát của chính họ: công cụ và máy tính của nhiều người cùng làm việc như
+  một, cho một nhóm hay một cuộc hackathon ([Nhóm](../../guides/crews.md)).
+- **Model của bạn, máy của bạn.** Dùng gói Claude, ChatGPT, GitHub Copilot, Kimi hoặc GLM, một khóa
+  API, OpenRouter, hoặc một model cục bộ ([Nhà cung cấp model](../../models/providers.md)). Chạy
+  trên máy tính này, trên một VM trong máy đó, hoặc trên một máy khác bạn thêm vào
+  ([Máy](../../guides/machines.md)).
+- **Ai cũng có thể thêm một dự án.** Danh mục lớn lên qua pull request: một dự án mã nguồn mở được
+  thêm vào thành một mục sẽ có ngay sandbox, các giới hạn, kết nối model và workflow ([Đóng
+  góp](CONTRIBUTING.md)).
 
 ## Cài đặt
 
@@ -115,9 +130,6 @@ bản cài. `./setup.sh --required-only` bỏ qua các mục trong danh mục, v
 
 - [Bắt đầu](../../install/getting-started.md)
 - [Các mục trong danh mục](../../guides/entries.md)
-- [Agent](../../guides/agents.md) và [workflow](../../guides/workflows.md)
-- [Máy](../../guides/machines.md) và [nhóm](../../guides/crews.md)
-- [Truy cập từ xa](../../install/remote.md)
 - [Nhà cung cấp model](../../models/providers.md) và [quy định về nhà cung cấp](../../models/providers-policy.md)
 - [Tính phí và giới hạn](../../models/billing-and-limits.md)
 - [Bảo mật](security.md)
@@ -132,6 +144,10 @@ Haskap, cùng mọi thứ trong repository này nằm ngoài `nonfree_upstream/`
 Những mục có giấy phép không tự do (chẳng hạn chỉ cho mục đích phi thương mại) nằm trong
 `nonfree_upstream/` theo giấy phép riêng của chúng, và Haskap sẽ hỏi trước khi một kế hoạch dùng đến.
 Không phần nào của Haskap cần đến chúng. Xem [Mục tự do và không tự do](../../guides/entries.md#free-and-non-free-entries)
-và [Tuân thủ](../../../COMPLIANCE.md).
+và [Tuân thủ](../../reference/compliance.md).
 
 Giấy phép: Apache-2.0 ([LICENSE](../../../LICENSE)). [Thông báo bên thứ ba](../../../THIRD_PARTY_NOTICES.md).
+
+## Đóng góp
+
+Bạn muốn giúp sức? Hãy đọc [Đóng góp cho Haskap](CONTRIBUTING.md) trước: tài liệu này cho biết Haskap là gì và các quy tắc mà mọi thay đổi đều tuân theo.

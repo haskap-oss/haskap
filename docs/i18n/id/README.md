@@ -28,9 +28,11 @@
 </p>
 
 <p align="center">
-  Agen dan alur kerja AI open source yang populer, dijalankan tanpa diubah di komputer Linux atau Mac Anda sendiri,
-  masing-masing dengan kontrol yang sama: sandbox-nya sendiri, batas pengeluaran Anda, dan tidak ada yang disimpan
-  sampai Anda menyetujuinya.
+  Pabrik perangkat lunak open source: proyek AI open source terbaik, masing-masing dipakai untuk
+  bagian pekerjaan yang paling dikuasainya, dirangkai menjadi satu pipeline dari ide Anda hingga
+  pull request yang di-merge. Dijalankan tanpa diubah di komputer Anda sendiri, masing-masing dengan
+  kontrol yang sama: sandbox, batas pengeluaran Anda, dan tidak ada yang disimpan sampai Anda
+  menyetujuinya.
 </p>
 
 <p align="center">
@@ -44,29 +46,44 @@
 
 ## Apa yang dilakukannya
 
-- **Katalog proyek open source.** Agen coding, alat riset, pemindai keamanan,
-  paket skill, dan lainnya, masing-masing ditetapkan ke satu versi dan dijalankan persis seperti yang dibuat penulisnya
-  ([Entri katalog](../../guides/entries.md)).
-- **Satu percakapan.** Jelaskan apa yang Anda inginkan. Haskap menanyakan apa yang dibutuhkannya, mengajukan rencana
-  menggunakan apa yang sudah terinstal, dan menjalankannya saat Anda menekan Start run (Mulai eksekusi).
-- **Kontrol yang sama untuk setiap entri.** Setiap eksekusi berjalan dalam sandbox, menggunakan koneksi Anda,
-  tetap dalam batas pengeluaran Anda, perintah berisikonya diperiksa, dan apa yang dibuatnya
-  diperiksa. Anda menyetujui hasilnya sebelum apa pun disimpan ([Keamanan](security.md)).
-- **Agen dan alur kerja Anda sendiri.** Minta Haskap membuat agen untuk pekerjaan yang sering Anda lakukan,
-  lalu @mention agen itu di percakapan mana pun atau gunakan sebagai langkah dalam alur kerja
-  ([Agen](../../guides/agents.md), [Alur kerja](../../guides/workflows.md)).
-- **Model Anda.** Hubungkan paket Claude, ChatGPT, Kimi, atau GLM, GitHub Copilot (eksperimental), OpenRouter,
-  kunci API, atau server model lokal seperti Ollama atau llama.cpp di Settings, Models (Setelan, Model)
-  ([Penyedia model](../../models/providers.md)).
-- **Tempat menjalankan.** Jalankan satu langkah di komputer ini, di VM Linux di dalamnya, atau di komputer
-  atau server lain yang Anda tambahkan di Settings, Machines (Setelan, Mesin), semuanya dengan kontrol yang
-  sama ([Mesin](../../guides/machines.md)).
-- **Kru.** Bagikan percakapan dengan orang yang Anda percaya, masing-masing di Haskap miliknya; Haskap milik
-  tuan rumah menyimpan rencana dan menjalankannya ([Kru](../../guides/crews.md)).
-- **Dari perangkat Anda yang lain.** Buka Haskap dari ponsel atau komputer lain, di rumah atau melalui VPN
-  seperti Tailscale; pekerjaan tetap berjalan di komputer ini ([Akses jarak jauh](../../install/remote.md)).
-- **Bantuan di setiap halaman.** Tombol **?** menjawab pertanyaan tentang Haskap dari dokumentasinya sendiri
-  ([Asisten bantuan](../../guides/help-assistant.md)). Halaman Haskap tersedia dalam 16 bahasa.
+Membangun perangkat lunak dengan baik butuh banyak langkah: membentuk ide, merencanakan, menulis
+kode, mengujinya, memindainya untuk mencari masalah keamanan, meninjaunya, dan merilisnya. Alat
+serba ada mengerjakan sebagian langkah itu dengan baik dan sisanya hanya sekadarnya. Haskap
+menyerahkan setiap langkah kepada proyek open source yang dibuat persis untuk langkah itu, yang
+sudah dipakai dan diuji banyak orang, lalu merangkainya menjadi satu pipeline yang Anda jalankan
+dari sebuah percakapan.
+
+- **Bahas dulu sebelum apa pun berjalan.** Mulai percakapan dan @mention agen untuk menguji ide
+  terlebih dahulu: Critic, **Red team**, **Assumption auditor**, Reviewer, Explainer, dan
+  Researcher, atau agen yang Anda buat sendiri. Tidak ada yang dimulai sampai Anda memintanya
+  ([Agen](../../guides/agents.md)).
+- **Rencana yang disusun dari katalog.** Jelaskan apa yang Anda inginkan. Haskap menanyakan apa yang
+  dibutuhkannya dan mengajukan alur kerja dari 117 entri katalog: agen coding (OpenCode, Codex,
+  OpenHands, Aider, dan lainnya), pemindai keamanan (Trivy, Gitleaks, OSV-Scanner, Opengrep), alat
+  riset, dokumentasi, dan media, serta paket skill. Masing-masing ditetapkan ke satu versi dan
+  dijalankan persis seperti yang dibuat penulisnya ([Entri katalog](../../guides/entries.md)).
+- **Dari ide hingga pull request yang di-merge.** Sebuah eksekusi membangun perubahan, menjalankan
+  tes, memeriksanya, dan meminta model dari keluarga lain untuk meninjaunya. Anda menyetujuinya,
+  lalu Haskap membuka pull request dan mengikuti pemeriksaan serta tinjauannya sampai Anda melakukan
+  merge. Pemeriksaan yang gagal menawarkan **Perbaiki** ([Alur kerja](../../guides/workflows.md)).
+- **Kontrol yang sama untuk setiap alat.** Setiap entri berjalan dalam sandbox-nya sendiri, memakai
+  koneksi Anda, dalam satu batas pengeluaran, dengan perintah berisiko diperiksa dan apa yang
+  dibuatnya juga diperiksa. Tidak ada yang disimpan sampai Anda menyetujuinya
+  ([Keamanan](security.md)).
+- **Agen dan alur kerja Anda sendiri.** Minta Haskap membuat agen untuk pekerjaan yang sering Anda
+  lakukan, atau simpan alur kerja yang Anda sukai. @mention agen Anda di percakapan mana pun,
+  gunakan sebagai langkah, serta ekspor atau impor agen dan alur kerja untuk membagikannya.
+- **Kru.** Bagikan percakapan dengan orang yang Anda percayai, masing-masing di Haskap miliknya
+  sendiri, melalui koneksi terenkripsi end-to-end. Rencanakan bersama, dan jalankan langkah di
+  Haskap rekan tim di bawah kontrolnya sendiri: alat dan komputer beberapa orang bekerja sebagai
+  satu kesatuan, untuk tim atau hackathon ([Kru](../../guides/crews.md)).
+- **Model Anda, mesin Anda.** Gunakan paket Claude, ChatGPT, GitHub Copilot, Kimi, atau GLM, kunci
+  API, OpenRouter, atau model lokal ([Penyedia model](../../models/providers.md)). Jalankan di
+  komputer ini, di VM di dalamnya, atau di mesin lain yang Anda tambahkan
+  ([Mesin](../../guides/machines.md)).
+- **Siapa pun bisa menambahkan proyek.** Katalog bertambah lewat pull request: proyek open source
+  yang ditambahkan sebagai entri langsung mendapatkan sandbox, batas, koneksi model, dan alur kerja
+  ([Berkontribusi](CONTRIBUTING.md)).
 
 ## Instalasi
 
@@ -116,9 +133,6 @@ instalasi. `./setup.sh --required-only` melewati entri katalog, dan
 
 - [Memulai](../../install/getting-started.md)
 - [Entri katalog](../../guides/entries.md)
-- [Agen](../../guides/agents.md) dan [alur kerja](../../guides/workflows.md)
-- [Mesin](../../guides/machines.md) dan [kru](../../guides/crews.md)
-- [Akses jarak jauh](../../install/remote.md)
 - [Penyedia model](../../models/providers.md) dan [aturan penyedia](../../models/providers-policy.md)
 - [Penagihan dan batas](../../models/billing-and-limits.md)
 - [Keamanan](security.md)
@@ -133,6 +147,10 @@ Haskap, dan semua isi repositori ini di luar `nonfree_upstream/`, adalah open so
 Entri yang lisensinya tidak bebas (misalnya hanya untuk penggunaan nonkomersial) berada di
 `nonfree_upstream/` dengan lisensinya masing-masing, dan Haskap bertanya sebelum sebuah rencana menggunakannya.
 Tidak ada bagian Haskap yang memerlukannya. Lihat [Entri bebas dan tidak bebas](../../guides/entries.md#free-and-non-free-entries)
-dan [Kepatuhan](../../../COMPLIANCE.md).
+dan [Kepatuhan](../../reference/compliance.md).
 
 Lisensi: Apache-2.0 ([LICENSE](../../../LICENSE)). [Pemberitahuan pihak ketiga](../../../THIRD_PARTY_NOTICES.md).
+
+## Berkontribusi
+
+Ingin membantu? Baca dulu [Berkontribusi ke Haskap](CONTRIBUTING.md): isinya menjelaskan apa itu Haskap dan aturan yang diikuti setiap perubahan.

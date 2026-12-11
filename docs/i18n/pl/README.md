@@ -28,9 +28,10 @@
 </p>
 
 <p align="center">
-  Popularni agenci i workflowy AI open source, uruchamiani bez zmian na twoim własnym komputerze z Linuksem lub Macu,
-  każdy w obrębie tych samych kontroli: własny sandbox, twój limit wydatków i nic nie zostaje zachowane,
-  dopóki tego nie zatwierdzisz.
+  Fabryka oprogramowania open source: najlepsze projekty AI open source, każdy użyty do tej części
+  pracy, którą wykonuje najlepiej, połączone w jeden pipeline od twojego pomysłu do scalonego pull
+  requesta. Uruchamiane bez zmian na twoim własnym komputerze, każdy w obrębie tych samych kontroli:
+  sandbox, twój limit wydatków i nic nie zostaje zachowane, dopóki tego nie zatwierdzisz.
 </p>
 
 <p align="center">
@@ -44,29 +45,43 @@
 
 ## Co robi
 
-- **Katalog projektów open source.** Agenci do kodowania, narzędzia badawcze, skanery bezpieczeństwa,
-  pakiety umiejętności i więcej, każdy przypięty do wersji i uruchamiany dokładnie tak, jak go stworzyli autorzy
-  ([Wpisy katalogu](../../guides/entries.md)).
-- **Jedna rozmowa.** Opisz, czego chcesz. Haskap zapyta o to, czego potrzebuje, zaproponuje plan
-  z tego, co jest zainstalowane, i uruchomi go, gdy naciśniesz **Start run** (Uruchom przebieg).
-- **Te same kontrole dla każdego wpisu.** Każdy przebieg działa w sandboksie, używa twoich połączeń,
-  mieści się w twoim limicie wydatków, ma sprawdzane ryzykowne polecenia i sprawdzane to, co stworzył.
-  Zatwierdzasz wynik, zanim cokolwiek zostanie zachowane ([Bezpieczeństwo](security.md)).
+Żeby dobrze zbudować oprogramowanie, trzeba przejść wiele kroków: dopracować pomysł, zaplanować,
+napisać kod, przetestować go, przeskanować pod kątem problemów z bezpieczeństwem, zrobić przegląd i
+go wydać. Narzędzia typu wszystko w jednym robią dobrze część tych kroków, a resztę po macoszemu.
+Haskap powierza każdy krok projektowi open source zbudowanemu dokładnie do tego kroku, już używanemu
+i sprawdzonemu przez wiele osób, i łączy je w jeden pipeline, który uruchamiasz z rozmowy.
+
+- **Najpierw rozmowa, potem uruchamianie.** Zacznij rozmowę i @wspomnij agentów, żeby najpierw
+  sprawdzili pomysł: Critic, **Red team**, **Assumption auditor**, Reviewer, Explainer i Researcher
+  albo twoi własni agenci. Nic nie rusza, dopóki tego nie powiesz
+  ([Agenci](../../guides/agents.md)).
+- **Plan zbudowany z katalogu.** Opisz, czego chcesz. Haskap zapyta o to, czego potrzebuje, i
+  zaproponuje workflow ze 117 wpisów katalogu: agenci do kodowania (OpenCode, Codex, OpenHands,
+  Aider i inni), skanery bezpieczeństwa (Trivy, Gitleaks, OSV-Scanner, Opengrep), narzędzia do
+  badań, dokumentacji i multimediów oraz pakiety umiejętności. Każdy jest przypięty do wersji i
+  uruchamiany dokładnie tak, jak go stworzyli autorzy ([Wpisy katalogu](../../guides/entries.md)).
+- **Od pomysłu do scalonego pull requesta.** Przebieg buduje zmianę, uruchamia testy, sprawdza ją i
+  oddaje do przeglądu modelowi z innej rodziny. Ty ją zatwierdzasz, a Haskap otwiera pull request i
+  śledzi jego sprawdzenia i przeglądy, dopóki go nie scalisz. Przy nieudanym sprawdzeniu pojawia się
+  **Napraw** ([Workflowy](../../guides/workflows.md)).
+- **Te same kontrole dla każdego narzędzia.** Każdy wpis działa we własnym sandboksie, na twoich
+  połączeniach, w ramach jednego limitu wydatków, ma sprawdzane ryzykowne polecenia i sprawdzane to,
+  co stworzył. Nic nie zostaje zachowane, dopóki tego nie zatwierdzisz
+  ([Bezpieczeństwo](security.md)).
 - **Twoi własni agenci i workflowy.** Poproś Haskapa o agenta do zadania, które często wykonujesz,
-  a potem @wspomnij go w dowolnej rozmowie albo użyj go jako kroku w workflowie
-  ([Agenci](../../guides/agents.md), [Workflowy](../../guides/workflows.md)).
-- **Twoje modele.** Połącz plan Claude, ChatGPT, Kimi lub GLM, GitHub Copilot (eksperymentalny), OpenRouter,
-  klucz API albo lokalny serwer modeli, taki jak Ollama lub llama.cpp, w **Settings, Models** (Ustawienia,
-  Modele) ([Dostawcy modeli](../../models/providers.md)).
-- **Miejsca uruchamiania.** Uruchom krok na tym komputerze, na działającej na nim maszynie wirtualnej z
-  Linuksem albo na innym komputerze lub serwerze dodanym w **Settings, Machines** (Ustawienia, Maszyny),
-  wszędzie z tymi samymi kontrolami ([Maszyny](../../guides/machines.md)).
-- **Ekipy.** Udostępnij rozmowę osobom, którym ufasz, każdej na jej własnym Haskapie; Haskap gospodarza
-  przechowuje plan i go wykonuje ([Ekipy](../../guides/crews.md)).
-- **Z innych urządzeń.** Otwórz Haskap na telefonie lub innym komputerze, w domu albo przez VPN, taki jak
-  Tailscale; praca nadal działa na tym komputerze ([Dostęp zdalny](../../install/remote.md)).
-- **Pomoc na każdej stronie.** Przycisk **?** odpowiada na pytania o Haskap na podstawie jego własnej
-  dokumentacji ([Asystent pomocy](../../guides/help-assistant.md)). Strony Haskapa są w 16 językach.
+  albo zapisz workflow, który ci się podoba. @wspominaj swoich agentów w dowolnej rozmowie, używaj
+  ich jako kroków, a agentów i workflowy eksportuj lub importuj, żeby się nimi dzielić.
+- **Ekipy.** Udostępnij rozmowę osobom, którym ufasz, każdej na jej własnym Haskapie, przez
+  połączenie szyfrowane end-to-end. Planuj razem z nimi i uruchamiaj kroki na Haskapie członka
+  zespołu pod jego własnymi kontrolami: narzędzia i komputery kilku osób działają jak jedno, dla
+  zespołu albo na hackathon ([Ekipy](../../guides/crews.md)).
+- **Twoje modele, twoje maszyny.** Używaj planu Claude, ChatGPT, GitHub Copilot, Kimi lub GLM,
+  klucza API, OpenRouter albo modelu lokalnego ([Dostawcy modeli](../../models/providers.md)).
+  Uruchamiaj na tym komputerze, w maszynie wirtualnej (VM) na nim albo na innej maszynie, którą
+  dodasz ([Maszyny](../../guides/machines.md)).
+- **Każdy może dodać projekt.** Katalog rośnie dzięki pull requestom: projekt open source dodany
+  jako wpis od razu dostaje sandbox, limity, połączenia z modelami i workflowy
+  ([Współtworzenie](CONTRIBUTING.md)).
 
 ## Instalacja
 
@@ -116,9 +131,6 @@ instalację. `./setup.sh --required-only` pomija wpisy katalogu, a
 
 - [Pierwsze kroki](../../install/getting-started.md)
 - [Wpisy katalogu](../../guides/entries.md)
-- [Agenci](../../guides/agents.md) i [workflowy](../../guides/workflows.md)
-- [Maszyny](../../guides/machines.md) i [ekipy](../../guides/crews.md)
-- [Dostęp zdalny](../../install/remote.md)
 - [Dostawcy modeli](../../models/providers.md) i [zasady dostawców](../../models/providers-policy.md)
 - [Rozliczenia i limity](../../models/billing-and-limits.md)
 - [Bezpieczeństwo](security.md)
@@ -133,6 +145,10 @@ Haskap i wszystko w tym repozytorium poza `nonfree_upstream/` jest open source.
 Wpisy, których licencja nie jest wolna (na przykład tylko do użytku niekomercyjnego), znajdują się w
 `nonfree_upstream/` na własnych licencjach, a Haskap pyta, zanim plan użyje któregoś z nich.
 Nic w Haskapie ich nie wymaga. Zobacz [Wolne i niewolne wpisy](../../guides/entries.md#free-and-non-free-entries)
-i [Compliance](../../../COMPLIANCE.md).
+i [Compliance](../../reference/compliance.md).
 
 Licencja: Apache-2.0 ([LICENSE](../../../LICENSE)). [Informacje o oprogramowaniu firm trzecich](../../../THIRD_PARTY_NOTICES.md).
+
+## Współtworzenie
+
+Chcesz pomóc? Najpierw przeczytaj [Współtworzenie Haskap](CONTRIBUTING.md): opisuje, czym jest Haskap i jakich zasad przestrzega każda zmiana.

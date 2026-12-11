@@ -5100,5 +5100,22 @@
  "The Certificate Import Wizard opens: choose Next on each page, keeping “Automatically select the certificate store”, then Finish. When Windows asks whether to install a certificate from “Haskap gateway”, choose Yes. Edge, Chrome and Firefox then use it.": "Certificate Import Wizard terbuka: pilih Next di setiap halaman, biarkan “Automatically select the certificate store” terpilih, lalu Finish. Saat Windows bertanya apakah akan memasang sertifikat dari “Haskap gateway”, pilih Yes. Edge, Chrome, dan Firefox lalu memakainya.",
  "Keychain Access opens and adds it. There, double-click “Haskap gateway”, open Trust and set “When using this certificate” to Always Trust. Safari, Chrome and Firefox then use it.": "Akses Rantai Kunci terbuka dan menambahkannya. Di sana, klik dua kali “Haskap gateway”, buka Kepercayaan, dan setel “Saat menggunakan sertifikat ini” ke Selalu Percayai. Safari, Chrome, dan Firefox lalu memakainya.",
  "Opening the file does nothing on Linux: add both files in the browser. In Chrome: Settings > Privacy and security > Security > Manage certificates; import the .p12 file as your certificate and haskap-gateway.crt as a trusted certificate. In Firefox: Settings > Privacy & Security > View Certificates; import the .p12 file under Your Certificates and haskap-gateway.crt under Authorities, ticking “Trust this CA to identify websites”.": "Membuka file tidak berbuat apa-apa di Linux: tambahkan kedua file di browser. Di Chrome: Setelan > Privasi dan keamanan > Keamanan > Kelola sertifikat; impor file .p12 sebagai sertifikat Anda dan haskap-gateway.crt sebagai sertifikat tepercaya. Di Firefox: Pengaturan > Privasi & Keamanan > Tampilkan Sertifikat; impor file .p12 di Sertifikat Anda dan haskap-gateway.crt di Otoritas, dengan mencentang “Percayai CA ini untuk mengidentifikasi situs web”.",
- "Download these files to the device:": "Unduh file-file ini ke perangkat:"
+ "Download these files to the device:": "Unduh file-file ini ke perangkat:",
+ "Update to {version}": "Perbarui ke {version}",
+ "Downloading update… {percent}%": "Mengunduh pembaruan… {percent}%",
+ "Downloading update…": "Mengunduh pembaruan…",
+ "Checking the update…": "Memeriksa pembaruan…",
+ "Installing… Haskap restarts": "Memasang… Haskap akan dimulai ulang",
+ "Update failed — retry": "Pembaruan gagal – coba lagi",
+ "Update ready": "Pembaruan siap",
+ "What's new": "Yang baru",
+ "Haskap {version} is available. To update, run this command in the folder Haskap is installed in, then start Haskap again.": "Haskap {version} tersedia. Untuk memperbarui, jalankan perintah ini di folder tempat Haskap dipasang, lalu mulai Haskap lagi.",
+ "Haskap {version} is available.": "Haskap {version} tersedia.",
+ "Software update": "Pembaruan perangkat lunak",
+ "Check for updates": "Periksa pembaruan",
+ "Version {version} is available.": "Versi {version} tersedia.",
+ "Update checks are turned off.": "Pemeriksaan pembaruan dimatikan.",
+ "Could not check for updates.": "Tidak dapat memeriksa pembaruan.",
+ "Haskap is up to date.": "Haskap sudah versi terbaru.",
+ "Installed: {version}": "Terpasang: {version}"
 }

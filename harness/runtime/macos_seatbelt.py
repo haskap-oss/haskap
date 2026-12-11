@@ -77,6 +77,15 @@ CHROME_MACH_SERVICES = (
 # Chrome's server gives a confined tool nothing; the residual effect of the register grant
 # is that a tool could occupy a future pid's name and make that one Chrome start fail.
 CHROME_RENDEZVOUS_PREFIX = "com.google.Chrome.MachPortRendezvousServer."
+# Crashpad's handshake with the handler process it starts: the browser checks in
+# "org.chromium.crashpad.child_port_handshake.<pid>.<tid>.<random>" (crashpad
+# util/mach/child_port_handshake.cc, BootstrapCheckIn) and the handler looks it up to hand its
+# port back. Denied, Chrome on Intel Macs (macos-15-intel, GitHub Actions, 2026-12-11) logged
+# "bootstrap_check_in org.chromium.crashpad.child_port_handshake...: Permission denied (1100)"
+# and died with SIGSEGV; Apple silicon went on without its crash handler. Like the rendezvous
+# name, the residual effect is that a tool could occupy a future name and make one Chrome start
+# fail.
+CHROME_CRASHPAD_PREFIX = "org.chromium.crashpad.child_port_handshake."
 # profile(chrome=CHROME_WEBGL), for a tool that draws with WebGL: WebGL through SwiftShader (its
 # --use-angle=swiftshader flags) needs IOSurface, the shared pixel buffers Chrome's GPU and
 # renderer processes exchange; without it WebGL has no context and even a screenshot fails.
@@ -86,7 +95,7 @@ CHROME_WEBGL_RULE = '(allow iokit-open-user-client (iokit-user-client-class "IOS
 
 
 # Returns the Chrome grants for a policy whose writable places are writes (real paths): the
-# Mach services above, Chrome's rendezvous name, and binding Unix sockets only inside the
+# Mach services above, Chrome's rendezvous and Crashpad handshake names, and binding Unix sockets only inside the
 # writable places (Chrome's ProcessSingleton socket in MAC_CHROMIUM_TMPDIR; without it Chrome
 # exits with code 21); with webgl also CHROME_WEBGL_RULE. Nothing else: no WindowServer,
 # preferences, font server, other IOKit, shared memory, network or process information
@@ -100,6 +109,8 @@ def chrome_rules(writes, webgl=False):
         + ")",
         "(allow mach-register (global-name-prefix " + json.dumps(CHROME_RENDEZVOUS_PREFIX) + "))",
         "(allow mach-lookup (global-name-prefix " + json.dumps(CHROME_RENDEZVOUS_PREFIX) + "))",
+        "(allow mach-register (global-name-prefix " + json.dumps(CHROME_CRASHPAD_PREFIX) + "))",
+        "(allow mach-lookup (global-name-prefix " + json.dumps(CHROME_CRASHPAD_PREFIX) + "))",
     ]
     for grant in writes:
         lines.append("(allow network-bind (local unix-socket " + _path(grant) + "))")

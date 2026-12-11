@@ -26,9 +26,9 @@
 <p align="center">本文是英文文档 <a href="../../../README.md">README.md</a> 的译文；两者如有出入，以英文版为准。</p>
 
 <p align="center">
-  在你自己的 Linux 或 Mac 电脑上原样运行流行的开源 AI 智能体和工作流，
-  每一个都处在同一套管控之下：独立的沙箱、你设定的消费上限，
-  并且在你批准之前什么都不会保留。
+  一座开源软件工厂：最好的开源 AI 项目，各自用在它最擅长的那部分工作上，
+  串成一条从你的想法到已合并拉取请求的流水线。它们在你自己的电脑上原样运行，
+  每一个都处在同一套管控之下：沙箱、你设定的消费上限，并且在你批准之前什么都不会保留。
 </p>
 
 <p align="center">
@@ -42,21 +42,32 @@
 
 ## 它能做什么
 
-- **一个开源项目目录。** 编程智能体、研究工具、安全扫描器、技能包等等，每一个都固定到某个版本，
-  并完全按其作者的设计运行（[目录条目](../../guides/entries.md)）。
-- **一场对话。** 描述你想要什么。Haskap 会询问它需要的信息，用已安装的内容提出一份计划，
-  并在你按下 Start run（开始运行）时执行。
-- **每个条目都受同一套管控。** 每次运行都在沙箱中进行，使用你的连接，不超出你的消费上限，
-  有风险的命令会被检查，产出的内容也会被检查。在任何东西被保留之前，由你批准结果
-  （[安全](security.md)）。
-- **你自己的智能体和工作流。** 让 Haskap 为你经常做的某项工作创建一个智能体，
-  然后在任何对话中 @提及 它，或者把它用作工作流中的一个步骤
-  （[智能体](../../guides/agents.md)、[工作流](../../guides/workflows.md)）。
-- **你的模型。** 在 Settings, Models 中连接 Claude、ChatGPT、Kimi 或 GLM 订阅套餐、GitHub Copilot（实验性）、OpenRouter、API 密钥，或者 Ollama、llama.cpp 这类本地模型服务器（[模型提供商](../../models/providers.md)）。
-- **运行的地方。** 可以在这台电脑上、其上的 Linux 虚拟机里，或在 Settings, Machines 中添加的另一台电脑或服务器上运行一个步骤，处处使用同样的管控（[机器](../../guides/machines.md)）。
-- **团队。** 与你信任的人共享一段对话，每个人使用各自的 Haskap；主持者的 Haskap 保存计划并执行它（[团队](../../guides/crews.md)）。
-- **从你的其他设备。** 在家里或通过 Tailscale 这样的 VPN，用手机或另一台电脑打开 Haskap；工作仍在这台电脑上继续运行（[远程访问](../../install/remote.md)）。
-- **每个页面都有帮助。** **?** 按钮根据 Haskap 自己的文档回答有关 Haskap 的问题（[帮助助手](../../guides/help-assistant.md)）。Haskap 的页面提供 16 种语言。
+把软件做好需要很多步骤：打磨想法、制定计划、编写代码、测试、扫描安全问题、评审，再到发布。
+一体化工具能把其中几步做好，其余的只是顺带一做。Haskap 把每一步交给专为这一步打造、
+已被许多人使用和检验过的开源项目，并把它们串成一条流水线，由你在一场对话中运行。
+
+- **在运行任何东西之前先聊清楚。** 开启一场对话，@提及 智能体，先检验这个想法：Critic、**Red team**、
+  **Assumption auditor**、Reviewer、Explainer 和 Researcher，或者你自己创建的智能体。
+  在你开口之前，什么都不会开始（[智能体](../../guides/agents.md)）。
+- **用目录搭出的计划。** 描述你想要什么。Haskap 会询问它需要的信息，并从 117 个目录条目中提出一个工作流：
+  编程智能体（OpenCode、Codex、OpenHands、Aider 等）、安全扫描器（Trivy、Gitleaks、OSV-Scanner、Opengrep）、
+  研究、文档和媒体工具，以及技能包。每一个都固定到某个版本，并完全按其作者的设计运行
+  （[目录条目](../../guides/entries.md)）。
+- **从想法到已合并的拉取请求。** 一次运行会构建改动、运行测试、检查它，并交给另一个模型家族的模型评审。
+  你批准之后，Haskap 会打开拉取请求，并跟进它的检查和评审，直到你合并。检查失败时会提供
+  **修复**（[工作流](../../guides/workflows.md)）。
+- **每个工具都受同一套管控。** 每个条目都在自己的沙箱中运行，使用你的连接，不超出同一个消费上限，
+  有风险的命令会被检查，产出的内容也会被检查。在你批准之前，什么都不会保留（[安全](security.md)）。
+- **你自己的智能体和工作流。** 让 Haskap 为你经常做的某项工作创建一个智能体，或者保存一个你喜欢的工作流。
+  在任何对话中 @提及 你的智能体，把它们用作步骤，并通过导出或导入智能体和工作流来分享它们。
+- **团队。** 通过端到端加密的连接，与你信任的人共享一场对话，每个人都在自己的 Haskap 上。
+  一起制定计划，并在队友的 Haskap 上、在对方自己的管控下运行步骤：多个人的工具和电脑像一个整体一样工作，
+  适合团队或黑客马拉松（[团队](../../guides/crews.md)）。
+- **你的模型，你的机器。** 使用 Claude、ChatGPT、GitHub Copilot、Kimi 或 GLM 订阅套餐、API 密钥、OpenRouter
+  或本地模型（[模型提供商](../../models/providers.md)）。在这台电脑上、它上面的虚拟机（VM）中，
+  或你添加的另一台机器上运行（[机器](../../guides/machines.md)）。
+- **任何人都可以添加项目。** 目录通过拉取请求不断壮大：作为条目加入的开源项目会立即获得沙箱、限额、
+  模型连接和工作流（[参与贡献](CONTRIBUTING.md)）。
 
 ## 安装
 
@@ -104,9 +115,6 @@ cd haskap
 
 - [入门](../../install/getting-started.md)
 - [目录条目](../../guides/entries.md)
-- [智能体](../../guides/agents.md) 与 [工作流](../../guides/workflows.md)
-- [机器](../../guides/machines.md) 与 [团队](../../guides/crews.md)
-- [远程访问](../../install/remote.md)
 - [模型提供商](../../models/providers.md) 与 [提供商规则](../../models/providers-policy.md)
 - [计费与限额](../../models/billing-and-limits.md)
 - [安全](security.md)
@@ -121,6 +129,10 @@ Haskap 以及本仓库中 `nonfree_upstream/` 之外的所有内容都是开源�
 许可证不自由的条目（例如仅限非商业用途）放在 `nonfree_upstream/` 中，各自适用其许可证，
 计划要使用其中某个条目之前，Haskap 会先征求你的同意。Haskap 的任何功能都不依赖它们。
 请参见 [自由与非自由条目](../../guides/entries.md#free-and-non-free-entries)
-和 [合规](../../../COMPLIANCE.md)。
+和 [合规](../../reference/compliance.md)。
 
 许可证：Apache-2.0（[LICENSE](../../../LICENSE)）。[第三方声明](../../../THIRD_PARTY_NOTICES.md)。
+
+## 参与贡献
+
+想要帮忙？请先阅读[为 Haskap 做贡献](CONTRIBUTING.md)：其中说明了 Haskap 是什么，以及每一项改动都要遵守的规则。

@@ -5100,5 +5100,22 @@
  "The Certificate Import Wizard opens: choose Next on each page, keeping “Automatically select the certificate store”, then Finish. When Windows asks whether to install a certificate from “Haskap gateway”, choose Yes. Edge, Chrome and Firefox then use it.": "يُفتح معالج استيراد الشهادات: اختر التالي في كل صفحة، مع إبقاء «تحديد مخزن الشهادات تلقائيًا»، ثم إنهاء. عندما يسأل Windows عن تثبيت شهادة من «Haskap gateway»، اختر نعم. بعدها يستخدمها Edge وChrome وFirefox.",
  "Keychain Access opens and adds it. There, double-click “Haskap gateway”, open Trust and set “When using this certificate” to Always Trust. Safari, Chrome and Firefox then use it.": "يُفتح «الوصول إلى سلسلة المفاتيح» ويضيفها. هناك، انقر مرتين على «Haskap gateway»، وافتح «الثقة» واضبط «عند استخدام هذه الشهادة» على «الثقة دائمًا». بعدها يستخدمها Safari وChrome وFirefox.",
  "Opening the file does nothing on Linux: add both files in the browser. In Chrome: Settings > Privacy and security > Security > Manage certificates; import the .p12 file as your certificate and haskap-gateway.crt as a trusted certificate. In Firefox: Settings > Privacy & Security > View Certificates; import the .p12 file under Your Certificates and haskap-gateway.crt under Authorities, ticking “Trust this CA to identify websites”.": "فتح الملف لا يفعل شيئًا على Linux: أضف الملفين كليهما في المتصفح. في Chrome: الإعدادات > الخصوصية والأمان > الأمان > إدارة الشهادات؛ استورد ملف ‎.p12 كشهادتك وhaskap-gateway.crt كشهادة موثوقة. في Firefox: الإعدادات > الخصوصية والأمان > عرض الشهادات؛ استورد ملف ‎.p12 ضمن «شهاداتك» وhaskap-gateway.crt ضمن «سلطات الشهادات»، مع تحديد «الثقة بسلطة الشهادات هذه لتعريف المواقع».",
- "Download these files to the device:": "نزّل هذه الملفات على الجهاز:"
+ "Download these files to the device:": "نزّل هذه الملفات على الجهاز:",
+ "Update to {version}": "التحديث إلى {version}",
+ "Downloading update… {percent}%": "جارٍ تنزيل التحديث… {percent}%",
+ "Downloading update…": "جارٍ تنزيل التحديث…",
+ "Checking the update…": "جارٍ التحقق من التحديث…",
+ "Installing… Haskap restarts": "جارٍ التثبيت… سيُعاد تشغيل Haskap",
+ "Update failed — retry": "فشل التحديث – أعد المحاولة",
+ "Update ready": "التحديث جاهز",
+ "What's new": "ما الجديد",
+ "Haskap {version} is available. To update, run this command in the folder Haskap is installed in, then start Haskap again.": "الإصدار {version} من Haskap متاح. للتحديث، شغّل هذا الأمر في المجلد الذي ثُبّت فيه Haskap، ثم شغّل Haskap من جديد.",
+ "Haskap {version} is available.": "الإصدار {version} من Haskap متاح.",
+ "Software update": "تحديث البرنامج",
+ "Check for updates": "التحقق من وجود تحديثات",
+ "Version {version} is available.": "الإصدار {version} متاح.",
+ "Update checks are turned off.": "التحقق من التحديثات متوقف.",
+ "Could not check for updates.": "تعذّر التحقق من وجود تحديثات.",
+ "Haskap is up to date.": "Haskap محدَّث.",
+ "Installed: {version}": "المثبّت: {version}"
 }

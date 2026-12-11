@@ -5100,5 +5100,22 @@
  "The Certificate Import Wizard opens: choose Next on each page, keeping “Automatically select the certificate store”, then Finish. When Windows asks whether to install a certificate from “Haskap gateway”, choose Yes. Edge, Chrome and Firefox then use it.": "証明書のインポート ウィザードが開きます。各ページで［次へ］を選び、「証明書の種類に基づいて、自動的に証明書ストアを選択する」のままにして、［完了］を選びます。「Haskap gateway」の証明書をインストールするか Windows に聞かれたら［はい］を選びます。以後、Edge、Chrome、Firefox が使います。",
  "Keychain Access opens and adds it. There, double-click “Haskap gateway”, open Trust and set “When using this certificate” to Always Trust. Safari, Chrome and Firefox then use it.": "キーチェーンアクセスが開いて追加します。そこで「Haskap gateway」をダブルクリックし、「信頼」を開いて「この証明書を使用するとき」を「常に信頼」にします。以後、Safari、Chrome、Firefox が使います。",
  "Opening the file does nothing on Linux: add both files in the browser. In Chrome: Settings > Privacy and security > Security > Manage certificates; import the .p12 file as your certificate and haskap-gateway.crt as a trusted certificate. In Firefox: Settings > Privacy & Security > View Certificates; import the .p12 file under Your Certificates and haskap-gateway.crt under Authorities, ticking “Trust this CA to identify websites”.": "Linux ではファイルを開いても何も起きません。両方のファイルをブラウザで追加します。Chrome では［設定］>［プライバシーとセキュリティ］>［セキュリティ］>［証明書の管理］で、.p12 ファイルを自分の証明書として、haskap-gateway.crt を信頼できる証明書としてインポートします。Firefox では［設定］>［プライバシーとセキュリティ］>［証明書を表示］で、.p12 ファイルを［あなたの証明書］に、haskap-gateway.crt を［認証局証明書］にインポートし、「この認証局によるウェブサイトの識別を信頼する」にチェックを入れます。",
- "Download these files to the device:": "これらのファイルをデバイスにダウンロードします:"
+ "Download these files to the device:": "これらのファイルをデバイスにダウンロードします:",
+ "Update to {version}": "{version} に更新",
+ "Downloading update… {percent}%": "アップデートをダウンロード中… {percent}%",
+ "Downloading update…": "アップデートをダウンロード中…",
+ "Checking the update…": "アップデートを確認中…",
+ "Installing… Haskap restarts": "インストール中… Haskap が再起動します",
+ "Update failed — retry": "アップデートに失敗しました – 再試行",
+ "Update ready": "アップデートの準備ができました",
+ "What's new": "新機能",
+ "Haskap {version} is available. To update, run this command in the folder Haskap is installed in, then start Haskap again.": "Haskap {version} を利用できます。更新するには、Haskap をインストールしたフォルダでこのコマンドを実行し、Haskap をもう一度起動してください。",
+ "Haskap {version} is available.": "Haskap {version} を利用できます。",
+ "Software update": "ソフトウェアアップデート",
+ "Check for updates": "アップデートを確認",
+ "Version {version} is available.": "バージョン {version} を利用できます。",
+ "Update checks are turned off.": "アップデートの確認はオフになっています。",
+ "Could not check for updates.": "アップデートを確認できませんでした。",
+ "Haskap is up to date.": "Haskap は最新です。",
+ "Installed: {version}": "インストール済み: {version}"
 }

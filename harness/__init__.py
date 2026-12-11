@@ -4,7 +4,7 @@
 #   harness.providers.wire, harness.subscription.codex_runtime.
 #
 # Haskap OSS: a curated catalog of open-source AI projects, each run unmodified through its
-# adapter (adapters/), put together into workflows (goal.md).
+# adapter (adapters/), put together into workflows (.github/CONTRIBUTING.md).
 #
 # The version is written once, as [project] version in pyproject.toml (PEP 440,
 # for example 0.7.0a1). __version__ is that value and VERSION_LABEL its display

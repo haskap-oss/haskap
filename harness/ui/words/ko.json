@@ -5100,5 +5100,22 @@
  "The Certificate Import Wizard opens: choose Next on each page, keeping “Automatically select the certificate store”, then Finish. When Windows asks whether to install a certificate from “Haskap gateway”, choose Yes. Edge, Chrome and Firefox then use it.": "인증서 가져오기 마법사가 열립니다. 각 페이지에서 다음을 선택하고 “인증서 종류 기준으로 인증서 저장소를 자동으로 선택”을 그대로 둔 뒤 마침을 선택하세요. Windows가 “Haskap gateway” 인증서를 설치할지 물으면 예를 선택하세요. 이후 Edge, Chrome, Firefox가 이를 사용합니다.",
  "Keychain Access opens and adds it. There, double-click “Haskap gateway”, open Trust and set “When using this certificate” to Always Trust. Safari, Chrome and Firefox then use it.": "키체인 접근이 열리고 추가합니다. 거기서 “Haskap gateway”를 두 번 클릭하고 신뢰를 열어 “이 인증서 사용 시”를 항상 신뢰로 설정하세요. 이후 Safari, Chrome, Firefox가 이를 사용합니다.",
  "Opening the file does nothing on Linux: add both files in the browser. In Chrome: Settings > Privacy and security > Security > Manage certificates; import the .p12 file as your certificate and haskap-gateway.crt as a trusted certificate. In Firefox: Settings > Privacy & Security > View Certificates; import the .p12 file under Your Certificates and haskap-gateway.crt under Authorities, ticking “Trust this CA to identify websites”.": "Linux에서는 파일을 열어도 아무 일도 일어나지 않습니다. 두 파일을 브라우저에 추가하세요. Chrome: 설정 > 개인 정보 보호 및 보안 > 보안 > 인증서 관리에서 .p12 파일은 내 인증서로, haskap-gateway.crt는 신뢰할 수 있는 인증서로 가져옵니다. Firefox: 설정 > 개인 정보 및 보안 > 인증서 보기에서 .p12 파일은 내 인증서에, haskap-gateway.crt는 인증 기관에 가져오고 “웹 사이트 식별을 위해 이 CA를 신뢰”를 체크합니다.",
- "Download these files to the device:": "이 파일들을 기기에 다운로드하세요:"
+ "Download these files to the device:": "이 파일들을 기기에 다운로드하세요:",
+ "Update to {version}": "{version}(으)로 업데이트",
+ "Downloading update… {percent}%": "업데이트 다운로드 중… {percent}%",
+ "Downloading update…": "업데이트 다운로드 중…",
+ "Checking the update…": "업데이트 확인 중…",
+ "Installing… Haskap restarts": "설치 중… Haskap이 다시 시작됩니다",
+ "Update failed — retry": "업데이트 실패 – 다시 시도",
+ "Update ready": "업데이트 준비됨",
+ "What's new": "새로운 기능",
+ "Haskap {version} is available. To update, run this command in the folder Haskap is installed in, then start Haskap again.": "Haskap {version}을(를) 사용할 수 있습니다. 업데이트하려면 Haskap이 설치된 폴더에서 이 명령을 실행한 다음 Haskap을 다시 시작하세요.",
+ "Haskap {version} is available.": "Haskap {version}을(를) 사용할 수 있습니다.",
+ "Software update": "소프트웨어 업데이트",
+ "Check for updates": "업데이트 확인",
+ "Version {version} is available.": "버전 {version}을(를) 사용할 수 있습니다.",
+ "Update checks are turned off.": "업데이트 확인이 꺼져 있습니다.",
+ "Could not check for updates.": "업데이트를 확인하지 못했습니다.",
+ "Haskap is up to date.": "Haskap이 최신 상태입니다.",
+ "Installed: {version}": "설치됨: {version}"
 }

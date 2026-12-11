@@ -247,5 +247,20 @@
  "Language": "语言",
  "You can change it later in Settings, System, Language.": "之后可以在“设置”的“系统”中更改“语言”。",
  "Automatic (this computer’s language)": "自动（这台电脑的语言）",
- "Choose your language": "选择你的语言"
+ "Choose your language": "选择你的语言",
+ "Could not check for updates": "无法检查更新",
+ "Finish the current backend action, then choose Update again.": "请先完成当前的后端操作，然后再次选择“更新”。",
+ "Haskap downloads the update and checks its signature, then opens it in your software installer, which asks for your password.": "Haskap 会下载更新并检查其签名，然后在你的软件安装程序中打开它；安装程序会要求输入密码。",
+ "Haskap downloads the update, checks its signature, then restarts. Running agents stop; your data is kept.": "Haskap 会下载更新、检查其签名，然后重新启动。正在运行的智能体会停止；你的数据会保留。",
+ "Haskap is up to date": "Haskap 已是最新版本",
+ "The update is downloaded and verified. Install it in your software installer, or run the command below.": "更新已下载并验证。请在软件安装程序中安装，或运行下面的命令。",
+ "This copy runs from source or has update checks turned off (HASKAP_UPDATE_CHECK=0). Run git pull and ./setup.sh to update a checkout.": "此副本从源代码运行，或已关闭更新检查（HASKAP_UPDATE_CHECK=0）。若要更新源码检出副本，请运行 git pull 和 ./setup.sh。",
+ "Update Haskap to {version}?": "将 Haskap 更新到 {version}？",
+ "Update": "更新",
+ "Updates are not checked in this copy of Haskap": "此 Haskap 副本不检查更新",
+ "You have version {version}, the newest release.": "你当前使用的是 {version}，即最新发布版本。",
+ "Update to {version}…": "更新到 {version}…",
+ "Check for updates…": "检查更新…",
+ "Download the new version from its release page.": "请从发布页面下载新版本。",
+ "This release has no package Haskap can install itself. Download it from its release page.": "此版本没有 Haskap 可以自行安装的软件包。请从其发布页面下载。"
 }
