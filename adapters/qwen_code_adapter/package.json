@@ -4,5 +4,8 @@
   "description": "Qwen Code (QwenLM/qwen-code) at its pinned npm release, installed by npm ci from package-lock.json.",
   "dependencies": {
     "@qwen-code/qwen-code": "0.27.2"
+  },
+  "overrides": {
+    "sharp": "0.35.5"
   }
 }
