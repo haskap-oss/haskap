@@ -374,11 +374,23 @@ NONE, REGISTRIES, OPEN, LOOPBACK = "none", "registries", "open", "loopback"
 #   adds its WebGL rule); Linux
 #   ignores it (Chrome there runs in bubblewrap's view).
 # Returns: The argv list ending in "--" and argv. Nothing is started here.
-# Errors: ValueError for any other net or REGISTRIES without a proxy.
+# Errors: ValueError for any other net or REGISTRIES without a proxy, or a writable path that
+#   is in the toolchains' root, but an entry's cache or staging folders
+#   (harness.entries.shared_files.writable_refusal).
 def command(argv: list[str], writable: list[Path | str], *, net: str = NONE,
             proxy: str = "", indexes: Sequence[str] = (), parent: int = 0,
             hidden: Sequence[Path | str] = (), readable: Sequence[Path | str] = (),
             chrome: bool | str = False) -> list[str]:
+    # Nothing under the toolchains' root is writable but an entry's cache and staging folders:
+    # an installation's files may be hard links shared with others (harness.entries.shared_files).
+    from harness.entries.shared_files import writable_refusal
+
+    for p in writable:
+        # (A Landlock or Seatbelt grant of a folder holding the toolchains' root makes all of
+        # it writable whatever is shared, so only what is in it is refused: ancestors=False.)
+        why = writable_refusal(p, ancestors=False)
+        if why:
+            raise ValueError(f"refused: {why}")
     if sys.platform == 'darwin':
         if net == LOOPBACK:
             raise ValueError("a loopback-only process is not confined on macOS yet")

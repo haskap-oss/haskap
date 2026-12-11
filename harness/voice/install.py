@@ -133,14 +133,17 @@ def _no_wheel(said: str) -> bool:
 
 
 # Runs uv to install the wheels of ``requirements`` into ``engine`` (hash-checked, wheels only).
+# --no-cache: the wheels are copied into the folder (--link-mode copy), so uv's own cache would
+# keep a second copy of each outside it (about the size of the engine again).
 # Returns: uv's CompletedProcess.
 def _uv_install(uv: Path, engine: Path, requirements: Path, work: Path):
     return subprocess.run(
         [str(uv), "pip", "install", "--quiet", "--python", sys.executable, "--target", str(engine),
-         "--link-mode", "copy", "--require-hashes", "--only-binary", ":all:", "--no-deps",
+         "--link-mode", "copy", "--no-cache", "--require-hashes", "--only-binary", ":all:", "--no-deps",
          "--no-compile", "-r", str(requirements)],
-        cwd=work, env=subprocess_env(_env(), harness_tools=False), capture_output=True, text=True,
-        timeout=900, check=False)
+        cwd=work, env=subprocess_env({**_env(), "UV_CACHE_DIR": str(work / "uv-cache")},
+                                     harness_tools=False),
+        capture_output=True, text=True, timeout=900, check=False)
 
 
 # Installs the engine wheels into home/engine with uv (hash-checked, wheels only). The pins
@@ -190,7 +193,7 @@ def install_voice(progress=None) -> str:
     files = wanted(decl)
     found = runtime.find()
     if found is not None:
-        return f"Voice input is installed at {found.home}"
+        return f"Voice input is installed at {found.home}" + _pruned()
     why = runtime.cannot_run()
     if why:
         raise CannotRun(f"Voice input is not installed: {why}")
@@ -244,7 +247,15 @@ def install_voice(progress=None) -> str:
         home.rename(dest)
     return (f"Voice input installed at {dest} (sherpa-onnx {versions.get('sherpa_onnx')}, "
             f"{model.get('name')}; wheels and model files checked against their sha256; the "
-            f"check clip was heard as: {said!r})")
+            f"check clip was heard as: {said!r})" + _pruned())
+
+
+# Removes the folders of earlier pins of a model that is installed as pinned now
+# (runtime.superseded; each its own engine and model), except one a process runs from.
+# Returns: "; removed the earlier ..." naming them, or "".
+def _pruned() -> str:
+    gone = toolchains.remove_idle(runtime.superseded())
+    return f"; removed the earlier folder{'s' if len(gone) > 1 else ''} {', '.join(gone)}" if gone else ""
 
 
 # Transcribes the pinned check clip with the folder being installed, confined, on the pinned

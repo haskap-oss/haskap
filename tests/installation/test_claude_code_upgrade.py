@@ -250,7 +250,7 @@ def test_an_installed_binary_changed_afterwards_is_not_started_and_is_installed_
 # Checks that before the upgrade the earlier version is not used and an update is
 # reported as due, and that the upgrade installs the new version beside it while
 # the earlier version and both configuration folders stay byte-identical.
-def test_an_upgrade_installs_beside_the_earlier_version_and_keeps_both_configurations(pins):
+def test_an_upgrade_replaces_the_earlier_version_and_keeps_both_configurations(pins):
     from harness import providers
     from harness.providers import accounts, connections
 
@@ -259,7 +259,7 @@ def test_an_upgrade_installs_beside_the_earlier_version_and_keeps_both_configura
     earlier_home = pins.root / f"claude-code-{EARLIER}-{toolchains.platform_tag()}"
     claude_dir, glm_dir = _seed_configurations()
     assert claude_dir != glm_dir and claude_dir not in glm_dir.parents and glm_dir not in claude_dir.parents
-    before = _files(claude_dir, glm_dir, earlier_home)
+    before = _files(claude_dir, glm_dir)
 
     decl = pins.use(NEW)
     # Before the upgrade: the earlier version is not used, and both say an update is due.
@@ -279,8 +279,10 @@ def test_an_upgrade_installs_beside_the_earlier_version_and_keeps_both_configura
     found = toolchains.claude_code()
     assert found["version"] == NEW and found["home"] == pins.root / f"claude-code-{NEW}-{toolchains.platform_tag()}"
     assert toolchains.verify_binary("claude_code")["sha256"] == decl["binary_sha256"]
-    # Nothing of the earlier version or of either configuration was touched.
-    assert _files(claude_dir, glm_dir, earlier_home) == before
+    # The earlier version's folder is removed once the new one is installed and checked; neither
+    # configuration was touched.
+    assert "removed the earlier version" in line and not earlier_home.exists()
+    assert _files(claude_dir, glm_dir) == before
     assert sorted(f.name for f in claude_dir.iterdir()) == sorted(f.name for f in glm_dir.iterdir())
     assert (claude_dir / ".credentials.json").read_text() != (glm_dir / ".credentials.json").read_text()
     assert _component().state == "ready"
@@ -289,6 +291,41 @@ def test_an_upgrade_installs_beside_the_earlier_version_and_keeps_both_configura
         assert connections.route_entry(accounts.routes()[rid], rts)["runtime"] == {
             "installed": True, "install_hint": "./setup.sh install claude-code",
             "tool": "Claude Code CLI", "version": NEW}
+
+
+# Checks that only Haskap's own folders of versions no pin names are removed: not one with no
+# marker, not a differently named folder, not one a process runs from, and none while the pinned
+# version is not installed.
+def test_only_superseded_toolchain_folders_of_haskap_are_removed(pins, tmp_path):
+    tag = toolchains.platform_tag()
+    pins.use(EARLIER)
+    assert install.install_component("claude-code")[0]
+    old = pins.root / f"claude-code-{EARLIER}-{tag}"
+    pins.use(NEW)
+    # The pinned version is not installed: the earlier one is all there is, and stays.
+    assert toolchains.superseded() == [] and old.is_dir()
+    handmade = pins.root / f"claude-code-9.9.9-{tag}"
+    handmade.mkdir()
+    (handmade / "mine.txt").write_text("not Haskap's: it has no marker")
+    similar = pins.root / "claude-code-notes"
+    similar.mkdir()
+    running = pins.root / f"claude-code-2.0.1-{tag}"
+    (running / "bin").mkdir(parents=True)
+    (running / toolchains.MARKER).write_text("x\n")
+    session = _sleeper(running / "bin" / "claude")
+    try:
+        ok, line = install.install_component("claude-code")
+        assert ok, line
+        assert not old.exists() and running.is_dir(), "kept while a process runs from it"
+        assert (handmade / "mine.txt").is_file() and similar.is_dir()
+        assert [e["version"] for e in toolchains.superseded()] == ["2.0.1"]
+    finally:
+        session.kill()
+        session.wait()
+    ok, line = install.install_component("claude-code")
+    assert ok and not running.exists() and "removed the earlier version" in line, line
+    assert toolchains.claude_code()["version"] == NEW
+    assert handmade.is_dir() and similar.is_dir()
 
 
 # Starts a looping script at `path` and waits until its command line names that

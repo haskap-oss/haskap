@@ -18,6 +18,7 @@ import json
 import os
 import stat
 import subprocess
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -211,6 +212,93 @@ def test_the_address_is_taken_only_once_claude_code_printed_all_of_it():
     assert si._URL.search(whole[:40]) is None
     assert si._URL.search(whole[:-20]) is None, "cut before its end"
     assert si._URL.search(whole).group(1) == whole.split("\n")[0]
+
+
+# A stand-in `claude auth login --claudeai` for the tests below: prints what Claude Code prints
+# before its prompt (the sign-in address on its own line), reads the pasted code from its input,
+# and exits 0 when it is the one it expects, else 1 with a login failure.
+_FAKE_LOGIN = """\
+import sys
+print("Opening browser to sign in...")
+print("If the browser didn't open, visit:")
+print(sys.argv[1], flush=True)
+sys.stdout.write("Paste code here if prompted > ")
+sys.stdout.flush()
+code = sys.stdin.readline().strip()
+sys.exit(0 if code == sys.argv[2] else 1)
+"""
+
+# The two forms of the sign-in address. The short one is what Claude Code prints since 2.1.330
+# (claude.ai's authorize page, its scopes, client and challenge kept on Anthropic's side); the
+# one here has that shape but its exact query was not read from a real run, so it is a stand-in
+# for the form, not a copy of it. The full one is what it prints when
+# CLAUDE_CODE_FULL_SIGN_IN_LINK is set.
+_SIGN_IN_LINKS = [
+    "https://claude.ai/oauth/authorize?z-qHjkuIetqu7v6IlQPVALTmVANvP9iRdt18wa5UrETQk",
+    ("https://claude.com/cai/oauth/authorize?code=true&client_id=" + CLIENT_ID
+     + "&response_type=code&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback"
+     "&scope=user%3Ainference+user%3Aprofile&code_challenge=abc&code_challenge_method=S256&state=s"),
+]
+
+
+# Points Claude Code's sign-in at a script that prints `link` as Claude Code does and accepts
+# `code`; no stand-in is named, as in production.
+def _fake_login(monkeypatch, tmp_path, link: str, code: str, given: dict) -> None:
+    script = tmp_path / "login.py"
+    script.write_text(_FAKE_LOGIN)
+    for name in (cc.STANDIN_ENV, cc.STANDIN_CA_ENV):
+        monkeypatch.delenv(name, raising=False)
+
+    def env(profile=None, net=None, **extra):
+        given.update(extra)
+        return {"PATH": os.environ["PATH"]}
+
+    monkeypatch.setattr(cc, "installed", lambda: INSTALLED)
+    monkeypatch.setattr(cc, "prepare", lambda: None)
+    monkeypatch.setattr(cc, "env", env)
+    monkeypatch.setattr(cc, "work_dir", lambda: tmp_path)
+    monkeypatch.setattr(cc, "jail_argv",
+                        lambda args: [sys.executable, "-I", str(script), link, code])
+    monkeypatch.setattr(cc, "auth_status", lambda: {
+        "loggedIn": True, "authMethod": cc.SUBSCRIPTION_METHOD, "email": "owner@example.org",
+        "orgId": "org-1", "subscriptionType": "max"})
+    claude_fixture.reset_state()
+
+
+# Checks that Haskap handles the short sign-in link end to end as it does the full one, with a
+# script for Claude Code that prints each form: the address is read from its output once whole,
+# shown as printed (it is on Anthropic's own host), the sign-in waits for a code, the pasted code
+# reaches the process unchanged and is kept nowhere, and the process's exit completes the
+# sign-in. Outside a stand-in Haskap does not ask Claude Code for the full link.
+@pytest.mark.parametrize("link", _SIGN_IN_LINKS, ids=["short", "full"])
+def test_the_short_sign_in_link_is_handled_like_the_full_one(link, monkeypatch, tmp_path):
+    code = "pasted-code#pasted-state"
+    given: dict = {}
+    _fake_login(monkeypatch, tmp_path, link, code, given)
+    assert cc.standin() is None and si._link_env() == {}
+    try:
+        a = si.start()
+        assert given == {}, "no full link is asked for outside the stand-in"
+        assert (a["status"], a["url"]) == ("waiting", link), a
+        assert a["message"] == si.MESSAGES["waiting"]
+        out = si.submit(code)
+        assert out["status"] == "signed_in" and out["message"] == "Signed in.", out
+        assert out["account"]["email"] == "owner@example.org"
+        assert code not in json.dumps(si.view()) and code not in " ".join(si._out)
+    finally:
+        claude_fixture.reset_state()
+
+
+# Checks that a refused code ends a short-link sign-in as it ends a full-link one.
+def test_a_refused_code_ends_a_short_link_sign_in(monkeypatch, tmp_path):
+    _fake_login(monkeypatch, tmp_path, _SIGN_IN_LINKS[0], "the-code", {})
+    try:
+        a = si.start()
+        assert (a["status"], a["url"]) == ("waiting", _SIGN_IN_LINKS[0]), a
+        out = si.submit("another-code")
+        assert out["status"] == "failed", out
+    finally:
+        claude_fixture.reset_state()
 
 
 # --------------------------------------------------------------- the flow, with the real binary

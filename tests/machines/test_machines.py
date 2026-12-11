@@ -719,3 +719,28 @@ def test_pulled_outputs_with_a_link_on_the_way_to_a_covered_place_are_refused(tm
     with pytest.raises(remote.RemoteRefused, match="came back as a link"):
         m.fetch(["/nowhere/a"], into, {0: ["a/b"]})
     assert (into / "0" / "a2" / "b" / "keep.txt").exists()
+
+
+def test_ansible_install_keeps_uv_cache_out_of_the_persons_cache(tmp_path, monkeypatch):
+    import pytest
+
+    from types import SimpleNamespace
+
+    from harness.machines import install
+    from harness.runtime.toolchain_install import InstallError
+
+    seen = {}
+
+    def runner(argv, **kw):
+        seen.update(kw["env"])
+        return SimpleNamespace(returncode=1, stderr="error: failed")
+
+    monkeypatch.setattr(install, "ansible_playbook", lambda: None)
+    monkeypatch.setattr(install.toolchains, "pinned_uv", lambda: Path("/uv"))
+    monkeypatch.setattr(install, "_lock", lambda: (tmp_path / "lock.txt", "d"))
+    monkeypatch.setattr(install, "ansible_decl", lambda: {"version": "1", "python": "3.13.16"})
+    monkeypatch.setattr(install, "ansible_home", lambda: tmp_path / "ansible")
+    with pytest.raises(InstallError):
+        install.install_ansible(runner=runner)
+    assert seen["UV_CACHE_DIR"].startswith(str(tmp_path))
+    assert seen["UV_CACHE_DIR"].endswith("uv-cache")

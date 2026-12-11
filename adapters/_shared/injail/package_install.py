@@ -201,7 +201,7 @@ def install(spec: dict) -> dict:
 
 # (Haskap's side, before a launch.) Returns: (the pinned Node's node and the pinned npm's
 #   npm-cli.js (the Node toolchain's, config/toolchains.yaml) in ``dest``, for a jail that reads
-#   only what is the run's: node linked where it can be, else copied, npm copied), or None where
+#   only what is the run's: node and npm copied), or None where
 #   the pinned Node toolchain is not installed.
 def npm_tool(dest: Path) -> tuple[Path, Path] | None:
     import shutil
@@ -217,10 +217,10 @@ def npm_tool(dest: Path) -> tuple[Path, Path] | None:
     shutil.rmtree(dest, ignore_errors=True)
     (dest / "bin").mkdir(parents=True)
     node = dest / "bin" / "node"
-    try:
-        os.link(home / "bin" / "node", node)
-    except OSError:
-        shutil.copy2(home / "bin" / "node", node)
+    # A copy, never a link: ``dest`` is in the run's own scratch, which the run writes (it is
+    # sealed read-only only in the jail that uses it), and a link would make the pinned Node,
+    # and every installation sharing its file (harness.entries.shared_files), one write away.
+    shutil.copy2(home / "bin" / "node", node)
     shutil.copytree(home / "lib" / "node_modules" / "npm", dest / "npm", symlinks=True)
     return node, dest / "npm" / "bin" / "npm-cli.js"
 

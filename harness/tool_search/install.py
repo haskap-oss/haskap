@@ -103,6 +103,8 @@ def licence_problems(engine: Path) -> list[str]:
 
 
 # Installs the wheels into home/engine with uv (hash-checked, wheels only).
+# --no-cache: the wheels are copied into the folder (--link-mode copy), so uv's own cache would
+# keep a second copy of each outside it (about the size of the engine again).
 # Returns: The runtime's versions.
 # Errors: InstallError when uv fails (a hash mismatch included).
 def _engine(uv: Path, home: Path, requirements: Path, work: Path) -> dict:
@@ -110,10 +112,11 @@ def _engine(uv: Path, home: Path, requirements: Path, work: Path) -> dict:
     engine.mkdir(parents=True)
     done = subprocess.run(
         [str(uv), "pip", "install", "--quiet", "--python", sys.executable, "--target", str(engine),
-         "--link-mode", "copy", "--require-hashes", "--only-binary", ":all:", "--no-deps",
+         "--link-mode", "copy", "--no-cache", "--require-hashes", "--only-binary", ":all:", "--no-deps",
          "--no-compile", "-r", str(requirements)],
-        cwd=work, env=subprocess_env(_env(), harness_tools=False), capture_output=True, text=True,
-        timeout=1800, check=False)
+        cwd=work, env=subprocess_env({**_env(), "UV_CACHE_DIR": str(work / "uv-cache")},
+                                     harness_tools=False),
+        capture_output=True, text=True, timeout=1800, check=False)
     if done.returncode != 0:
         tail = " | ".join((done.stderr or done.stdout).strip().splitlines()[-4:])[-600:]
         raise InstallError(f"refused: installing the search model's runtime failed: "
@@ -178,7 +181,7 @@ def install_tool_search() -> str:
     files = wanted(decl)
     found = runtime.find()
     if found is not None:
-        return f"Tool search is installed at {found.home}" + _index_line()
+        return f"Tool search is installed at {found.home}" + _pruned() + _index_line()
     uv = toolchains.uv()
     if uv is None:
         raise InstallError("refused: uv is not installed; run ./setup.sh first")
@@ -229,7 +232,15 @@ def install_tool_search() -> str:
     return (f"Tool search installed at {dest} (PyTorch {versions.get('torch')}, "
             f"{model.get('name')} at revision {str(model['revision'])[:12]}; wheels and model "
             f"files checked against their sha256; self-check cosine {checked['query_cosine']})"
-            + _index_line())
+            + _pruned() + _index_line())
+
+
+# Removes the folders of earlier pins of tool search (runtime.superseded; each its own PyTorch
+# and model, about 2 GB) once the declared one is installed, except one a process runs from.
+# Returns: "; removed the earlier ..." naming them, or "".
+def _pruned() -> str:
+    gone = toolchains.remove_idle(runtime.superseded())
+    return f"; removed the earlier folder{'s' if len(gone) > 1 else ''} {', '.join(gone)}" if gone else ""
 
 
 # Builds the index of the catalog's skills now.

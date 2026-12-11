@@ -157,6 +157,8 @@ install:
           - [sh, ./configure, "--prefix={install}/ocaml", --disable-ocamltest]
           - [make, -j2]
           - [make, install]
+          # Its source and build tree (object files of the whole compiler) are not used once installed.
+          - [rm, -rf, "{install}/ocaml-src"]
         makes: [ocaml/bin/ocamlopt, ocaml/bin/ocamllex, ocaml/bin/ocamlyacc]
       - name: ProVerif 2.05
         source: proverif-src
@@ -222,6 +224,30 @@ install:
         unpack: tar.xz
         to: llvm
         strip: 1
+        # Left out: LLVM's Fortran compiler (Flang, with its bbc, fir-opt, tco and f18 tools and
+        # Fortran/FIR libraries) and the MLIR compiler framework (its mlir-* tools, libraries and
+        # headers): 4 GB of the 12 GB release that no skill of this pack uses (Clang, LLD, LLDB,
+        # the sanitizers' and libFuzzer's runtimes, clang-tidy, llvm-cov and the rest stay).
+        skip: &llvm-skip
+          - "*/bin/flang*"
+          - "*/bin/bbc"
+          - "*/bin/fir-*"
+          - "*/bin/tco"
+          - "*/bin/f18*"
+          - "*/bin/mlir*"
+          - "*/lib/libFortran*"
+          - "*/lib/libflang*"
+          - "*/lib/libFIR*"
+          - "*/lib/libHLFIR*"
+          - "*/lib/libMLIR*"
+          - "*/lib/libmlir*"
+          - "*/lib/objects-RELEASE*"
+          - "*/lib/cmake/mlir*"
+          - "*/lib/cmake/flang*"
+          - "*/lib/clang/*/lib/*flang*"
+          - "*/lib/clang/*/finclude*"
+          - "*/include/mlir*"
+          - "*/include/flang*"
       # Lean 4.36.0 with Lake (writing-lean-proofs): GitHub's sha256.
       - url: https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.zip
         sha256: 92a996be487b48e1c2f2985be6b150490475c94d02f5a5e26665a9dab780902a
@@ -371,6 +397,7 @@ install:
         unpack: tar.xz
         to: llvm
         strip: 1
+        skip: *llvm-skip
       # Lean 4.36.0 with Lake (writing-lean-proofs): GitHub's sha256.
       - url: https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux_aarch64.zip
         sha256: 3f738f79418929e215b69661c7cc34dba193ee1db648cb9b5020efbd9118bab6
@@ -623,6 +650,7 @@ install:
         unpack: tar.xz
         to: llvm
         strip: 1
+        skip: *llvm-skip
       # Lean 4.36.0 with Lake (writing-lean-proofs): GitHub's sha256.
       - url: https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-darwin_aarch64.zip
         sha256: 35ea8a8eba3d014feb16414610454322f6aad7679f8f0d9f09fb63754bb16e39

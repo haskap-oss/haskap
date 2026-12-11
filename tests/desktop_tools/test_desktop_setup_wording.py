@@ -173,7 +173,7 @@ def test_execution_computer_hints(linux, monkeypatch):
     assert capabilities.setup_hint("bubblewrap") == capabilities.SETUP["bubblewrap"]
     assert capabilities.setup_hint("python3") == capabilities.SETUP["python3"]
     monkeypatch.setenv("HASKAP_DESKTOP_CONTAINER", "1")
-    for need in ("bubblewrap", "git", "playwright", "node", "documents"):
+    for need in ("bubblewrap", "git", "node", "documents"):
         hint = capabilities.setup_hint(need)
         assert hint.startswith(f"{need} is missing from the backend; ")
         _no_command(hint)

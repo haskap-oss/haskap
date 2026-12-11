@@ -141,6 +141,8 @@ def install_ansible(*, runner=subprocess.run) -> str:
     env["UV_PYTHON_DOWNLOADS"] = "automatic"
     env["UV_PYTHON_INSTALL_DIR"] = str(toolchains.install_root() / "uv-python")
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+        # uv's cache in this folder, not the person's ~/.cache/uv: removed with it.
+        env["UV_CACHE_DIR"] = str(Path(tmp) / "uv-cache")
         new = Path(tmp) / "ansible"
         new.mkdir()
         for argv in ansible_calls(uv, str(d.get("python") or ""), new / "env", lock):

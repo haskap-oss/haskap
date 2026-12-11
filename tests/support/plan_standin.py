@@ -49,19 +49,6 @@ def needs_codex():
                                               "(./setup.sh install codex)")
 
 
-# A skip mark for tests that need Playwright (installed by ./setup.sh): the browser sandbox takes
-# its screenshots with it.
-# Errors: RuntimeError instead of a skip when HASKAP_BROWSER_TESTS=required.
-def needs_playwright():
-    import importlib.util
-
-    missing = importlib.util.find_spec("playwright") is None
-    if missing and os.environ.get("HASKAP_BROWSER_TESTS") == "required":
-        raise RuntimeError("HASKAP_BROWSER_TESTS=required, and Playwright is not installed: "
-                           "run ./setup.sh")
-    return pytest.mark.skipif(missing, reason="Playwright is not installed (./setup.sh)")
-
-
 # Follows $ref links in a schema to the definition they name.
 def _resolve(s: dict, defs: dict) -> dict:
     while isinstance(s, dict) and "$ref" in s:
