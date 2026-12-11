@@ -32,6 +32,7 @@
 from __future__ import annotations
 
 import errno
+import fnmatch
 import fcntl
 import hashlib
 import json
@@ -1413,12 +1414,12 @@ def _place(d, got: Path, work: Path) -> None:
         _untar_member(got, d, target)
     elif d.unpack == "zip":
         target.mkdir(parents=True, exist_ok=True)
-        _unzip(got, target, d.strip, d.only)
+        _unzip(got, target, d.strip, d.only, d.skip)
     elif d.unpack == "deb":
         target.mkdir(parents=True, exist_ok=True)
         try:
             with _deb_data(got) as tar:
-                tar.extractall(target, filter=_tar_filter(d.strip, d.only))
+                tar.extractall(target, filter=_tar_filter(d.strip, d.only, d.skip))
         except (tarfile.TarError, OSError) as exc:
             _refuse(f"refused: {Path(d.url).name} could not be unpacked: {exc}")
     elif getattr(d, "debs", False):
@@ -1429,7 +1430,7 @@ def _place(d, got: Path, work: Path) -> None:
         try:
             with tarfile.open(got, {"tar.xz": "r:xz", "tar.bz2": "r:bz2"}.get(d.unpack, "r:gz")) \
                     as tar:
-                tar.extractall(target, filter=_tar_filter(d.strip, d.only))
+                tar.extractall(target, filter=_tar_filter(d.strip, d.only, d.skip))
         except (tarfile.TarError, OSError) as exc:
             _refuse(f"refused: {Path(d.url).name} could not be unpacked: {exc}")
 
@@ -1456,7 +1457,7 @@ def _untar_member(got: Path, d, target: Path) -> None:
             with tarfile.open(inner, "r:xz" if d.member.endswith(".xz") else "r:gz") as tar:
                 if d.only and not any(_wanted(m.name, d.only) for m in tar.getmembers()):
                     _refuse(f"refused: {name}'s {d.member} holds none of {', '.join(d.only)}")
-                tar.extractall(target, filter=_tar_filter(d.strip, d.only))
+                tar.extractall(target, filter=_tar_filter(d.strip, d.only, d.skip))
         except (tarfile.TarError, OSError) as exc:
             _refuse(f"refused: {name}'s {d.member} could not be unpacked: {exc}")
 
@@ -1479,7 +1480,7 @@ def _untar_debs(got: Path, d, target: Path) -> None:
                     with outer.extractfile(member) as src, inner.open("wb") as out:
                         shutil.copyfileobj(src, out)
                     with _deb_data(inner) as tar:
-                        tar.extractall(target, filter=_tar_filter(d.strip, d.only))
+                        tar.extractall(target, filter=_tar_filter(d.strip, d.only, d.skip))
                     inner.unlink()
                     done += 1
         except (tarfile.TarError, OSError) as exc:
@@ -1816,11 +1817,12 @@ def _fetch_data(entry: Entry, work: Path, tmp: Path, data_url: str = "",
 #   ``dest``, and no file is written through a link.
 #   With ``only``, just those members (and what is inside them) are unpacked.
 # Errors: InstallError naming the first member that is refused (nothing is written then).
-def _unzip(archive: Path, dest: Path, strip: int = 0, only: tuple[str, ...] = ()) -> None:
+def _unzip(archive: Path, dest: Path, strip: int = 0, only: tuple[str, ...] = (),
+           skip: tuple[str, ...] = ()) -> None:
     dest.mkdir(parents=True, exist_ok=True)
     real = dest.resolve()
     with zipfile.ZipFile(archive) as z:
-        members = [i for i in z.infolist() if _wanted(i.filename, only)]
+        members = [i for i in z.infolist() if _wanted(i.filename, only, skip)]
         if only and not members:
             _refuse(f"refused: {archive.name} holds none of {', '.join(only)}")
         links: list[tuple[tuple[str, ...], str]] = []
@@ -1917,9 +1919,11 @@ def _chmod_inside(work: Path, path: Path, mode: int) -> None:
         os.close(fd)
 
 
-# Returns: Whether archive member ``name`` is one of ``only`` or inside one (every member
-#   when ``only`` is empty).
-def _wanted(name: str, only: tuple[str, ...]) -> bool:
+# Returns: Whether archive member ``name`` is unpacked: it is one of ``only`` or inside one (any
+#   member when ``only`` is empty) and matches none of the ``skip`` patterns.
+def _wanted(name: str, only: tuple[str, ...], skip: tuple[str, ...] = ()) -> bool:
+    if skip and any(fnmatch.fnmatchcase(name.rstrip("/"), pattern) for pattern in skip):
+        return False
     if not only:
         return True
     parts = PurePosixPath(name).parts
@@ -1932,14 +1936,14 @@ def _wanted(name: str, only: tuple[str, ...]) -> bool:
 #   member is renamed, so a link is checked where it lands.
 # Errors: InstallError when this Python lacks os.path.ALLOW_MISSING: its tarfile data filter has
 #   bypasses (CVE-2025-4517, CVE-2025-4138, CVE-2025-4330) that the fixed patch releases close.
-def _tar_filter(strip: int, only: tuple[str, ...] = ()):
+def _tar_filter(strip: int, only: tuple[str, ...] = (), skip: tuple[str, ...] = ()):
     if not hasattr(os.path, "ALLOW_MISSING"):
         _refuse("refused: this Python's tarfile data filter has known bypasses (CVE-2025-4517, "
                 "CVE-2025-4138, CVE-2025-4330); update Python to its latest patch release and "
                 "run this again")
 
     def keep(member: tarfile.TarInfo, dest: str) -> tarfile.TarInfo | None:
-        if not _wanted(member.name, only):
+        if not _wanted(member.name, only, skip):
             return None
         member = tarfile.data_filter(member, dest)
         if not strip:

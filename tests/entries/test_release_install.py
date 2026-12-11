@@ -409,6 +409,27 @@ def test_a_link_that_leads_out_once_its_top_folder_is_left_out_is_refused(world)
     assert install.installed(entry) is None
 
 
+@pytest.mark.parametrize("unpack", ["tar.gz", "zip"])
+def test_members_of_an_archive_can_be_skipped(world, unpack):
+    files = {"tool-1.0-x86_64-linux/tool": (PROGRAM, 0o100755),
+             "tool-1.0-x86_64-linux/bin/flang-23": (b"big\n", 0o100755),
+             "tool-1.0-x86_64-linux/lib/libMLIRIR.a": (b"big\n", 0o100644),
+             "tool-1.0-x86_64-linux/lib/libclang.so": (b"keep\n", 0o100644)}
+    archive = zip_bytes(files) if unpack == "zip" else tar_gz(
+        {k: (v, m & 0o777) for k, (v, m) in files.items()})
+    entry = _stripped(world, archive, unpack=unpack)
+    section = entry.manifest.install.model_dump(exclude_defaults=True, mode="json")
+    section["release"][install.platform_key()]["skip"] = ["*/bin/flang*", "*/lib/libMLIR*"]
+    entry = world["write"](section)
+    install.install(entry, index_url=world["rel"].url)
+    dest = install.installed(entry)
+    assert dest is not None
+    assert (dest / "tool").read_bytes() == PROGRAM
+    assert (dest / "lib" / "libclang.so").read_bytes() == b"keep\n"
+    assert not (dest / "bin" / "flang-23").exists()
+    assert not (dest / "lib" / "libMLIRIR.a").exists()
+
+
 def test_only_an_archive_is_stripped():
     section = _ok()
     section["data"][0]["strip"] = 1

@@ -2,6 +2,8 @@
 # Purpose: pytdc: PyTDC 1.1.15 with setuptools 80.9.0, as its SKILL.md pins them, on Python 3.11 (its pinned cellxgene-census needs a tiledbsoma with no 3.12 build); PyTDC is only source; built from source in the install's jail (pytdc.builds): PyTDC
 #   Compiled: uv pip compile --python-version 3.11 --python-platform x86_64-manylinux_2_28 --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 --override pytdc-overrides.txt pytdc.in -o pytdc.lock
 # Used by: maintainers, when a pin moves.
+# PyTorch (accelerate's requirement): the PyTorch project's CPU-only build by its download address, as every other environment of this entry (PyPI's torch is the CUDA build, with 4 GB of NVIDIA libraries and Triton). The same 2.12.0 CPU wheel as pufferlib's (also Python 3.11).
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.12.0%2Bcpu-cp311-cp311-manylinux_2_28_x86_64.whl
 setuptools==80.9.0
 accelerate==0.33.0
 dataclasses<1.0,>=0.6
