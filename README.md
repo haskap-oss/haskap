@@ -24,9 +24,10 @@
 </p>
 
 <p align="center">
-  Popular open-source AI agents and workflows, run unmodified on your own Linux or Mac computer,
-  each inside the same controls: its own sandbox, your spending limit, and nothing kept
-  until you approve it.
+  An open-source software factory: the best open-source AI projects, each one used for the part
+  of the job it does best, chained into one pipeline from your idea to a merged pull request.
+  Run unmodified on your own computer, each inside the same sandbox, your spending limit, and
+  nothing kept until you approve it.
 </p>
 
 <p align="center">
@@ -40,19 +41,41 @@
 
 ## What it does
 
-- **A catalog of open-source projects.** Coding agents, research tools, security scanners,
-  skill packs and more, each pinned to a version and run exactly as its authors made it
-  ([Catalog entries](docs/guides/entries.md)).
-- **One conversation.** Describe what you want. Haskap asks what it needs, proposes a plan
-  using what is installed, and runs it when you press Start run.
-- **The same controls for every entry.** Each run is sandboxed, uses your connections,
-  stays within your spending limit, has risky commands checked, and has what it made
-  checked. You approve the result before anything is kept ([Security](docs/reference/security.md)).
-- **Your own agents and workflows.** Ask Haskap to make an agent for a job you do often,
-  then @mention it in any conversation or use it as a step in a workflow
-  ([Agents](docs/guides/agents.md), [Workflows](docs/guides/workflows.md)).
-- **Your models.** Connect a Claude, ChatGPT, Kimi or GLM plan, OpenRouter, or an API key
-  in Settings, Models ([Model providers](docs/models/providers.md)).
+Building software well takes many steps: shaping the idea, planning, writing the code, testing
+it, scanning it for security problems, reviewing it, and shipping it. All-in-one tools do some
+of those steps well and the rest as an afterthought. Haskap gives each step to an open-source
+project built for exactly that step, already used and tested by many people, and chains them
+into one pipeline that you run from a conversation.
+
+- **Talk it through before anything runs.** Start a conversation and @mention agents to test
+  the idea first: the Critic, the Red team, the Assumption auditor, the Reviewer, the Explainer
+  and the Researcher, or agents you made yourself. Nothing starts until you say so
+  ([Agents](docs/guides/agents.md)).
+- **A plan built from the catalog.** Describe what you want. Haskap asks what it needs and
+  proposes a workflow from 117 catalog entries: coding agents (Claude Code, Codex, OpenHands,
+  Aider and more), security scanners (Trivy, Gitleaks, OSV-Scanner, Opengrep), research,
+  documentation and media tools, and skill packs. Each one is pinned to a version and run
+  exactly as its authors made it ([Catalog entries](docs/guides/entries.md)).
+- **From the idea to the merged pull request.** A run builds the change, runs the tests,
+  checks it, and has it reviewed by a model from another family. You approve it, Haskap opens
+  the pull request and follows its checks and reviews until you merge. A failed check offers
+  **Fix it** ([Workflows](docs/guides/workflows.md)).
+- **The same controls for every tool.** Every entry runs in its own sandbox, on your
+  connections, within one spending limit, with risky commands checked and what
+  it made checked. Nothing is kept until you approve it ([Security](docs/reference/security.md)).
+- **Your own agents and workflows.** Ask Haskap to make an agent for a job you do often, or
+  save a workflow you like. @mention your agents in any conversation, use them as steps, and
+  export or import agents and workflows to share them.
+- **Crews.** Share a conversation with people you trust, each on their own Haskap, over an
+  end-to-end encrypted connection. Plan together, and run steps on a teammate's Haskap under
+  their own controls: several people's tools and computers working as one, for a team or a
+  hackathon ([Crews](docs/guides/crews.md)).
+- **Your models, your machines.** Use a Claude, ChatGPT, GitHub Copilot, Kimi or GLM plan, an
+  API key, OpenRouter, or a local model ([Model providers](docs/models/providers.md)). Run on
+  this computer, a VM on it, or another machine you add ([Machines](docs/guides/machines.md)).
+- **Anyone can add a project.** The catalog grows by pull request: an open-source project
+  added as an entry gets the sandbox, the limits, model connections and workflows at once
+  ([Contributing](.github/CONTRIBUTING.md)).
 
 ## Install
 
