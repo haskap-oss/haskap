@@ -2519,13 +2519,21 @@ function popover(anchor, title){
   queueMicrotask(() => { if (pop.isConnected) { place(pop, anchor); uiMenuOpen(pop, anchor); } });
   // Removes the popover, stops listening for outside clicks and gives focus back to the anchor.
   const close = () => { uiMenuClose(pop); anchor.setAttribute('aria-expanded', 'false');
-    document.removeEventListener('mousedown', away, true); if (document.contains(anchor)) anchor.focus(); };
+    document.removeEventListener('mousedown', away, true); document.removeEventListener('scroll', scrolled, true);
+    if (document.contains(anchor)) anchor.focus(); };
   // Closes the popover on a press outside it and its anchor.
   const away = e => { if (!pop.contains(e.target) && e.target !== anchor) close(); };
+  // And when the page or a list under it scrolls (it is drawn where its anchor was, and would
+  // float away from it); scrolling its own text does not. Focus is not moved back then, which
+  // would scroll the page again.
+  const scrolled = e => { if (pop.contains(e.target)) return;
+    uiMenuClose(pop); anchor.setAttribute('aria-expanded', 'false');
+    document.removeEventListener('mousedown', away, true); document.removeEventListener('scroll', scrolled, true); };
   x.onclick = close;
   // Escape closes the popover only, never also what is under it (the phone's open sidebar).
   pop.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } });
-  setTimeout(() => document.addEventListener('mousedown', away, true), 0);
+  setTimeout(() => { document.addEventListener('mousedown', away, true);
+    if (pop.isConnected) document.addEventListener('scroll', scrolled, true); }, 0);
   setTimeout(() => x.focus(), 0);
   return {body, close};
 }

@@ -86,7 +86,20 @@ def _project_menu_inside(page, name: str) -> dict:
     assert got["right"] <= got["w"] and got["bottom"] <= got["h"], got
     assert len(got["lefts"]) == 4 and len(set(got["lefts"])) == 1, got
     _shot(page, f"project-menu-{got['w']}")
-    page.js("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})); return 1")
+    # Scrolling its own items keeps it open; scrolling the sidebar under it closes it (it would
+    # float away from its row); then it opens again for Escape.
+    kept = page.js("""const pop = document.querySelector('.popover.menu-pop');
+      pop.querySelector('.pop-body').dispatchEvent(new Event('scroll'));
+      await new Promise(r => setTimeout(r, 100)); const open = pop.isConnected && pop.dataset.uiMenu !== 'closing';
+      document.querySelector('.app > .side').dispatchEvent(new Event('scroll'));
+      await until(() => !document.querySelector('.popover'), 5000).catch(() => 0);
+      return {open, gone: !document.querySelector('.popover')}""")
+    assert kept == {"open": True, "gone": True}, kept
+    page.click(f'[data-part=project][aria-label="Project {name}"] [data-part=project-menu]')
+    page.js("await until(() => document.querySelector('.popover.menu-pop .menu-item'), 10000);"
+            " await new Promise(r => setTimeout(r, 50)); return 1")
+    page.js("document.querySelector('.popover.menu-pop .menu-item').focus();"
+            " document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})); return 1")
     page.js("await until(() => !document.querySelector('.popover'), 10000); return 1")
     return got
 

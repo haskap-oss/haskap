@@ -111,6 +111,14 @@ def test_rename_and_delete_a_saved_and_an_imported_workflow(here, tmp_path, size
         page.click(f"#workflow-card-{rec['id']} [data-part=workflow-card-more]")
         menu = page.js("""const m = await until(() => document.querySelector('#conv-menu[data-ui-menu=open]'), 5000);
             return [...m.querySelectorAll('[role=menuitem]')].map(b => [b.innerText, b.classList.contains('danger')])""")
+        # Scrolling the page under it closes it (it would float away from its card); it opens again.
+        scrolled = page.js(f"""await new Promise(r => setTimeout(r, 50));
+            document.getElementById('workflow-card-{rec['id']}').parentElement.dispatchEvent(new Event('scroll'));
+            await until(() => !document.querySelector('#conv-menu[data-ui-menu=open]'), 3000).catch(() => 0);
+            return !document.querySelector('#conv-menu[data-ui-menu=open]')""")
+        assert scrolled is True
+        page.click(f"#workflow-card-{rec['id']} [data-part=workflow-card-more]")
+        page.js("await until(() => document.querySelector('#conv-menu[data-ui-menu=open]'), 5000); return 1")
         page.click("#workflow-menu-delete")
         dialog = page.js("""const d = await until(() => document.querySelector('[data-part=workflow-delete-dialog]'), 5000);
             await until(() => document.activeElement.id === 'workflow-delete-cancel', 2000).catch(() => 0);
