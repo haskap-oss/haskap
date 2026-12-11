@@ -1,6 +1,6 @@
 # Help assistant
 
-The **?** button in the lower right of every page opens Help: a small chat for questions about
+The **?** button in the lower corner of every page (across from the sidebar) opens Help: a small chat for questions about
 using Haskap. Ask in your own words ("How do I open Haskap on my phone?"); it answers from
 Haskap's own documentation and shows the sections it used as links.
 

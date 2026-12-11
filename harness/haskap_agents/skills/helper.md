@@ -1,5 +1,5 @@
 <!-- harness/haskap_agents/skills/helper.md
-     Purpose: Help's know-how (the "?" chat in the lower right of Haskap's page): how it answers
+     Purpose: Help's know-how (the "?" chat in a lower corner of Haskap's page): how it answers
        questions about Haskap from Haskap's own documentation, looks at this install's state and
        proposes the few everyday actions the person may confirm.
      Used by: harness.haskap_agents.helper (Helper.SKILL, the session's instructions). -->

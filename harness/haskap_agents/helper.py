@@ -1,5 +1,5 @@
 # harness/haskap_agents/helper.py
-# Purpose: Haskap's help assistant (the "?" chat in the lower right of the page): a small
+# Purpose: Haskap's help assistant (the "?" chat in a lower corner of the page): a small
 #   conversation that answers questions about Haskap from Haskap's own documentation (docs/,
 #   English: docs/i18n and docs/testing left out), looks at this install's state read-only, and
 #   proposes a few fixed everyday actions that the person confirms in the page (the page performs

@@ -3608,10 +3608,10 @@ async function drawLookSettings(page, mine, tab){
   look.dataset.part = 'appearance-card';
   page.append(look);
   look.append(themeModeRow());
-  // The Help button in the lower right of every page (page/help_chat.js), on unless turned off.
+  // The Help button in the lower corner across from the sidebar (page/help_chat.js), on unless turned off.
   if (typeof helpChatShow === 'function') {
     const hb = setSwitch(helpChatWanted(), T('Help button'), on => { helpChatShow(on); return true; }, 'help-button-switch');
-    const hr = setRow(T('Help button'), T('The ? in the lower right of every page, for asking about Haskap. Help also opens from the sidebar.'), hb);
+    const hr = setRow(T('Help button'), T('The ? in the lower corner of every page, across from the sidebar, for asking about Haskap. Help also opens from the sidebar.'), hb);
     hr.id = 'help-button-row'; look.append(hr);
   }
   const box = el('div', 'set-row set-appearance'); look.append(box);

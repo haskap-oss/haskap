@@ -1,5 +1,5 @@
 # harness/ui/help_chat_routes.py
-# Purpose: The help chat's paths (the "?" button in the lower right of the page:
+# Purpose: The help chat's paths (the "?" button in a lower corner of the page:
 #   harness.haskap_agents.helper): read the chat, ask a question (one turn, answered when it is
 #   done) and start over. The helper runs on the model Haskap's planner runs on (the profile's
 #   selected model, as GET /api/planner's "catalog" names it: harness.ui.plan_runs

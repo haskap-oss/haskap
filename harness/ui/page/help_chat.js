@@ -1,6 +1,6 @@
 // harness/ui/page/help_chat.js
-// Purpose: The help assistant: a "?" button in the lower right of every page (above the composer
-//   when there is one) that opens a small chat panel. The person asks about Haskap; the assistant
+// Purpose: The help assistant: a "?" button in the lower corner across from the sidebar (above the
+//   composer when it reaches under that corner) that opens a small chat panel. The person asks about Haskap; the assistant
 //   (harness.haskap_agents.helper, GET/POST /api/help-chat, POST /api/help-chat/new) answers from
 //   Haskap's docs, with the sections it used as links, and may propose a few fixed actions: open a
 //   page of Settings or Help (Open), or switch light or dark (Confirm). The page does what is
@@ -54,7 +54,11 @@ const HELP_CHAT_CSS = `
 .help-chat-action button{min-height:28px;padding:0 10px;font-size:13px}
 .help-chat-form{display:flex;gap:8px;align-items:flex-end;padding:10px 12px;border-top:1px solid var(--line-soft)}
 .help-chat-form textarea{flex:1;resize:none;min-height:40px;max-height:120px;font:inherit;font-size:13.5px}
-@media (max-width:600px){.help-chat{right:12px;left:12px;width:auto}}
+/* Across from the sidebar: a sidebar on the right (moved there, or a right-to-left language) puts
+   Help in the lower left, so it never sits on the sidebar's own buttons. */
+html[data-help-side=left] .help-fab,html[data-help-side=left] .help-chat{right:auto;left:22px}
+html[data-help-side=left] .help-chat{transform-origin:22px calc(100% + 34px)}
+@media (max-width:600px){.help-chat,html[data-help-side=left] .help-chat{right:12px;left:12px;width:auto}}
 @media print{.help-fab,.help-chat{display:none}}
 `;
 (() => { const s = document.createElement('style'); s.id = 'help-chat-css'; s.textContent = HELP_CHAT_CSS; document.head.append(s); })();
@@ -96,7 +100,15 @@ function helpChatStart(){
   const place = () => {
     const c = document.getElementById('composer'), inner = c && c.querySelector('.inner');
     const box = (inner || c) && (inner || c).getBoundingClientRect();
-    const under = c && c.offsetParent !== null && box && box.right > window.innerWidth - 74 && box.bottom > window.innerHeight - 74;
+    // The corner across from the sidebar, wherever the sidebar is (moved in Look, or mirrored
+    // by a right-to-left language); with no sidebar showing, the lower right.
+    const side = document.querySelector('.app > .side'), sb = side && side.offsetParent !== null && side.getBoundingClientRect();
+    const left = !!(sb && sb.width && sb.left + sb.width / 2 > window.innerWidth / 2);
+    if ((document.documentElement.dataset.helpSide === 'left') !== left) {
+      if (left) document.documentElement.dataset.helpSide = 'left'; else delete document.documentElement.dataset.helpSide;
+    }
+    const under = c && c.offsetParent !== null && box && box.bottom > window.innerHeight - 74 &&
+      (left ? box.left < 74 : box.right > window.innerWidth - 74);
     const up = under ? Math.max(0, window.innerHeight - box.top - 10) : 0;
     document.documentElement.style.setProperty('--help-fab-up', up + 'px');
   };

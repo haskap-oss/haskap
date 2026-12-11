@@ -104,3 +104,26 @@ def test_the_help_button_can_be_turned_off_in_settings(journey, tmp_path):
         assert not page.errors, page.errors
     finally:
         page.close()
+
+
+def test_the_help_button_sits_across_from_the_sidebar(journey, tmp_path):
+    # A sidebar moved to the right (Look's layout, or a right-to-left language) sends Help to
+    # the lower left, so it never covers the sidebar's own buttons; moved back, Help returns.
+    page = _page(journey, tmp_path)
+    try:
+        where = """const f = document.getElementById('help-fab').getBoundingClientRect(),
+            s = document.querySelector('.app > .side').getBoundingClientRect();
+          return [f.left < innerWidth / 2 ? 'left' : 'right', s.left + s.width / 2 < innerWidth / 2 ? 'left' : 'right']"""
+        page.js("await until(() => document.getElementById('help-fab'), 20000); return 1")
+        assert page.js(where) == ["right", "left"]
+        page.js("""const st = document.createElement('style'); st.id = 'zz-side-right';
+          st.textContent = '.app{grid-template-columns:minmax(0,1fr) 246px!important}.app>.side{grid-column:2;grid-row:1}.app>.main{grid-column:1;grid-row:1}';
+          document.head.append(st); window.dispatchEvent(new Event('resize'));
+          await until(() => document.documentElement.dataset.helpSide === 'left', 5000); return 1""")
+        assert page.js(where) == ["left", "right"]
+        page.js("""document.getElementById('zz-side-right').remove(); window.dispatchEvent(new Event('resize'));
+          await until(() => !document.documentElement.dataset.helpSide, 5000); return 1""")
+        assert page.js(where) == ["right", "left"]
+        assert not page.errors, page.errors
+    finally:
+        page.close()
