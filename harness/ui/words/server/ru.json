@@ -2731,5 +2731,11 @@
  "Help is still answering your last question.": "Справка ещё отвечает на ваш последний вопрос.",
  "No model is connected, so here are the parts of Haskap’s documentation that match your question.": "Ни одна модель не подключена, поэтому вот разделы документации Haskap, подходящие к вашему вопросу.",
  "No model is connected, and no part of Haskap’s documentation matches your question.": "Ни одна модель не подключена, и ни один раздел документации Haskap не подходит к вашему вопросу.",
- "Connect a model": "Подключить модель"
+ "Connect a model": "Подключить модель",
+ "This account has no server certificate to trust.": "У этого аккаунта нет сертификата сервера, которому можно доверять.",
+ "Enter its server's host first.": "Сначала введите хост его сервера.",
+ "That is not a SHA-256 fingerprint.": "Это не отпечаток SHA-256.",
+ "Its server changed since its certificate was looked up: look it up again.": "Его сервер изменился с тех пор, как был получен сертификат: получите его снова.",
+ "{where} does not take TLS: it has no certificate to trust.": "{where} не принимает TLS: у него нет сертификата, которому можно доверять.",
+ "Could not reach {where}: {error}": "Не удалось связаться с {where}: {error}"
 }

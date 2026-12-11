@@ -5117,5 +5117,17 @@
  "Update checks are turned off.": "A verificação de atualizações está desativada.",
  "Could not check for updates.": "Não foi possível verificar atualizações.",
  "Haskap is up to date.": "O Haskap está atualizado.",
- "Installed: {version}": "Instalada: {version}"
+ "Installed: {version}": "Instalada: {version}",
+ "Server certificate": "Certificado do servidor",
+ "You trust this certificate for {where} (SHA-256):": "Você confia neste certificado para {where} (SHA-256):",
+ "Forgotten.": "Esquecido.",
+ "When your server’s certificate cannot be checked for its name (a self-signed one), a run on a machine logs in to it only in ways that never send your password itself, and a server that asks for it is refused. You can trust that one certificate by its fingerprint.": "Quando o certificado do seu servidor não pode ser verificado para o nome dele (um autoassinado), uma execução numa máquina só faz login nele de formas que nunca enviam a sua senha em si, e um servidor que a peça é recusado. Você pode confiar nesse único certificado pela impressão digital dele.",
+ "Look up its certificate": "Consultar o certificado dele",
+ "{where} shows this certificate (SHA-256):": "{where} mostra este certificado (SHA-256):",
+ "Issued to {subject} by {issuer}, until {date}.": "Emitido para {subject} por {issuer}, até {date}.",
+ "It is checked for its name already: there is nothing to trust.": "Ele já é verificado para o nome dele: não há nada em que confiar.",
+ "Compare it with your server’s own (on the server: openssl x509 -noout -fingerprint -sha256 -in its certificate file). Trust it only if they are the same: a different one means someone else may be answering.": "Compare-a com a do seu servidor (no servidor: openssl x509 -noout -fingerprint -sha256 -in o arquivo do certificado dele). Confie nele só se forem iguais: uma diferente significa que outra pessoa pode estar respondendo.",
+ "Trust this certificate": "Confiar neste certificado",
+ "Trusted.": "Confiável.",
+ "Could not look it up. {error}": "Não foi possível consultá-lo. {error}"
 }

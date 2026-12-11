@@ -38,12 +38,19 @@
 #   save(account_id, values: {env: value}) -> None: saves the fields given (an empty value
 #     removes that field). Errors: ValueError for an unknown account or field.
 #   disconnect(account_id) -> bool: removes every saved field of it.
+#   pinnable(account_id), pin_where(account_id) -> "host:port", tls_pin(account_id) ->
+#     (host:port, sha256) or (), trust_certificate(account_id, where, sha256),
+#     forget_certificate(account_id): a database server's certificate the owner trusted by its
+#     SHA-256 fingerprint for the host:port the account names (status' "certificate": {where,
+#     trusted}); taken by the key gate in place of a check for its name (harness.entries.
+#     key_wire), never a field, never given to a run.
 #   env_for(manifest) -> {env: value}: the saved fields of the accounts the manifest declares and
 #     the person connected, for the entry's adapter to put in its run's sealed .env or its
 #     environment at prepare time. The only function that returns values; an adapter must not
 #     log what it gets, and should remove a file it wrote them to when the run ends.
 # The HTTP API (harness.ui.entry_accounts_routes): GET /api/entry-accounts[?entry=<id>],
-#   POST /api/entry-accounts/<id> {values}, POST /api/entry-accounts/<id>/disconnect; the page's
+#   POST /api/entry-accounts/<id> {values}, POST /api/entry-accounts/<id>/disconnect,
+#   POST /api/entry-accounts/<id>/certificate|trust|forget (a database server's certificate); the page's
 #   Connect pop-up is entryAccountPop(account, done) in harness/ui/page/entry_setup.js.
 # Used by: harness.ui.entry_accounts_routes, harness.ui.entries_routes (an entry's card), harness.entries.manifest (the declared ids), adapters/<id>_adapter/runner.py (env_for),
 #   tests/entries/test_entry_accounts.py.
@@ -54,6 +61,7 @@ import contextlib
 import fcntl
 import json
 import os
+import re
 import tempfile
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -1231,6 +1239,10 @@ def save(account_id: str, values: dict[str, str]) -> None:
                 mine[k] = v
             else:
                 mine.pop(k, None)
+        # (A certificate trusted for the server it named before is not for another.)
+        if mine.get(_PIN_AT) and mine[_PIN_AT] != pin_where(account_id, mine):
+            mine.pop(_PIN, None)
+            mine.pop(_PIN_AT, None)
         if mine:
             data[account_id] = mine
         else:
@@ -1245,6 +1257,107 @@ def disconnect(account_id: str) -> bool:
         data = _read()
         had = data.pop(account_id, None) is not None
         if had:
+            _write(data)
+    return had
+
+
+# ---- A database server's certificate trusted by its fingerprint
+#
+# A PostgreSQL or MySQL server whose certificate cannot be checked for its name (a self-signed
+# one) is given the password only by a scramble, or not at all (harness.entries.key_wire). The
+# person may trust that server's certificate itself: its SHA-256 fingerprint (of the server's
+# own certificate, DER) kept with the account under the host:port it was looked up at
+# (_tls_pin, _tls_pin_at: never a field, so never given to a run, nor set by save()), and used
+# only while the account still names that host and port. Only the owner sets or forgets it,
+# through the page (harness.ui.entry_accounts_routes); a run never can (the store is hidden from
+# every sandbox).
+
+_PIN, _PIN_AT = "_tls_pin", "_tls_pin_at"
+
+
+# Returns: Whether ``account_id``'s server certificate can be trusted by its fingerprint (its
+#   service is reached by PostgreSQL's or MySQL's own protocol).
+def pinnable(account_id: str) -> bool:
+    from harness.entries.intercept import SERVICES
+
+    svc = SERVICES.get(account_id)
+    return bool(svc and any(w[1] in ("postgres", "mysql") for w in svc.wire))
+
+
+# Returns: "host:port" of the server ``account_id``'s saved settings ``mine`` name (as the key
+#   gate reaches it: harness.entries.intercept._wires), or "" when it names none or cannot be
+#   pinned.
+def pin_where(account_id: str, mine: dict | None = None) -> str:
+    from harness.entries.intercept import SERVICES, _wires
+
+    if not pinnable(account_id):
+        return ""
+    if mine is None:
+        mine = _read().get(account_id, {})
+    got = [f"{h}:{p}" for h, p, proto in _wires(SERVICES[account_id], mine)
+           if proto in ("postgres", "mysql")]
+    return got[0] if len(got) == 1 else ""
+
+
+# Returns: ``text``, a SHA-256 fingerprint as 64 hex digits (with or without colons or spaces,
+#   either case), as 64 lowercase hex digits. Errors: ValueError for anything else.
+def pin_digits(text: str) -> str:
+    got = re.sub(r"[\s:]", "", str(text or "")).lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", got):
+        raise ValueError("not a SHA-256 fingerprint")
+    return got
+
+
+# Returns: SHA-256 fingerprint ``digits`` (64 hex digits) as people compare it: AB:CD:...
+def pin_shown(digits: str) -> str:
+    return ":".join(digits[i:i + 2] for i in range(0, len(digits), 2)).upper()
+
+
+# Returns: (host:port, 64 hex digits) of the server certificate trusted for ``account_id``
+#   while the account still names that host:port; () for none.
+def tls_pin(account_id: str, mine: dict | None = None) -> tuple[str, str]:
+    if mine is None:
+        mine = _read().get(account_id, {})
+    at, pin = mine.get(_PIN_AT, ""), mine.get(_PIN, "")
+    if not at or not re.fullmatch(r"[0-9a-f]{64}", pin) or at != pin_where(account_id, mine):
+        return ()
+    return at, pin
+
+
+# Trusts the server certificate of SHA-256 fingerprint ``sha256`` for ``account_id`` at
+# ``where`` (host:port), which must be where its saved settings name now. Errors: ValueError for
+# an account that cannot be pinned, one naming no server or another one, or a fingerprint that
+# is not one.
+def trust_certificate(account_id: str, where: str, sha256: str) -> None:
+    _account(account_id)
+    if not pinnable(account_id):
+        raise ValueError("its server's certificate cannot be trusted here")
+    digits = pin_digits(sha256)
+    with _locked():
+        data = _read()
+        mine = dict(data.get(account_id, {}))
+        now = pin_where(account_id, mine)
+        if not now:
+            raise ValueError("it names no server yet")
+        if where != now:
+            raise ValueError("it names another server now")
+        mine[_PIN_AT], mine[_PIN] = now, digits
+        data[account_id] = mine
+        _write(data)
+
+
+# Forgets the server certificate trusted for ``account_id``. Returns: whether one was.
+def forget_certificate(account_id: str) -> bool:
+    _account(account_id)
+    with _locked():
+        data = _read()
+        mine = dict(data.get(account_id, {}))
+        had = bool(mine.pop(_PIN, None)) | bool(mine.pop(_PIN_AT, None))
+        if had:
+            if mine:
+                data[account_id] = mine
+            else:
+                data.pop(account_id, None)
             _write(data)
     return had
 
@@ -1286,7 +1399,13 @@ def status(ids=None) -> list[dict]:
                         "masked": (_masked(mine[f.env]) if f.secret else mine[f.env])
                         if mine.get(f.env) else ""} for f in a.fields
                        if a.oauth is None or f.env != a.oauth.token_env],
-            "entries": users.get(a.id, [])})
+            "entries": users.get(a.id, []),
+            # A database server's certificate trusted by its fingerprint (None for an account
+            # that has no such server): where its settings name it, and the one trusted there.
+            "certificate": ({"where": pin_where(a.id, mine),
+                             "trusted": pin_shown(tls_pin(a.id, mine)[1])
+                             if tls_pin(a.id, mine) else ""}
+                            if pinnable(a.id) else None)})
     return out
 
 

@@ -30,8 +30,15 @@
 #   TLS the jail's client uses is ended with the run's certificate for the host; the server's
 #   is checked against this computer's authorities, except where the person's own setting says
 #   not to (PGSSLMODE require, as libpq does) and for OMERO's Glacier2 (below).
-# Used by: harness.entries.intercept (KeyGate._one), tests/entries/test_machine_keys.py,
-#   tests/machines/test_real_vm.py.
+#   A PostgreSQL or MySQL server certificate that cannot be checked for its name is taken as
+#   checked only when its SHA-256 (the server's own certificate, DER) is the one the owner
+#   trusted for that account at that host:port in Settings (harness.entries.accounts
+#   trust_certificate; compared in constant time; that account's password alone); otherwise the
+#   refusal says the fingerprint it showed and where to trust it, or that it is not the one
+#   trusted. server_certificate() looks a server's certificate up for Settings.
+# Used by: harness.entries.intercept (KeyGate._one), harness.ui.entry_accounts_routes
+#   (server_certificate), tests/entries/test_machine_keys.py,
+#   tests/entries/test_entry_accounts.py, tests/machines/test_real_vm.py.
 
 from __future__ import annotations
 
@@ -155,6 +162,12 @@ class _Wire:
         # password in only then.
         self.verified, self.checked_only = False, False
         self.protocol, self.port, self._said, self.head = "", 0, False, b""
+        # When the server's certificate was taken by a fingerprint the person trusted (in place
+        # of a check for its name): the accounts that trusted it, the only ones whose password
+        # it is given (_checked_for); None when it was checked for its name. ``sha256``: the
+        # fingerprint of the certificate a server showed that could not be checked.
+        self.pinned_for: set | None = None
+        self.sha256 = ""
 
     # -- plumbing
 
@@ -173,6 +186,42 @@ class _Wire:
     def tls_both(self) -> None:
         self.tls_client()
         self.tls_server()
+
+    # After the server's certificate failed its check for its name (``exc``) and it was reached
+    # again over TLS unchecked: the certificate it showed taken as checked when its SHA-256 (of
+    # its own certificate, DER) is the one an account trusted for this host:port (compared in
+    # constant time; only for those accounts). Returns: what the password is given without, in
+    # words (said when it is withheld): the fingerprint, and where to trust it or that it is not
+    # the one trusted.
+    def _pinned(self, exc: ssl.SSLCertVerificationError) -> str:
+        from harness.entries.accounts import ACCOUNTS, pin_shown
+
+        der = self.srv.getpeercert(binary_form=True) or b""
+        self.sha256 = hashlib.sha256(der).hexdigest()
+        where = f"{self.host}:{self.port}"
+        pins = [(s.account, s.pin[1]) for s in self.swaps if s.pin and s.pin[0] == where]
+        matched = {a for a, pin in pins if der and hmac.compare_digest(pin, self.sha256)}
+        if matched:
+            self.verified, self.pinned_for = True, matched
+        names = ", ".join(sorted({ACCOUNTS[s.account].name if s.account in ACCOUNTS
+                                  else s.account for s in self.swaps}))
+        said = (f"its TLS certificate could not be checked for its name "
+                f"({exc.verify_message or exc.reason})")
+        shown = pin_shown(self.sha256)
+        if pins and not matched:
+            return (f"{said}, and it is not the certificate you trusted for {where}: it showed "
+                    f"one of SHA-256 fingerprint {shown}, you trusted "
+                    f"{', '.join(pin_shown(p) for _a, p in pins)}. Someone between could be "
+                    f"answering in its place; if your server's certificate was changed, trust "
+                    f"the new one in Haskap ({names}: Change, Server certificate)")
+        return (f"{said}; the certificate it showed has SHA-256 fingerprint {shown}. If that "
+                f"is your server's own certificate, trust it in Haskap ({names}: Change, Server "
+                f"certificate)")
+
+    # Returns: Whether ``swap``'s password may go where only TLS checked for the server's name
+    #   is enough: checked for its name, or taken by the fingerprint its own account trusted.
+    def _checked_for(self, swap) -> bool:
+        return self.verified and (self.pinned_for is None or swap.account in self.pinned_for)
 
     def _line(self, side: str) -> bytes:
         buf = self._cbuf if side == "c" else self._sbuf
@@ -239,11 +288,14 @@ class _Wire:
         accounts = sorted(set(accounts))
         problem = (f"{', '.join(accounts)}'s password was not given to {self.host} "
                    f"({self.protocol.upper()}, port {self.port}): {why}")
+        record = {"event": "adapter_control", "control": "wire_withheld", "host": self.host,
+                  "method": self.protocol.upper(), "path": f":{self.port}", "status": 0,
+                  "accounts": accounts, "reason": problem, "problem": problem}
+        if self.sha256:
+            # (The certificate it showed that could not be checked, to trust in Settings.)
+            record["sha256"] = self.sha256
         with self.gate._lock:
-            self.gate.records.append({
-                "event": "adapter_control", "control": "wire_withheld", "host": self.host,
-                "method": self.protocol.upper(), "path": f":{self.port}", "status": 0,
-                "accounts": accounts, "reason": problem, "problem": problem})
+            self.gate.records.append(record)
 
     def real(self, text: str, how: str) -> str:
         if self.checked_only and not self.verified:
@@ -526,13 +578,13 @@ class _Wire:
                 except ssl.SSLCertVerificationError as exc:
                     if not loose:
                         raise
-                    unchecked = (f"its TLS certificate could not be checked for its name "
-                                 f"({exc.verify_message or exc.reason})")
                     self._again()
                     self.srv.sendall(struct.pack("!II", 8, 80877103))
                     if self._exact("s", 1) != b"S":
                         raise EOFError from None
                     self.tls_server(verify=False)
+                    # (Taken as checked when its certificate is the one trusted here.)
+                    unchecked = self._pinned(exc)
             elif mode in ("require", "verify-ca", "verify-full"):
                 return self._pg_err("the server does not take TLS")
             else:
@@ -566,7 +618,7 @@ class _Wire:
                 self.used.append((swap.account, "password"))
                 self.cli.sendall(b"R" + struct.pack("!II", 8, 0))
                 return self._drain()
-            if sub in (3, 5) and loose and not self.verified:
+            if sub in (3, 5) and loose and not self._checked_for(swap):
                 how = "in clear" if sub == 3 else "as MD5"
                 why = (f"it asks for the password {how}, which Haskap gives only over TLS "
                        f"checked for its name, or by SCRAM ({unchecked})")
@@ -690,13 +742,13 @@ class _Wire:
             try:
                 self.tls_server()
             except ssl.SSLCertVerificationError as exc:
-                unchecked = (f"its TLS certificate could not be checked for its name "
-                             f"({exc.verify_message or exc.reason})")
                 seq, hs = self._my_again()
                 _v, server_salt, server_plugin, _c, _cs, _st = _my_hello(hs)
                 self._my_send("s", seq + 1, struct.pack("<I", caps_up) + resp[4:32])
                 sseq = seq + 2
                 self.tls_server(verify=False)
+                # (Taken as checked when its certificate is the one trusted here.)
+                unchecked = self._pinned(exc)
         else:
             caps_up &= ~ssl_flag
         token = _scramble(server_plugin, real, server_salt)
@@ -720,7 +772,7 @@ class _Wire:
                 plugin, _, salt = pkt[1:].partition(b"\0")
                 plugin, salt = plugin.decode(), salt.rstrip(b"\0")
                 if plugin == "mysql_clear_password":
-                    if not self.verified:
+                    if not self._checked_for(swap):
                         why = ("it asks for the password in clear (mysql_clear_password), "
                                f"which Haskap sends only over TLS checked for its name "
                                f"({unchecked})")
@@ -736,7 +788,7 @@ class _Wire:
                 if pkt[1:2] == b"\x04":                    # full authentication
                     # (Not with the server's RSA key read without TLS checked: anyone between
                     # could give their own.)
-                    if not self.verified:
+                    if not self._checked_for(swap):
                         why = ("it asks for caching_sha2_password's full authentication, "
                                f"which Haskap gives only over TLS checked for its name "
                                f"({unchecked})")
@@ -825,3 +877,81 @@ class _Scram:
     def check(self, server_final: str) -> bool:
         got = dict(p.split("=", 1) for p in server_final.split(",") if "=" in p)
         return hmac.compare_digest(base64.b64decode(got.get("v", "")), self.signature)
+
+
+# Returns: The certificate the PostgreSQL or MySQL server (``protocol``) at ``host``:``port``
+#   shows when this computer starts TLS with it as the key gate does (PostgreSQL's SSLRequest;
+#   MySQL's handshake, then its SSL request), for the person to compare and trust in Settings
+#   (harness.ui.entry_accounts_routes): {"sha256" (of its own certificate, DER, 64 hex digits),
+#   "checked" (it is checked for its name against this computer's authorities, ``cafile``: then
+#   there is nothing to trust), "subject", "issuer", "not_after" (ISO date)}. Nothing is sent
+#   but the start of TLS; no password, no login.
+# Errors: NoTLS when the server does not take TLS; OSError, ssl.SSLError, ValueError when it
+#   cannot be reached or does not answer as its protocol does.
+def server_certificate(protocol: str, host: str, port: int, cafile=None,
+                       timeout: float = 10.0) -> dict:
+    from cryptography import x509
+
+    def exact(sock, n: int) -> bytes:
+        out = b""
+        while len(out) < n:
+            got = sock.recv(n - len(out))
+            if not got:
+                raise EOFError
+            out += got
+        return out
+
+    def start():
+        sock = socket.create_connection((host, port), timeout=timeout)
+        try:
+            if protocol == "postgres":
+                sock.sendall(struct.pack("!II", 8, 80877103))
+                if exact(sock, 1) != b"S":
+                    raise NoTLS
+            elif protocol == "mysql":
+                head = exact(sock, 4)
+                hs = exact(sock, head[0] | head[1] << 8 | head[2] << 16)
+                if hs[:1] == b"\xff":
+                    raise ValueError("the server refused the connection")
+                _v, _salt, _plugin, caps, charset, _status = _my_hello(hs)
+                if not caps & 0x800:
+                    raise NoTLS
+                # Its SSL request: protocol 4.1, SSL, secure connection, plugin auth.
+                req = (struct.pack("<I", 0x200 | 0x800 | 0x8000 | 0x80000)
+                       + struct.pack("<I", 1 << 24) + bytes([charset]) + bytes(23))
+                sock.sendall(bytes([len(req), 0, 0, 1]) + req)
+            else:
+                raise ValueError(f"no certificate to look up for {protocol}")
+        except BaseException:
+            sock.close()
+            raise
+        return sock
+
+    der, checked = b"", False
+    for verify in (True, False):
+        ctx = ssl.create_default_context(cafile=cafile)
+        if not verify:
+            ctx.check_hostname = False
+            ctx.verify_mode = ssl.CERT_NONE
+        sock = start()
+        try:
+            t = ctx.wrap_socket(sock, server_hostname=host)
+        except ssl.SSLCertVerificationError:
+            sock.close()
+            continue
+        try:
+            der, checked = t.getpeercert(binary_form=True) or b"", verify
+        finally:
+            t.close()
+        break
+    if not der:
+        raise ValueError("the server showed no certificate")
+    cert = x509.load_der_x509_certificate(der)
+    return {"sha256": hashlib.sha256(der).hexdigest(), "checked": checked,
+            "subject": cert.subject.rfc4514_string(), "issuer": cert.issuer.rfc4514_string(),
+            "not_after": cert.not_valid_after_utc.date().isoformat()}
+
+
+# The server does not take TLS: it has no certificate to trust.
+class NoTLS(ValueError):
+    pass

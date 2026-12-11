@@ -5117,5 +5117,17 @@
  "Update checks are turned off.": "Güncelleme denetimi kapalı.",
  "Could not check for updates.": "Güncellemeler denetlenemedi.",
  "Haskap is up to date.": "Haskap güncel.",
- "Installed: {version}": "Kurulu: {version}"
+ "Installed: {version}": "Kurulu: {version}",
+ "Server certificate": "Sunucu sertifikası",
+ "You trust this certificate for {where} (SHA-256):": "{where} için bu sertifikaya güveniyorsunuz (SHA-256):",
+ "Forgotten.": "Unutuldu.",
+ "When your server’s certificate cannot be checked for its name (a self-signed one), a run on a machine logs in to it only in ways that never send your password itself, and a server that asks for it is refused. You can trust that one certificate by its fingerprint.": "Sunucunuzun sertifikası adı için doğrulanamadığında (kendinden imzalı bir sertifika), bir makinedeki çalıştırma ona yalnızca parolanızın kendisini asla göndermeyen yollarla giriş yapar ve parolayı isteyen bir sunucu reddedilir. Bu tek sertifikaya parmak iziyle güvenebilirsiniz.",
+ "Look up its certificate": "Sertifikasına bak",
+ "{where} shows this certificate (SHA-256):": "{where} bu sertifikayı gösteriyor (SHA-256):",
+ "Issued to {subject} by {issuer}, until {date}.": "{subject} için {issuer} tarafından verildi, {date} tarihine kadar.",
+ "It is checked for its name already: there is nothing to trust.": "Zaten adı için doğrulanıyor: güvenilecek bir şey yok.",
+ "Compare it with your server’s own (on the server: openssl x509 -noout -fingerprint -sha256 -in its certificate file). Trust it only if they are the same: a different one means someone else may be answering.": "Bunu sunucunuzunkiyle karşılaştırın (sunucuda: openssl x509 -noout -fingerprint -sha256 -in sertifika dosyası). Yalnızca aynıysa güvenin: farklı olması, başka birinin yanıt veriyor olabileceği anlamına gelir.",
+ "Trust this certificate": "Bu sertifikaya güven",
+ "Trusted.": "Güvenildi.",
+ "Could not look it up. {error}": "Bakılamadı. {error}"
 }

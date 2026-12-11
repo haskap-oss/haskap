@@ -522,7 +522,7 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       installed yet). Two cases were stale: they expected PostgreSQL's MD5 and MySQL 8.4's
       caching_sha2 full authentication to log in over a self-signed certificate, which Haskap
       has refused since 2026-11-28; brought up to date (commit 6b3d6c60).
-- [ ] **Passwords over TLS that cannot be checked** (S), the owner's decision: since 2a98308a
+- [x] **Passwords over TLS that cannot be checked** (S), the owner's decision: since 2a98308a
       and 55085642 (2026-11-28) Haskap gives a database password as MD5, in clear, or by MySQL
       8's full authentication only over TLS checked for the server's name. Without Haskap,
       `psql` and `mysql` (sslmode/ssl-mode prefer) log in to a server with a self-signed
@@ -530,6 +530,14 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       "works as without Haskap" promise for not handing a password to whoever answers; decide
       whether to keep it, or offer a per-account "trust this server's certificate" setting
       (pinning its fingerprint) so self-signed servers work again.
+      Done (2026-12-11): the refusal stays by default; a database account can trust its
+      server's certificate by its SHA-256 fingerprint (Change, Server certificate: Look up its
+      certificate shows the whole fingerprint, then Trust this certificate; Forget it). The pin
+      is kept with the account for the host:port it names (dropped when that changes), set only
+      by the owner's same-site API, never a field a run is given or sets. The key gate takes a
+      certificate that fails its name check only when its leaf's SHA-256 equals that account's
+      pin (constant-time), for that account's password alone; the refusal now names the
+      fingerprint the server showed and where to trust it, or says it is not the one trusted.
 
 ## 5. Hardware this computer does not have
 

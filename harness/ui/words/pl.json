@@ -6377,5 +6377,17 @@
  "Update checks are turned off.": "Sprawdzanie aktualizacji jest wyłączone.",
  "Could not check for updates.": "Nie udało się sprawdzić aktualizacji.",
  "Haskap is up to date.": "Haskap jest aktualny.",
- "Installed: {version}": "Zainstalowana: {version}"
+ "Installed: {version}": "Zainstalowana: {version}",
+ "Server certificate": "Certyfikat serwera",
+ "You trust this certificate for {where} (SHA-256):": "Ufasz temu certyfikatowi dla {where} (SHA-256):",
+ "Forgotten.": "Zapomniano.",
+ "When your server’s certificate cannot be checked for its name (a self-signed one), a run on a machine logs in to it only in ways that never send your password itself, and a server that asks for it is refused. You can trust that one certificate by its fingerprint.": "Gdy certyfikatu twojego serwera nie da się sprawdzić dla jego nazwy (certyfikat samopodpisany), uruchomienie na maszynie loguje się do niego tylko w sposób, który nigdy nie wysyła samego hasła, a serwer, który o nie prosi, jest odrzucany. Możesz zaufać temu jednemu certyfikatowi po jego odcisku.",
+ "Look up its certificate": "Sprawdź jego certyfikat",
+ "{where} shows this certificate (SHA-256):": "{where} pokazuje ten certyfikat (SHA-256):",
+ "Issued to {subject} by {issuer}, until {date}.": "Wystawiony dla {subject} przez {issuer}, ważny do {date}.",
+ "It is checked for its name already: there is nothing to trust.": "Jest już sprawdzany dla swojej nazwy: nie ma czemu ufać.",
+ "Compare it with your server’s own (on the server: openssl x509 -noout -fingerprint -sha256 -in its certificate file). Trust it only if they are the same: a different one means someone else may be answering.": "Porównaj go z odciskiem twojego serwera (na serwerze: openssl x509 -noout -fingerprint -sha256 -in jego plik certyfikatu). Zaufaj mu tylko wtedy, gdy są takie same: inny oznacza, że może odpowiadać ktoś inny.",
+ "Trust this certificate": "Zaufaj temu certyfikatowi",
+ "Trusted.": "Zaufano.",
+ "Could not look it up. {error}": "Nie udało się go sprawdzić. {error}"
 }

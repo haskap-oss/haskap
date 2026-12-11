@@ -2391,5 +2391,11 @@
  "Help is still answering your last question.": "La ayuda aún está respondiendo tu última pregunta.",
  "No model is connected, so here are the parts of Haskap’s documentation that match your question.": "No hay ningún modelo conectado, así que aquí tienes las partes de la documentación de Haskap que coinciden con tu pregunta.",
  "No model is connected, and no part of Haskap’s documentation matches your question.": "No hay ningún modelo conectado y ninguna parte de la documentación de Haskap coincide con tu pregunta.",
- "Connect a model": "Conectar un modelo"
+ "Connect a model": "Conectar un modelo",
+ "This account has no server certificate to trust.": "Esta cuenta no tiene ningún certificado de servidor en el que confiar.",
+ "Enter its server's host first.": "Introduce primero el host de su servidor.",
+ "That is not a SHA-256 fingerprint.": "Eso no es una huella SHA-256.",
+ "Its server changed since its certificate was looked up: look it up again.": "Su servidor cambió desde que se consultó su certificado: vuelve a consultarlo.",
+ "{where} does not take TLS: it has no certificate to trust.": "{where} no acepta TLS: no tiene ningún certificado en el que confiar.",
+ "Could not reach {where}: {error}": "No se pudo conectar con {where}: {error}"
 }

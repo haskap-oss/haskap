@@ -103,7 +103,17 @@ no agent or X forwarding, and ends when Haskap does.
   the run wrote gives cannot be signed again; the run's outcome says so, naming its host and
   those headers. Mail (IMAP, SMTP), IRC and databases
   (PostgreSQL, MySQL, MariaDB) are stood in for by their own protocols: the server gets the real
-  password from here. Each request is recorded. A key nothing on the machine could use without
+  password from here. A password goes in clear (or as MD5, or by MySQL 8's full
+  authentication) only over TLS whose certificate is checked for the server's name; to a server
+  whose certificate cannot be checked (a self-signed one) Haskap logs in only where the password
+  itself is never sent (SCRAM, a scramble), and refuses the rest, saying why and the SHA-256
+  fingerprint of the certificate the server showed. If that is your server's own certificate,
+  trust it on the database account (Change, Server certificate, Look up its certificate: its
+  whole fingerprint is shown to compare with `openssl x509 -noout -fingerprint -sha256` on the
+  server, then Trust this certificate). Haskap then takes that one certificate, for that account
+  at that host and port only, and refuses any other there (someone between answering in its
+  place); Forget it, or a change of the account's host or port, ends it. Each request is
+  recorded. A key nothing on the machine could use without
   holding it (a key file's password, an offline licence) is not given there, and the run says so.
   A machine needs nftables (`nft`) for entries whose network is transparent.
 * **Programs you installed yourself** (Unity editors, Unreal Engine) are used on a machine from

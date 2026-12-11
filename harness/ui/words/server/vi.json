@@ -2441,5 +2441,11 @@
  "Help is still answering your last question.": "Trợ giúp vẫn đang trả lời câu hỏi trước của bạn.",
  "No model is connected, so here are the parts of Haskap’s documentation that match your question.": "Chưa có model nào được kết nối, vì vậy đây là các phần tài liệu của Haskap khớp với câu hỏi của bạn.",
  "No model is connected, and no part of Haskap’s documentation matches your question.": "Chưa có model nào được kết nối, và không phần nào trong tài liệu của Haskap khớp với câu hỏi của bạn.",
- "Connect a model": "Kết nối model"
+ "Connect a model": "Kết nối model",
+ "This account has no server certificate to trust.": "Tài khoản này không có chứng chỉ máy chủ nào để tin cậy.",
+ "Enter its server's host first.": "Hãy nhập máy chủ (host) của nó trước.",
+ "That is not a SHA-256 fingerprint.": "Đó không phải là dấu vân tay SHA-256.",
+ "Its server changed since its certificate was looked up: look it up again.": "Máy chủ của nó đã thay đổi kể từ khi tra chứng chỉ: hãy tra lại.",
+ "{where} does not take TLS: it has no certificate to trust.": "{where} không nhận TLS: không có chứng chỉ nào để tin cậy.",
+ "Could not reach {where}: {error}": "Không kết nối được tới {where}: {error}"
 }

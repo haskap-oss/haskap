@@ -5117,5 +5117,17 @@
  "Update checks are turned off.": "更新检查已关闭。",
  "Could not check for updates.": "无法检查更新。",
  "Haskap is up to date.": "Haskap 已是最新版本。",
- "Installed: {version}": "已安装：{version}"
+ "Installed: {version}": "已安装：{version}",
+ "Server certificate": "服务器证书",
+ "You trust this certificate for {where} (SHA-256):": "你信任 {where} 的这个证书 (SHA-256)：",
+ "Forgotten.": "已忘记。",
+ "When your server’s certificate cannot be checked for its name (a self-signed one), a run on a machine logs in to it only in ways that never send your password itself, and a server that asks for it is refused. You can trust that one certificate by its fingerprint.": "当你的服务器证书无法按其名称验证时（自签名证书），机器上的运行只以从不发送密码本身的方式登录，要求密码的服务器会被拒绝。你可以按指纹信任这一个证书。",
+ "Look up its certificate": "查看它的证书",
+ "{where} shows this certificate (SHA-256):": "{where} 出示了这个证书 (SHA-256)：",
+ "Issued to {subject} by {issuer}, until {date}.": "颁发给 {subject}，颁发者 {issuer}，有效期至 {date}。",
+ "It is checked for its name already: there is nothing to trust.": "它已经按名称验证：无需信任。",
+ "Compare it with your server’s own (on the server: openssl x509 -noout -fingerprint -sha256 -in its certificate file). Trust it only if they are the same: a different one means someone else may be answering.": "请与服务器自己的指纹比较（在服务器上：openssl x509 -noout -fingerprint -sha256 -in 它的证书文件）。只有两者相同时才信任：不同意味着可能是别人在应答。",
+ "Trust this certificate": "信任这个证书",
+ "Trusted.": "已信任。",
+ "Could not look it up. {error}": "无法查看。{error}"
 }

@@ -5117,5 +5117,17 @@
  "Update checks are turned off.": "Die Update-Suche ist ausgeschaltet.",
  "Could not check for updates.": "Die Suche nach Updates ist fehlgeschlagen.",
  "Haskap is up to date.": "Haskap ist auf dem neuesten Stand.",
- "Installed: {version}": "Installiert: {version}"
+ "Installed: {version}": "Installiert: {version}",
+ "Server certificate": "Zertifikat des Servers",
+ "You trust this certificate for {where} (SHA-256):": "Du vertraust diesem Zertifikat für {where} (SHA-256):",
+ "Forgotten.": "Vergessen.",
+ "When your server’s certificate cannot be checked for its name (a self-signed one), a run on a machine logs in to it only in ways that never send your password itself, and a server that asks for it is refused. You can trust that one certificate by its fingerprint.": "Wenn das Zertifikat deines Servers nicht für seinen Namen geprüft werden kann (ein selbst signiertes), meldet sich ein Lauf auf einer Maschine dort nur auf Arten an, die dein Passwort selbst nie senden, und ein Server, der danach fragt, wird abgelehnt. Du kannst genau diesem einen Zertifikat über seinen Fingerabdruck vertrauen.",
+ "Look up its certificate": "Sein Zertifikat abrufen",
+ "{where} shows this certificate (SHA-256):": "{where} zeigt dieses Zertifikat (SHA-256):",
+ "Issued to {subject} by {issuer}, until {date}.": "Ausgestellt für {subject} von {issuer}, gültig bis {date}.",
+ "It is checked for its name already: there is nothing to trust.": "Es wird bereits für seinen Namen geprüft: Es gibt nichts zu vertrauen.",
+ "Compare it with your server’s own (on the server: openssl x509 -noout -fingerprint -sha256 -in its certificate file). Trust it only if they are the same: a different one means someone else may be answering.": "Vergleiche ihn mit dem deines Servers (auf dem Server: openssl x509 -noout -fingerprint -sha256 -in seine Zertifikatsdatei). Vertraue ihm nur, wenn beide gleich sind: Ein anderer bedeutet, dass jemand anderes antworten könnte.",
+ "Trust this certificate": "Diesem Zertifikat vertrauen",
+ "Trusted.": "Vertraut.",
+ "Could not look it up. {error}": "Konnte nicht abgerufen werden. {error}"
 }

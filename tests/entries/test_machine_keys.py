@@ -10,7 +10,9 @@
 #   through untouched; the service reached over TLS checked against the run's trusted
 #   authorities; SigV4's presigned URLs, aws-chunked uploads and bodies too large to read whole
 #   (signed again as they stream, or spooled), and presigned URLs the jail wrote into what the
-#   run hands the person signed again as it is brought back. The whole path on a machine
+#   run hands the person signed again as it is brought back; a database server whose
+#   certificate cannot be checked given the password only when that certificate's fingerprint
+#   is the one its account trusted for its host and port. The whole path on a machine
 #   (LocalTransport) is in tests/entries/test_remote_entry.py.
 # Used by: pytest (scripts/run_tests.py collects it).
 
@@ -1299,19 +1301,29 @@ def _mysql_server(after, tmp=None):
         ctx.load_cert_chain(tmp / "db-leaf.pem")
 
     def one(c):
-        conn = [c, c.makefile("rb"), False]
+        conn = [c, None, False]
 
         def pkt(seq, payload):
             n = len(payload)
             conn[0].sendall(bytes([n & 255, n >> 8 & 255, n >> 16 & 255, seq]) + payload)
 
+        # (Exactly ``n`` bytes, none read ahead: the TLS that follows an SSL request at once is
+        # the TLS socket's to read.)
+        def exact(n):
+            out = b""
+            while len(out) < n:
+                got = conn[0].recv(n - len(out))
+                if not got:
+                    return out
+                out += got
+            return out
+
         def read():
-            h = conn[1].read(4)
-            seq, body = h[3], conn[1].read(h[0] | h[1] << 8 | h[2] << 16)
+            h = exact(4)
+            seq, body = h[3], exact(h[0] | h[1] << 8 | h[2] << 16)
             if ctx is not None and not conn[2] and len(body) == 32:     # its SSLRequest
                 conn[2] = True
                 conn[0] = ctx.wrap_socket(c, server_side=True)
-                conn[1] = conn[0].makefile("rb")
                 tls.append(True)
                 return read()
             got.append(body)
@@ -1572,6 +1584,85 @@ def test_postgres_without_checked_tls_is_given_scram_only(tmp_path, make_gate, c
     md5 = b"md5" + hashlib.md5(hashlib.md5((pw + "me").encode()).hexdigest().encode()
                                + b"salt").hexdigest().encode()
     assert got[0][1:].rstrip(b"\0") == (pw.encode() if sub == 3 else md5), got
+
+
+# Returns: The SHA-256 (64 hex digits) of the certificate the stand-in database servers show
+#   (``tmp``/db-leaf.pem, its own certificate as DER).
+def _db_sha256(tmp: Path) -> str:
+    import hashlib
+
+    from cryptography import x509
+    from cryptography.hazmat.primitives import serialization
+
+    cert = x509.load_pem_x509_certificate((tmp / "db-leaf.pem").read_bytes())
+    return hashlib.sha256(cert.public_bytes(serialization.Encoding.DER)).hexdigest()
+
+
+# A database server whose certificate cannot be checked for its name (a self-signed one, as
+# MySQL 8's own) is given the password in clear, as MD5 or by caching_sha2_password's full
+# authentication only when the person trusted that very certificate for the account's host and
+# port by its SHA-256 fingerprint (accounts.trust_certificate): with none, the refusal says the
+# fingerprint it showed and where to trust it; with another (a man in the middle's certificate,
+# or one trusted for another port), it is refused, and says so.
+@pytest.mark.parametrize("protocol", ["postgres", "mysql"])
+@pytest.mark.parametrize("pin", ["none", "right", "wrong", "other-port", "other-account"])
+def test_a_server_certificate_trusted_by_its_fingerprint_is_taken_as_checked(
+        tmp_path, make_gate, protocol, pin):
+    pw = "dbREALpassword0123456789abcdef"
+    if protocol == "postgres":
+        srv, got, _tls = _pg_server(3, tmp_path)
+        port, acct = 5432, {"PGHOST": "db.example.org", "PGUSER": "me", "PGPASSWORD": pw}
+    else:
+        def after(read, send):
+            seq = read()
+            send(seq + 1, b"\x01\x04")                   # full authentication
+            seq = read()
+            send(seq + 1, b"\x00\x00\x00\x02\x00\x00\x00")
+
+        srv, got, _tls = _mysql_server(after, tmp_path)
+        port, acct = 3306, {"MYSQL_HOST": "db.example.org", "MYSQL_USER": "me",
+                            "MYSQL_PWD": pw}
+    right = _db_sha256(tmp_path)
+    if pin != "none":
+        acct["_tls_pin_at"] = f"db.example.org:{port + (1 if pin == 'other-port' else 0)}"
+        acct["_tls_pin"] = "ab" * 32 if pin == "wrong" else right
+    accts = {protocol: acct}
+    if pin == "other-account":
+        # Trusted by another account of the same server: not this account's password's.
+        accts[protocol]["_tls_pin_at"] = ""
+        other = "mysql" if protocol == "postgres" else "postgres"
+        accts[other] = ({"PGHOST": "db.example.org", "PGPORT": "3306", "PGUSER": "x",
+                         "PGPASSWORD": "otherREALpassword0123456789"}
+                        if other == "postgres" else
+                        {"MYSQL_HOST": "db.example.org", "MYSQL_TCP_PORT": "5432",
+                         "MYSQL_USER": "x", "MYSQL_PWD": "otherREALpassword0123456789"})
+        accts[other]["_tls_pin_at"], accts[other]["_tls_pin"] = f"db.example.org:{port}", right
+    try:
+        g = make_gate(accts, srv.getsockname()[1], tmp_path / "gate-ca.pem")
+        ph = g.given["PGPASSWORD" if protocol == "postgres" else "MYSQL_PWD"]
+        answer = (_pg_login if protocol == "postgres" else _mysql_login)(g, ph)
+    finally:
+        srv.close()
+    withheld = [r for r in g.gate.records if r["control"] == "wire_withheld"]
+    sent = b"\n".join(got)
+    if pin == "right":
+        assert answer == (b"R" + struct.pack("!I", 0) if protocol == "postgres"
+                          else b"\x00\x00\x00\x02\x00\x00\x00"), answer
+        assert not withheld and pw.encode() in sent, got
+        return
+    assert answer[:1] in (b"E", b"\xff") and b"Haskap did not log in" in answer, answer
+    assert pw.encode() not in sent, got
+    (rec,) = withheld
+    assert rec["sha256"] == right and pw not in json.dumps(rec)
+    shown = ":".join(right[i:i + 2] for i in range(0, 64, 2)).upper()
+    # The whole fingerprint it showed, and where to trust it; said to the jail's client too.
+    assert shown in rec["problem"] and "Server certificate" in rec["problem"], rec
+    assert shown.encode() in answer, answer
+    if pin == "wrong":
+        assert "not the certificate you trusted" in rec["problem"], rec
+        assert "AB:AB:AB" in rec["problem"]
+    else:
+        assert "not the certificate you trusted" not in rec["problem"], rec
 
 
 def test_a_pinned_tree_holding_a_key_is_never_shipped(tmp_path, saved):

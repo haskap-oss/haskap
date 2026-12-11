@@ -683,6 +683,10 @@ class Swap:
     # Its server's own certificate authority (PEM, Service.ca_field), trusted for its hosts
     # alone; "" for none.
     ca: str = ""
+    # The database server certificate the person trusted for this account by its fingerprint
+    # (host:port, its SHA-256 as 64 hex digits: harness.entries.accounts.tls_pin), taken in
+    # place of a check for its name there alone; () for none.
+    pin: tuple = ()
 
 
 # What a launch on a machine is given of the accounts of ``manifests`` (an entry's own, its
@@ -926,7 +930,8 @@ def plan(*manifests) -> KeyPlan:
                                  kind=kind, wires=wires,
                                  settings={f.env: mine[f.env] for f in a.fields
                                            if not f.secret and f.env in mine},
-                                 ca=files.get(ca_field, "") if ca_field else "")
+                                 ca=files.get(ca_field, "") if ca_field else "",
+                                 pin=accounts.tls_pin(account_id) if wires else ())
                         by_value[real] = s
                         out.swaps.append(s)
                     if real == value:
