@@ -13,7 +13,7 @@ import sys
 import pytest
 
 from harness.entries import shared_files
-from tests.entries.test_shared_files import NUMPY, TORCH, _ino, _site, two  # noqa: F401,F811
+from tests.entries.test_shared_files import NUMPY, TORCH, _ino, _site, two  # noqa: F401
 
 pytestmark = pytest.mark.skipif(sys.platform != "darwin", reason="macOS only")
 
