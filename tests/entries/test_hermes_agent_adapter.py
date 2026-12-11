@@ -296,7 +296,10 @@ def test_its_configuration_reaches_only_the_proxy_and_offers_every_tool(tmp_path
     (hook,) = c["hooks"]["pre_tool_call"]
     assert hook["matcher"] == "terminal|process_manage|execute_code|browser_exec"
     assert hook["fail_closed"] is True
-    assert hook["command"].startswith("/usr/bin/python3 -I ") and str(HOOK) in hook["command"]
+    # (Started by the system Python, or by the native helper when it is built: helper_bin.)
+    from adapters._shared.injail import helper_bin
+    assert hook["command"] == helper_bin.command(HOOK) or hook["command"].startswith(
+        helper_bin.command(HOOK) + " "), hook["command"]
     assert c["hooks_auto_accept"] is True
     assert c["approvals"]["mode"] == "off"
     # Its gateway ignores anyone not allowed: never a pairing code a stranger could be

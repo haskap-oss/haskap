@@ -775,7 +775,8 @@ def test_the_checked_shell_runs_in_the_working_copy(tmp_path):
     for write in (host_agents.write_checked_shell, host_agents.write_checked_server):
         prog = write(tmp_path / write.__name__, in_folder=ws)
         # (Its lines up to Haskap's check, which the test stands in for.)
-        head = prog.read_text().split("exec /usr/bin/python3")[0]
+        # (The last exec starts the check: Python, or the native helper when it is built.)
+        head = prog.read_text().rsplit("\nexec ", 1)[0] + "\n"
         probe = head + 'printf "%s|%s" "$PWD" "${CLAUDE_PROJECT_DIR-unset}"\n'
         env = {"PATH": "/usr/bin:/bin", "CLAUDE_PROJECT_DIR": str(root)}
         out = subprocess.run(["/bin/sh", "-c", probe], cwd=root, env=env, text=True,
