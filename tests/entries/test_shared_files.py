@@ -75,6 +75,10 @@ def two(tmp_path, monkeypatch):
             "toolchains": tc}
 
 
+def test_its_marker_is_the_installer_s():
+    assert shared_files.ENTRY_MARKER == install.MARKER
+
+
 def _site(dest):
     return dest / "venv" / "lib" / "python3.12" / "site-packages"
 

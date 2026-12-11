@@ -67,6 +67,9 @@ TEMP_PREFIX = ".haskap-share-"
 FICLONE = 0x40049409
 # macOS clonefile(2) flags: do not follow a link, do not copy the owner.
 CLONE_NOFOLLOW, CLONE_NOOWNERCOPY = 0x0001, 0x0002
+# The marker of a finished entry installation (harness.entries.install.MARKER, kept here so a
+# jail's check does not import the installer).
+ENTRY_MARKER = ".haskap-entry.json"
 # Writable bubblewrap options whose source is a path (confine_check.jailed).
 WRITABLE_BINDS = ("--bind", "--bind-try", "--dev-bind", "--dev-bind-try")
 
@@ -153,8 +156,6 @@ def _under(path: Path, root: Path) -> bool:
 #   ``path`` is in (or is), or None: an entry's toolchains/entries/<id>/<pin>/ holding its marker,
 #   or a folder of toolchain_homes().
 def place_of(path, homes: list[Path] | None = None) -> Path | None:
-    from harness.entries.install import MARKER
-
     p = _real(path)
     entries = _real(entries_root())
     if entries in p.parents:
@@ -162,7 +163,7 @@ def place_of(path, homes: list[Path] | None = None) -> Path | None:
         if len(parts) >= 2 and not parts[0].startswith(".") and not parts[1].startswith(".") \
                 and not parts[1].startswith("tmp"):
             folder = entries / parts[0] / parts[1]
-            marker = folder / MARKER
+            marker = folder / ENTRY_MARKER
             if marker.is_file() and not marker.is_symlink():
                 return folder
         return None
@@ -196,12 +197,10 @@ def writable_refusal(path) -> str:
         return f"{path} is in the store of files installations share, which is never writable"
     if entries in p.parents:
         parts = p.relative_to(entries).parts
-        if len(parts) == 1 and (entries / parts[0]).is_dir():
-            from harness.entries.install import MARKER
-
-            if any((c / MARKER).is_file() for c in (entries / parts[0]).iterdir()
-                   if c.is_dir() and not c.is_symlink()):
-                return f"{path} holds an installation, which is never writable"
+        if len(parts) == 1 and (entries / parts[0]).is_dir() and any(
+                (c / ENTRY_MARKER).is_file() for c in (entries / parts[0]).iterdir()
+                if c.is_dir() and not c.is_symlink()):
+            return f"{path} holds an installation, which is never writable"
     if root in p.parents and place_of(p) is not None:
         return f"{path} is in an installation, which is never writable"
     return ""
@@ -480,8 +479,6 @@ def prune(*, _held: bool = False) -> int:
 # Returns: Each installation folder there is now (toolchains/entries/<id>/<pin>/ with its
 #   marker), then each toolchain folder of toolchain_homes().
 def places() -> list[Path]:
-    from harness.entries.install import MARKER
-
     out: list[Path] = []
     entries = entries_root()
     if entries.is_dir():
@@ -489,17 +486,16 @@ def places() -> list[Path]:
             if e.name.startswith(".") or not e.is_dir() or e.is_symlink():
                 continue
             out += [p for p in sorted(e.iterdir()) if p.is_dir() and not p.is_symlink()
-                    and not p.name.startswith((".", "tmp")) and (p / MARKER).is_file()]
+                    and not p.name.startswith((".", "tmp")) and (p / ENTRY_MARKER).is_file()]
     return out + toolchain_homes()
 
 
 # Returns: A stamp of what ``place`` holds as installed (its marker's text): a place shared
 #   whole with this stamp is not read again.
 def _stamp(place: Path) -> str:
-    from harness.entries.install import MARKER
     from harness.runtime import toolchains
 
-    for m in (MARKER, toolchains.MARKER):
+    for m in (ENTRY_MARKER, toolchains.MARKER):
         with contextlib.suppress(OSError):
             st = (place / m).lstat()
             return hashlib.sha256((place / m).read_bytes()).hexdigest() + f":{st.st_mtime_ns}"
