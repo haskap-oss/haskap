@@ -180,3 +180,20 @@ def test_the_installed_model_runs_confined():
     finally:
         worker.close_all()
     assert got["query_cosine"] >= check["min_cosine"] and got["nearer"]
+
+
+# uv's cache for the runtime's wheels is kept in the install's own temporary folder (removed with
+# it), never in the person's ~/.cache/uv.
+def test_the_runtime_install_keeps_uv_cache_in_its_own_folder(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    seen = {}
+
+    def run(argv, **kw):
+        seen.update(kw["env"])
+        return SimpleNamespace(returncode=1, stdout="", stderr="error: Hash mismatch")
+
+    monkeypatch.setattr(install.subprocess, "run", run)
+    with pytest.raises(InstallError):
+        install._engine(tmp_path / "uv", tmp_path / "home", tmp_path / "r.txt", tmp_path)
+    assert seen["UV_CACHE_DIR"] == str(tmp_path / "uv-cache")
