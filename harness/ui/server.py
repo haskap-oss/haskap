@@ -2399,6 +2399,13 @@ class Handler(BaseHTTPRequestHandler):
             from harness.runtime import system_checks
             return self._json(200, system_checks.snapshot())
 
+        if path == "/api/update":
+            # Whether a newer release exists, for a source installation (harness.update_check;
+            # page/updates.js). ?force=1 asks GitHub again (at most once a minute).
+            from harness import update_check
+
+            return self._json(200, update_check.check(force=(query.get("force") or [""])[0] == "1"))
+
         if path == "/api/meta":
             # Which repository this instance will build in. Two UIs on two
             # projects look identical otherwise, and the run button is the

@@ -247,5 +247,20 @@
  "Language": "Dil",
  "You can change it later in Settings, System, Language.": "Daha sonra Ayarlar, Sistem, Dil'den değiştirebilirsiniz.",
  "Automatic (this computer’s language)": "Otomatik (bu bilgisayarın dili)",
- "Choose your language": "Dilinizi seçin"
+ "Choose your language": "Dilinizi seçin",
+ "Could not check for updates": "Güncellemeler denetlenemedi",
+ "Finish the current backend action, then choose Update again.": "Mevcut arka uç işlemini bitirin, ardından yeniden Güncelle'yi seçin.",
+ "Haskap downloads the update and checks its signature, then opens it in your software installer, which asks for your password.": "Haskap güncellemeyi indirir ve imzasını denetler, ardından yazılım yükleyicinizde açar; yükleyici parolanızı ister.",
+ "Haskap downloads the update, checks its signature, then restarts. Running agents stop; your data is kept.": "Haskap güncellemeyi indirir, imzasını denetler, ardından yeniden başlar. Çalışan ajanlar durur; verileriniz korunur.",
+ "Haskap is up to date": "Haskap güncel",
+ "The update is downloaded and verified. Install it in your software installer, or run the command below.": "Güncelleme indirildi ve doğrulandı. Yazılım yükleyicinizde kurun veya aşağıdaki komutu çalıştırın.",
+ "This copy runs from source or has update checks turned off (HASKAP_UPDATE_CHECK=0). Run git pull and ./setup.sh to update a checkout.": "Bu kopya kaynak kodundan çalışıyor ya da güncelleme denetimleri kapalı (HASKAP_UPDATE_CHECK=0). Bir checkout'u güncellemek için git pull ve ./setup.sh komutlarını çalıştırın.",
+ "Update Haskap to {version}?": "Haskap {version} sürümüne güncellensin mi?",
+ "Update": "Güncelle",
+ "Updates are not checked in this copy of Haskap": "Bu Haskap kopyasında güncellemeler denetlenmiyor",
+ "You have version {version}, the newest release.": "{version} sürümünü kullanıyorsunuz; bu en yeni sürüm.",
+ "Update to {version}…": "{version} sürümüne güncelle…",
+ "Check for updates…": "Güncellemeleri denetle…",
+ "Download the new version from its release page.": "Yeni sürümü sürüm sayfasından indirin.",
+ "This release has no package Haskap can install itself. Download it from its release page.": "Bu sürümde Haskap'ın kendi başına kurabileceği bir paket yok. Sürüm sayfasından indirin."
 }

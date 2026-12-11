@@ -247,5 +247,20 @@
  "Language": "言語",
  "You can change it later in Settings, System, Language.": "あとで「設定」の「システム」の「言語」で変更できます。",
  "Automatic (this computer’s language)": "自動（このコンピューターの言語）",
- "Choose your language": "言語を選んでください"
+ "Choose your language": "言語を選んでください",
+ "Could not check for updates": "アップデートを確認できませんでした",
+ "Finish the current backend action, then choose Update again.": "現在のバックエンドの操作を完了してから、もう一度「アップデート」を選んでください。",
+ "Haskap downloads the update and checks its signature, then opens it in your software installer, which asks for your password.": "Haskap はアップデートをダウンロードして署名を確認し、ソフトウェアインストーラーで開きます。インストーラーはパスワードを求めます。",
+ "Haskap downloads the update, checks its signature, then restarts. Running agents stop; your data is kept.": "Haskap はアップデートをダウンロードし、署名を確認してから再起動します。実行中のエージェントは停止しますが、データは保持されます。",
+ "Haskap is up to date": "Haskap は最新です",
+ "The update is downloaded and verified. Install it in your software installer, or run the command below.": "アップデートはダウンロードされ、検証済みです。ソフトウェアインストーラーでインストールするか、下のコマンドを実行してください。",
+ "This copy runs from source or has update checks turned off (HASKAP_UPDATE_CHECK=0). Run git pull and ./setup.sh to update a checkout.": "このコピーはソースから実行されているか、アップデートの確認がオフになっています（HASKAP_UPDATE_CHECK=0）。チェックアウトを更新するには git pull と ./setup.sh を実行してください。",
+ "Update Haskap to {version}?": "Haskap を {version} にアップデートしますか？",
+ "Update": "アップデート",
+ "Updates are not checked in this copy of Haskap": "この Haskap のコピーではアップデートを確認しません",
+ "You have version {version}, the newest release.": "お使いのバージョンは {version} で、最新リリースです。",
+ "Update to {version}…": "{version} にアップデート…",
+ "Check for updates…": "アップデートを確認…",
+ "Download the new version from its release page.": "新しいバージョンは、そのリリースページからダウンロードしてください。",
+ "This release has no package Haskap can install itself. Download it from its release page.": "このリリースには Haskap が自分でインストールできるパッケージがありません。リリースページからダウンロードしてください。"
 }

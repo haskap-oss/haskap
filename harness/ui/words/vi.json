@@ -5100,5 +5100,22 @@
  "The Certificate Import Wizard opens: choose Next on each page, keeping “Automatically select the certificate store”, then Finish. When Windows asks whether to install a certificate from “Haskap gateway”, choose Yes. Edge, Chrome and Firefox then use it.": "Trình hướng dẫn nhập chứng chỉ mở ra: chọn Next ở mỗi trang, giữ “Automatically select the certificate store”, rồi Finish. Khi Windows hỏi có cài chứng chỉ từ “Haskap gateway” không, chọn Yes. Sau đó Edge, Chrome và Firefox sẽ dùng nó.",
  "Keychain Access opens and adds it. There, double-click “Haskap gateway”, open Trust and set “When using this certificate” to Always Trust. Safari, Chrome and Firefox then use it.": "Truy cập Chuỗi khóa mở ra và thêm nó. Ở đó, nhấp đúp vào “Haskap gateway”, mở Tin cậy và đặt “Khi sử dụng chứng chỉ này” thành Luôn tin cậy. Sau đó Safari, Chrome và Firefox sẽ dùng nó.",
  "Opening the file does nothing on Linux: add both files in the browser. In Chrome: Settings > Privacy and security > Security > Manage certificates; import the .p12 file as your certificate and haskap-gateway.crt as a trusted certificate. In Firefox: Settings > Privacy & Security > View Certificates; import the .p12 file under Your Certificates and haskap-gateway.crt under Authorities, ticking “Trust this CA to identify websites”.": "Trên Linux, mở tệp không làm gì cả: hãy thêm cả hai tệp trong trình duyệt. Trong Chrome: Cài đặt > Quyền riêng tư và bảo mật > Bảo mật > Quản lý chứng chỉ; nhập tệp .p12 làm chứng chỉ của bạn và haskap-gateway.crt làm chứng chỉ tin cậy. Trong Firefox: Cài đặt > Riêng tư & Bảo mật > Xem chứng chỉ; nhập tệp .p12 trong Chứng chỉ của bạn và haskap-gateway.crt trong Nhà cung cấp, đánh dấu “Tin cậy CA này để nhận diện các trang web”.",
- "Download these files to the device:": "Tải các tệp này xuống thiết bị:"
+ "Download these files to the device:": "Tải các tệp này xuống thiết bị:",
+ "Update to {version}": "Cập nhật lên {version}",
+ "Downloading update… {percent}%": "Đang tải bản cập nhật… {percent}%",
+ "Downloading update…": "Đang tải bản cập nhật…",
+ "Checking the update…": "Đang kiểm tra bản cập nhật…",
+ "Installing… Haskap restarts": "Đang cài đặt… Haskap sẽ khởi động lại",
+ "Update failed — retry": "Cập nhật không thành công – thử lại",
+ "Update ready": "Bản cập nhật đã sẵn sàng",
+ "What's new": "Có gì mới",
+ "Haskap {version} is available. To update, run this command in the folder Haskap is installed in, then start Haskap again.": "Haskap {version} đã có. Để cập nhật, hãy chạy lệnh này trong thư mục đã cài Haskap, rồi khởi động lại Haskap.",
+ "Haskap {version} is available.": "Haskap {version} đã có.",
+ "Software update": "Cập nhật phần mềm",
+ "Check for updates": "Kiểm tra bản cập nhật",
+ "Version {version} is available.": "Phiên bản {version} đã có.",
+ "Update checks are turned off.": "Tính năng kiểm tra cập nhật đang tắt.",
+ "Could not check for updates.": "Không thể kiểm tra bản cập nhật.",
+ "Haskap is up to date.": "Haskap đã là bản mới nhất.",
+ "Installed: {version}": "Đã cài đặt: {version}"
 }

@@ -247,5 +247,20 @@
  "Language": "भाषा",
  "You can change it later in Settings, System, Language.": "आप इसे बाद में सेटिंग्स, सिस्टम, भाषा में बदल सकते हैं।",
  "Automatic (this computer’s language)": "अपने आप (इस कंप्यूटर की भाषा)",
- "Choose your language": "अपनी भाषा चुनें"
+ "Choose your language": "अपनी भाषा चुनें",
+ "Could not check for updates": "अपडेट की जाँच नहीं हो सकी",
+ "Finish the current backend action, then choose Update again.": "चल रहा बैकएंड काम पूरा होने दें, फिर से अपडेट चुनें।",
+ "Haskap downloads the update and checks its signature, then opens it in your software installer, which asks for your password.": "Haskap अपडेट डाउनलोड करता है और उसके सिग्नेचर की जाँच करता है, फिर उसे आपके सॉफ़्टवेयर इंस्टॉलर में खोलता है, जो आपका पासवर्ड माँगता है।",
+ "Haskap downloads the update, checks its signature, then restarts. Running agents stop; your data is kept.": "Haskap अपडेट डाउनलोड करता है, उसके सिग्नेचर की जाँच करता है, फिर रीस्टार्ट होता है। चल रहे एजेंट रुक जाएँगे; आपका डेटा सुरक्षित रहता है।",
+ "Haskap is up to date": "Haskap अप-टू-डेट है",
+ "The update is downloaded and verified. Install it in your software installer, or run the command below.": "अपडेट डाउनलोड और सत्यापित हो गया है। इसे अपने सॉफ़्टवेयर इंस्टॉलर में इंस्टॉल करें, या नीचे दी गई कमांड चलाएँ।",
+ "This copy runs from source or has update checks turned off (HASKAP_UPDATE_CHECK=0). Run git pull and ./setup.sh to update a checkout.": "यह कॉपी सोर्स से चलती है या अपडेट की जाँच बंद है (HASKAP_UPDATE_CHECK=0)। चेकआउट को अपडेट करने के लिए git pull और ./setup.sh चलाएँ।",
+ "Update Haskap to {version}?": "क्या Haskap को {version} में अपडेट करें?",
+ "Update": "अपडेट करें",
+ "Updates are not checked in this copy of Haskap": "Haskap की इस कॉपी में अपडेट की जाँच नहीं होती",
+ "You have version {version}, the newest release.": "आपके पास वर्ज़न {version} है, जो सबसे नया रिलीज़ है।",
+ "Update to {version}…": "{version} में अपडेट करें…",
+ "Check for updates…": "अपडेट की जाँच करें…",
+ "Download the new version from its release page.": "नया वर्ज़न उसके रिलीज़ पेज से डाउनलोड करें।",
+ "This release has no package Haskap can install itself. Download it from its release page.": "इस रिलीज़ में ऐसा कोई पैकेज नहीं है जिसे Haskap खुद इंस्टॉल कर सके। इसे उसके रिलीज़ पेज से डाउनलोड करें।"
 }

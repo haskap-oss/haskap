@@ -5100,5 +5100,22 @@
  "The Certificate Import Wizard opens: choose Next on each page, keeping “Automatically select the certificate store”, then Finish. When Windows asks whether to install a certificate from “Haskap gateway”, choose Yes. Edge, Chrome and Firefox then use it.": "सर्टिफ़िकेट इम्पोर्ट विज़ार्ड खुलता है: हर पेज पर Next चुनें, “Automatically select the certificate store” को वैसा ही रहने दें, फिर Finish चुनें। जब Windows पूछे कि “Haskap gateway” का सर्टिफ़िकेट इंस्टॉल करना है या नहीं, तो Yes चुनें। फिर Edge, Chrome और Firefox इसका उपयोग करते हैं।",
  "Keychain Access opens and adds it. There, double-click “Haskap gateway”, open Trust and set “When using this certificate” to Always Trust. Safari, Chrome and Firefox then use it.": "Keychain Access खुलता है और इसे जोड़ देता है। वहाँ “Haskap gateway” पर डबल-क्लिक करें, Trust खोलें और “When using this certificate” को Always Trust पर सेट करें। फिर Safari, Chrome और Firefox इसका उपयोग करते हैं।",
  "Opening the file does nothing on Linux: add both files in the browser. In Chrome: Settings > Privacy and security > Security > Manage certificates; import the .p12 file as your certificate and haskap-gateway.crt as a trusted certificate. In Firefox: Settings > Privacy & Security > View Certificates; import the .p12 file under Your Certificates and haskap-gateway.crt under Authorities, ticking “Trust this CA to identify websites”.": "Linux पर फ़ाइल खोलने से कुछ नहीं होता: दोनों फ़ाइलें ब्राउज़र में जोड़ें। Chrome में: Settings > Privacy and security > Security > Manage certificates; .p12 फ़ाइल को अपने सर्टिफ़िकेट के रूप में और haskap-gateway.crt को भरोसेमंद सर्टिफ़िकेट के रूप में इम्पोर्ट करें। Firefox में: Settings > Privacy & Security > View Certificates; .p12 फ़ाइल को Your Certificates में और haskap-gateway.crt को Authorities में इम्पोर्ट करें, “Trust this CA to identify websites” पर टिक लगाकर।",
- "Download these files to the device:": "ये फ़ाइलें डिवाइस पर डाउनलोड करें:"
+ "Download these files to the device:": "ये फ़ाइलें डिवाइस पर डाउनलोड करें:",
+ "Update to {version}": "{version} पर अपडेट करें",
+ "Downloading update… {percent}%": "अपडेट डाउनलोड हो रहा है… {percent}%",
+ "Downloading update…": "अपडेट डाउनलोड हो रहा है…",
+ "Checking the update…": "अपडेट की जाँच हो रही है…",
+ "Installing… Haskap restarts": "इंस्टॉल हो रहा है… Haskap फिर से शुरू होगा",
+ "Update failed — retry": "अपडेट विफल – फिर कोशिश करें",
+ "Update ready": "अपडेट तैयार है",
+ "What's new": "नया क्या है",
+ "Haskap {version} is available. To update, run this command in the folder Haskap is installed in, then start Haskap again.": "Haskap {version} उपलब्ध है। अपडेट करने के लिए, जिस फ़ोल्डर में Haskap इंस्टॉल है उसमें यह कमांड चलाएँ, फिर Haskap को दोबारा शुरू करें।",
+ "Haskap {version} is available.": "Haskap {version} उपलब्ध है।",
+ "Software update": "सॉफ़्टवेयर अपडेट",
+ "Check for updates": "अपडेट की जाँच करें",
+ "Version {version} is available.": "संस्करण {version} उपलब्ध है।",
+ "Update checks are turned off.": "अपडेट की जाँच बंद है।",
+ "Could not check for updates.": "अपडेट की जाँच नहीं हो सकी।",
+ "Haskap is up to date.": "Haskap अप-टू-डेट है।",
+ "Installed: {version}": "इंस्टॉल किया गया: {version}"
 }

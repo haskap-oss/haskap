@@ -247,5 +247,20 @@
  "Language": "اللغة",
  "You can change it later in Settings, System, Language.": "يمكنك تغييرها لاحقًا من الإعدادات، النظام، اللغة.",
  "Automatic (this computer’s language)": "تلقائي (لغة هذا الكمبيوتر)",
- "Choose your language": "اختر لغتك"
+ "Choose your language": "اختر لغتك",
+ "Could not check for updates": "تعذّر التحقق من وجود تحديثات",
+ "Finish the current backend action, then choose Update again.": "أنهِ إجراء الخادم الخلفي الحالي، ثم اختر تحديث مرة أخرى.",
+ "Haskap downloads the update and checks its signature, then opens it in your software installer, which asks for your password.": "ينزّل Haskap التحديث ويتحقق من توقيعه، ثم يفتحه في مثبّت البرامج لديك، وهو يطلب كلمة المرور الخاصة بك.",
+ "Haskap downloads the update, checks its signature, then restarts. Running agents stop; your data is kept.": "ينزّل Haskap التحديث ويتحقق من توقيعه، ثم يعيد التشغيل. تتوقف عمليات الوكلاء الجارية؛ يُحتفظ ببياناتك.",
+ "Haskap is up to date": "Haskap محدَّث",
+ "The update is downloaded and verified. Install it in your software installer, or run the command below.": "نُزّل التحديث وتحقّق منه. ثبّته في مثبّت البرامج لديك، أو شغّل الأمر أدناه.",
+ "This copy runs from source or has update checks turned off (HASKAP_UPDATE_CHECK=0). Run git pull and ./setup.sh to update a checkout.": "تعمل هذه النسخة من المصدر أو أُوقفت فيها فحوص التحديث (HASKAP_UPDATE_CHECK=0). شغّل git pull و ./setup.sh لتحديث النسخة المسحوبة.",
+ "Update Haskap to {version}?": "هل تريد تحديث Haskap إلى {version}؟",
+ "Update": "تحديث",
+ "Updates are not checked in this copy of Haskap": "لا تُفحص التحديثات في هذه النسخة من Haskap",
+ "You have version {version}, the newest release.": "لديك الإصدار {version}، وهو أحدث إصدار.",
+ "Update to {version}…": "تحديث إلى {version}…",
+ "Check for updates…": "التحقق من وجود تحديثات…",
+ "Download the new version from its release page.": "نزّل الإصدار الجديد من صفحة الإصدار الخاصة به.",
+ "This release has no package Haskap can install itself. Download it from its release page.": "لا تتضمن هذه الإصدارة حزمة يستطيع Haskap تثبيتها بنفسه. نزّلها من صفحة الإصدار الخاصة بها."
 }

@@ -6655,6 +6655,8 @@ async function startApp(){
   if (typeof notifStart === 'function') notifStart();
   // The help assistant's "?" button (page/help_chat.js).
   if (typeof helpChatStart === 'function') helpChatStart();
+  // The sidebar's Update button (page/updates.js): a source installation asks GET /api/update once.
+  if (typeof updatesStart === 'function') updatesStart();
   if (keptSignin(WELCOME_KEY)) { keepSignin(WELCOME_KEY, null); showReady(); }
   pacePolls();
 }
