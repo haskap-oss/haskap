@@ -84,7 +84,9 @@ function installKind({platform=process.platform,env=process.env,execPath=process
   if(platform==='linux'){
     // $APPIMAGE is inherited by every child of any AppImage: it is this app's only when this
     // process runs from that AppImage's own mount ($APPDIR), else another program would be replaced.
-    if(typeof env.APPIMAGE==='string'&&path.isAbsolute(env.APPIMAGE)&&/\.AppImage$/i.test(env.APPIMAGE)&&typeof env.APPDIR==='string'&&path.isAbsolute(env.APPDIR)&&execPath.startsWith(path.resolve(env.APPDIR)+path.sep))return'appimage';
+    // (Linux paths, read as Linux reads them whatever system this code is checked on.)
+    const P=path.posix;
+    if(typeof env.APPIMAGE==='string'&&P.isAbsolute(env.APPIMAGE)&&/\.AppImage$/i.test(env.APPIMAGE)&&typeof env.APPDIR==='string'&&P.isAbsolute(env.APPDIR)&&execPath.startsWith(P.resolve(env.APPDIR)+'/'))return'appimage';
     return execPath.startsWith('/opt/')?'deb':null;
   }
   if(platform==='darwin')return macBundle(execPath)?'mac-zip':null;

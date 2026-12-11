@@ -91,7 +91,7 @@ test('download keeps only the signed bytes; anything else is deleted',async()=>{
   const userData=temp();const r=release('0.8.0-alpha.1');const g=github(feed(r));
   const found=await u.check({current:'0.7.0-alpha.1',kind:'appimage',platform:'linux',arch:'x64',keys:[K.pub],fetch:g.fetch});
   const progress=[];const file=await u.download(found.offer,{fetch:g.fetch,userData,onProgress:p=>progress.push(p)});
-  assert.deepEqual(fs.readFileSync(file),PKG);assert.equal(progress.at(-1),1);assert.equal(fs.statSync(path.dirname(path.dirname(file))).mode&0o077,0);
+  assert.deepEqual(fs.readFileSync(file),PKG);assert.equal(progress.at(-1),1);if(process.platform!=='win32')assert.equal(fs.statSync(path.dirname(path.dirname(file))).mode&0o077,0);
   await u.confirmFile(file,found.offer.asset);
   fs.appendFileSync(file,'x');await assert.rejects(u.confirmFile(file,found.offer.asset),/changed/);
   const tampered={...r.files};tampered[found.offer.url]=Buffer.from(PKG).fill(65,0,4);fs.rmSync(file);
@@ -129,7 +129,7 @@ test('AppImage: the verified file replaces $APPIMAGE beside it and the app relau
   fs.writeFileSync(target,'old');fs.writeFileSync(download,PKG);
   const offer={kind:'appimage',asset,manifest:{version:'0.8.0-alpha.1'}};
   const result=await u.apply(offer,download,{env:{APPIMAGE:target}});
-  assert.deepEqual(result,{relaunch:{execPath:fs.realpathSync(target)}});assert.deepEqual(fs.readFileSync(target),PKG);assert.equal(fs.statSync(target).mode&0o777,0o755);
+  assert.deepEqual(result,{relaunch:{execPath:fs.realpathSync(target)}});assert.deepEqual(fs.readFileSync(target),PKG);if(process.platform!=='win32')assert.equal(fs.statSync(target).mode&0o777,0o755);
   assert.deepEqual(fs.readdirSync(dir).sort(),['Haskap.AppImage','download.AppImage']);
   fs.writeFileSync(download,'not it');await assert.rejects(u.apply(offer,download,{env:{APPIMAGE:target}}),/changed/);
 });
@@ -141,7 +141,8 @@ test('deb: never asks for root; the verified package is handed over with the apt
   assert.equal(u.shellQuote("a'b"),"'a'\\''b'");
 });
 
-test('Mac: unpacked beside the app, checked (one app, bundle id, version, codesign) and swapped by two renames',async()=>{
+// (On a Mac or Linux file system: its paths are a Mac bundle's, which Windows paths are not.)
+test('Mac: unpacked beside the app, checked (one app, bundle id, version, codesign) and swapped by two renames',{skip:process.platform==='win32'&&'a Mac bundle\'s paths'},async()=>{
   const apps=temp(),bundle=path.join(apps,'Haskap OSS.app'),execPath=path.join(bundle,'Contents','MacOS','Haskap OSS');
   fs.mkdirSync(path.dirname(execPath),{recursive:true});fs.writeFileSync(execPath,'old');
   const zip=path.join(temp(),'Haskap.zip');fs.writeFileSync(zip,PKG);

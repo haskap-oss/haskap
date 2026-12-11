@@ -37,7 +37,7 @@ test('every project is built in release mode and its binaries staged',()=>{
     assert.deepEqual(calls,[['cargo','build','--release','--locked','--manifest-path',path.join(root,'native','one','Cargo.toml'),path.join(root,'native','one')]]);
     assert.deepEqual(done,[path.join(staged,'native','bin','one')]);
     assert.equal(fs.readFileSync(done[0],'utf8'),'binary of one');
-    assert.equal(fs.statSync(done[0]).mode&0o777,0o755);
+    if(process.platform!=='win32')assert.equal(fs.statSync(done[0]).mode&0o777,0o755);   // (Windows has no mode bits)
     assert.throws(()=>buildNative(staged,root,'linux',()=>({status:101})),/cargo build failed for native\/one/);
     assert.throws(()=>buildNative(staged,root,'linux',()=>({error:new Error('spawn cargo ENOENT')})),/Install Rust/);
   }finally{fs.rmSync(root,{recursive:true,force:true});}

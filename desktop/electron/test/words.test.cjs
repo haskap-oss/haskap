@@ -87,7 +87,7 @@ test('the first start asks for the language and the backend opens in it',()=>{
   const data=temp(),file=path.join(data,'config','language.json');
   assert.equal(words.backendLanguage(data,'ar',{now:1000}),true);
   assert.deepEqual(JSON.parse(fs.readFileSync(file,'utf8')),{version:1,language:'ar',saved_at:1});
-  assert.equal(fs.statSync(file).mode&0o777,0o600);
+  if(process.platform!=='win32')assert.equal(fs.statSync(file).mode&0o777,0o600);
   assert.equal(words.backendLanguage(data,'id'),false);
   assert.equal(JSON.parse(fs.readFileSync(file,'utf8')).language,'ar');
   assert.equal(words.backendLanguage(data,'auto',{replace:true}),true);
