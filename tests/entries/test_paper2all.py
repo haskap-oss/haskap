@@ -218,7 +218,7 @@ def test_the_paper2video_launcher(tmp_path):
     env = {"HOME": str(home), "PATH": "/usr/bin:/bin"}
     # Without its GPU environment it says so.
     got = subprocess.run([str(inst / "bin" / "paper2video")], env=env, capture_output=True,
-                         text=True)
+                         text=True, check=False)
     assert got.returncode == 3 and "NVIDIA GPU" in got.stderr
     (inst / "envs" / "paper2video" / "bin").mkdir(parents=True)
     (inst / "envs" / "paper2video" / "bin" / "python").symlink_to(shutil.which("python3"))
@@ -368,8 +368,8 @@ class _Scripted:
                 "meta": {"website_title": TITLE, "authors": "Ada Lovelace",
                          "affiliations": "University of Saskatchewan"},
                 "sections": [{"title": t, "content": c} for t, c in (
-                    ("Introduction", "Haskap berries ripen early; their cold limits were not "
-                                     "known."),
+                    ("Introduction", ("Haskap berries ripen early; their cold limits were not "
+                                     "known.")),
                     ("Methods", "Dormant shoots of five cultivars were frozen to -40 C."),
                     ("Results", "All cultivars kept over 90% of buds down to -35 C."),
                     ("Conclusion", "Haskap can be grown far north of where it is today."))]})

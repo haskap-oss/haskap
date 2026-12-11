@@ -547,8 +547,8 @@ def test_guarddog_lines_give_its_options_and_settings(tmp_path):
     e = _entry("guarddog")
     if install.installed(e) is None:
         return
-    from harness.entries.contract import RunContext
     from harness.entries import run as entry_run
+    from harness.entries.contract import RunContext
 
     task = tmp_path / "task.md"
     task.write_text("guarddog: --include-dev-dependencies GUARDDOG_MAX_FILE_COUNT=5\n")
@@ -728,10 +728,10 @@ def test_mutmut_scores_the_tests_and_shows_the_mutant_they_miss(tmp_path):
 # and its apply entry point writing a surviving mutant into the working copy.
 @pytest.mark.skipif(not _ready("mutmut"), reason="mutmut is not installed here, or no sandbox")
 def test_mutmut_keeps_its_results_and_applies_a_mutant(tmp_path, monkeypatch):
+    import shutil
+
     from adapters.mutmut_adapter import runner as mutmut_runner
     from harness.entries import homes
-
-    import shutil
 
     monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
     ws = _sample(tmp_path / "ws", PROJECT)

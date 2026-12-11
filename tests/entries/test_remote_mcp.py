@@ -82,7 +82,7 @@ def test_codex_reads_the_token_by_its_variable(tmp_path, connected):
     over, _hooks, _code = _runner("codex")._mcp(_ctx(tmp_path), "HOOK")
     assert TOKEN not in " ".join(over)
     assert 'mcp_servers.snowflake.bearer_token_env_var="SNOWFLAKE_PAT"' in over
-    assert f'mcp_servers.definite.url="https://api.definite.app/v3/mcp/http"' in over
+    assert 'mcp_servers.definite.url="https://api.definite.app/v3/mcp/http"' in over
 
 
 def test_opencode_reads_the_token_from_its_environment(tmp_path, connected):

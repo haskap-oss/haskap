@@ -190,7 +190,7 @@ def test_an_orchestrators_pi_gets_exactly_pis_own_controls(tmp_path):
 
     from adapters._shared import host_agents
 
-    e = _entry()
+    _entry()
     if _installed() is None:
         pytest.skip("pi is not installed here")
     ralph = registry.get("ralph-orchestrator")

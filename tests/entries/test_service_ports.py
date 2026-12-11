@@ -227,11 +227,11 @@ def test_a_service_host_on_the_persons_own_network_is_reached(monkeypatch):
 
 # Each look-up and connection to a person's service host is recorded in the run's hosts.jsonl.
 def test_a_service_hosts_connections_are_recorded(gate, monkeypatch):
-    got, s = _ask(gate, b"RESOLVE imap.example.org HTTP/1.1\r\n\r\n")
+    _got, s = _ask(gate, b"RESOLVE imap.example.org HTTP/1.1\r\n\r\n")
     s.close()
     here, there = socket.socketpair()
     monkeypatch.setattr(way_out.socket, "create_connection", lambda addr, timeout=None: there)
-    got, s = _ask(gate, f"CONNECT {ADDRESS}:993 HTTP/1.1\r\n\r\n".encode())
+    _got, s = _ask(gate, f"CONNECT {ADDRESS}:993 HTTP/1.1\r\n\r\n".encode())
     s.close()
     here.close()
     rows = [json.loads(x) for x in gate.record.read_text().splitlines()]

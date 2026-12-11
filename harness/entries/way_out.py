@@ -769,8 +769,6 @@ class HostsGate(zai_gate.Gate):
     #   addresses, public or on the person's own network (service_addresses; an IPv4 list, as the jail's resolver reads it), each recorded with
     #   the ports named for it.
     def _resolve_service(self, conn: socket.socket, name: str) -> None:
-        from harness.runtime import browser_gate
-
         addresses, why = service_addresses(name, local=self.local)
         v4 = sorted({str(a[0]) for fam, a in addresses if fam == socket.AF_INET})
         if why or not v4:
@@ -860,8 +858,6 @@ class HostsGate(zai_gate.Gate):
         shown = f"{host}:{port}"
         try:
             if host.lower() in self.services and not _address(host):
-                from harness.runtime import browser_gate
-
                 addresses, why = service_addresses(host, local=self.local)
                 if why or not addresses:
                     raise OSError(why or "no address")

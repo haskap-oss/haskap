@@ -283,7 +283,7 @@ def test_a_gemini_cli_agent_gets_exactly_gemini_clis_own_controls(tmp_path):
     assert args[args.index("-p") + 1] == "Do it." and "json" in args
     assert f"GEMINI_CLI_HOME={h.env['GEMINI_CLI_HOME']}" in done.stdout
     refused = subprocess.run([str(wrapper), "mcp", "add", "x", "y"], capture_output=True,
-                             text=True, timeout=30, env={"PATH": "/usr/bin:/bin"})
+                             text=True, timeout=30, env={"PATH": "/usr/bin:/bin"}, check=False)
     assert refused.returncode == 64 and "not offered" in refused.stderr
 
 
@@ -337,7 +337,7 @@ def test_a_qwen_code_agent_gets_exactly_qwen_codes_own_controls(tmp_path):
     assert f"OPENAI_API_KEY={ctx.proxy_token}" in done.stdout
     assert f"QWEN_CODE_SYSTEM_SETTINGS_PATH={h.env['QWEN_CODE_SYSTEM_SETTINGS_PATH']}" in done.stdout
     refused = subprocess.run([str(wrapper), "mcp", "add", "x", "y"], capture_output=True,
-                             text=True, timeout=30, env={"PATH": "/usr/bin:/bin"})
+                             text=True, timeout=30, env={"PATH": "/usr/bin:/bin"}, check=False)
     assert refused.returncode == 64 and "not offered" in refused.stderr
 
 
@@ -391,7 +391,7 @@ def test_a_copilot_cli_agent_gets_exactly_copilot_clis_own_controls(tmp_path):
     assert "COPILOT_OFFLINE=true" in done.stdout
     for sub in ("login", "plugin", "mcp", "config"):
         refused = subprocess.run([str(wrapper), sub, "x"], capture_output=True, text=True,
-                                 timeout=30, env={"PATH": "/usr/bin:/bin"})
+                                 timeout=30, env={"PATH": "/usr/bin:/bin"}, check=False)
         assert refused.returncode == 64 and "not offered" in refused.stderr
 
 
@@ -463,7 +463,7 @@ def test_a_kimi_cli_agent_gets_exactly_kimi_clis_own_controls(tmp_path):
     for refused_args in (["login"], ["web"], ["--yolo", "mcp", "add"], ["acp"], ["--yolo"],
                          []):
         refused = subprocess.run([str(wrapper), *refused_args], capture_output=True, text=True,
-                                 timeout=30, env={"PATH": "/usr/bin:/bin"})
+                                 timeout=30, env={"PATH": "/usr/bin:/bin"}, check=False)
         assert refused.returncode == 64 and "not offered" in refused.stderr, refused_args
 
 

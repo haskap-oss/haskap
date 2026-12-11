@@ -791,7 +791,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
 
             plan = _replace_exposed(plan, env={
                 **dict(plan.env),
-                "HASKAP_EXPOSED_ADDRESS": "%s:%d" % exposed_at.getsockname()[:2]})
+                "HASKAP_EXPOSED_ADDRESS": "{}:{}".format(*exposed_at.getsockname()[:2])})
         own = tuple(getattr(pack.manifest.network, "local_ports", ()) or ()) if pack else ()
         if own:
             emit({"event": "adapter_control", "control": "local_server",

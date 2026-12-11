@@ -105,7 +105,7 @@ def test_a_loopback_target_is_reached_through_the_way_out(tmp_path):
     done = subprocess.run(
         [sys.executable, "-I", str(FORWARD), "--way-out", str(way.getsockname()[1]),
          "--target", f"[::1]:{port}", "--", sys.executable, "-c", client],
-        capture_output=True, text=True, timeout=60)
+        capture_output=True, text=True, timeout=60, check=False)
     assert done.returncode == 0, done.stderr
     assert done.stdout.strip() == "echo: hello"
     assert seen == [f"CONNECT ::1:{port} HTTP/1.1"]
@@ -122,7 +122,7 @@ def test_a_port_it_cannot_listen_on_stops_the_command(tmp_path):
     done = subprocess.run(
         [sys.executable, "-I", str(FORWARD), "--way-out", "1", "--target", f"[::1]:{port}",
          "--", sys.executable, "-c", "print('ran')"],
-        capture_output=True, text=True, timeout=60)
+        capture_output=True, text=True, timeout=60, check=False)
     assert done.returncode == 70 and "ran" not in done.stdout
     assert "could not listen for the target app" in done.stderr
     taken.close()
@@ -136,9 +136,8 @@ def test_in_the_jail_a_loopback_target_is_this_computers(tmp_path):
     import shutil
     import tempfile
 
-    from harness.entries import broker, install, registry
+    from harness.entries import broker, install, registry, way_out
     from harness.entries import run as entry_run
-    from harness.entries import way_out
     from tests.entries.test_run_entry import _bwrap_works
 
     entry = registry.get("d2")

@@ -403,7 +403,7 @@ def test_a_new_machines_snippet_is_made_from_the_agents_keys_and_adds_no_join(mo
     got = ssh_machine.start_new("  Lab  ")
     assert got["user"] == "haskap-steps" and "(Lab)" in got["user-data"]
     assert registry.joins() == []
-    monkeypatch.setattr(setup, "agent_keys", lambda: [])
+    monkeypatch.setattr(setup, "agent_keys", list)
     with pytest.raises(registry.MachineError, match="ssh-add"):
         ssh_machine.start_new()
 

@@ -545,8 +545,8 @@ def test_autoskill_reads_the_persons_local_servers_from_its_jail(tmp_path):
     import tempfile
     import threading
 
-    from harness.entries import way_out
     from harness.entries import run as entry_run
+    from harness.entries import way_out
 
     for port in (3030, 1234):
         try:

@@ -642,7 +642,7 @@ def test_an_image_made_before_prepare_changed_is_made_again(tmp_path, caplog):
     # The machine's script pins the same, and installs what PREPARE installs.
     script = (Path(__file__).resolve().parents[2] / "adapters/_shared/machines/"
               "prepare_incus.sh").read_text()
-    assert re.search(r'^PREPARE_PIN="([0-9a-f]{16})"$', script, re.M).group(1) \
+    assert re.search(r'^PREPARE_PIN="([0-9a-f]{16})"$', script, re.MULTILINE).group(1) \
         == placement.PREPARE_PIN
     pkgs = re.search(r"--no-install-recommends (.*?) &&", placement.PREPARE).group(1).split()
     there = re.search(r"--no-install-recommends ([^&]*?)\s*&&", script.replace("\\\n", " "))
@@ -722,9 +722,9 @@ def test_pulled_outputs_with_a_link_on_the_way_to_a_covered_place_are_refused(tm
 
 
 def test_ansible_install_keeps_uv_cache_out_of_the_persons_cache(tmp_path, monkeypatch):
-    import pytest
-
     from types import SimpleNamespace
+
+    import pytest
 
     from harness.machines import install
     from harness.runtime.toolchain_install import InstallError

@@ -253,7 +253,7 @@ def test_access_how_it_works_and_turn_on(journey, tmp_path, monkeypatch):
                   address: document.querySelector('[data-part=access-anywhere-address]').textContent}""")
         assert "Through Tailscale" in far["before"] and far["address"] == "https://100.101.102.103:" + on["origin"].rsplit(":", 1)[1], far
         assert "Devices on Tailscale open" in far["after"], far
-        made = page.js("""document.getElementById('access-cert-make').click();
+        made = page.js(r"""document.getElementById('access-cert-make').click();
           const pop = await until(() => document.querySelector('.modal [data-part=access-cert-pop]'), 5000);
           const ready = !document.getElementById('access-cert-go').disabled;
           document.getElementById('access-cert-kind-iphone').click();
@@ -332,7 +332,7 @@ def test_from_anywhere_without_a_vpn_offers_tailscale(journey, tmp_path, monkeyp
         return {"ok": True, "state": "running", "kept": False, "detail": "running"}
     monkeypatch.setattr(remote_access, "start_gateway", start)
     monkeypatch.setattr(remote_access, "gateway_state", lambda: box["gw"])
-    monkeypatch.setattr(remote_access, "vpns", lambda: [])
+    monkeypatch.setattr(remote_access, "vpns", list)
     page = _page(journey, tmp_path)
     try:
         page.js("location.hash = '#settings/access'; await until(() => document.getElementById('access-turn'), 20000); return 1")

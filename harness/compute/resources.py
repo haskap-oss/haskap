@@ -14,7 +14,6 @@ from harness.machines import capabilities as here_caps
 from harness.machines import registry
 
 
-
 def _memory_mb() -> int:
     try:
         return int(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / (1024 * 1024))

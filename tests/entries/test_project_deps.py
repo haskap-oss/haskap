@@ -81,7 +81,7 @@ def test_a_lockfile_s_exact_pins_are_installed_instead(world):
         'source = { registry = "https://pypi.org/simple" }\n')
     from harness.runtime import dep_set
 
-    lock, pins = dep_set.lock_pins(project)
+    _lock, pins = dep_set.lock_pins(project)
     deps = project_deps.install(ctx, Path("/entry/python"), project)
     if pins:
         assert asked[0]["argv"][-len(pins):] == list(pins)
@@ -108,7 +108,7 @@ def test_a_python_started_with_them_finds_them_after_its_own(world, tmp_path):
     assert env["PYTHONPATH"].split(":")[0] == "/shim"
     assert set(project_deps.ro(deps)) == {deps.folder, project_deps.INJAIL}
     out = subprocess.run(
-        [sys.executable, "-c", "import sys, humanize; print(humanize.NAME); "
-                               "print(sys.path.index(sys.argv[1]) > 0)", env[project_deps.ENV]],
+        [sys.executable, "-c", ("import sys, humanize; print(humanize.NAME); "
+                               "print(sys.path.index(sys.argv[1]) > 0)"), env[project_deps.ENV]],
         env={"PATH": "/usr/bin:/bin", **env}, capture_output=True, text=True, check=True)
     assert out.stdout.split() == ["from", "the", "project", "True"]

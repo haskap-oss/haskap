@@ -44,7 +44,7 @@ def _reap_one(proc) -> None:
         else:
             while proc.poll() is None:
                 time.sleep(INTERVAL)
-    except Exception:  # noqa: BLE001 - one odd child never stops the others' reaping
+    except Exception:  # noqa: BLE001, S110 - one odd child never stops the others' reaping
         pass
     with _lock:
         if proc in _watched:

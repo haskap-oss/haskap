@@ -200,7 +200,7 @@ def test_the_documented_command_runs_in_a_network_denied_sandbox(tmp_path):
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120, check=False)
     assert proc.returncode == 0 and "rc=0" in proc.stdout, (proc.stdout[-3000:],
                                                             proc.stderr[-3000:])
-    results = json.loads(re.search(r"\[.*\]", proc.stdout, re.S).group(0))
+    results = json.loads(re.search(r"\[.*\]", proc.stdout, re.DOTALL).group(0))
     assert "light-dismiss-a-dialog" in {r["id"] for r in results}
 
 
@@ -251,7 +251,7 @@ def test_the_jail_runs_the_documented_cli_offline_and_telemetry_is_off(tmp_path)
     assert proc.returncode == 0, (proc.stdout[-3000:], proc.stderr[-3000:])
     assert "TELEMETRY=1" in proc.stdout                      # telemetry off in the jail
     assert "rc=0" in proc.stdout
-    results = json.loads(re.search(r"\[.*\]", proc.stdout, re.S).group(0))
+    results = json.loads(re.search(r"\[.*\]", proc.stdout, re.DOTALL).group(0))
     ids = {r["id"] for r in results}
     assert "light-dismiss-a-dialog" in ids, ids
 

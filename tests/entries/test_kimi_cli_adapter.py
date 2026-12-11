@@ -142,7 +142,7 @@ def test_its_configuration_is_haskaps_and_nothing_of_the_persons(tmp_path):
     # Its one provider is Haskap's proxy, its one model the run's; the grant is in no file.
     assert doc["default_model"] == "haskap"
     assert doc["providers"]["haskap"] == {"type": "openai_legacy", "api_key": "",
-                                          "base_url": "http://127.0.0.1:%d" % ctx.proxy_port}
+                                          "base_url": f"http://127.0.0.1:{ctx.proxy_port}"}
     assert doc["models"]["haskap"]["model"] == "gpt-4.1-mini"
     assert doc["models"]["haskap"]["max_context_size"] > 0
     assert env["OPENAI_API_KEY"] == TOKEN and env["HASKAP_CLIENT_ONLY"] == "OPENAI_API_KEY"
@@ -192,7 +192,7 @@ def test_its_check_fails_closed(tmp_path):
     for command in (hook["command"],
                     hook["command"].replace("pretooluse_hook.py", "no_such_hook.py")):
         got = subprocess.run(["/bin/sh", "-c", command], input=event, text=True, env=env,
-                             capture_output=True, timeout=120)
+                             capture_output=True, timeout=120, check=False)
         assert got.returncode == 2, (command, got.stderr)
 
 
@@ -507,7 +507,7 @@ def test_its_grant_guard_hands_its_web_workers_on(tmp_path):
                           f"some.worker={worker}", str(script)],
                          env={"PATH": "/usr/bin:/bin", "GRANT": "hx-secret",
                               "HASKAP_CLIENT_ONLY": "GRANT"},
-                         capture_output=True, text=True, timeout=60)
+                         capture_output=True, text=True, timeout=60, check=False)
     lines = got.stdout.strip().splitlines()
     assert got.returncode == 0, got.stderr
     # The worker holds the grant (read in its own process), its own command does not; any
@@ -573,13 +573,12 @@ class _Socket:
                     n, at = struct.unpack(">H", self.buf[2:4])[0], 4
                 elif n == 127 and len(self.buf) >= 10:
                     n, at = struct.unpack(">Q", self.buf[2:10])[0], 10
-                if n < 126 or at > 2:
-                    if len(self.buf) >= at + n:
-                        op, payload = self.buf[0] & 0x0F, self.buf[at:at + n]
-                        self.buf = self.buf[at + n:]
-                        if op == 1:
-                            return json.loads(payload)
-                        continue
+                if (n < 126 or at > 2) and len(self.buf) >= at + n:
+                    op, payload = self.buf[0] & 0x0F, self.buf[at:at + n]
+                    self.buf = self.buf[at + n:]
+                    if op == 1:
+                        return json.loads(payload)
+                    continue
             if time.monotonic() > end:
                 return None
             try:

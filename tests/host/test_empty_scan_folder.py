@@ -8,6 +8,8 @@
 
 from __future__ import annotations
 
+import itertools
+
 import pytest
 
 from harness.host import workflow as hw
@@ -17,7 +19,7 @@ SCAN = {"type": "entry", "entry": "gitleaks", "entry_point": "scan"}
 
 def _wf(node: dict, *before: dict) -> dict:
     nodes = [*before, {"id": "scan", **SCAN, **node}]
-    edges = [{"from": a["id"], "to": b["id"]} for a, b in zip(nodes, nodes[1:])]
+    edges = [{"from": a["id"], "to": b["id"]} for a, b in itertools.pairwise(nodes)]
     edges.append({"from": "scan", "to": "end"})
     return {"format": hw.FORMAT, "name": "t", "start": nodes[0]["id"], "nodes": nodes,
             "edges": edges}

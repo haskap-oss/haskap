@@ -714,9 +714,9 @@ def test_its_reviewer_runs_through_haskaps_uv_on_the_runs_openai_route(tmp_path)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     pdf = tmp_path / "paper.pdf"
     subprocess.run([str(python), "-I", "-c",
-                    "import pymupdf, sys; d = pymupdf.open(); p = d.new_page(); "
+                    ("import pymupdf, sys; d = pymupdf.open(); p = d.new_page(); "
                     "p.insert_text((72, 72), 'We study circle packing. ' * 20, fontsize=8); "
-                    "d.save(sys.argv[1])", str(pdf)], check=True, capture_output=True)
+                    "d.save(sys.argv[1])"), str(pdf)], check=True, capture_output=True)
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     (bin_dir / "uv").write_text(runner.uv_stand_in(e.source_dir, python))

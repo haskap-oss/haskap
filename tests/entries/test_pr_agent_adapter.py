@@ -1101,16 +1101,16 @@ def test_its_github_task_account_and_hosts(tmp_path, monkeypatch):
             ("command: --pr_url=https://github.com/o/r/pull/3 similar_issue\n",
              "on a pull request"),
             ("command: --issue_url=https://github.com/o/r/issues/5 review\n", "only similar"),
-            ("command: --pr_url=https://github.com/o/r/pull/3 review "
-             "--config.publish_output=true\n", "the run's"),
-            ("command: --pr_url=https://github.com/o/r/pull/3 review "
-             "--github.base_url=https://evil.example\n", "the run's"),
-            ("command: --extra_config_url=https://x.example/a.toml "
-             "--pr_url=https://github.com/o/r/pull/3 review\n", "not offered"),
+            (("command: --pr_url=https://github.com/o/r/pull/3 review "
+             "--config.publish_output=true\n"), "the run's"),
+            (("command: --pr_url=https://github.com/o/r/pull/3 review "
+             "--github.base_url=https://evil.example\n"), "the run's"),
+            (("command: --extra_config_url=https://x.example/a.toml "
+             "--pr_url=https://github.com/o/r/pull/3 review\n"), "not offered"),
             ("command: --pr_url=https://github.com/o/r/pull/3 review --output=x\n",
              "--section.key=value"),
-            ("command: --pr_url=https://github.com/o/r/pull/3 review\n"
-             "pr-agent: --lancedb.uri=/tmp/x\n", "the run's")):
+            (("command: --pr_url=https://github.com/o/r/pull/3 review\n"
+             "pr-agent: --lancedb.uri=/tmp/x\n"), "the run's")):
         with pytest.raises(ValueError, match=why):
             plan(text)
     saved.clear()
@@ -1158,7 +1158,7 @@ def test_its_github_mode_trusts_a_github_enterprise_servers_own_ca(tmp_path, mon
                                                                    given):
     certs = _test_certs(tmp_path, ("ghe.example.test",))
     ca = (certs / "ca.pem").read_text()
-    outcome, hub, asked, reached = _run_github(
+    outcome, hub, _asked, reached = _run_github(
         tmp_path, monkeypatch, f"command: --pr_url=https://{GHE}/o/r/pull/1 review\n",
         choice=0, saved={"GH_HOST": "ghe.example.test", "GH_PORT": "8443",
                          "GH_ENTERPRISE_TOKEN": GHE_TOKEN},

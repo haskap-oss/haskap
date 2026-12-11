@@ -14,8 +14,8 @@ from __future__ import annotations
 import hashlib
 import io
 import zipfile
-from pathlib import Path
 from types import SimpleNamespace
+from typing import ClassVar
 
 import pytest
 
@@ -55,7 +55,7 @@ def store(tmp_path, monkeypatch):
     asked = []
 
     class Answer(io.BytesIO):
-        headers: dict = {}
+        headers: ClassVar[dict] = {}
 
         def __enter__(self):
             return self

@@ -178,7 +178,7 @@ def test_build_into_gives_a_cuda_build_its_toolchain(tmp_path, monkeypatch):
         return type("P", (), {"returncode": 0, "stderr": "", "stdout": ""})()
 
     homes = {t: tmp_path / t for t in py_source_build.TOOLS}
-    for t, h in homes.items():
+    for h in homes.values():
         (h / "bin").mkdir(parents=True)
     monkeypatch.setattr(py_source_build, "tool_homes", lambda: homes)
     monkeypatch.setattr(py_source_build.subprocess, "run", run)

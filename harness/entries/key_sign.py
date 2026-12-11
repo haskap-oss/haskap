@@ -558,10 +558,10 @@ def _jwt(token: str, swaps, used) -> str:
                 real = hmac.new(s.value.encode("utf-8"), signing, hashlib.sha256).digest()
                 used.append((s.account, "signature"))
                 return f"{head_b64}.{claims_b64}.{_b64(real)}"
-        elif alg in ("RS256", "PS256", "ES256") and s.kind == "pem":
-            if _verify(s.placeholder, alg, signing, sig):
-                used.append((s.account, "signature"))
-                return f"{head_b64}.{claims_b64}.{_b64(_sign(s.value, alg, signing))}"
+        elif alg in ("RS256", "PS256", "ES256") and s.kind == "pem" and _verify(
+                s.placeholder, alg, signing, sig):
+            used.append((s.account, "signature"))
+            return f"{head_b64}.{claims_b64}.{_b64(_sign(s.value, alg, signing))}"
     return ""
 
 
