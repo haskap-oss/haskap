@@ -26,8 +26,8 @@
 <p align="center">
   An open-source software factory: the best open-source AI projects, each one used for the part
   of the job it does best, chained into one pipeline from your idea to a merged pull request.
-  Run unmodified on your own computer, each inside the same sandbox, your spending limit, and
-  nothing kept until you approve it.
+  Run unmodified on your own computer, each in its own sandbox, all within your spending limit,
+  and nothing kept until you approve it.
 </p>
 
 <p align="center">
