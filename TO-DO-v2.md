@@ -196,11 +196,21 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
         linux-arm64 (the flag's text is in all four builds).
   - [ ] macOS native (the person's own CLI, `native_claude.py` SUPPORTED_VERSION 2.1.316)
         keeps `/project:` names; check `--project-config-root` there before widening.
-  - [ ] the old 2.1.328 toolchain is still in haskap-data; older 2.1.328 comments remain in
-        `claude_runtime.py`, `models.yaml`, `plan_names.py` and some tests; Claude Code's
-        legal terms not re-read for 2.1.332.
-  - [ ] the short sign-in link (2.1.330+) is not tested offline (the stand-in is given the
-        full one); the live Claude plan check covers it.
+  - [x] older 2.1.328 comments in `claude_runtime.py`, `models.yaml`, `plan_names.py`, `audit.md`
+        and some tests. Done (2026-12-11): each now says which version it was checked on and
+        that it was not re-checked on 2.1.332 (nothing re-run offline); the pin, hashes and
+        `native_claude.py` SUPPORTED_VERSION are unchanged. The version lists in
+        `config/toolchains.yaml` and the sign-in comments already name 2.1.332 correctly.
+  - [ ] the old 2.1.328 toolchain is still in haskap-data (the owner's local data): Haskap has
+        no code that removes an older Claude Code folder (`install_claude_code` replaces only
+        the folder of the pinned version), so it stays until removed by hand.
+  - [ ] Claude Code's legal terms not re-read for 2.1.332.
+  - [x] the short sign-in link (2.1.330+) not tested offline. Done (2026-12-11):
+        `tests/subscriptions/test_claude_signin.py` runs a stand-in `claude auth login` that
+        prints the short form and the full form, and checks Haskap shows the address as printed,
+        waits for the code, passes it on unchanged, keeps it nowhere and completes on the exit
+        (and ends on a refused code). Haskap needed no change. The short form's exact query was
+        not read from a real run; the live Claude plan check still covers that.
 - [ ] **Copilot CLI in an orchestrator: project language servers** (M), still blocked upstream:
       no release up to 1.0.119 (re-checked on its binary 2026-12-02) takes another LSP
       configuration path or can turn the project's `.github/lsp.json` off (docs: add-lsp-servers, lsp-servers). Language

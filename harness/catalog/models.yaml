@@ -149,7 +149,7 @@ sources:
 # "promax" (ChatGPT Pro "Plans at $100, $200, or $500 USD per month",
 # https://learn.chatgpt.com/docs/pricing), and workspace plans (team,
 # self_serve_business_*, business, ent26, enterprise_cbp_*, enterprise, edu, edu_plus,
-# edu_pro) on no ladder. Claude Code 2.1.328 reports subscriptionType "pro", "max",
+# edu_pro) on no ladder. Claude Code 2.1.328 reported (read 2026-11-18, not re-read on 2.1.332) subscriptionType "pro", "max",
 # "team" or "enterprise" (its organization_type map) and planTier "pro", "max_5x",
 # "max_20x", "max_other" or "other"; Anthropic's Ultra plan ("The Max 20x plan is now
 # called the Ultra plan", https://support.claude.com/en/articles/17728952) is "max" with

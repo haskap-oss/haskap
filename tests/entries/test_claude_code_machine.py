@@ -135,7 +135,7 @@ def _store(config: Path, token: str, left_s: float) -> None:
 
 
 # The headers and body of a request as the pinned Claude Code sends it on a Claude sign-in
-# (seen from 2.1.328 with CLAUDE_CODE_OAUTH_TOKEN and ANTHROPIC_BASE_URL).
+# (seen from 2.1.328, not re-seen on 2.1.332, with CLAUDE_CODE_OAUTH_TOKEN and ANTHROPIC_BASE_URL).
 def _claude_request(token: str, **over) -> tuple[dict, dict]:
     headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json",
                "User-Agent": f"claude-cli/{cc.pinned_version()} (external, sdk-cli)",

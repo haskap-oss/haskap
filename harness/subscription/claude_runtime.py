@@ -231,7 +231,7 @@ GLM_MAX_RETRIES = "2"
 # CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS as stripping pre-release ``anthropic-beta``
 # headers, their body fields and beta tool-schema fields such as ``defer_loading``
 # (https://code.claude.com/docs/en/env-vars, read 2026-11-18). Without it, 2.1.328
-# answers a 400 by re-sending without its newer betas one at a time, outside
+# (seen then; not re-run on 2.1.332) answers a 400 by re-sending without its newer betas one at a time, outside
 # CLAUDE_CODE_MAX_RETRIES: an unknown model (Z.ai's 1211) was asked six times, past
 # Haskap's bound of two. Z.ai's endpoint is not Anthropic's and takes none of them;
 # with it set the request carries only claude-code, interleaved-thinking and effort,

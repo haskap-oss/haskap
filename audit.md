@@ -165,8 +165,9 @@ the first two for orchestrators). Upstreams support many more.
       of the task the city is given (agent_project.orchestrator_task; Bernstein, Ralph, Spec Kit
       and AI-Scientist-v3 the same), as a standalone entry leaves them out of its prompt; tested
       in a real city. Not applicable: a change made mid-session reaches only the folder's next
-      session: 2.1.328 reloads a changed user, project or local settings file mid-session but
-      never its --settings file (its watcher skips the flag source; checked live), and Haskap
+      session: 2.1.328 reloaded a changed user, project or local settings file mid-session but
+      never its --settings file (its watcher skips the flag source; checked live on 2.1.328, not
+      re-checked on the pinned 2.1.332), and Haskap
       gives a project's settings only there; every source it watches would open what Haskap
       withholds (the project and local sources: the raw file's hooks, .mcp.json, CLAUDE.md,
       skills and agents unchecked; the user source: what a session writes into its writable
@@ -238,7 +239,7 @@ the first two for orchestrators). Upstreams support many more.
       subprocesses go through the guard); the visualizer given no grant; tested jailed (one
       prompt through the web interface, its commands checked, the grant in none).
 - [~] Claude Code: the working copy's own Claude Code project configuration, which
-      `--setting-sources ""` withholds whole (checked with the pinned 2.1.328: its settings,
+      `--setting-sources ""` withholds whole (checked with the pinned binary, 2.1.328 then 2.1.332: its settings,
       .mcp.json, CLAUDE.md files, rules and imports, agents, commands and skills), given through
       Haskap's controls (adapters/_shared/claude_project.py): .claude/settings.json and
       settings.local.json merged as Claude Code merges its sources, under Haskap's --settings;
@@ -271,7 +272,8 @@ the first two for orchestrators). Upstreams support many more.
       through the orchestrator's, Hosted.hosts), a headersHelper by Haskap's checked shell (one
       on another port or by http named); the person's Library folder given as a
       permissions.additionalDirectories folder of its --settings, not by --add-dir, so its
-      CLAUDE.md is not read (2.1.328 reads the CLAUDE.md files of --add-dir folders alone).
+      CLAUDE.md is not read (2.1.328 read the CLAUDE.md files of --add-dir folders alone; not
+      re-checked on 2.1.332).
       Tested jailed (its CLAUDE.local.md and import in the prompt, a Library folder's CLAUDE.md
       not and its file read; its skill's and its agent's hooks run by the checked shell; its
       https server reached through the way out at mcp.example.com:443 alone, its headersHelper's
