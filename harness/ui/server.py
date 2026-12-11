@@ -97,6 +97,29 @@ def page_bytes(demo: str = "", lang: str = "") -> bytes:
     at = html.rfind(b"</body>")
     return asset_version.versioned(html[:at] + extra + html[at:] if at >= 0 else html + extra,
                                    ASSET_FILES, _derived_versions())
+# The page compressed (gzip), by the page's own bytes: compressing takes about 85 ms, so each
+# page (per language, demo banner and edit of its files) is compressed once. A few are kept.
+_GZIPPED: dict[bytes, bytes] = {}
+_GZIPPED_LOCK = threading.Lock()
+
+
+# Returns: page gzip-compressed, from _GZIPPED when it was compressed before.
+def _gzipped(page: bytes) -> bytes:
+    import gzip
+    import hashlib
+
+    key = hashlib.blake2b(page, digest_size=16).digest()
+    with _GZIPPED_LOCK:
+        got = _GZIPPED.get(key)
+    if got is None:
+        got = gzip.compress(page, 6, mtime=0)
+        with _GZIPPED_LOCK:
+            while len(_GZIPPED) >= 8:
+                del _GZIPPED[next(iter(_GZIPPED))]
+            _GZIPPED[key] = got
+    return got
+
+
 # The brand assets, the bundled font and the notification sounds (assets/sounds/), served by
 # name from this fixed table:
 # nothing in a request is joined into a path.
@@ -1877,12 +1900,15 @@ class Handler(BaseHTTPRequestHandler):
 
     # Sends payload with status and the headers every answer carries (no framing, no
     # sniffing, no referrer, the given Cache-Control) and policy as its
-    # Content-Security-Policy when given. The status is kept for do_POST (_sent_status).
+    # Content-Security-Policy when given; encoding names payload's Content-Encoding. The status is kept for do_POST (_sent_status).
     def _send(self, status: int, payload: bytes, ctype: str, *, policy: str = "",
-              cache: str = "no-store") -> None:
+              cache: str = "no-store", encoding: str = "") -> None:
         self._sent_status = status
         self.send_response(status)
         self.send_header("Content-Type", ctype)
+        if encoding:
+            self.send_header("Content-Encoding", encoding)
+            self.send_header("Vary", "Accept-Encoding")
         self.send_header("Content-Length", str(len(payload)))
         # Nothing here is meant to be embedded anywhere else, sniffed as
         # another type, or to leak its URL onward.
@@ -2140,8 +2166,13 @@ class Handler(BaseHTTPRequestHandler):
             if not self.headers.get(language.HEADER):
                 first = str(self.headers.get("Accept-Language") or "").split(",")[0]
                 language.note_browser(first.split(";")[0].strip())
-            return self._send(200, page_bytes(self.state.demo, language.current()),
-                              "text/html; charset=utf-8", policy=PAGE_POLICY)
+            page = page_bytes(self.state.demo, language.current())
+            if "gzip" in str(self.headers.get("Accept-Encoding") or "").lower():
+                # (Compressed: a phone or another computer on a slow link loads 0.7 MB, not
+                # 2.5 MB. The page holds no data, so compressing it reveals nothing.)
+                return self._send(200, _gzipped(page), "text/html; charset=utf-8",
+                                  policy=PAGE_POLICY, encoding="gzip")
+            return self._send(200, page, "text/html; charset=utf-8", policy=PAGE_POLICY)
 
         if path == "/favicon.ico" or path.startswith("/assets/"):
             name = "favicon.ico" if path == "/favicon.ico" else path[len("/assets/"):]
