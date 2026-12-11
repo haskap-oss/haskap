@@ -1,5 +1,5 @@
 # tests/ui/test_server_words.py
-# Purpose: Checks the server's own words in the person's language (harness.ui.words tr, tr_n): English as written with no catalogue, a translation with its placeholders filled, the Mac app's wording when translated, each language's plural rule, every tr( given a literal, and each server catalogue (harness/ui/words/server/<code>.json) keeping every placeholder and tag and covering nearly all of the texts.
+# Purpose: Checks the server's own words in the person's language (harness.ui.words tr, tr_n): English as written with no catalogue, a translation with its placeholders filled, the Mac app's wording when translated, each language's plural rule, every tr( given a literal, and each server catalogue (harness/ui/words/server/<code>.json) keeping every placeholder and tag, covering nearly all of the texts, and holding the same texts as every other.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -99,6 +99,15 @@ def test_each_server_catalogue_matches_the_server(code):
     assert len(set(cat) & set(keys)) >= COVERAGE * len(keys), f"{code}: {len(cat)} of {len(keys)}"
     assert code in words.translated(), "a server catalogue only for a language the page has"
 
+
+def test_every_server_catalogue_has_the_same_texts():
+    codes = _server_codes()
+    if not codes:
+        pytest.skip("no server catalogue yet")
+    every = {code: set(words.server_catalogue(code)) for code in codes}
+    union = set().union(*every.values())
+    short = {code: len(union - have) for code, have in every.items() if union - have}
+    assert not short, f"catalogues missing texts the others have: {short}; first: {sorted(union - min(every.values(), key=len))[:5]}"
 
 # With Japanese chosen, a real answer of the server (a setup refusal) is in the shipped Japanese
 # catalogue's words; with English, as written.
