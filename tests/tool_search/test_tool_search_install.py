@@ -45,7 +45,13 @@ def test_tool_search_is_pinned_and_installable():
     assert toolchain_install.INSTALLERS["tool-search"] is toolchain_install.install_tool_search
     assert "tool-search" in setup.INSTALLABLE
     c = next(c for c in setup.components() if c.id == "tool-search")
-    assert not c.required and c.installable and c.state in ("ready", "missing")
+    from harness.runtime import toolchains
+
+    if toolchains.unavailable(decl):
+        # Where the pins give no build (an Intel or Apple silicon Mac), keyword matching.
+        assert not c.required and not c.installable
+    else:
+        assert not c.required and c.installable and c.state in ("ready", "missing")
 
 
 # Every requirement of the runtime's lock is pinned with a sha256: torch from PyTorch's CPU
