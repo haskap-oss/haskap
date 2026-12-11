@@ -13,8 +13,6 @@ from typing import Any
 from harness.machines import capabilities as here_caps
 from harness.machines import registry
 
-from . import settings
-from .models import Limits
 
 
 def _memory_mb() -> int:
@@ -24,17 +22,12 @@ def _memory_mb() -> int:
         return 0
 
 
-def _limits(value: Limits | Mapping[str, Any] | None) -> dict[str, int]:
-    return (settings.defaults() if value is None else Limits.from_envelope(value)).record()
-
-
-def local_resource(limits: Limits | Mapping[str, Any] | None = None, *,
-                   capabilities: Sequence[str] | None = None) -> dict[str, Any]:
+def local_resource(*, capabilities: Sequence[str] | None = None) -> dict[str, Any]:
     caps = sorted(here_caps.local_capabilities() if capabilities is None else set(capabilities))
     return {"id": "local", "name": "This PC", "label": "This PC", "kind": "local",
             "default": True, "state": "ready", "reachable": True, "detail": "Ready.",
             "capabilities": caps, "cpus": os.cpu_count() or 1, "memory_mb": _memory_mb(),
-            "gpu": "none", "gpu_present": False, "limits": _limits(limits)}
+            "gpu": "none", "gpu_present": False}
 
 
 def _gpu(value: Any) -> tuple[Any, bool | None]:
@@ -48,8 +41,7 @@ def _gpu(value: Any) -> tuple[Any, bool | None]:
     return value, True
 
 
-def machine_resource(m: Mapping[str, Any], *,
-                     limits: Limits | Mapping[str, Any] | None = None) -> dict[str, Any]:
+def machine_resource(m: Mapping[str, Any]) -> dict[str, Any]:
     facts = m.get("facts") if isinstance(m.get("facts"), Mapping) else {}
     gpu, gpu_present = _gpu(facts.get("gpu"))
     state = str(m.get("state") or "unchecked")
@@ -65,7 +57,7 @@ def machine_resource(m: Mapping[str, Any], *,
             "machine_kind": "ssh" if m.get("kind") == "ssh" else "incus",
             "cpus": facts.get("cpus"), "memory_mb": facts.get("memory_mb"),
             "os": facts.get("os") or "", "checked": m.get("checked"),
-            "gpu": gpu, "gpu_present": gpu_present, "limits": _limits(limits),
+            "gpu": gpu, "gpu_present": gpu_present,
             **share_of(facts)}
 
 
@@ -86,12 +78,11 @@ def share_of(facts: Mapping[str, Any]) -> dict[str, Any]:
             "resources_read": facts.get("resources_read")}
 
 
-def list_resources(limits: Limits | Mapping[str, Any] | None = None, *,
-                   hosts: Sequence[Mapping[str, Any]] | None = None,
+def list_resources(*, hosts: Sequence[Mapping[str, Any]] | None = None,
                    local_capabilities: Sequence[str] | None = None) -> list[dict[str, Any]]:
     saved = registry.load() if hosts is None else hosts
-    return [local_resource(limits, capabilities=local_capabilities),
-            *(machine_resource(m, limits=limits) for m in saved)]
+    return [local_resource(capabilities=local_capabilities),
+            *(machine_resource(m) for m in saved)]
 
 
 def find_saved(name: str, *, hosts: Sequence[Mapping[str, Any]] | None = None) -> Mapping[str, Any] | None:
@@ -103,10 +94,9 @@ def find_saved(name: str, *, hosts: Sequence[Mapping[str, Any]] | None = None) -
 
 
 def check_now(name: str, needs: Sequence[str] = (), *,
-              limits: Limits | Mapping[str, Any] | None = None,
               hosts: Sequence[Mapping[str, Any]] | None = None, checker=None) -> dict[str, Any]:
     if name.casefold() in ("local", "this pc", registry.LOCAL_ID):
-        return local_resource(limits)
+        return local_resource()
     m = find_saved(name, hosts=hosts)
     if m is None:
         raise ValueError(f"no machine named {name!r}")
@@ -114,4 +104,4 @@ def check_now(name: str, needs: Sequence[str] = (), *,
         from harness.machines import join
 
         checker = join.check
-    return machine_resource(checker(str(m["id"])), limits=limits)
+    return machine_resource(checker(str(m["id"])))

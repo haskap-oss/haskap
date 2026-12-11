@@ -4,8 +4,7 @@
 #   for the agents' profiles) and the changes POST /api/machines/... makes: add an existing
 #   machine (its SSH address; set up by Ansible), add one reached by SSH alone without Incus
 #   (harness.machines.ssh_machine), start a new one (its cloud-init snippet) and
-#   finish adding it, check a machine now, remove it, cancel a join, and save this PC's per-run
-#   limits for measurements; on a Mac also this Mac's Linux VM (harness.machines.local_vm:
+#   finish adding it, check a machine now, remove it and cancel a join; on a Mac also this Mac's Linux VM (harness.machines.local_vm:
 #   its state, set it up after the person's yes, stop it, remove it, and its memory and CPU
 #   cores, checked against the Mac's limits); on a Linux PC the same for this PC's Linux VM
 #   (harness.machines.kvm_vm, under its own id; once set up it is also one of the machines,
@@ -28,7 +27,7 @@ PC_VM = "pc-linux-vm"
 # Returns: The Machines page's data.
 def answer(state, needs: list[str] = ()) -> dict:
     from harness import catalog as cat_mod
-    from harness.compute import resources, settings
+    from harness.compute import resources
     from harness.machines import capabilities, join, registry
     from harness.runtime.language import shown
     from harness.ui.words import tr_known
@@ -41,7 +40,7 @@ def answer(state, needs: list[str] = ()) -> dict:
     here["setup"] = {k: shown(v) for k, v in (here.get("setup") or {}).items()}
     if here.get("label") == "This PC":
         here["label"] = tr_known("This PC")
-    machines = [{**resources.machine_resource(m, limits=settings.defaults()),
+    machines = [{**resources.machine_resource(m),
                  "detail": registry.detail_shown(m)} for m in registry.load()]
     uses: dict[str, list[str]] = {}
     try:
@@ -92,7 +91,6 @@ def _this_pc_more() -> dict:
 # Returns: {"ok": True, ...} or {"ok": False, "error"} in plain words, in the person's language
 #   (a MachineError keeps its saying: said_error_text).
 def action(state, mid: str, act: str, body: dict) -> dict:
-    from harness.compute import settings
     from harness.machines import join, registry
     from harness.runtime.language import shown
     from harness.ui.words import said_error_text, tr
@@ -135,9 +133,6 @@ def action(state, mid: str, act: str, body: dict) -> dict:
             return {"ok": True, "machine": _public(m)}
         if act == "cancel":
             registry.drop_join(str(body.get("join") or ""))
-            return {"ok": True}
-        if mid == registry.LOCAL_ID and act == "limits":
-            settings.save_defaults(body)
             return {"ok": True}
         if act == "check":
             return {"ok": True, "machine": _public(join.check(mid))}

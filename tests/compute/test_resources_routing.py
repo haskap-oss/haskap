@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import json
 
-from harness.compute.models import DEFAULT_LIMITS as ENVELOPE
 from harness.compute.resources import check_now, list_resources
 from harness.machines import capabilities
 
@@ -26,8 +25,7 @@ def test_this_pc_is_always_the_default_and_machines_hold_no_secret(monkeypatch):
     machines = list_resources(hosts=[_host()])
     local, saved = machines
     assert local["default"] is True and local["id"] == "local"
-    assert local["limits"] == {"mem_mb": ENVELOPE["mem_mb"], "cpu_s": ENVELOPE["cpu_s"],
-                               "timeout_s": ENVELOPE["timeout_s"]}
+    assert "limits" not in local and "limits" not in saved
     assert local["cpus"] >= 1 and local["memory_mb"] > 0
     assert local["gpu"] == "none" and local["gpu_present"] is False
     assert saved["name"] == "VM1" and saved["kind"] == "machine"

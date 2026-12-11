@@ -5,6 +5,11 @@ placed on a machine runs in an [Incus](https://linuxcontainers.org/incus/) insta
 there, with the same controls as on this PC, and its results come back here, checked, so the
 workflow carries on here.
 
+This PC is always listed. Each row shows the computer's CPUs, memory, GPU and free disk;
+**Details** opens its full facts and, for an added machine, **Check now** (checks it again) and
+**Remove** (forgets it, see [Removing a machine](#removing-a-machine)). Haskap's agents see only
+each machine's name and what it has, never its address or anything to log in with.
+
 ## What Haskap runs on
 
 | Project | Pin | Licence | How Haskap uses it |

@@ -1,6 +1,6 @@
 # tests/compute/test_compute_ui.py
 # Purpose: Checks Settings, Machines at desktop and phone widths: This PC's row with its state,
-#   memory and GPU, and the limits for measurements; Add machine opens a centred dialog over the dimmed
+#   memory and GPU, and no limits for measurements (nothing runs one); Add machine opens a centred dialog over the dimmed
 #   page with the two kinds (over SSH, a new VM or server); the new machine's guide makes
 #   the snippet; nothing scrolls sideways.
 # Used by: pytest browser compute runs; no machine or provider is contacted.
@@ -27,24 +27,14 @@ def test_the_machines_screen(journey, tmp_path, width, height):
         signin.open_signed_in(page, journey, "/#settings/machines")
         page.js("await until(() => document.getElementById('machine-this-pc'), 30000); return 1")
         got = page.js("""const card = document.getElementById('machine-this-pc');
-            return {text: card.innerText, mem: document.getElementById('machine-local-mem_gb').value,
-              cpu: document.getElementById('machine-local-cpu_s').value,
-              wall: document.getElementById('machine-local-timeout_s').value,
+            return {text: card.innerText, limits: !!document.getElementById('machine-limits'),
               add: !!document.getElementById('machine-add'),
               heading: document.getElementById('settings-heading').innerText,
               overflow: document.documentElement.scrollWidth - innerWidth}""")
-        assert got["mem"] == "2" and got["cpu"] == got["wall"] == "1800"
+        assert not got["limits"]
         assert got["add"] and "This PC" in got["text"] and "GPU" in got["text"]
         assert "Machines" in got["heading"]
         assert got["overflow"] <= 1
-        # The limits save when one changes (memory in GB, kept in MB).
-        page.js("""const m = document.getElementById('machine-local-mem_gb'); m.value = '3';
-            m.dispatchEvent(new Event('change'));
-            await until(() => document.getElementById('machine-limits-status').textContent === 'Limits saved.', 15000);
-            return 1""")
-        from harness.compute import settings as compute_settings
-
-        assert compute_settings.defaults().mem_mb == 3072
         # Add machine: a centred dialog over the dimmed page, never full-screen.
         box = page.js("""document.getElementById('machine-add').click();
             await until(() => document.getElementById('machine-kind-ssh'), 10000);

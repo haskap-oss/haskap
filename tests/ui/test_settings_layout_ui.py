@@ -26,7 +26,7 @@ pytestmark = [pytest.mark.browser,
               pytest.mark.skipif(confine.abi() < 6, reason="no Landlock ABI 6")]
 
 # Each section, and what shows it has drawn.
-SECTIONS = [("models", "#key-cap"), ("machines", "#machine-limits"), ("memory", "#memory-forget-all"),
+SECTIONS = [("models", "#key-cap"), ("machines", "#finish-settings"), ("memory", "#memory-forget-all"),
             ("look", "#voice-settings"), ("notifications", "#notif-clear-list"), ("access", "#access-address"),
             ("system", "#system-removal")]
 

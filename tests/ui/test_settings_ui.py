@@ -136,7 +136,7 @@ def test_settings_has_a_section_per_purpose_and_returns_to_where_you_were(journe
         machines = page.js("""return {hash: location.hash, lead: document.querySelector('[data-part=settings-body] > [data-part=settings-lead]').innerText,
             local: !!document.getElementById('machine-this-pc'),
             add: !!document.getElementById('machine-add'), checker: !!document.getElementById('risk-checker-enabled'),
-            limits: document.querySelectorAll('#machine-limits input').length,
+            limits: !!document.getElementById('machine-limits'),
             tools: /used by/.test(document.querySelector('[data-part=settings]').innerText),
             disclosures: document.querySelectorAll('[data-part=settings] details').length}""")
         # Voice and look: every theme as a tile drawn in its own style, Create a theme (a pop-up),
@@ -203,7 +203,7 @@ def test_settings_has_a_section_per_purpose_and_returns_to_where_you_were(journe
     assert "Signed-in browsers" in access["text"] and "This browser" in access["text"]
     assert "owner@example.org" in access["text"]
     assert machines["hash"] == "#settings/machines" and machines["lead"] == ai["leads"]["machines"]
-    assert machines["local"] and machines["add"] and machines["checker"] and machines["limits"] == 3
+    assert machines["local"] and machines["add"] and machines["checker"] and not machines["limits"]
     assert not machines["tools"] and machines["disclosures"] == 0
     assert look["hash"] == "#settings/look" and look["title"] == "Voice and look"
     assert look["tiles"][:3] == ["Opal", "Opal · Ocean", "Graphite"] and len(look["tiles"]) == 10, look

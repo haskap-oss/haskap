@@ -680,14 +680,14 @@ def compute_of(m) -> list[dict]:
         local["note"] = tr("Uses a GPU when there is one; slower without.")
     machines = []
     try:
-        from harness.compute import resources, settings
+        from harness.compute import resources
         from harness.machines import incus, placement
 
         if incus.local_socket() is not None:
             machines.append({"id": "this-pc", "kind": "machine",
                              "name": tr("This PC, in an Incus instance"),
                              "available": not machine_why, "why": machine_why})
-        for r in resources.list_resources(settings.defaults()):
+        for r in resources.list_resources():
             if r.get("id") == "local":
                 continue
             why = machine_why or shown(placement.problem(str(r.get("id"))))

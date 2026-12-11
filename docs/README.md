@@ -57,8 +57,7 @@ Each folder below is one part of the documentation:
   search limits and paid search.
 - [Safety checks and known sources](guides/sources.md): which commands the safety check
   stops or asks a model about, and the known sources.
-- [Machines](guides/machines.md) and [Compute resources](guides/compute.md): other
-  computers a step can run on.
+- [Machines](guides/machines.md): other computers a step can run on.
 
 ## Reference
 

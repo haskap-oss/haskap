@@ -8,8 +8,7 @@
 //   to paste into its cloud-init, then its address), or a computer over SSH without Incus (its
 //   steps in Haskap's bubblewrap sandbox there; container-style rentals said to be unsupported),
 //   what Haskap checks, and the real join flow.
-//   Then the Safety checks switch, "When you approve, open a pull request" (page/run_cards.js) and
-//   this PC's limits for measurements, one row of three fields.
+//   Then the Safety checks switch and "When you approve, open a pull request" (page/run_cards.js).
 // Used by: index.html renderSettings (drawMachinesSettings); reads GET /api/machines and changes
 //   machines with POST /api/machines/... (harness.ui.machines_routes). Works at 390px wide.
 
@@ -306,31 +305,6 @@ function finishJoinDialog(j, redraw){
   s.foot.append(cancel, go);
 }
 
-// This PC's limits for one measurement: memory (GB), CPU seconds and wall seconds, one row of
-// three small fields saved when one changes (POST /api/machines/this-pc/limits, in MB and s).
-function measureLimitsRow(m){
-  const limits = (m && m.limits) || {};
-  const status = setStatus('machine-limits-status');
-  const field = el('div', 'set-field mach-limits'); field.dataset.part = 'measure-limits';
-  const input = (id, label, value, unit, step) => { const i = el('input'); i.type = 'number'; i.min = '1'; i.step = step; i.required = true;
-    i.id = id; i.value = value; i.setAttribute('aria-label', label); field.append(i, el('span', 'set-unit', unit)); return i; };
-  const gb = limits.mem_mb != null ? Math.round(Number(limits.mem_mb) / 1024 * 10) / 10 : '';
-  const mem = input('machine-local-mem_gb', T('Memory per measurement in GB'), gb, T('GB'), '0.5');
-  const cpu = input('machine-local-cpu_s', T('CPU seconds per measurement'), limits.cpu_s ?? '', T('s CPU'), '1');
-  const wall = input('machine-local-timeout_s', T('Wall seconds per measurement'), limits.timeout_s ?? '', T('s'), '1');
-  const save = async () => {
-    if (![mem, cpu, wall].every(i => i.checkValidity() && Number(i.value) > 0)) { status.textContent = T('Each limit must be a positive number.'); return; }
-    status.textContent = T('Saving…');
-    const body = {mem_mb: Math.round(Number(mem.value) * 1024), cpu_s: Number(cpu.value), timeout_s: Number(wall.value)};
-    const r = await machinePost('this-pc', 'limits', body);
-    status.textContent = r.ok ? T('Limits saved.') : (r.error || T('The limits were not saved.'));
-  };
-  for (const i of [mem, cpu, wall]) i.onchange = save;
-  const row = setRow(T('Limits for measurements on this computer'), T('Memory, CPU time and wall time per measurement'), field, status);
-  row.id = 'machine-limits';
-  return row;
-}
-
 // This Mac's Linux VM (the Mac app; harness.machines.local_vm), or on a Linux PC with KVM this
 // PC's (harness.machines.kvm_vm, its own id and words from the server): one card with its state,
 // Set up (after a confirmation that says what is downloaded), Stop and Remove, and its memory
@@ -410,6 +384,4 @@ async function drawMachinesSettings(page, mine){
   more.append(await riskCheckerRow());
   // When you approve, open a pull request (page/run_cards.js).
   if (typeof crOpenPrRow === 'function') more.append(await crOpenPrRow());
-  const here = (data.machines || []).find(m => m.id === 'this-pc');
-  more.append(measureLimitsRow(here));
 }
