@@ -2,21 +2,21 @@
 
 <p align="center">
   <b>English</b> ·
-  <a href="../docs/i18n/zh-CN/CONTRIBUTING.md">简体中文</a> ·
-  <a href="../docs/i18n/es/CONTRIBUTING.md">Español</a> ·
-  <a href="../docs/i18n/hi/CONTRIBUTING.md">हिन्दी</a> ·
-  <a href="../docs/i18n/pt-BR/CONTRIBUTING.md">Português (Brasil)</a> ·
-  <a href="../docs/i18n/fr/CONTRIBUTING.md">Français</a> ·
-  <a href="../docs/i18n/ja/CONTRIBUTING.md">日本語</a> ·
-  <a href="../docs/i18n/ko/CONTRIBUTING.md">한국어</a> ·
-  <a href="../docs/i18n/de/CONTRIBUTING.md">Deutsch</a> ·
-  <a href="../docs/i18n/he/CONTRIBUTING.md">עברית</a> ·
-  <a href="../docs/i18n/ar/CONTRIBUTING.md">العربية</a> ·
-  <a href="../docs/i18n/id/CONTRIBUTING.md">Bahasa Indonesia</a> ·
-  <a href="../docs/i18n/ru/CONTRIBUTING.md">Русский</a> ·
-  <a href="../docs/i18n/tr/CONTRIBUTING.md">Türkçe</a> ·
-  <a href="../docs/i18n/vi/CONTRIBUTING.md">Tiếng Việt</a> ·
-  <a href="../docs/i18n/pl/CONTRIBUTING.md">Polski</a>
+  <a href="https://github.com/haskap-oss/haskap/blob/main/docs/i18n/zh-CN/CONTRIBUTING.md">简体中文</a> ·
+  <a href="https://github.com/haskap-oss/haskap/blob/main/docs/i18n/es/CONTRIBUTING.md">Español</a> ·
+  <a href="https://github.com/haskap-oss/haskap/blob/main/docs/i18n/hi/CONTRIBUTING.md">हिन्दी</a> ·
+  <a href="https://github.com/haskap-oss/haskap/blob/main/docs/i18n/pt-BR/CONTRIBUTING.md">Português (Brasil)</a> ·
+  <a href="https://github.com/haskap-oss/haskap/blob/main/docs/i18n/fr/CONTRIBUTING.md">Français</a> ·
+  <a href="https://github.com/haskap-oss/haskap/blob/main/docs/i18n/ja/CONTRIBUTING.md">日本語</a> ·
+  <a href="https://github.com/haskap-oss/haskap/blob/main/docs/i18n/ko/CONTRIBUTING.md">한국어</a> ·
+  <a href="https://github.com/haskap-oss/haskap/blob/main/docs/i18n/de/CONTRIBUTING.md">Deutsch</a> ·
+  <a href="https://github.com/haskap-oss/haskap/blob/main/docs/i18n/he/CONTRIBUTING.md">עברית</a> ·
+  <a href="https://github.com/haskap-oss/haskap/blob/main/docs/i18n/ar/CONTRIBUTING.md">العربية</a> ·
+  <a href="https://github.com/haskap-oss/haskap/blob/main/docs/i18n/id/CONTRIBUTING.md">Bahasa Indonesia</a> ·
+  <a href="https://github.com/haskap-oss/haskap/blob/main/docs/i18n/ru/CONTRIBUTING.md">Русский</a> ·
+  <a href="https://github.com/haskap-oss/haskap/blob/main/docs/i18n/tr/CONTRIBUTING.md">Türkçe</a> ·
+  <a href="https://github.com/haskap-oss/haskap/blob/main/docs/i18n/vi/CONTRIBUTING.md">Tiếng Việt</a> ·
+  <a href="https://github.com/haskap-oss/haskap/blob/main/docs/i18n/pl/CONTRIBUTING.md">Polski</a>
 </p>
 
 Thanks for taking a look. Haskap is still early, and help of any size makes a real difference:
@@ -101,7 +101,7 @@ good way to get to know the code.
 
 **Mac and Windows.** Linux comes first, then macOS, then Windows, and each one should reach the
 same promise before we call it done. If you're on a Mac or Windows PC, testing and fixing things
-there is some of the most useful work right now. [TO-DO-v2.md](../TO-DO-v2.md) has the open
+there is some of the most useful work right now. [TO-DO-v2.md](https://github.com/haskap-oss/haskap/blob/main/TO-DO-v2.md) has the open
 items.
 
 **Translations.** The app is available in 15 languages, and every piece of text in it is
@@ -112,7 +112,7 @@ README, the security page and this guide, which are translated under `docs/i18n/
 any of them needs the same change in all 15 translations.
 
 **Catalog entries.** Each entry is an upstream project pinned in `catalog_upstream/<id>/` plus an
-adapter in `adapters/<id>_adapter/`. [How an entry is built](../docs/guides/entries.md#how-an-entry-is-built)
+adapter in `adapters/<id>_adapter/`. [How an entry is built](https://github.com/haskap-oss/haskap/blob/main/docs/guides/entries.md#how-an-entry-is-built)
 walks through the pieces. Look at an existing adapter for a similar kind of project before you
 start a new one.
 
@@ -150,4 +150,4 @@ If you find a security problem, please don't post it in a public issue. Report i
 through GitHub's security advisories for this repository instead.
 
 By contributing, you agree that your work is licensed under Apache-2.0, like the rest of Haskap
-([LICENSE](../LICENSE)).
+([LICENSE](https://github.com/haskap-oss/haskap/blob/main/LICENSE)).

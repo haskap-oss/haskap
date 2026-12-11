@@ -9,7 +9,7 @@ operating system, an account you do not have, a real device. -->
 
 ## Checklist
 
-This change follows [Contributing to Haskap](CONTRIBUTING.md):
+This change follows [Contributing to Haskap](https://github.com/haskap-oss/haskap/blob/main/.github/CONTRIBUTING.md):
 
 - [ ] Every catalog entry it touches still works 100% as it does without Haskap; a gap was fixed,
       not documented as a limitation.
