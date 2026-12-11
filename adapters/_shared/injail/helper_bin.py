@@ -10,7 +10,8 @@
 #   script, and the binary itself falls back to the script when it finds it changed.
 #   Where the binary is looked for, first found wins:
 #   * <checkout>/native/bin/haskap-helper: where a desktop build stages it (the staged checkout,
-#     desktop/electron/staged/Haskap, is the packaged app's root);
+#     desktop/electron/staged/Haskap, is the packaged app's root), and where the Docker
+#     backend image's build stage puts its own (desktop/windows/backend/Dockerfile);
 #   * <checkout>/native/helpers/target/<arch>-unknown-linux-musl/release/haskap-helper,
 #     .../<arch>-unknown-linux-gnu/release/..., .../target/release/... (a developer's
 #     `cargo build --release` in native/helpers; on a Mac <arch>-apple-darwin and release).

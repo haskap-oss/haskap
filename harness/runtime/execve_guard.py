@@ -159,7 +159,8 @@ _INSTALLERS = ("pip", "uv", "python", "pipx", "npm", "npx", "pnpm", "yarn", "car
 RECORD_NAME = "execve-audit.jsonl"
 HELPER = os.path.abspath(__file__)
 # The Rust supervisor's binary, and where it is found: staged with the desktop app
-# (desktop/electron/build.cjs), or built in this checkout (cargo build --release).
+# (desktop/electron/build.cjs) or in the Docker backend image (desktop/windows/backend/
+# Dockerfile), or built in this checkout (cargo build --release).
 BINARY = "haskap-exec-guard"
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HELPER)))
 STAGED = os.path.join(_ROOT, "native", "bin", BINARY)

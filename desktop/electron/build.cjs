@@ -57,7 +57,8 @@ function brandPython(root=path.resolve(__dirname,'..','..'),platform=process.pla
 // names its systems ([package.metadata.haskap] platforms = ["linux", "macos", "windows"]) is
 // built only on those: native/exec_guard, the exec check's supervisor, is Linux's alone (the
 // Mac app refuses an entry that needs the exec check, and Windows runs Haskap's Linux backend in
-// its Docker engine from the staged source, where the Python supervisor checks execs).
+// its Docker engine from the staged source, whose image builds the Linux binaries itself:
+// desktop/windows/backend/Dockerfile).
 const PLATFORM_NAMES={linux:'linux',darwin:'macos',win32:'windows'};
 // Returns: {name, platforms (null: every system), bins} read from a Cargo.toml's text.
 function cargoProject(text,folder){

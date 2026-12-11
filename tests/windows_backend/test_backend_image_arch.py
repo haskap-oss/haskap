@@ -46,8 +46,11 @@ class BaseImagePinTests(unittest.TestCase):
     def test_base_image_is_a_digest_pinned_multi_arch_index(self):
         text = (BACKEND / 'Dockerfile').read_text()
         bases = [line for line in text.splitlines() if line.startswith('FROM ')]
-        self.assertEqual(len(bases), 1)
-        self.assertRegex(bases[0], r'^FROM ubuntu:26\.04@sha256:[0-9a-f]{64}$')
+        # The native programs' build stage and the image itself, from the same pinned base.
+        self.assertEqual(len(bases), 2)
+        self.assertRegex(bases[0], r'^FROM ubuntu:26\.04@sha256:[0-9a-f]{64} AS native$')
+        self.assertRegex(bases[1], r'^FROM ubuntu:26\.04@sha256:[0-9a-f]{64}$')
+        self.assertEqual(bases[0].split()[1], bases[1].split()[1])
         # Per-architecture manifests recorded beside the index, with the check source.
         for platform in ('linux/amd64', 'linux/arm64'):
             line = next(l for l in text.splitlines() if l.lstrip('# ').startswith(platform))
@@ -55,6 +58,17 @@ class BaseImagePinTests(unittest.TestCase):
         self.assertIn('checked:', text)
         self.assertIn('docker-library/repo-info', text)
         self.assertNotIn('--platform=', bases[0], 'the platform is chosen per engine at build time')
+
+    def test_the_image_carries_the_native_programs_built_in_it(self):
+        text = (BACKEND / 'Dockerfile').read_text()
+        image = text.split('\nFROM ')[-1]
+        # Built from the context's source (never a binary the context brings), with the locked
+        # crates, and only the two binaries copied to where Haskap looks first.
+        self.assertIn('cargo build --release --locked --target-dir /build/exec_guard', text)
+        self.assertIn('cargo build --release --locked --target-dir /build/helpers', text)
+        self.assertIn('COPY adapters/_shared/injail /src/adapters/_shared/injail', text)
+        self.assertIn('COPY --from=native --chown=haskap:haskap /out/ /opt/haskap/native/bin/', image)
+        self.assertNotIn('cargo', image.replace('--from=native', ''))
 
 
 class EngineArchitectureTests(unittest.TestCase):

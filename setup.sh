@@ -780,6 +780,13 @@ for manifest in native/*/Cargo.toml; do
 	if [ -n "$only" ] && ! printf '%s' "$only" | grep -q "\"$native_os\""; then
 		continue
 	fi
+	# Already staged beside the source (native/bin: the desktop app's, or the Docker
+	# backend image's own build stage): nothing to build.
+	bin="$(sed -n '/^\[\[bin\]\]/,/^name/s/^name[[:space:]]*=[[:space:]]*"\(.*\)"/\1/p' "$manifest")"
+	if [ -n "$bin" ] && [ -x "native/bin/$bin" ]; then
+		say "Native program ${manifest%/Cargo.toml}: staged"
+		continue
+	fi
 	if ! command -v cargo >/dev/null 2>&1; then
 		say "Native programs: Rust's cargo is not installed; their Python equivalents are used"
 		break

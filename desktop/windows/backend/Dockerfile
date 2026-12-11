@@ -9,6 +9,28 @@
 # manifests, the ones the --platform build selects:
 #   linux/amd64     sha256:157dc3d6e4a3e4f2c68d12df9df9ed6e808b59af6d4c3757b432b4f519916725
 #   linux/arm64/v8  sha256:86eb1bc1059720a19a777ba5a109e9ee3690d5dfe3e319871a6d6beb86fb7f85
+FROM ubuntu:26.04@sha256:6a06111c3b0a8600feadb270aec771dc239bf407b25625f93f44ab00e11f4d3c AS native
+
+# Haskap's native programs (native/): the exec check's supervisor and the per-tool-call
+# helper, built from the staged source with Ubuntu's own Rust (apt, signed like the packages
+# below) at the engine's architecture. Only the two binaries reach the image, in native/bin,
+# where Haskap looks first (harness.runtime.execve_guard, adapters/_shared/injail/helper_bin).
+# The helper embeds the injail scripts it acts for, so those are copied too. Cargo.lock pins
+# every crate by checksum (--locked).
+ARG DEBIAN_FRONTEND=noninteractive
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates cargo gcc libc6-dev rustc \
+    && rm -rf /var/lib/apt/lists/*
+COPY native/exec_guard /src/native/exec_guard
+COPY native/helpers /src/native/helpers
+COPY adapters/_shared/injail /src/adapters/_shared/injail
+# Built into /build, so a target/ folder in the context is never reused; each in its own
+# folder, so native/helpers/.cargo/config.toml applies (a static helper).
+RUN cd /src/native/exec_guard && cargo build --release --locked --target-dir /build/exec_guard \
+    && cd /src/native/helpers && cargo build --release --locked --target-dir /build/helpers \
+    && mkdir /out \
+    && cp /build/exec_guard/release/haskap-exec-guard /build/helpers/release/haskap-helper /out/
+
 FROM ubuntu:26.04@sha256:6a06111c3b0a8600feadb270aec771dc239bf407b25625f93f44ab00e11f4d3c
 
 ARG DEBIAN_FRONTEND=noninteractive
@@ -30,6 +52,7 @@ WORKDIR /opt/haskap
 COPY --chown=haskap:haskap . /opt/haskap
 # WORKDIR made /opt/haskap as root and COPY --chown changes only what it
 # copies; setup makes .venv there.
+COPY --from=native --chown=haskap:haskap /out/ /opt/haskap/native/bin/
 RUN chown haskap:haskap /opt/haskap \
     && chmod +x /opt/haskap/setup.sh \
     && mkdir -p /home/haskap/haskap-data \
