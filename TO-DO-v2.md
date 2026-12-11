@@ -632,10 +632,9 @@ Working together on one conversation across people's own Haskaps ([docs/guides/c
 - [ ] **Two computers on different networks** (S): every check so far runs Haskaps on one computer
       (and the transport tests through Iroh on loopback). Needs: a second computer, to see a
       relayed connection and a step's offer, run and result across it.
-- [ ] **Phone pairing** (L): a separate feature, later.
-- [ ] **Copy an entry from a teammate's Haskap** (L): on the same network, install a catalog entry
-      from a teammate's Haskap instead of downloading it, checked against the catalog's pinned
-      hashes. Faster installs at hackathons.
+- [x] **Phone pairing** (L): done as opening Haskap from another device (2026-12-10): the HTTPS
+      gateway, a device certificate per device, and From anywhere through Tailscale or another
+      VPN. Checks on real phones are in section 11.
 
 ### Crews: errors and validation (audit, 2026-12-04)
 
