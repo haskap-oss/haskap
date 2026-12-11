@@ -869,9 +869,9 @@ install:
       unpack: tar.gz
       to: packages/node_modules/devtools-protocol
       strip: 1
-    - url: https://registry.npmjs.org/dompurify/-/dompurify-3.4.18.tgz
-      sha256: 8b86f79c6481fec23dd81d4de32179422668912ed033c0c47e786a6e70cb3379
-      size: 325179
+    - url: https://registry.npmjs.org/dompurify/-/dompurify-3.5.1.tgz
+      sha256: a13c474a366d6541480de303d81602ee7c5c2f1f4f343e8ccb0cc004a4e9e7ca
+      size: 341709
       unpack: tar.gz
       to: packages/node_modules/dompurify
       strip: 1
