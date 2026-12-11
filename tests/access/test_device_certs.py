@@ -350,11 +350,15 @@ def test_making_and_revoking_is_local_and_for_the_signed_in_owner(journey, monke
     # Without a certificate, or with an unknown one, the gateway's requests are refused.
     for dev in ({}, {remote_access.CERT_HEADER: "ab" * 32}):
         assert _req(journey, "GET", "/api/meta", session=pc2, headers=_gw(dev))[0] == 403
+    # A Mac's file has the older encryption macOS before 15 opens; Windows and Linux the newer.
+    for kind, legacy in (("mac", True), ("windows", False), ("linux", False)):
+        st, r = _req(journey, "POST", "/api/access/device-cert", body={"name": kind, "kind": kind}, session=sid)
+        assert st == 200 and r["ok"] and r["cert"]["legacy"] is legacy and r["filename"].endswith(".p12"), (kind, r)
     # A refused name says why.
     st, r = _req(journey, "POST", "/api/access/device-cert", body={"name": ""}, session=sid)
     assert st == 200 and not r["ok"] and r["reason"] == "name"
     # Revoked on this computer: the phone's next request through the gateway is refused.
-    cid = device_certs.listing()[0]["id"]
+    cid = next(c["id"] for c in device_certs.listing() if c["name"] == "Phone")
     st, r = _req(journey, "POST", "/api/access/device-cert/revoke", body={"id": cid}, session=sid)
     assert st == 200 and r["ok"] and r["cert"]["state"] == "revoked"
     assert r["gateway"]["state"] == "no_docker"

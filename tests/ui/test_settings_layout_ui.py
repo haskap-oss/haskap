@@ -290,6 +290,25 @@ def test_access_how_it_works_and_turn_on(journey, tmp_path, monkeypatch):
           return {ask, left: document.getElementById('access-certs').innerText};""")
         assert "Revoke the certificate for My iPhone?" in gone["ask"], gone
         assert "No device yet" in gone["left"], gone
+        # Windows, Mac and Linux each get their own steps; Linux, whose browsers keep their own
+        # lists, also gets the gateway's root certificate as a second file to import as trusted.
+        lin = page.js("""document.getElementById('access-cert-make').click();
+          await until(() => document.querySelector('.modal [data-part=access-cert-pop]'), 5000);
+          const kinds = [...document.querySelectorAll('#access-cert-kind button')].map(b => b.innerText);
+          document.getElementById('access-cert-kind-linux').click();
+          const name = document.getElementById('access-cert-name').value;
+          document.getElementById('access-cert-go').click();
+          const root = await until(() => document.getElementById('access-cert-root'), 10000);
+          const r = {kinds, name, file: document.getElementById('access-cert-download').getAttribute('download'),
+                     root: root.getAttribute('download'), href: root.href.slice(0, 5),
+                     how: document.getElementById('access-cert-how').innerText};
+          document.getElementById('access-cert-done').click();
+          await until(() => !document.querySelector('.modal') && document.querySelector('[data-part=device-cert]'), 10000);
+          return r;""")
+        assert lin["kinds"] == ["iPhone or iPad", "Android", "Windows", "Mac", "Linux"], lin
+        assert lin["name"] == "My Linux computer" and lin["file"] == "haskap-My-Linux-computer.p12", lin
+        assert lin["root"] == "haskap-gateway.crt" and lin["href"] == "blob:", lin
+        assert "Download these files" in lin["how"] and "under Authorities" in lin["how"], lin
         off = page.js("""document.getElementById('access-turn').click();
           await until(() => !document.getElementById('access-origin-now') && document.getElementById('access-turn')?.innerText === 'Turn on', 10000);
           return document.getElementById('access-address').innerText""")

@@ -1808,7 +1808,7 @@ class Handler(BaseHTTPRequestHandler):
         return {**self.state.access(local=True, current=current), "ok": got["ok"], "started": got,
                 "error": "" if got["ok"] else got["detail"]}
 
-    # Makes or revokes a device certificate (POST /api/access/device-cert {name, legacy},
+    # Makes or revokes a device certificate (POST /api/access/device-cert {name, kind, legacy},
     # /api/access/device-cert/revoke {id}); the caller has checked the session and that the
     # browser is on this computer, connected directly. Making answers the .p12 file (base64),
     # its one-time password and a file name once: none of them is kept. Either then writes the
@@ -1829,8 +1829,10 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if action == "device-cert":
                 # One file for the device: its certificate with the gateway's root certificate
-                # (once the gateway ran); for an iPhone or iPad, both in one profile, with the
-                # older encryption every iOS version opens.
+                # (once the gateway ran); for an iPhone or iPad, both in one profile. An iPhone,
+                # iPad or Mac file has the older encryption every iOS and macOS version opens
+                # (before iOS 18 and macOS 15 only that one). "root" is the gateway's root
+                # certificate on its own (public), which a Linux browser imports as trusted.
                 kind = str(body.get("kind") or "")
                 was = self.state.remote
                 if was.enabled and remote_access.root_cert() is None:
@@ -1841,14 +1843,15 @@ class Handler(BaseHTTPRequestHandler):
                 root = remote_access.root_cert()
                 trust = root["pem"].encode() if root else None
                 made = device_certs.make(body.get("name"), trust=trust,
-                                         legacy=body.get("legacy") is True or kind == "iphone")
+                                         legacy=body.get("legacy") is True or kind in ("iphone", "mac"))
                 data, filename = made.p12, made.filename
                 if kind == "iphone" and trust:
                     data = device_certs.apple_profile(made, trust)
                     filename = made.filename[:-len(".p12")] + ".mobileconfig"
                 out = {"cert": made.record, "p12": base64.b64encode(made.p12).decode(),
                        "password": made.password, "filename": filename,
-                       "file": base64.b64encode(data).decode(), "trust": bool(trust)}
+                       "file": base64.b64encode(data).decode(), "trust": bool(trust),
+                       "root": root["pem"] if root else ""}
             else:
                 out = {"cert": device_certs.revoke(str(body.get("id") or ""))}
         except device_certs.DeviceCertError as exc:

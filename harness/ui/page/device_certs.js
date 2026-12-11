@@ -2,7 +2,7 @@
 // Purpose: Settings, Access & devices, Devices: the HTTPS gateway lets in only a device with one
 //   of Haskap's device certificates (mutual TLS, harness.access.device_certs). The card lists
 //   them (name, made, expires, last seen) with Revoke for each, and Add a device: the owner names
-//   the device and says what it is (iPhone or iPad, Android, computer); Haskap makes ONE file for
+//   the device and says what it is (iPhone or iPad, Android, Windows, Mac, Linux); Haskap makes ONE file for
 //   it, holding its certificate and the gateway's own (a profile for an iPhone or iPad, a .p12
 //   file otherwise), offered once with a one-time password and one line on installing it. Making
 //   and revoking are for a browser on the execution computer, connected directly (POST
@@ -46,15 +46,15 @@ function drawDeviceCerts(d, redraw){
   return card;
 }
 
-// Add a device, in a pop-up: what it is first (iPhone or iPad, Android, computer), which names it
-// ("My iPhone", "My computer"…, a number added when taken; the person may change it), then its
+// Add a device, in a pop-up: what it is first (iPhone or iPad, Android, Windows, Mac, Linux), which
+// names it ("My iPhone", "My Mac"…, a number added when taken; the person may change it), then its
 // file and how to set it up (showMadeCert).
 function addDevice(d, redraw, certs){
   const s = setPop(T('Add a device'), {part: 'access-cert-pop'});
   const taken = new Set((certs || []).filter(c => c.state !== 'revoked').map(c => c.name));
   const free = base => { let n = base, i = 2; while (taken.has(n)) n = base + ' ' + i++; return n; };
   const kinds = [['iphone', T('iPhone or iPad'), T('My iPhone')], ['android', T('Android'), T('My Android')],
-    ['computer', T('Computer'), T('My computer')]];
+    ['windows', T('Windows'), T('My Windows PC')], ['mac', T('Mac'), T('My Mac')], ['linux', T('Linux'), T('My Linux computer')]];
   const name = el('input'); name.type = 'text'; name.maxLength = 60; name.autocomplete = 'off'; name.spellcheck = false;
   let kind = '', typed = false;
   name.oninput = () => { typed = true; };
@@ -92,10 +92,21 @@ function showMadeCert(s, r, redraw, kind, d){
   const trust = {
     iphone: T('Then, in Settings > General > About > Certificate Trust Settings, turn on “Haskap gateway”.'),
     android: T('Install it as a “VPN & app user certificate” (Settings > Security > Encryption & credentials > Install a certificate).'),
-    computer: T('Import it when asked. On a Mac, also set “Haskap gateway” to Always Trust in Keychain Access.')}[kind] || '';
+    windows: T('The Certificate Import Wizard opens: choose Next on each page, keeping “Automatically select the certificate store”, then Finish. When Windows asks whether to install a certificate from “Haskap gateway”, choose Yes. Edge, Chrome and Firefox then use it.'),
+    mac: T('Keychain Access opens and adds it. There, double-click “Haskap gateway”, open Trust and set “When using this certificate” to Always Trust. Safari, Chrome and Firefox then use it.'),
+    linux: T('Opening the file does nothing on Linux: add both files in the browser. In Chrome: Settings > Privacy and security > Security > Manage certificates; import the .p12 file as your certificate and haskap-gateway.crt as a trusted certificate. In Firefox: Settings > Privacy & Security > View Certificates; import the .p12 file under Your Certificates and haskap-gateway.crt under Authorities, ticking “Trust this CA to identify websites”.')}[kind] || '';
   const home = (d && d.origin) || '';
+  // Linux browsers keep their own lists and do not trust a root that arrives inside a .p12, so
+  // the gateway's root certificate comes as a second file to import as trusted.
+  let root = null;
+  if (kind === 'linux' && r.root) {
+    root = el('a', 'button', T('Download {file}', {file: 'haskap-gateway.crt'}));
+    root.href = URL.createObjectURL(new Blob([r.root], {type: 'application/x-x509-ca-cert'}));
+    root.download = 'haskap-gateway.crt'; root.id = 'access-cert-root';
+  }
   const steps = [
-    [el('div', null, T('Download this file and open it on the device:')), row(dl)],
+    root ? [el('div', null, T('Download these files to the device:')), row(dl, root)]
+      : [el('div', null, T('Download this file and open it on the device:')), row(dl)],
     [el('div', null, T('When the device asks for the file’s password, enter:')), row(pw, copyBtn(r.password))],
     [el('div', null, trust)],
     [el('div', null, T('At home, open {address} on the device and sign in as usual.', {address: home}))]];
@@ -110,7 +121,7 @@ function showMadeCert(s, r, redraw, kind, d){
   s.body.replaceChildren(how, el('p', 'dim', T('Delete the file from wherever you copied it once it is installed. With its password, it opens the sign-in page.')));
   s.foot.replaceChildren();
   const done = el('button', null, T('Done')); done.type = 'button'; done.id = 'access-cert-done';
-  done.onclick = () => { URL.revokeObjectURL(url); s.close(); redraw(); };
+  done.onclick = () => { URL.revokeObjectURL(url); if (root) URL.revokeObjectURL(root.href); s.close(); redraw(); };
   s.foot.append(done);
 }
 
