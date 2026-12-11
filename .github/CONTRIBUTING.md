@@ -1,140 +1,133 @@
 # Contributing to Haskap
 
-Thank you for wanting to help. Read this page before you open a pull request: every change to
-Haskap, from a person or an AI agent, follows it. A change that goes against it is not merged,
-however good it is otherwise.
+Thanks for taking a look. Haskap is still early, and help of any size makes a real difference:
+a bug report, a fix, a translation, work on the Mac or Windows versions, a new catalog entry, or
+a feature you wish it had. This page explains what Haskap is trying to be, how to get it running,
+and what we look for in a pull request.
 
-## What Haskap is
+## What we're building
 
-Haskap makes popular open-source AI projects easy to use for autonomous, agentic work. It is a
-curated catalog of those projects, each run **unmodified** through a complete, tested adapter,
-which you put together into workflows. You ask for what you want; Haskap's agents plan it, run
-the right projects in order, check what they make and bring it back for your approval.
+Building software takes a lot of steps: shaping the idea, planning, writing the code, testing,
+security checks, review and shipping. Plenty of open-source projects do one of those steps
+really well. Haskap puts them together. Each step goes to the project that's best at it, the
+projects are chained into one pipeline, and the whole thing runs from a conversation, on your
+own models and your own machines.
 
-Haskap adds what the projects alone do not have:
+Haskap doesn't try to replace those projects or rebuild what they do. It's the layer around them:
+the sandbox, the spending limit, the model connections, the workflows, and the approval step at
+the end. When a job needs a new kind of tool, the answer is usually a new catalog entry, not new
+code inside Haskap that does the job itself.
 
-- **Model connections.** Each project runs on whatever the person has connected (a Claude,
-  ChatGPT, GitHub Copilot, Kimi or GLM plan, an API key, OpenRouter, or a local model), under one
-  set of spending and request limits.
-- **Places to run.** The person's own computer, a VM on it, or another machine they add, with the
-  same controls everywhere; and crews of people they trust, each on their own Haskap.
-- **One sandbox and the same controls for every project**, and the ability to steer, pause,
-  change and chain projects within a run.
+## The promise everything else follows from
 
-Haskap is a library of open-source programs, not a toolset of its own. When a job needs a tool,
-the answer is a catalog entry, not new code in Haskap that does the job itself.
+Every project in the catalog should work exactly as it does without Haskap: every feature, mode
+and supported agent, on every model connection and every place it can run. If something an
+upstream project can do doesn't work in Haskap, that's a bug in its adapter. Please fix it or
+report it, rather than writing it down as a limitation. Before you work on an entry, read through
+the upstream project properly (its README, docs, config and command-line options), so you know
+everything it's meant to do. If a feature needs something the person has to provide, like their
+own account or accepting a licence, Haskap asks for it. The feature isn't dropped.
 
-## The promise
+A few rules come from that:
 
-**Every catalog entry works 100%, exactly as it does without Haskap.** That means every feature,
-mode, phase and supported agent of the upstream project, on every connection and every place to
-run. There are no exceptions: not for third-party accounts, local models, service terms, unusual
-ports or anything else. Haskap does not support every open-source project, only its catalog, but
-everything in the catalog is complete.
+- Upstream code is never modified. Each entry runs the upstream source at a pinned commit, checked
+  by its hash. Haskap changes what's around a project, not the project itself.
+- Everything is pinned and nothing updates itself. A newer upstream release comes in as a new pin,
+  with its adapter checked again and its tests rerun.
+- Keys and accounts only ever come from the person, through Haskap's account system. Never wire
+  in an upstream's trial key or default credential.
+- Every entry gets the same controls: the sandbox, the spending and request limits, the
+  risky-command check, the checks on what it made, and approval. Adapters differ only in how they
+  deliver them.
+- Safety is enforced by the system, not by trust. If a sandbox or a check can't be set up, the
+  run doesn't start, and nothing quietly falls back to something weaker. Haskap never needs admin
+  rights for its own use.
 
-- **A gap is a bug in the adapter, never a documented limitation.** Do not write "not supported"
-  into the docs or a manifest; fix it.
-- **Research the upstream project in full before you touch its entry:** its README, docs,
-  configuration and every command-line option. Everything it does is the target.
-- **A feature that cannot be offered freely is offered under the condition that makes it
-  allowed, never left out:** the person's own account, their acceptance of a licence's terms, or
-  their word that their use is non-commercial.
-- **Optional features just work.** Haskap's job is to keep out of their way: their dependencies
-  installed, their network and accounts reachable, and no adapter configuration overriding them.
-  Check one or two representative options; you do not need to test every one live.
+We also care a lot about how it feels to use. Someone should be able to say what they want, pick
+from plain choices, and understand what's happening, without reading a config file or opening a
+terminal.
 
-## Every entry gets the same controls
+## Getting set up
 
-The sandbox, spending and request limits, search caps, the risky-command check, result checks
-by output type, pause and resume, approval, and credit to the project and its pinned version are
-**identical** for every entry. Adapters differ only in how they deliver them.
+You'll need Linux on x86-64 with kernel 6.12 or later. macOS works too, but the Linux side is
+where most development happens.
 
-## Rules that follow from the promise
+```bash
+git clone https://github.com/haskap-oss/haskap
+cd haskap
+./setup.sh
+```
 
-- **Unmodified upstream.** Each entry's source is the upstream tree at a pinned commit, checked
-  by its hash. Haskap changes what surrounds a project, never the project itself.
-- **Everything is pinned; nothing updates by itself.** Every entry, dependency and runtime is
-  pinned. A newer release comes as a new pin, with its adapter checked again and its tests run.
-  Entries' own self-updates are switched off. A known vulnerability in a dependency is fixed the
-  cheapest way first: refresh the lockfile at the same version, override one package, pin a new
-  release of the project, or dismiss it with a reason. Each ends with the entry reinstalled and
-  tested.
-- **Credentials come only from the person,** through Haskap's account system
-  (`harness/entries/accounts.py`). Never wire in an upstream's trial key, placeholder or default
-  credential.
-- **Safety is enforced by the kernel, not by promises.** Where a sandbox or a check cannot be
-  set up, nothing starts. Nothing falls back to something weaker. Haskap never needs or asks for
-  administrator rights for its own use; setup uses them only for system packages.
-- **Projects are GitHub repositories.** A project is always a GitHub repository chosen after
-  connecting a token. Do not add local-folder or other-host targets.
+`setup.sh` installs what's missing and checks every download against its pinned hash. You can
+run it again any time to continue or repair an install. If you have Rust installed, it also
+builds the native programs in `native/`. Without Rust, Haskap uses their Python versions.
 
-## How Haskap is built
+To try the interface without any keys, run `make demo-empty`. It starts the real app with
+scripted agents and local stand-ins, so nothing calls a model or leaves your computer.
 
-From the person's side first. Using open-source projects for autonomous work should be as easy
-as asking for it: no setup to understand, no configuration files, and no terminal needed in the
-app. The person says what they want, picks from plain choices, and sees what is happening in
-words they understand. The safety and the controls are there without asking anything of them. A
-question comes only when it matters, such as approving what a run made or a choice only they can
-make.
+Tests run through `scripts/run_tests.py`. Run the ones for the part you changed, for example:
 
-### Code
+```bash
+.venv/bin/python scripts/run_tests.py -n 4 tests/ui/test_projects_ui.py
+```
 
-- **Every change is tested.** Run the tests for what you changed with `scripts/run_tests.py`
-  (for example `scripts/run_tests.py -n 4 tests/ui/test_projects_ui.py`). The whole suite must
-  pass before a merge.
-- **Unused code is deleted.** "Unused" is judged function by function: does anything a person
-  can use today reach it, from the page, the command line, a built-in workflow, a sandbox mount
-  or a command an agent runs? Nothing a person can use is lost.
-- **No migrations or compatibility code for development-only data.** Change formats directly;
-  old development files may stay on disk unread.
-- **Each file starts with a header comment** (its path, `Purpose:` and `Used by:`), and each
-  function has a comment above it saying what it returns, its errors and its side effects. Match
-  the style of the files around yours.
-- **Native programs keep their Python reference in step.** The Rust programs in `native/` (the
-  exec check's supervisor and the in-jail helpers) do exactly what their Python originals do, and
-  the Python stays as the fallback. A change to one is made to both, and the comparison tests
-  (`tests/entries/test_exec_guard_rust.py`, `tests/entries/test_native_helpers.py`) must pass.
-- **Nothing private and nothing disposable goes into Git:** no credentials, no personal data, and
-  never the `mockups/` folder.
+The whole suite has to pass before anything is merged. It's large, so you don't need to run all of
+it while you work.
 
-### Platforms
+## Ways to help
 
-Linux first, then macOS, then Windows. Each is brought to the same promise before the next is
-called done. A feature that works on one system and silently does less on another is a bug.
+**Bugs.** Open an issue with the bug report form. Say what you did, what you expected and what
+happened, plus your OS and how you installed Haskap. Fixes are very welcome, and small ones are a
+good way to get to know the code.
 
-### Languages
+**Mac and Windows.** Linux comes first, then macOS, then Windows, and each one should reach the
+same promise before we call it done. If you're on a Mac or Windows PC, testing and fixing things
+there is some of the most useful work right now. [TO-DO-v2.md](../TO-DO-v2.md) has the open
+items.
 
-A few languages done well, end to end, rather than many done partly. Haskap's page offers 15
-languages: English, Arabic, Chinese (Simplified), French, German, Hebrew, Hindi, Indonesian,
-Japanese, Korean, Polish, Portuguese (Brazil), Russian, Spanish, Turkish and Vietnamese.
+**Translations.** The app is available in 15 languages, and every piece of text in it is
+translated into all of them, in `harness/ui/words/<code>.json` (some strings also have a Mac
+version). If you change or add text in the app, it needs translating too. Native speakers
+checking the existing translations would help a lot. The docs stay in English, apart from the
+README and the security page, which are translated under `docs/i18n/`.
 
-- **Every new or changed piece of text in the app** is translated into all 15, in
-  `harness/ui/words/<code>.json`, including its Mac wording where there is one. No language is
-  left with English text.
-- **The documentation stays in English,** except the README and the security page
-  (`docs/reference/security.md`). A change to either one is made to all its translations in
-  `docs/i18n/<code>/`.
-- **Right-to-left languages (Arabic, Hebrew) mirror the layout.** Test what you add in one of
-  them.
+**Catalog entries.** Each entry is an upstream project pinned in `catalog_upstream/<id>/` plus an
+adapter in `adapters/<id>_adapter/`. [How an entry is built](../docs/guides/entries.md#how-an-entry-is-built)
+walks through the pieces. Look at an existing adapter for a similar kind of project before you
+start a new one.
 
-### The interface
+**Features.** For anything larger than a fix, please open an issue first, so we can talk about
+how it fits before you spend time on it.
 
-- **Write for the person, in plain words.** Say what happened and what they can do, without
-  internal names.
-- **Floating corner controls go across from the sidebar.** The sidebar can be on either side,
-  and a right-to-left language mirrors it, so place them by where the sidebar is, never by a
-  fixed side.
-- **A menu drawn over the page closes when the page scrolls,** so it never floats away from what
-  opened it.
+## Writing the change
 
-## Pull requests
+- Add or update tests for what you change.
+- If your change leaves code that nothing uses any more, delete it. "Unused" means nothing a
+  person can reach today (the app, the command line, a built-in workflow, a command an agent
+  runs) ends up calling it.
+- Haskap hasn't had a stable release yet, so there's no migration or compatibility code for data
+  that only existed during development. Change formats directly.
+- Every file starts with a short header comment (its path, what it's for and what uses it), and
+  each function has a comment above it. Copy the style of the files around yours.
+- The Rust programs in `native/` mirror Python code that stays as their fallback. If you change
+  one, change the other. The comparison tests (`tests/entries/test_exec_guard_rust.py` and
+  `tests/entries/test_native_helpers.py`) check they still behave the same.
+- In the interface, write for the person using it, in plain words. The sidebar can sit on either
+  side, so anything floating in a corner should go on the side away from it. Arabic and Hebrew
+  mirror the layout, so check your change in one of them too.
+- Never commit credentials, personal data or anything in `mockups/`.
 
-- **Keep one change per pull request,** with the tests for it.
-- **Describe what changed for the person using Haskap** and how you tested it, including
-  anything you could not test, such as another operating system or an account you do not have.
-- **Write commit messages as one plain, descriptive sentence** about what Haskap now does, as the
-  existing history does.
-- **Report a security problem privately.** Do not describe it in a public issue.
+## Sending a pull request
 
-By contributing, you agree that your contribution is licensed under Apache-2.0, like the rest of
-Haskap ([LICENSE](../LICENSE)).
+Keep each pull request to one change. In the description, say what's different for someone using
+Haskap and how you tested it, including anything you couldn't test, like another OS or an account
+you don't have. The pull request template has a short checklist based on this page.
+
+Commit messages in this repo are one plain sentence describing what Haskap now does. Have a look
+at `git log` for examples.
+
+If you find a security problem, please don't post it in a public issue. Report it privately
+through GitHub's security advisories for this repository instead.
+
+By contributing, you agree that your work is licensed under Apache-2.0, like the rest of Haskap
+([LICENSE](../LICENSE)).
