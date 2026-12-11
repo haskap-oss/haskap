@@ -80,7 +80,7 @@ chuyện.
   ([Máy](../../guides/machines.md)).
 - **Ai cũng có thể thêm một dự án.** Danh mục lớn lên qua pull request: một dự án mã nguồn mở được
   thêm vào thành một mục sẽ có ngay sandbox, các giới hạn, kết nối model và workflow ([Đóng
-  góp](../../../.github/CONTRIBUTING.md)).
+  góp](CONTRIBUTING.md)).
 
 ## Cài đặt
 
@@ -150,4 +150,4 @@ Giấy phép: Apache-2.0 ([LICENSE](../../../LICENSE)). [Thông báo bên thứ 
 
 ## Đóng góp
 
-Bạn muốn giúp sức? Hãy đọc [Đóng góp cho Haskap](../../../.github/CONTRIBUTING.md) trước: tài liệu này cho biết Haskap là gì và các quy tắc mà mọi thay đổi đều tuân theo.
+Bạn muốn giúp sức? Hãy đọc [Đóng góp cho Haskap](CONTRIBUTING.md) trước: tài liệu này cho biết Haskap là gì và các quy tắc mà mọi thay đổi đều tuân theo.

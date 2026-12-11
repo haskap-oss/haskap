@@ -82,7 +82,7 @@ os encadeia em um único pipeline que você executa a partir de uma conversa.
   que você adicionar ([Máquinas](../../guides/machines.md)).
 - **Qualquer pessoa pode adicionar um projeto.** O catálogo cresce por pull request: um projeto de
   código aberto adicionado como entrada ganha na hora o sandbox, os limites, as conexões de modelos
-  e os fluxos de trabalho ([Como contribuir](../../../.github/CONTRIBUTING.md)).
+  e os fluxos de trabalho ([Como contribuir](CONTRIBUTING.md)).
 
 ## Instalação
 
@@ -152,4 +152,4 @@ Licença: Apache-2.0 ([LICENSE](../../../LICENSE)). [Avisos de terceiros](../../
 
 ## Como contribuir
 
-Quer ajudar? Leia primeiro [Como contribuir com o Haskap](../../../.github/CONTRIBUTING.md): ele explica o que é o Haskap e as regras que toda mudança segue.
+Quer ajudar? Leia primeiro [Como contribuir com o Haskap](CONTRIBUTING.md): ele explica o que é o Haskap e as regras que toda mudança segue.

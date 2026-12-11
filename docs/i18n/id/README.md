@@ -83,7 +83,7 @@ dari sebuah percakapan.
   ([Mesin](../../guides/machines.md)).
 - **Siapa pun bisa menambahkan proyek.** Katalog bertambah lewat pull request: proyek open source
   yang ditambahkan sebagai entri langsung mendapatkan sandbox, batas, koneksi model, dan alur kerja
-  ([Berkontribusi](../../../.github/CONTRIBUTING.md)).
+  ([Berkontribusi](CONTRIBUTING.md)).
 
 ## Instalasi
 
@@ -153,4 +153,4 @@ Lisensi: Apache-2.0 ([LICENSE](../../../LICENSE)). [Pemberitahuan pihak ketiga](
 
 ## Berkontribusi
 
-Ingin membantu? Baca dulu [Berkontribusi ke Haskap](../../../.github/CONTRIBUTING.md): isinya menjelaskan apa itu Haskap dan aturan yang diikuti setiap perubahan.
+Ingin membantu? Baca dulu [Berkontribusi ke Haskap](CONTRIBUTING.md): isinya menjelaskan apa itu Haskap dan aturan yang diikuti setiap perubahan.

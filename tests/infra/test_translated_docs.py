@@ -1,5 +1,5 @@
 # tests/infra/test_translated_docs.py
-# Purpose: Checks the README and the security page in each other language (docs/i18n/<code>/): every language the English page's language bar names has its translation, each translation's bar links the English and every other one, its links and #anchors resolve (by GitHub's heading anchors), and it has the English page's sections, level by level.
+# Purpose: Checks the README, the security page and Contributing in each other language (docs/i18n/<code>/): every language the English page's language bar names has its translation, each translation's bar links the English and every other one, its links and #anchors resolve (by GitHub's heading anchors), and it has the English page's sections, level by level.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -11,8 +11,10 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-PAGES = (ROOT / "README.md", ROOT / "docs" / "reference" / "security.md")
-# Each language's translations: docs/i18n/<code>/ holds its README.md and security.md.
+PAGES = (ROOT / "README.md", ROOT / "docs" / "reference" / "security.md",
+         ROOT / ".github" / "CONTRIBUTING.md")
+# Each language's translations: docs/i18n/<code>/ holds its README.md, security.md and
+# CONTRIBUTING.md.
 I18N = ROOT / "docs" / "i18n"
 
 

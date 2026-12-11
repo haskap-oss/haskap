@@ -67,7 +67,7 @@
   或本地模型（[模型提供商](../../models/providers.md)）。在这台电脑上、它上面的虚拟机（VM）中，
   或你添加的另一台机器上运行（[机器](../../guides/machines.md)）。
 - **任何人都可以添加项目。** 目录通过拉取请求不断壮大：作为条目加入的开源项目会立即获得沙箱、限额、
-  模型连接和工作流（[参与贡献](../../../.github/CONTRIBUTING.md)）。
+  模型连接和工作流（[参与贡献](CONTRIBUTING.md)）。
 
 ## 安装
 
@@ -135,4 +135,4 @@ Haskap 以及本仓库中 `nonfree_upstream/` 之外的所有内容都是开源�
 
 ## 参与贡献
 
-想要帮忙？请先阅读[为 Haskap 做贡献](../../../.github/CONTRIBUTING.md)：其中说明了 Haskap 是什么，以及每一项改动都要遵守的规则。
+想要帮忙？请先阅读[为 Haskap 做贡献](CONTRIBUTING.md)：其中说明了 Haskap 是什么，以及每一项改动都要遵守的规则。

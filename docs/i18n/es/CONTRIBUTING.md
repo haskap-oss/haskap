@@ -1,0 +1,142 @@
+# Contribuir a Haskap
+
+[English](../../../.github/CONTRIBUTING.md) · [简体中文](../zh-CN/CONTRIBUTING.md) · **Español** · [हिन्दी](../hi/CONTRIBUTING.md) · [Português (Brasil)](../pt-BR/CONTRIBUTING.md) · [Français](../fr/CONTRIBUTING.md) · [日本語](../ja/CONTRIBUTING.md) · [한국어](../ko/CONTRIBUTING.md) · [Deutsch](../de/CONTRIBUTING.md) · [עברית](../he/CONTRIBUTING.md) · [العربية](../ar/CONTRIBUTING.md) · [Bahasa Indonesia](../id/CONTRIBUTING.md) · [Русский](../ru/CONTRIBUTING.md) · [Türkçe](../tr/CONTRIBUTING.md) · [Tiếng Việt](../vi/CONTRIBUTING.md) · [Polski](../pl/CONTRIBUTING.md)
+
+Gracias por pasarte. Haskap todavía está en sus inicios, y cualquier ayuda, grande o pequeña, se
+nota de verdad: un informe de error, una corrección, una traducción, trabajo en las versiones de
+Mac o Windows, una nueva entrada del catálogo o una función que te gustaría que tuviera. Esta
+página explica qué quiere ser Haskap, cómo ponerlo en marcha y qué buscamos en una pull request.
+
+## Qué estamos construyendo
+
+Hacer software lleva muchos pasos: dar forma a la idea, planificar, escribir el código, probarlo,
+revisar la seguridad, hacer la revisión y publicarlo. Muchos proyectos de código abierto hacen uno
+de esos pasos realmente bien. Haskap los junta. Cada paso va al proyecto que mejor lo hace, los
+proyectos se encadenan en un solo pipeline y todo se maneja desde una conversación, con tus propios
+modelos y en tus propias máquinas.
+
+Haskap no intenta sustituir esos proyectos ni rehacer lo que hacen. Es la capa que los rodea: el
+sandbox, el límite de gasto, las conexiones de modelos, los flujos de trabajo y el paso de
+aprobación al final. Cuando un trabajo necesita un tipo nuevo de herramienta, la respuesta suele ser
+una nueva entrada del catálogo, no código nuevo dentro de Haskap que haga el trabajo por su cuenta.
+
+## La promesa de la que sale todo lo demás
+
+Cada proyecto del catálogo debe funcionar exactamente igual que sin Haskap: cada función, cada modo
+y cada agente compatible, con cada conexión de modelo y en cada sitio donde pueda ejecutarse. Si
+algo que un proyecto original sabe hacer no funciona en Haskap, es un error de su adaptador. Por
+favor, corrígelo o infórmalo en lugar de apuntarlo como una limitación. Antes de ponerte con una
+entrada, léete bien el proyecto original (su README, su documentación, su configuración y sus
+opciones de línea de comandos), para saber todo lo que se supone que hace. Si una función necesita
+algo que la persona tiene que aportar, como su propia cuenta o aceptar una licencia, Haskap se lo
+pide. La función no se quita.
+
+De ahí salen unas cuantas reglas:
+
+- El código original nunca se modifica. Cada entrada ejecuta el código fuente original en un commit
+  fijado, comprobado por su hash. Haskap cambia lo que rodea a un proyecto, no el proyecto en sí.
+- Todo está fijado y nada se actualiza solo. Una versión nueva del proyecto original llega como un
+  nuevo pin, con su adaptador revisado otra vez y sus pruebas ejecutadas de nuevo.
+- Las claves y las cuentas solo vienen de la propia persona, a través del sistema de cuentas de
+  Haskap. Nunca metas la clave de prueba ni las credenciales por defecto de un proyecto original.
+- Todas las entradas tienen los mismos controles: el sandbox, los límites de gasto y de
+  solicitudes, la comprobación de comandos arriesgados, las comprobaciones de lo que produjo y la
+  aprobación. Los adaptadores solo se diferencian en cómo los aplican.
+- La seguridad la impone el sistema, no la confianza. Si no se puede montar un sandbox o una
+  comprobación, la ejecución no arranca, y nada recurre en silencio a algo más débil. Haskap nunca
+  necesita permisos de administrador para su propio uso.
+
+También nos importa mucho cómo se siente usarlo. Cualquiera debería poder decir lo que quiere,
+elegir entre opciones sencillas y entender qué está pasando, sin leer un archivo de configuración ni
+abrir una terminal.
+
+## Ponerlo en marcha
+
+Necesitas Linux en x86-64 con kernel 6.12 o posterior. macOS también funciona, pero la mayor parte
+del desarrollo se hace en Linux.
+
+```bash
+git clone https://github.com/haskap-oss/haskap
+cd haskap
+./setup.sh
+```
+
+`setup.sh` instala lo que falta y comprueba cada descarga contra su hash fijado. Puedes volver a
+ejecutarlo cuando quieras para continuar o reparar una instalación. Si tienes Rust instalado,
+también compila los programas nativos de `native/`. Sin Rust, Haskap usa sus versiones en Python.
+
+Para probar la interfaz sin ninguna clave, ejecuta `make demo-empty`. Arranca la app de verdad con
+agentes guionizados y sustitutos locales, así que nada llama a un modelo ni sale de tu ordenador.
+
+Las pruebas se ejecutan con `scripts/run_tests.py`. Ejecuta las de la parte que hayas cambiado, por
+ejemplo:
+
+```bash
+.venv/bin/python scripts/run_tests.py -n 4 tests/ui/test_projects_ui.py
+```
+
+Toda la suite tiene que pasar antes de fusionar nada. Es grande, así que no hace falta que la
+ejecutes entera mientras trabajas.
+
+## Cómo ayudar
+
+**Errores.** Abre una issue con el formulario de informe de errores. Cuenta qué hiciste, qué
+esperabas y qué pasó, además de tu sistema operativo y cómo instalaste Haskap. Las correcciones son
+muy bienvenidas, y las pequeñas son una buena forma de conocer el código.
+
+**Mac y Windows.** Primero va Linux, luego macOS y luego Windows, y cada uno tiene que cumplir la
+misma promesa antes de darlo por terminado. Si usas un Mac o un PC con Windows, probar y arreglar
+cosas ahí es de lo más útil ahora mismo. En [TO-DO-v2.md](../../../TO-DO-v2.md) están los puntos
+pendientes.
+
+**Traducciones.** La app está disponible en 15 idiomas, y cada texto que contiene está traducido a
+todos ellos, en `harness/ui/words/<code>.json` (algunos textos tienen además una versión para Mac).
+Si cambias o añades texto en la app, también hay que traducirlo. Que hablantes nativos revisen las
+traducciones existentes ayudaría muchísimo. La documentación se queda en inglés, salvo el README y
+la página de seguridad, que están traducidos en `docs/i18n/`.
+
+**Entradas del catálogo.** Cada entrada es un proyecto original fijado en
+`catalog_upstream/<id>/` más un adaptador en `adapters/<id>_adapter/`.
+[Cómo se construye una entrada](../../guides/entries.md#how-an-entry-is-built) repasa las piezas.
+Échale un vistazo a un adaptador existente para un tipo de proyecto parecido antes de empezar uno
+nuevo.
+
+**Funciones nuevas.** Para cualquier cosa más grande que una corrección, abre primero una issue,
+para que podamos hablar de cómo encaja antes de que le dediques tiempo.
+
+## Escribir el cambio
+
+- Añade o actualiza pruebas para lo que cambies.
+- Si tu cambio deja código que ya nada usa, bórralo. "Sin uso" significa que nada a lo que una
+  persona pueda llegar hoy (la app, la línea de comandos, un flujo de trabajo integrado, un comando
+  que ejecuta un agente) acaba llamándolo.
+- Haskap todavía no ha tenido una versión estable, así que no hay código de migración ni de
+  compatibilidad para datos que solo existieron durante el desarrollo. Cambia los formatos
+  directamente.
+- Cada archivo empieza con un breve comentario de cabecera (su ruta, para qué sirve y qué lo usa),
+  y cada función lleva un comentario encima. Copia el estilo de los archivos de alrededor.
+- Los programas en Rust de `native/` replican código Python que se mantiene como alternativa. Si
+  cambias uno, cambia el otro. Las pruebas de comparación (`tests/entries/test_exec_guard_rust.py`
+  y `tests/entries/test_native_helpers.py`) comprueban que siguen comportándose igual.
+- En la interfaz, escribe para la persona que la usa, con palabras sencillas. La barra lateral
+  puede estar a cualquiera de los dos lados, así que lo que flote en una esquina debe ir en el lado
+  contrario. El árabe y el hebreo invierten el diseño, así que revisa también tu cambio en uno de
+  ellos.
+- Nunca hagas commit de credenciales, datos personales ni nada de `mockups/`.
+
+## Enviar una pull request
+
+Limita cada pull request a un solo cambio. En la descripción, cuenta qué cambia para alguien que usa
+Haskap y cómo lo probaste, incluido lo que no pudiste probar, como otro sistema operativo o una
+cuenta que no tienes. La plantilla de pull request trae una lista de comprobación corta basada en
+esta página.
+
+Los mensajes de commit de este repositorio son una frase sencilla que describe lo que Haskap hace
+ahora. Echa un vistazo a `git log` para ver ejemplos.
+
+Si encuentras un problema de seguridad, por favor no lo publiques en una issue pública. Infórmalo
+en privado a través de los avisos de seguridad (security advisories) de GitHub para este
+repositorio.
+
+Al contribuir, aceptas que tu trabajo quede bajo la licencia Apache-2.0, como el resto de Haskap
+([LICENSE](../../../LICENSE)).

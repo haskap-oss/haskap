@@ -80,7 +80,7 @@ project को सौंपता है जो ठीक उसी step के 
   ([मशीनें](../../guides/machines.md))।
 - **कोई भी project जोड़ सकता है।** Catalog pull request से बढ़ता है: entry के रूप में जोड़े गए
   open-source project को तुरंत sandbox, सीमाएँ, model connections और workflows मिल जाते हैं
-  ([योगदान](../../../.github/CONTRIBUTING.md))।
+  ([योगदान](CONTRIBUTING.md))।
 
 ## Install करना
 
@@ -150,4 +150,4 @@ Licence: Apache-2.0 ([LICENSE](../../../LICENSE))। [Third-party notices](../..
 
 ## योगदान
 
-मदद करना चाहते हैं? पहले [Haskap में योगदान](../../../.github/CONTRIBUTING.md) पढ़ें: इसमें बताया गया है कि Haskap क्या है और हर बदलाव किन नियमों का पालन करता है।
+मदद करना चाहते हैं? पहले [Haskap में योगदान](CONTRIBUTING.md) पढ़ें: इसमें बताया गया है कि Haskap क्या है और हर बदलाव किन नियमों का पालन करता है।

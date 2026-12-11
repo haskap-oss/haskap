@@ -81,7 +81,7 @@ i sprawdzonemu przez wiele osób, i łączy je w jeden pipeline, który uruchami
   dodasz ([Maszyny](../../guides/machines.md)).
 - **Każdy może dodać projekt.** Katalog rośnie dzięki pull requestom: projekt open source dodany
   jako wpis od razu dostaje sandbox, limity, połączenia z modelami i workflowy
-  ([Współtworzenie](../../../.github/CONTRIBUTING.md)).
+  ([Współtworzenie](CONTRIBUTING.md)).
 
 ## Instalacja
 
@@ -151,4 +151,4 @@ Licencja: Apache-2.0 ([LICENSE](../../../LICENSE)). [Informacje o oprogramowaniu
 
 ## Współtworzenie
 
-Chcesz pomóc? Najpierw przeczytaj [Współtworzenie Haskap](../../../.github/CONTRIBUTING.md): opisuje, czym jest Haskap i jakich zasad przestrzega każda zmiana.
+Chcesz pomóc? Najpierw przeczytaj [Współtworzenie Haskap](CONTRIBUTING.md): opisuje, czym jest Haskap i jakich zasad przestrzega każda zmiana.

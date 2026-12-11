@@ -1,0 +1,150 @@
+# Contribuer à Haskap
+
+[English](../../../.github/CONTRIBUTING.md) · [简体中文](../zh-CN/CONTRIBUTING.md) · [Español](../es/CONTRIBUTING.md) · [हिन्दी](../hi/CONTRIBUTING.md) · [Português (Brasil)](../pt-BR/CONTRIBUTING.md) · **Français** · [日本語](../ja/CONTRIBUTING.md) · [한국어](../ko/CONTRIBUTING.md) · [Deutsch](../de/CONTRIBUTING.md) · [עברית](../he/CONTRIBUTING.md) · [العربية](../ar/CONTRIBUTING.md) · [Bahasa Indonesia](../id/CONTRIBUTING.md) · [Русский](../ru/CONTRIBUTING.md) · [Türkçe](../tr/CONTRIBUTING.md) · [Tiếng Việt](../vi/CONTRIBUTING.md) · [Polski](../pl/CONTRIBUTING.md)
+
+Merci de passer par ici. Haskap n'en est qu'à ses débuts, et toute aide, petite ou grande, change
+vraiment les choses : un rapport de bug, un correctif, une traduction, du travail sur les versions
+Mac ou Windows, une nouvelle entrée du catalogue, ou une fonctionnalité qui vous manque. Cette page
+explique ce que Haskap veut être, comment le faire tourner, et ce que nous attendons d'une pull
+request.
+
+## Ce que nous construisons
+
+Construire un logiciel demande beaucoup d'étapes : façonner l'idée, planifier, écrire le code,
+tester, faire les vérifications de sécurité, relire et livrer. Beaucoup de projets open source font
+une de ces étapes vraiment bien. Haskap les rassemble. Chaque étape va au projet qui la fait le
+mieux, les projets sont enchaînés en un seul pipeline, et le tout se pilote depuis une
+conversation, avec vos propres modèles et sur vos propres machines.
+
+Haskap ne cherche pas à remplacer ces projets ni à refaire ce qu'ils font. C'est la couche autour
+d'eux : le bac à sable, le plafond de dépenses, les connexions aux modèles, les workflows et
+l'étape d'approbation à la fin. Quand une tâche demande un nouveau type d'outil, la réponse est en
+général une nouvelle entrée du catalogue, pas du nouveau code dans Haskap qui ferait le travail
+lui-même.
+
+## La promesse dont tout le reste découle
+
+Chaque projet du catalogue doit fonctionner exactement comme il le fait sans Haskap : chaque
+fonctionnalité, chaque mode et chaque agent pris en charge, avec chaque connexion de modèle et
+partout où il peut s'exécuter. Si quelque chose qu'un projet d'origine sait faire ne marche pas
+dans Haskap, c'est un bug de son adaptateur. Merci de le corriger ou de le signaler, plutôt que de
+le noter comme une limitation. Avant de travailler sur une entrée, prenez le temps de bien lire le
+projet d'origine (son README, sa documentation, sa configuration et ses options en ligne de
+commande), pour savoir tout ce qu'il est censé faire. Si une fonctionnalité a besoin de quelque
+chose que la personne doit fournir, comme son propre compte ou l'acceptation d'une licence, Haskap
+le lui demande. La fonctionnalité n'est pas abandonnée.
+
+Quelques règles en découlent :
+
+- Le code d'origine n'est jamais modifié. Chaque entrée exécute le code source d'origine à un commit
+  épinglé, vérifié par son hash. Haskap change ce qui entoure un projet, pas le projet lui-même.
+- Tout est épinglé et rien ne se met à jour tout seul. Une version plus récente du projet d'origine arrive
+  sous la forme d'une nouvelle épingle, avec son adaptateur revérifié et ses tests relancés.
+- Les clés et les comptes viennent toujours de la personne elle-même, via le système de comptes de
+  Haskap. N'intégrez jamais la clé d'essai ou les identifiants par défaut d'un projet d'origine.
+- Chaque entrée a droit aux mêmes contrôles : le bac à sable, les plafonds de dépenses et de
+  requêtes, la vérification des commandes risquées, les vérifications de ce qu'elle a produit, et
+  l'approbation. Les adaptateurs ne diffèrent que par la façon de les appliquer.
+- La sécurité est imposée par le système, pas fondée sur la confiance. Si un bac à sable ou une
+  vérification ne peut pas être mis en place, l'exécution ne démarre pas, et rien ne se rabat
+  discrètement sur une solution plus faible. Haskap n'a jamais besoin de droits administrateur pour
+  son propre usage.
+
+Nous tenons aussi beaucoup à ce que Haskap soit agréable à utiliser. On doit pouvoir dire ce qu'on
+veut, choisir parmi des options simples et comprendre ce qui se passe, sans lire de fichier de
+configuration ni ouvrir de terminal.
+
+## Mise en route
+
+Il vous faut Linux sur x86-64 avec un noyau 6.12 ou plus récent. macOS fonctionne aussi, mais
+l'essentiel du développement se fait côté Linux.
+
+```bash
+git clone https://github.com/haskap-oss/haskap
+cd haskap
+./setup.sh
+```
+
+`setup.sh` installe ce qui manque et vérifie chaque téléchargement par rapport à son hash épinglé.
+Vous pouvez le relancer à tout moment pour reprendre ou réparer une installation. Si Rust est
+installé, il compile aussi les programmes natifs de `native/`. Sans Rust, Haskap utilise leurs
+versions Python.
+
+Pour essayer l'interface sans aucune clé, lancez `make demo-empty`. Cela démarre la vraie
+application avec des agents scriptés et des substituts locaux : rien n'appelle de modèle et rien ne
+quitte votre ordinateur.
+
+Les tests passent par `scripts/run_tests.py`. Lancez ceux de la partie que vous avez modifiée, par
+exemple :
+
+```bash
+.venv/bin/python scripts/run_tests.py -n 4 tests/ui/test_projects_ui.py
+```
+
+Toute la suite doit passer avant qu'un changement soit fusionné. Elle est grosse, donc inutile de
+la lancer en entier pendant que vous travaillez.
+
+## Comment aider
+
+**Bugs.** Ouvrez une issue avec le formulaire de rapport de bug. Dites ce que vous avez fait, ce
+que vous attendiez et ce qui s'est passé, ainsi que votre système d'exploitation et la façon dont
+vous avez installé Haskap. Les correctifs sont les bienvenus, et les petits sont une bonne façon de
+découvrir le code.
+
+**Mac et Windows.** Linux passe en premier, puis macOS, puis Windows, et chacun doit tenir la même
+promesse avant qu'on le considère comme terminé. Si vous êtes sur un Mac ou un PC Windows, tester
+et corriger des choses là-dessus fait partie du travail le plus utile en ce moment.
+[TO-DO-v2.md](../../../TO-DO-v2.md) liste les points ouverts.
+
+**Traductions.** L'application existe en 15 langues, et chaque texte qu'elle contient est traduit
+dans toutes, dans `harness/ui/words/<code>.json` (certains textes ont aussi une version Mac). Si
+vous modifiez ou ajoutez du texte dans l'application, il faut aussi le traduire. Des locuteurs
+natifs qui relisent les traductions existantes, ça aiderait énormément. La documentation reste en
+anglais, à part le README et la page sur la sécurité, qui sont traduits sous `docs/i18n/`.
+
+**Entrées du catalogue.** Chaque entrée est un projet d'origine épinglé dans
+`catalog_upstream/<id>/` plus un adaptateur dans `adapters/<id>_adapter/`.
+[Comment une entrée est construite](../../guides/entries.md#how-an-entry-is-built) en détaille les
+morceaux. Regardez un adaptateur existant pour un projet du même genre avant d'en commencer un
+nouveau.
+
+**Fonctionnalités.** Pour tout ce qui dépasse un correctif, ouvrez d'abord une issue, pour qu'on
+puisse discuter de la façon dont ça s'intègre avant que vous y passiez du temps.
+
+## Écrire le changement
+
+- Ajoutez ou mettez à jour des tests pour ce que vous changez.
+- Si votre changement laisse du code que plus rien n'utilise, supprimez-le. « Inutilisé » veut
+  dire que rien de ce qu'une personne peut atteindre aujourd'hui (l'application, la ligne de
+  commande, un workflow intégré, une commande lancée par un agent) ne finit par l'appeler.
+- Haskap n'a pas encore eu de version stable, donc il n'y a pas de code de migration ou de
+  compatibilité pour des données qui n'ont existé que pendant le développement. Changez les formats
+  directement.
+- Chaque fichier commence par un court commentaire d'en-tête (son chemin, à quoi il sert et ce qui
+  l'utilise), et chaque fonction a un commentaire au-dessus d'elle. Reprenez le style des fichiers
+  voisins.
+- Les programmes Rust de `native/` reproduisent du code Python qui reste en place comme solution de
+  repli. Si vous modifiez l'un, modifiez l'autre. Les tests de comparaison
+  (`tests/entries/test_exec_guard_rust.py` et `tests/entries/test_native_helpers.py`) vérifient
+  qu'ils se comportent toujours de la même façon.
+- Dans l'interface, écrivez pour la personne qui l'utilise, avec des mots simples. La barre
+  latérale peut se trouver d'un côté ou de l'autre, donc tout ce qui flotte dans un coin doit aller
+  du côté opposé. L'arabe et l'hébreu inversent la mise en page, alors vérifiez aussi votre
+  changement dans l'une de ces langues.
+- Ne commitez jamais d'identifiants, de données personnelles ni quoi que ce soit dans `mockups/`.
+
+## Envoyer une pull request
+
+Limitez chaque pull request à un seul changement. Dans la description, dites ce qui change pour
+quelqu'un qui utilise Haskap et comment vous l'avez testé, y compris ce que vous n'avez pas pu
+tester, comme un autre système d'exploitation ou un compte que vous n'avez pas. Le modèle de pull
+request contient une courte checklist tirée de cette page.
+
+Dans ce dépôt, les messages de commit tiennent en une phrase simple qui décrit ce que Haskap fait
+désormais. Jetez un œil à `git log` pour des exemples.
+
+Si vous trouvez un problème de sécurité, merci de ne pas le publier dans une issue publique.
+Signalez-le plutôt en privé via les security advisories de GitHub pour ce dépôt.
+
+En contribuant, vous acceptez que votre travail soit sous licence Apache-2.0, comme le reste de
+Haskap ([LICENSE](../../../LICENSE)).

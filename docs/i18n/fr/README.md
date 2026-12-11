@@ -88,7 +88,7 @@ conversation.
   sur une autre machine que vous ajoutez ([Machines](../../guides/machines.md)).
 - **Tout le monde peut ajouter un projet.** Le catalogue s'enrichit par pull request : un projet
   open source ajouté comme entrée bénéficie aussitôt du bac à sable, des limites, des connexions aux
-  modèles et des workflows ([Contribuer](../../../.github/CONTRIBUTING.md)).
+  modèles et des workflows ([Contribuer](CONTRIBUTING.md)).
 
 ## Installation
 
@@ -158,4 +158,4 @@ Licence : Apache-2.0 ([LICENSE](../../../LICENSE)). [Mentions des tiers](../../.
 
 ## Contribuer
 
-Vous voulez aider ? Lisez d'abord [Contribuer à Haskap](../../../.github/CONTRIBUTING.md) : ce guide explique ce qu'est Haskap et les règles que suit chaque modification.
+Vous voulez aider ? Lisez d'abord [Contribuer à Haskap](CONTRIBUTING.md) : ce guide explique ce qu'est Haskap et les règles que suit chaque modification.

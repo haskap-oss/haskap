@@ -1,5 +1,7 @@
 # Contributing to Haskap
 
+**English** · [简体中文](../docs/i18n/zh-CN/CONTRIBUTING.md) · [Español](../docs/i18n/es/CONTRIBUTING.md) · [हिन्दी](../docs/i18n/hi/CONTRIBUTING.md) · [Português (Brasil)](../docs/i18n/pt-BR/CONTRIBUTING.md) · [Français](../docs/i18n/fr/CONTRIBUTING.md) · [日本語](../docs/i18n/ja/CONTRIBUTING.md) · [한국어](../docs/i18n/ko/CONTRIBUTING.md) · [Deutsch](../docs/i18n/de/CONTRIBUTING.md) · [עברית](../docs/i18n/he/CONTRIBUTING.md) · [العربية](../docs/i18n/ar/CONTRIBUTING.md) · [Bahasa Indonesia](../docs/i18n/id/CONTRIBUTING.md) · [Русский](../docs/i18n/ru/CONTRIBUTING.md) · [Türkçe](../docs/i18n/tr/CONTRIBUTING.md) · [Tiếng Việt](../docs/i18n/vi/CONTRIBUTING.md) · [Polski](../docs/i18n/pl/CONTRIBUTING.md)
+
 Thanks for taking a look. Haskap is still early, and help of any size makes a real difference:
 a bug report, a fix, a translation, work on the Mac or Windows versions, a new catalog entry, or
 a feature you wish it had. This page explains what Haskap is trying to be, how to get it running,

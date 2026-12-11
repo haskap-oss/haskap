@@ -54,7 +54,7 @@ Hacer bien el software exige muchos pasos: dar forma a la idea, planificar, escr
 - **Tus propios agentes y flujos de trabajo.** Pide a Haskap que cree un agente para una tarea que haces a menudo, o guarda un flujo de trabajo que te guste. Menciona tus agentes con @ en cualquier conversación, úsalos como pasos y exporta o importa agentes y flujos de trabajo para compartirlos.
 - **Equipos.** Comparte una conversación con personas de confianza, cada una en su propio Haskap, mediante una conexión cifrada de extremo a extremo. Planifica con ellas y ejecuta pasos en el Haskap de un compañero bajo sus propios controles: las herramientas y los ordenadores de varias personas trabajando como uno solo, para un equipo de trabajo o un hackathon ([Equipos](../../guides/crews.md)).
 - **Tus modelos, tus máquinas.** Usa un plan de Claude, ChatGPT, GitHub Copilot, Kimi o GLM, una clave de API, OpenRouter o un modelo local ([Proveedores de modelos](../../models/providers.md)). Ejecuta en este ordenador, en una VM dentro de él o en otra máquina que añadas ([Máquinas](../../guides/machines.md)).
-- **Cualquiera puede añadir un proyecto.** El catálogo crece mediante pull requests: un proyecto de código abierto añadido como entrada obtiene al instante el sandbox, los límites, las conexiones de modelos y los flujos de trabajo ([Contribuir](../../../.github/CONTRIBUTING.md)).
+- **Cualquiera puede añadir un proyecto.** El catálogo crece mediante pull requests: un proyecto de código abierto añadido como entrada obtiene al instante el sandbox, los límites, las conexiones de modelos y los flujos de trabajo ([Contribuir](CONTRIBUTING.md)).
 
 ## Instalación
 
@@ -110,4 +110,4 @@ Licencia: Apache-2.0 ([LICENSE](../../../LICENSE)). [Avisos de terceros](../../.
 
 ## Contribuir
 
-¿Quieres ayudar? Lee primero [Contribuir a Haskap](../../../.github/CONTRIBUTING.md): explica qué es Haskap y las reglas que sigue cada cambio.
+¿Quieres ayudar? Lee primero [Contribuir a Haskap](CONTRIBUTING.md): explica qué es Haskap y las reglas que sigue cada cambio.

@@ -86,7 +86,7 @@ starten.
   ([Maschinen](../../guides/machines.md)).
 - **Jeder kann ein Projekt hinzufügen.** Der Katalog wächst per Pull Request: Ein
   Open-Source-Projekt, das als Eintrag hinzukommt, bekommt sofort die Sandbox, die Limits, die
-  Modellverbindungen und die Workflows ([Mitwirken](../../../.github/CONTRIBUTING.md)).
+  Modellverbindungen und die Workflows ([Mitwirken](CONTRIBUTING.md)).
 
 ## Installation
 
@@ -156,4 +156,4 @@ Lizenz: Apache-2.0 ([LICENSE](../../../LICENSE)). [Hinweise zu Drittanbieter-Sof
 
 ## Mitwirken
 
-Du möchtest mithelfen? Lies zuerst [Zu Haskap beitragen](../../../.github/CONTRIBUTING.md): Dort steht, was Haskap ist und welchen Regeln jede Änderung folgt.
+Du möchtest mithelfen? Lies zuerst [Zu Haskap beitragen](CONTRIBUTING.md): Dort steht, was Haskap ist und welchen Regeln jede Änderung folgt.

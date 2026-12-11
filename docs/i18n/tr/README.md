@@ -82,7 +82,7 @@ konuşmadan çalıştırdığınız tek bir işlem hattında birbirine bağlar.
   eklediğiniz başka bir makinede çalıştırın ([Makineler](../../guides/machines.md)).
 - **Herkes bir proje ekleyebilir.** Katalog pull request'lerle büyür: öğe olarak eklenen bir açık
   kaynak proje korumalı alanı, sınırları, model bağlantılarını ve iş akışlarını hemen alır ([Katkıda
-  bulunma](../../../.github/CONTRIBUTING.md)).
+  bulunma](CONTRIBUTING.md)).
 
 ## Kurulum
 
@@ -152,4 +152,4 @@ Lisans: Apache-2.0 ([LICENSE](../../../LICENSE)). [Üçüncü taraf bildirimleri
 
 ## Katkıda bulunma
 
-Yardım etmek mi istiyorsunuz? Önce [Haskap'a katkıda bulunma](../../../.github/CONTRIBUTING.md) belgesini okuyun: Haskap'ın ne olduğunu ve her değişikliğin uyduğu kuralları anlatır.
+Yardım etmek mi istiyorsunuz? Önce [Haskap'a katkıda bulunma](CONTRIBUTING.md) belgesini okuyun: Haskap'ın ne olduğunu ve her değişikliğin uyduğu kuralları anlatır.
