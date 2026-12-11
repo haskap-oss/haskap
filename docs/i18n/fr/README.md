@@ -28,9 +28,11 @@
 </p>
 
 <p align="center">
-  Des agents et des workflows d'IA open source populaires, exécutés sans modification sur votre propre ordinateur Linux ou Mac,
-  chacun sous les mêmes contrôles : son propre bac à sable, votre plafond de dépenses, et rien n'est conservé
-  tant que vous ne l'avez pas approuvé.
+  Une usine logicielle open source : les meilleurs projets d'IA open source, chacun utilisé pour la
+  partie du travail qu'il fait le mieux, enchaînés en un seul pipeline, de votre idée jusqu'à une
+  pull request fusionnée. Exécutés sans modification sur votre propre ordinateur, chacun sous les
+  mêmes contrôles : un bac à sable, votre plafond de dépenses, et rien n'est conservé tant que vous
+  ne l'avez pas approuvé.
 </p>
 
 <p align="center">
@@ -44,19 +46,49 @@
 
 ## Ce que fait Haskap
 
-- **Un catalogue de projets open source.** Agents de code, outils de recherche, scanners de sécurité,
-  packs de skills et plus encore, chacun épinglé à une version et exécuté exactement comme ses auteurs l'ont conçu
-  ([Entrées du catalogue](../../guides/entries.md)).
-- **Une seule conversation.** Décrivez ce que vous voulez. Haskap demande ce dont il a besoin, propose un plan
-  qui s'appuie sur ce qui est installé, et l'exécute quand vous appuyez sur Start run (lancer l'exécution).
-- **Les mêmes contrôles pour chaque entrée.** Chaque exécution est isolée dans un bac à sable, utilise vos connexions,
-  reste dans votre plafond de dépenses, voit ses commandes risquées vérifiées, et ce qu'elle a produit
-  est vérifié. Vous approuvez le résultat avant que quoi que ce soit ne soit conservé ([Sécurité](security.md)).
-- **Vos propres agents et workflows.** Demandez à Haskap de créer un agent pour une tâche que vous faites souvent,
-  puis @mentionnez-le dans n'importe quelle conversation ou utilisez-le comme étape d'un workflow
-  ([Agents](../../guides/agents.md), [Workflows](../../guides/workflows.md)).
-- **Vos modèles.** Connectez un abonnement Claude, ChatGPT, Kimi ou GLM, OpenRouter, ou une clé d'API
-  dans Settings, Models ([Fournisseurs de modèles](../../models/providers.md)).
+Bien construire un logiciel demande de nombreuses étapes : façonner l'idée, planifier, écrire le
+code, le tester, y rechercher des problèmes de sécurité, le relire et le livrer. Les outils
+tout-en-un font bien certaines de ces étapes et ne traitent le reste qu'accessoirement. Haskap
+confie chaque étape à un projet open source conçu exactement pour elle, déjà utilisé et éprouvé par
+de nombreuses personnes, et les enchaîne en un seul pipeline que vous lancez depuis une
+conversation.
+
+- **En discuter avant de lancer quoi que ce soit.** Commencez une conversation et @mentionnez des
+  agents pour mettre d'abord l'idée à l'épreuve : le Critic, le **Red team**,
+  l'**Assumption auditor**, le Reviewer, l'Explainer et le Researcher, ou des agents que vous avez
+  créés vous-même. Rien ne démarre tant que vous ne l'avez pas dit
+  ([Agents](../../guides/agents.md)).
+- **Un plan construit à partir du catalogue.** Décrivez ce que vous voulez. Haskap demande ce dont
+  il a besoin et propose un workflow à partir de 117 entrées du catalogue : agents de code (Claude
+  Code, Codex, OpenHands, Aider et d'autres), scanners de sécurité (Trivy, Gitleaks, OSV-Scanner,
+  Opengrep), outils de recherche, de documentation et de médias, et packs de skills. Chacune est
+  épinglée à une version et exécutée exactement comme ses auteurs l'ont conçue ([Entrées du
+  catalogue](../../guides/entries.md)).
+- **De l'idée à la pull request fusionnée.** Une exécution construit la modification, lance les
+  tests, la vérifie et la fait relire par un modèle d'une autre famille. Vous l'approuvez, Haskap
+  ouvre la pull request et suit ses vérifications et ses relectures jusqu'à ce que vous la
+  fusionniez. Une vérification en échec propose **Corriger**
+  ([Workflows](../../guides/workflows.md)).
+- **Les mêmes contrôles pour chaque outil.** Chaque entrée s'exécute dans son propre bac à sable,
+  sur vos connexions, dans un seul plafond de dépenses, avec ses commandes risquées vérifiées et ce
+  qu'elle a produit vérifié. Rien n'est conservé tant que vous ne l'avez pas approuvé
+  ([Sécurité](security.md)).
+- **Vos propres agents et workflows.** Demandez à Haskap de créer un agent pour une tâche que vous
+  faites souvent, ou enregistrez un workflow qui vous plaît. @mentionnez vos agents dans n'importe
+  quelle conversation, utilisez-les comme étapes, et exportez ou importez agents et workflows pour
+  les partager.
+- **Équipes.** Partagez une conversation avec des personnes de confiance, chacune sur son propre
+  Haskap, via une connexion chiffrée de bout en bout. Planifiez ensemble, et exécutez des étapes sur
+  le Haskap d'un coéquipier, sous ses propres contrôles : les outils et les ordinateurs de plusieurs
+  personnes travaillent comme un seul, pour une équipe ou un hackathon
+  ([Équipes](../../guides/crews.md)).
+- **Vos modèles, vos machines.** Utilisez un abonnement Claude, ChatGPT, GitHub Copilot, Kimi ou
+  GLM, une clé d'API, OpenRouter ou un modèle local ([Fournisseurs de
+  modèles](../../models/providers.md)). Exécutez sur cet ordinateur, dans une VM sur celui-ci, ou
+  sur une autre machine que vous ajoutez ([Machines](../../guides/machines.md)).
+- **Tout le monde peut ajouter un projet.** Le catalogue s'enrichit par pull request : un projet
+  open source ajouté comme entrée bénéficie aussitôt du bac à sable, des limites, des connexions aux
+  modèles et des workflows ([Contribuer](../../../.github/CONTRIBUTING.md)).
 
 ## Installation
 

@@ -28,9 +28,10 @@
 </p>
 
 <p align="center">
-  Agentes e fluxos de trabalho de IA populares de código aberto, executados sem modificações no seu próprio computador Linux ou Mac,
-  cada um dentro dos mesmos controles: um sandbox próprio, o seu limite de gastos, e nada é mantido
-  até você aprovar.
+  Uma fábrica de software de código aberto: os melhores projetos de IA de código aberto, cada um
+  usado na parte do trabalho que faz melhor, encadeados em um único pipeline da sua ideia até um
+  pull request mesclado. Executados sem modificações no seu próprio computador, cada um dentro dos
+  mesmos controles: um sandbox, o seu limite de gastos, e nada é mantido até você aprovar.
 </p>
 
 <p align="center">
@@ -44,19 +45,44 @@
 
 ## O que ele faz
 
-- **Um catálogo de projetos de código aberto.** Agentes de programação, ferramentas de pesquisa, scanners de segurança,
-  pacotes de skills e mais, cada um fixado em uma versão e executado exatamente como seus autores o fizeram
-  ([Entradas do catálogo](../../guides/entries.md)).
-- **Uma conversa.** Descreva o que você quer. O Haskap pergunta o que precisa, propõe um plano
-  com o que está instalado e o executa quando você clica em Start run (iniciar execução).
-- **Os mesmos controles para cada entrada.** Cada execução roda em sandbox, usa as suas conexões,
-  fica dentro do seu limite de gastos, tem os comandos arriscados verificados e tem o que produziu
-  verificado. Você aprova o resultado antes que qualquer coisa seja mantida ([Segurança](security.md)).
-- **Seus próprios agentes e fluxos de trabalho.** Peça ao Haskap para criar um agente para uma tarefa que você faz com frequência,
-  depois mencione-o com @ em qualquer conversa ou use-o como etapa de um fluxo de trabalho
-  ([Agentes](../../guides/agents.md), [Fluxos de trabalho](../../guides/workflows.md)).
-- **Seus modelos.** Conecte um plano Claude, ChatGPT, Kimi ou GLM, o OpenRouter ou uma chave de API
-  em Settings, Models ([Provedores de modelos](../../models/providers.md)).
+Construir software bem exige muitas etapas: dar forma à ideia, planejar, escrever o código,
+testá-lo, examiná-lo em busca de problemas de segurança, revisá-lo e entregá-lo. Ferramentas
+tudo-em-um fazem algumas dessas etapas bem e deixam o resto em segundo plano. O Haskap entrega cada
+etapa a um projeto de código aberto feito exatamente para ela, já usado e testado por muita gente, e
+os encadeia em um único pipeline que você executa a partir de uma conversa.
+
+- **Converse antes que qualquer coisa rode.** Comece uma conversa e mencione agentes com @ para
+  testar a ideia primeiro: o Critic, o **Red team**, o **Assumption auditor**, o Reviewer, o
+  Explainer e o Researcher, ou agentes que você mesmo criou. Nada começa até você mandar
+  ([Agentes](../../guides/agents.md)).
+- **Um plano montado a partir do catálogo.** Descreva o que você quer. O Haskap pergunta o que
+  precisa e propõe um fluxo de trabalho com base em 117 entradas do catálogo: agentes de programação
+  (Claude Code, Codex, OpenHands, Aider e outros), scanners de segurança (Trivy, Gitleaks,
+  OSV-Scanner, Opengrep), ferramentas de pesquisa, documentação e mídia, e pacotes de skills. Cada
+  uma é fixada em uma versão e executada exatamente como seus autores a fizeram ([Entradas do
+  catálogo](../../guides/entries.md)).
+- **Da ideia ao pull request mesclado.** Uma execução constrói a mudança, roda os testes, verifica o
+  resultado e o manda para revisão por um modelo de outra família. Você aprova, o Haskap abre o pull
+  request e acompanha as verificações e revisões dele até você mesclar. Uma verificação que falha
+  oferece **Corrigir** ([Fluxos de trabalho](../../guides/workflows.md)).
+- **Os mesmos controles para cada ferramenta.** Cada entrada roda no seu próprio sandbox, com as
+  suas conexões, dentro de um único limite de gastos, com os comandos arriscados verificados e o que
+  produziu verificado. Nada é mantido até você aprovar ([Segurança](security.md)).
+- **Seus próprios agentes e fluxos de trabalho.** Peça ao Haskap para criar um agente para uma
+  tarefa que você faz com frequência, ou salve um fluxo de trabalho de que você gostou. Mencione
+  seus agentes com @ em qualquer conversa, use-os como etapas e exporte ou importe agentes e fluxos
+  de trabalho para compartilhá-los.
+- **Equipes.** Compartilhe uma conversa com pessoas de confiança, cada uma no seu próprio Haskap,
+  por uma conexão criptografada de ponta a ponta. Planeje em conjunto e execute etapas no Haskap de
+  um colega, sob os controles dele: as ferramentas e os computadores de várias pessoas trabalhando
+  como um só, para uma equipe ou um hackathon ([Equipes](../../guides/crews.md)).
+- **Seus modelos, suas máquinas.** Use um plano Claude, ChatGPT, GitHub Copilot, Kimi ou GLM, uma
+  chave de API, o OpenRouter ou um modelo local ([Provedores de
+  modelos](../../models/providers.md)). Execute neste computador, em uma VM nele ou em outra máquina
+  que você adicionar ([Máquinas](../../guides/machines.md)).
+- **Qualquer pessoa pode adicionar um projeto.** O catálogo cresce por pull request: um projeto de
+  código aberto adicionado como entrada ganha na hora o sandbox, os limites, as conexões de modelos
+  e os fluxos de trabalho ([Como contribuir](../../../.github/CONTRIBUTING.md)).
 
 ## Instalação
 

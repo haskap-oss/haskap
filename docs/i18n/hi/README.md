@@ -28,9 +28,10 @@
 </p>
 
 <p align="center">
-  लोकप्रिय open-source AI एजेंट और workflows, बिना किसी बदलाव के, आपके अपने Linux या Mac कंप्यूटर पर चलते हैं,
-  और हर एक उन्हीं नियंत्रणों के भीतर: उसका अपना sandbox, आपकी ख़र्च सीमा, और आपकी मंज़ूरी से पहले
-  कुछ भी नहीं रखा जाता।
+  एक open-source software factory: सबसे अच्छे open-source AI projects, हर एक काम के उस हिस्से के लिए
+  इस्तेमाल होता है जिसे वह सबसे अच्छा करता है, और सब आपके idea से लेकर merged pull request तक एक
+  pipeline में जुड़े हैं। ये बिना किसी बदलाव के आपके अपने कंप्यूटर पर चलते हैं, और हर एक उन्हीं
+  नियंत्रणों के भीतर: sandbox, आपकी ख़र्च सीमा, और आपकी मंज़ूरी से पहले कुछ भी नहीं रखा जाता।
 </p>
 
 <p align="center">
@@ -44,19 +45,42 @@
 
 ## यह क्या करता है
 
-- **Open-source projects का एक catalog।** Coding एजेंट, research tools, security scanners,
-  skill packs और बहुत कुछ; हर एक किसी version पर pinned है और ठीक वैसे ही चलता है जैसा उसके लेखकों ने उसे बनाया
-  ([Catalog entries](../../guides/entries.md))।
-- **एक ही बातचीत।** बताइए कि आपको क्या चाहिए। Haskap जो जानना ज़रूरी है वह पूछता है, जो installed है
-  उसी से एक plan प्रस्तावित करता है, और जब आप Start run (रन शुरू करें) दबाते हैं तब उसे चलाता है।
-- **हर entry के लिए वही नियंत्रण।** हर रन sandbox में होता है, आपके connections इस्तेमाल करता है,
-  आपकी ख़र्च सीमा के भीतर रहता है, उसके जोखिम भरे commands जाँचे जाते हैं, और उसने जो बनाया वह भी
-  जाँचा जाता है। कुछ भी रखे जाने से पहले नतीजे को आप मंज़ूरी देते हैं ([सुरक्षा](security.md))।
-- **आपके अपने एजेंट और workflows।** जो काम आप अक्सर करते हैं, उसके लिए Haskap से एक एजेंट बनवाइए,
-  फिर किसी भी बातचीत में उसे @mention कीजिए या किसी workflow में एक step के रूप में इस्तेमाल कीजिए
-  ([एजेंट](../../guides/agents.md), [Workflows](../../guides/workflows.md))।
-- **आपके models।** Settings, Models में Claude, ChatGPT, Kimi या GLM plan, OpenRouter, या कोई API key
-  जोड़िए ([Model providers](../../models/providers.md))।
+अच्छा software बनाने में कई steps लगते हैं: idea को आकार देना, planning, code लिखना, उसे test करना,
+security समस्याओं के लिए उसे scan करना, उसका review करना और उसे ship करना। All-in-one tools इनमें से
+कुछ steps अच्छे से करते हैं और बाक़ी को बस खानापूर्ति की तरह। Haskap हर step को ऐसे open-source
+project को सौंपता है जो ठीक उसी step के लिए बना है और जिसे बहुत से लोग पहले से इस्तेमाल और test कर
+चुके हैं, और उन्हें एक pipeline में जोड़ता है जिसे आप एक बातचीत से चलाते हैं।
+
+- **कुछ भी चलने से पहले बात कर लीजिए।** एक बातचीत शुरू कीजिए और पहले idea को परखने के लिए एजेंटों को
+  @mention कीजिए: Critic, **Red team**, **Assumption auditor**, Reviewer, Explainer और Researcher,
+  या वे एजेंट जो आपने ख़ुद बनाए हैं। जब तक आप न कहें, कुछ भी शुरू नहीं होता
+  ([एजेंट](../../guides/agents.md))।
+- **Catalog से बना plan।** बताइए कि आपको क्या चाहिए। Haskap जो जानना ज़रूरी है वह पूछता है और 117
+  catalog entries में से एक workflow प्रस्तावित करता है: coding एजेंट (Claude Code, Codex,
+  OpenHands, Aider और भी), security scanners (Trivy, Gitleaks, OSV-Scanner, Opengrep), research,
+  documentation और media tools, और skill packs। हर एक किसी version पर pinned है और ठीक वैसे ही चलता
+  है जैसा उसके लेखकों ने उसे बनाया ([Catalog entries](../../guides/entries.md))।
+- **Idea से merged pull request तक।** एक रन बदलाव बनाता है, tests चलाता है, उसे जाँचता है, और किसी
+  दूसरी family के model से उसका review करवाता है। आप उसे मंज़ूरी देते हैं, फिर Haskap pull request
+  खोलता है और जब तक आप merge न कर दें, उसके checks और reviews पर नज़र रखता है। कोई check fail हो तो
+  **इसे ठीक करें** का विकल्प मिलता है ([Workflows](../../guides/workflows.md))।
+- **हर tool के लिए वही नियंत्रण।** हर entry अपने sandbox में, आपके connections पर, एक ही ख़र्च सीमा
+  के भीतर चलती है; उसके जोखिम भरे commands जाँचे जाते हैं और उसने जो बनाया वह भी जाँचा जाता है। आपकी
+  मंज़ूरी से पहले कुछ भी नहीं रखा जाता ([सुरक्षा](security.md))।
+- **आपके अपने एजेंट और workflows।** जो काम आप अक्सर करते हैं, उसके लिए Haskap से एक एजेंट बनवाइए, या
+  कोई पसंदीदा workflow save कीजिए। किसी भी बातचीत में अपने एजेंटों को @mention कीजिए, उन्हें steps
+  के रूप में इस्तेमाल कीजिए, और साझा करने के लिए एजेंट और workflows export या import कीजिए।
+- **क्रू।** जिन लोगों पर आप भरोसा करते हैं उनके साथ एक बातचीत साझा कीजिए, हर कोई अपने Haskap पर,
+  end-to-end encrypted connection के ज़रिए। साथ मिलकर plan बनाइए, और किसी साथी के Haskap पर उसके
+  अपने नियंत्रणों के तहत steps चलाइए: कई लोगों के tools और कंप्यूटर एक होकर काम करते हैं, किसी team
+  या hackathon के लिए ([क्रू](../../guides/crews.md))।
+- **आपके models, आपकी मशीनें।** Claude, ChatGPT, GitHub Copilot, Kimi या GLM plan, कोई API key,
+  OpenRouter, या कोई local model इस्तेमाल कीजिए ([Model providers](../../models/providers.md))। इसी
+  कंप्यूटर पर, उस पर चल रही किसी VM में, या आपकी जोड़ी हुई किसी दूसरी मशीन पर चलाइए
+  ([मशीनें](../../guides/machines.md))।
+- **कोई भी project जोड़ सकता है।** Catalog pull request से बढ़ता है: entry के रूप में जोड़े गए
+  open-source project को तुरंत sandbox, सीमाएँ, model connections और workflows मिल जाते हैं
+  ([योगदान](../../../.github/CONTRIBUTING.md))।
 
 ## Install करना
 

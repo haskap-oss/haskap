@@ -28,9 +28,11 @@
 </p>
 
 <p align="center">
-  Popüler açık kaynak yapay zekâ ajanları ve iş akışları, kendi Linux veya Mac bilgisayarınızda değiştirilmeden çalışır;
-  her biri aynı denetimler altında: kendi korumalı alanı, sizin harcama sınırınız ve siz onaylayana kadar
-  hiçbir şeyin saklanmaması.
+  Açık kaynak bir yazılım fabrikası: en iyi açık kaynak yapay zekâ projeleri, her biri işin en iyi
+  yaptığı kısmında kullanılır ve fikrinizden birleştirilmiş bir pull request'e kadar tek bir işlem
+  hattında birbirine bağlanır. Kendi bilgisayarınızda değiştirilmeden çalışır; her biri aynı
+  denetimler altında: korumalı alan, sizin harcama sınırınız ve siz onaylayana kadar hiçbir şeyin
+  saklanmaması.
 </p>
 
 <p align="center">
@@ -44,19 +46,43 @@
 
 ## Ne yapar
 
-- **Açık kaynak projelerden oluşan bir katalog.** Kodlama ajanları, araştırma araçları, güvenlik tarayıcıları,
-  beceri paketleri ve daha fazlası; her biri bir sürüme sabitlenir ve yazarlarının yaptığı haliyle çalıştırılır
-  ([Katalog öğeleri](../../guides/entries.md)).
-- **Tek bir konuşma.** Ne istediğinizi anlatın. Haskap neye ihtiyacı olduğunu sorar, yüklü olanları
-  kullanarak bir plan önerir ve siz Çalıştırmayı başlat'a bastığınızda onu çalıştırır.
-- **Her öğe için aynı denetimler.** Her çalıştırma korumalı alanda yürür, sizin bağlantılarınızı kullanır,
-  harcama sınırınızın içinde kalır, riskli komutları kontrol edilir ve ürettikleri kontrol edilir.
-  Herhangi bir şey saklanmadan önce sonucu siz onaylarsınız ([Güvenlik](security.md)).
-- **Kendi ajanlarınız ve iş akışlarınız.** Sık yaptığınız bir iş için Haskap'tan bir ajan yapmasını isteyin,
-  sonra onu herhangi bir konuşmada @ ile anın veya bir iş akışında adım olarak kullanın
-  ([Ajanlar](../../guides/agents.md), [İş akışları](../../guides/workflows.md)).
-- **Sizin modelleriniz.** Bir Claude, ChatGPT, Kimi veya GLM planını, OpenRouter'ı ya da bir API anahtarını
-  Ayarlar, Modeller'den bağlayın ([Model sağlayıcıları](../../models/providers.md)).
+Yazılımı iyi yapmak birçok adım gerektirir: fikri şekillendirmek, planlamak, kodu yazmak, test
+etmek, güvenlik sorunları için taramak, gözden geçirmek ve yayımlamak. Hepsi bir arada araçlar bu
+adımların bazılarını iyi yapar, gerisini ise üstünkörü. Haskap her adımı tam o adım için yapılmış,
+çok sayıda kişinin zaten kullandığı ve sınadığı bir açık kaynak projeye verir ve bunları bir
+konuşmadan çalıştırdığınız tek bir işlem hattında birbirine bağlar.
+
+- **Bir şey çalışmadan önce konuşun.** Bir konuşma başlatın ve fikri önce sınamak için ajanları @
+  ile anın: Eleştirmen, **Red team**, **Assumption auditor**, İnceleyen, Açıklayıcı ve Araştırmacı
+  ya da kendi yaptığınız ajanlar. Siz söyleyene kadar hiçbir şey başlamaz
+  ([Ajanlar](../../guides/agents.md)).
+- **Katalogdan kurulan bir plan.** Ne istediğinizi anlatın. Haskap neye ihtiyacı olduğunu sorar ve
+  117 katalog öğesinden bir iş akışı önerir: kodlama ajanları (Claude Code, Codex, OpenHands, Aider
+  ve daha fazlası), güvenlik tarayıcıları (Trivy, Gitleaks, OSV-Scanner, Opengrep), araştırma,
+  belgeleme ve medya araçları ile beceri paketleri. Her biri bir sürüme sabitlenir ve yazarlarının
+  yaptığı haliyle çalıştırılır ([Katalog öğeleri](../../guides/entries.md)).
+- **Fikirden birleştirilmiş pull request'e.** Bir çalıştırma değişikliği yapar, testleri çalıştırır,
+  kontrol eder ve başka bir aileden bir modele inceletir. Siz onaylarsınız, Haskap pull request'i
+  açar ve siz birleştirene kadar kontrollerini ve incelemelerini takip eder. Başarısız bir kontrol
+  **Düzelt** seçeneği sunar ([İş akışları](../../guides/workflows.md)).
+- **Her araç için aynı denetimler.** Her öğe kendi korumalı alanında, sizin bağlantılarınızla, tek
+  bir harcama sınırı içinde çalışır; riskli komutları kontrol edilir ve ürettikleri de kontrol
+  edilir. Siz onaylayana kadar hiçbir şey saklanmaz ([Güvenlik](security.md)).
+- **Kendi ajanlarınız ve iş akışlarınız.** Sık yaptığınız bir iş için Haskap'tan bir ajan yapmasını
+  isteyin ya da beğendiğiniz bir iş akışını kaydedin. Ajanlarınızı herhangi bir konuşmada @ ile
+  anın, adım olarak kullanın ve paylaşmak için ajanları ve iş akışlarını dışa ya da içe aktarın.
+- **Ekipler.** Güvendiğiniz kişilerle, her biri kendi Haskap'ında olmak üzere, uçtan uca şifreli bir
+  bağlantı üzerinden bir konuşmayı paylaşın. Birlikte planlayın ve bir ekip arkadaşınızın
+  Haskap'ında, onun kendi denetimleri altında adımlar çalıştırın: birkaç kişinin araçları ve
+  bilgisayarları tek bir bütün gibi çalışır; bir ekip ya da bir hackathon için
+  ([Ekipler](../../guides/crews.md)).
+- **Modelleriniz, makineleriniz.** Bir Claude, ChatGPT, GitHub Copilot, Kimi veya GLM planı, bir API
+  anahtarı, OpenRouter ya da yerel bir model kullanın ([Model
+  sağlayıcıları](../../models/providers.md)). Bu bilgisayarda, üzerindeki bir VM'de ya da
+  eklediğiniz başka bir makinede çalıştırın ([Makineler](../../guides/machines.md)).
+- **Herkes bir proje ekleyebilir.** Katalog pull request'lerle büyür: öğe olarak eklenen bir açık
+  kaynak proje korumalı alanı, sınırları, model bağlantılarını ve iş akışlarını hemen alır ([Katkıda
+  bulunma](../../../.github/CONTRIBUTING.md)).
 
 ## Kurulum
 
