@@ -449,7 +449,8 @@ def install_component(cid: str, *, wait: float = 0) -> tuple[bool, str]:
             return False, (f"{cid}: the download or installation was interrupted "
                            f"({type(exc).__name__}: {str(exc)[:200]}); run ./setup.sh again to "
                            "retry it")
-        return _after_claude_code(line)
+        ok, said = _after_claude_code(line)
+        return ok, _with_pruned(ok, said)
     if cid == "kimi-code":
         from harness.runtime import toolchains
 
@@ -468,7 +469,8 @@ def install_component(cid: str, *, wait: float = 0) -> tuple[bool, str]:
             if not ok:
                 return False, f"{cid}: needs the pinned uv first, which did not install ({line})"
     try:
-        return True, fn()
+        line = fn()
+        return True, _with_pruned(cid in PRUNED_AFTER, line)
     except toolchain_install.CannotRun as exc:
         return True, str(exc)
     except toolchain_install.InstallError as exc:
@@ -477,6 +479,23 @@ def install_component(cid: str, *, wait: float = 0) -> tuple[bool, str]:
         return False, (f"{cid}: the download or installation was interrupted "
                        f"({type(exc).__name__}: {str(exc)[:200]}); run ./setup.sh again to "
                        "retry it")
+
+
+# The components whose earlier versions are removed once the pinned one is installed.
+PRUNED_AFTER = ("node", "codex", "kimi-code", "claude-code", "copilot")
+
+
+# Returns: ``line`` with what toolchain_install.prune_superseded removed appended, when ``done``.
+def _with_pruned(done: bool, line: str) -> str:
+    if not done:
+        return line
+    from harness.runtime import toolchain_install
+
+    try:
+        said = toolchain_install.prune_superseded()
+    except OSError:
+        said = ""
+    return f"{line}; {said}" if said else line
 
 
 # Checks a Claude Code installation: the binary against its pinned sha256, the

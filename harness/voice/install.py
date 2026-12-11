@@ -133,11 +133,13 @@ def _no_wheel(said: str) -> bool:
 
 
 # Runs uv to install the wheels of ``requirements`` into ``engine`` (hash-checked, wheels only).
+# --no-cache: the wheels are copied into the folder (--link-mode copy), so uv's own cache would
+# keep a second copy of each outside it (about the size of the engine again).
 # Returns: uv's CompletedProcess.
 def _uv_install(uv: Path, engine: Path, requirements: Path, work: Path):
     return subprocess.run(
         [str(uv), "pip", "install", "--quiet", "--python", sys.executable, "--target", str(engine),
-         "--link-mode", "copy", "--require-hashes", "--only-binary", ":all:", "--no-deps",
+         "--link-mode", "copy", "--no-cache", "--require-hashes", "--only-binary", ":all:", "--no-deps",
          "--no-compile", "-r", str(requirements)],
         cwd=work, env=subprocess_env(_env(), harness_tools=False), capture_output=True, text=True,
         timeout=900, check=False)

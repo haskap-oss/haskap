@@ -208,9 +208,16 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
         that it was not re-checked on 2.1.332 (nothing re-run offline); the pin, hashes and
         `native_claude.py` SUPPORTED_VERSION are unchanged. The version lists in
         `config/toolchains.yaml` and the sign-in comments already name 2.1.332 correctly.
-  - [ ] the old 2.1.328 toolchain is still in haskap-data (the owner's local data): Haskap has
-        no code that removes an older Claude Code folder (`install_claude_code` replaces only
-        the folder of the pinned version), so it stays until removed by hand.
+  - [x] the old 2.1.328 toolchain is still in haskap-data (the owner's local data): Haskap had
+        no code that removed an older Claude Code folder (`install_claude_code` replaces only
+        the folder of the pinned version). Done (2026-12-11): `install_component` now removes,
+        after Node, Codex, the Kimi Code CLI, Claude Code or the Copilot CLI is installed (or
+        found installed), the folders of that family's other versions
+        (`toolchain_install.prune_superseded`): only folders with Haskap's marker, named as the
+        family names them, while the pinned version is installed and valid, never one a process
+        runs from; configuration and sign-in folders are elsewhere and untouched
+        (`tests/installation/test_claude_code_upgrade.py`). An older Haskap checkout sharing
+        the data folder installs its own pin again at its next setup.
   - [ ] Claude Code's legal terms not re-read for 2.1.332.
   - [x] the short sign-in link (2.1.330+) not tested offline. Done (2026-12-11):
         `tests/subscriptions/test_claude_signin.py` runs a stand-in `claude auth login` that

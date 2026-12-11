@@ -103,6 +103,8 @@ def licence_problems(engine: Path) -> list[str]:
 
 
 # Installs the wheels into home/engine with uv (hash-checked, wheels only).
+# --no-cache: the wheels are copied into the folder (--link-mode copy), so uv's own cache would
+# keep a second copy of each outside it (about the size of the engine again).
 # Returns: The runtime's versions.
 # Errors: InstallError when uv fails (a hash mismatch included).
 def _engine(uv: Path, home: Path, requirements: Path, work: Path) -> dict:
@@ -110,7 +112,7 @@ def _engine(uv: Path, home: Path, requirements: Path, work: Path) -> dict:
     engine.mkdir(parents=True)
     done = subprocess.run(
         [str(uv), "pip", "install", "--quiet", "--python", sys.executable, "--target", str(engine),
-         "--link-mode", "copy", "--require-hashes", "--only-binary", ":all:", "--no-deps",
+         "--link-mode", "copy", "--no-cache", "--require-hashes", "--only-binary", ":all:", "--no-deps",
          "--no-compile", "-r", str(requirements)],
         cwd=work, env=subprocess_env(_env(), harness_tools=False), capture_output=True, text=True,
         timeout=1800, check=False)

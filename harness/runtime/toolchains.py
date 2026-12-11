@@ -436,6 +436,62 @@ def running_claude_code() -> list[dict]:
     return out
 
 
+# The versioned toolchain folders Haskap installs beside one another, by the key of
+# config/toolchains.yaml: (the folder-name function, the pattern its name has: the version is the
+# first group). uv, ffmpeg, the entry Pythons and the voice, tool search and document runtimes
+# are named by their pin's digest or replace themselves, so they are not listed.
+_FAMILIES = {
+    "node": (_node_name, r"node-v(\d[0-9A-Za-z.\-+]*)-{tag}"),
+    "codex": (_codex_name, r"codex-(\d[0-9A-Za-z.\-+]*)-{tag}"),
+    "kimi_code": (_kimi_name, r"kimi-code-(\d[0-9A-Za-z.\-+]*)"),
+    "claude_code": (_claude_name, r"claude-code-(\d[0-9A-Za-z.\-+]*)-{tag}"),
+    "copilot": (_copilot_name, r"copilot-(\d[0-9A-Za-z.\-+]*)-{tag}"),
+}
+
+
+# Lists the folders of earlier versions of Node, Codex, the Kimi Code CLI, Claude Code and the
+# GitHub Copilot CLI that Haskap installed and no pin names any more.
+# Returns: [{key, version, home}] for each folder in install_root() whose name is one of the
+# families' names for another version and that carries Haskap's marker (a folder Haskap did not
+# install has none), is a real directory (not a link), and whose family's declared version is
+# installed and valid now (while the pinned one is not, an earlier one stays: it is all there is).
+def superseded() -> list[dict]:
+    import re
+
+    root = install_root()
+    checks = _checks()
+    out = []
+    if not root.is_dir():
+        return out
+    for key, (name_of, pattern) in _FAMILIES.items():
+        if key not in checks or not checks[key][1](root / checks[key][0]):
+            continue
+        rx = re.compile(pattern.format(tag=re.escape(platform_tag())))
+        for d in sorted(root.iterdir()):
+            m = rx.fullmatch(d.name)
+            if m and d.name != checks[key][0] and d.is_dir() and not d.is_symlink() \
+                    and _marker(d) is not None:
+                out.append({"key": key, "version": m.group(1), "home": d})
+    return out
+
+
+# Returns: The pids of the processes (other than this one) with a command-line argument inside
+# folder ``home`` (the toolchain's own binary or a script of it).
+def running_from(home: Path) -> list[int]:
+    prefix = str(home).rstrip("/") + "/"
+
+    # Whether the process runs a program inside home though its command line names it otherwise
+    # (started by its bare name through PATH): where /proc says which file it runs.
+    def runs_from(pid: int) -> bool:
+        try:
+            return os.readlink(f"/proc/{pid}/exe").startswith(prefix)
+        except OSError:
+            return False
+
+    return [pid for pid, args in _processes()
+            if pid != os.getpid() and (any(prefix in a for a in args) or runs_from(pid))]
+
+
 # Lists the processes this user can see as (pid, arguments): from /proc on Linux; where there
 # is no /proc (macOS) from `/bin/ps -axww -o pid=,command=`, whose command line is one string
 # (the arguments joined by spaces), given as a one-item list. [] when neither can be read.
