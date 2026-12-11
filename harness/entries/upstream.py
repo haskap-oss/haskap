@@ -2,13 +2,12 @@
 # Purpose: A pinned upstream source: a catalog entry's (catalog_upstream/<id>/, or
 #   nonfree_upstream/<id>/ under a licence that is not free) or that of an
 #   open-source project Haskap itself runs on (system_upstream/<id>/: the voice engine, the
-#   workflow host, FFmpeg, the machines layer, the agent SDK). Its record
+#   workflow host, FFmpeg, the machines layer). Its record
 #   (.haskap-upstream.json: repository, commit, tag, licence, when it was imported, and
 #   the hash of the whole tree) and the tree hash itself, so a copy that was edited by
 #   anyone, in any file, is found and refused.
 # Used by: harness.entries.registry, harness.entries.install, scripts/upstream_import.py,
-#   scripts/upstream_restore.py, dev/tools/release_archive.py and
-#   desktop/electron/stage_runtime.py (BUNDLED), tests/entries/test_upstream_root.py.
+#   scripts/upstream_restore.py, tests/entries/test_upstream_root.py.
 #
 # The repository keeps only each entry's record; the source itself is fetched at the
 # pinned commit (``fetch``) and accepted only when its tree hash equals the record's
@@ -470,14 +469,16 @@ def restore_from(root: Path) -> tuple[str, str]:
 
 
 # Checks each pinned source in ``checkout``/system_upstream/ (the projects Haskap itself runs
-# on). Haskap runs their pinned builds (config/toolchains.yaml), not these copies, except the
-# OpenHands SDK, which ./setup.sh fetches (BUNDLED) and installs from; so a source
-# not fetched yet is only noted; one fetched and changed, or a record that cannot be read, fails.
+# on). Haskap runs their pinned builds (config/toolchains.yaml, requirements.lock), not these
+# copies, so a source not fetched yet is only noted; one fetched and changed, or a record that
+# cannot be read, fails. A folder with no record at all is not one of them: git ignores the
+# copies and tracks only their records, so it is what a source that has left Haskap left behind.
 # Returns: (a line for the person, whether it passed) for each, in id order.
 def system_check(checkout: Path) -> list[tuple[str, bool]]:
     folder = Path(checkout) / SYSTEM
     out: list[tuple[str, bool]] = []
-    for root in sorted(p for p in folder.iterdir() if p.is_dir()) if folder.is_dir() else ():
+    for root in sorted(p for p in folder.iterdir()
+                       if p.is_dir() and (p / RECORD).exists()) if folder.is_dir() else ():
         try:
             record = read_record(root)
         except ValueError as exc:
@@ -492,36 +493,3 @@ def system_check(checkout: Path) -> list[tuple[str, bool]]:
         why = refusal(root, record["commit"])
         out.append((f"{SYSTEM}/{root.name}: {why or 'unchanged at ' + pin}", not why))
     return out
-
-
-# The pinned upstream copies a release carries although git ignores them (the repository keeps
-# only each one's record): the OpenHands SDK, which ./setup.sh installs from
-# system_upstream/openhands-sdk, so installing from a release archive or the desktop app needs
-# no connection, as when the SDK was kept in the repository itself.
-BUNDLED = (f"{SYSTEM}/openhands-sdk",)
-
-
-# Returns: The paths, relative to ``checkout`` and sorted, of the files of each BUNDLED copy
-#   (its record included), for a release to pack beside the files git tracks; none for a
-#   folder without its record (a checkout that does not pin it, such as a test's).
-# Errors: ValueError when a copy is not fetched, or not its record's tree unchanged (the
-#   message names the fix), or holds a symbolic link (which a release does not pack).
-def bundled_files(checkout: Path) -> list[str]:
-    checkout = Path(checkout)
-    out: list[str] = []
-    for rel in BUNDLED:
-        root = checkout / rel
-        if not (root / RECORD).is_file():
-            continue
-        why = refusal(root, read_record(root)["commit"])
-        if why:
-            raise ValueError(f"{why}; scripts/upstream_restore.py --system {root.name} "
-                             "puts the pinned copy in place")
-        for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
-            for name in [*filenames, *dirnames]:
-                p = Path(dirpath) / name
-                if p.is_symlink():
-                    raise ValueError(f"{p}: a symbolic link, which a release does not pack")
-                if p.is_file():
-                    out.append(p.relative_to(checkout).as_posix())
-    return sorted(out)

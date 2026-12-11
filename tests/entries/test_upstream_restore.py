@@ -124,10 +124,9 @@ def test_a_system_source_is_checked_but_need_not_be_fetched(tmp_path, origin):
 
 def test_the_checkout_s_system_sources_are_well_formed_and_not_entries():
     root = Path(__file__).resolve().parents[2]
-    system = {p.name for p in (root / upstream.SYSTEM).iterdir() if p.is_dir()}
+    system = {p.name for p in (root / upstream.SYSTEM).iterdir() if (p / upstream.RECORD).exists()}
     catalog = {p.name for p in (root / upstream.CATALOG).iterdir() if p.is_dir()}
-    assert {"sherpa-onnx", "langgraph", "langmem", "ffmpeg", "incus", "ansible-core",
-            "openhands-sdk"} <= system
+    assert {"sherpa-onnx", "langgraph", "langmem", "ffmpeg", "incus", "ansible-core"} <= system
     assert not system & catalog
     for name in system:
         rec = upstream.read_record(root / upstream.SYSTEM / name)
@@ -135,18 +134,12 @@ def test_the_checkout_s_system_sources_are_well_formed_and_not_entries():
     assert all(ok for _line, ok in upstream.system_check(root))
 
 
-# The OpenHands SDK is installed from its pinned copy (system_upstream/openhands-sdk), built
-# from a copy of it by ./setup.sh: the installed modules are the pinned tree's files, and the
-# pinned tree itself is not where Python imports them from (nothing is written into it).
-def test_the_openhands_sdk_is_installed_from_its_pinned_copy_which_stays_unchanged():
-    import openhands.sdk
-    import openhands.tools
-
-    root = Path(__file__).resolve().parents[2]
-    sdk = root / upstream.SYSTEM / "openhands-sdk"
-    for module, package in ((openhands.sdk, "openhands-sdk"), (openhands.tools, "openhands-tools")):
-        installed = Path(module.__file__).resolve()
-        assert not installed.is_relative_to(sdk.resolve()), installed
-        pinned = sdk / package / "openhands" / installed.parent.name / "__init__.py"
-        assert installed.read_bytes() == pinned.read_bytes(), installed
-    assert upstream.refusal(sdk, upstream.read_record(sdk)["commit"]) == ""
+# A folder in system_upstream/ with no record (what a source that has left Haskap leaves behind:
+# git tracks only the records) is not checked as a pinned source.
+def test_a_system_folder_without_a_record_is_not_a_pinned_source(tmp_path):
+    (tmp_path / upstream.SYSTEM / "gone" / "pkg").mkdir(parents=True)
+    (tmp_path / upstream.SYSTEM / "gone" / "pkg" / "a.py").write_text("print('a')\n")
+    assert upstream.system_check(tmp_path) == []
+    (tmp_path / upstream.SYSTEM / "gone" / upstream.RECORD).write_text("not json")
+    [(line, ok)] = upstream.system_check(tmp_path)
+    assert not ok and "no readable upstream record" in line

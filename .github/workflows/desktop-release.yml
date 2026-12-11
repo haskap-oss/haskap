@@ -72,13 +72,6 @@ jobs:
         run: python -m unittest discover -s tests/system -p "test_linux*removal*.py" -v
       - name: Test staged source line endings
         run: python -m unittest discover -s tests/system -p test_desktop_source_newlines.py -v
-      # The Linux and Mac packages carry the OpenHands SDK's pinned copy (the repository
-      # keeps only its record): fetched at the recorded commit, used only when its tree hash
-      # matches. A Windows package's backend container fetches it at its first start
-      # (stage_runtime.source_files).
-      - name: Restore the pinned OpenHands SDK copy
-        if: matrix.target != 'windows'
-        run: python -I scripts/upstream_restore.py --system openhands-sdk
       - run: npm run dist:${{ matrix.target }} -- ${{ matrix.arch }}
         working-directory: desktop/electron
         env:

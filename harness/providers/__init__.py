@@ -37,9 +37,8 @@ ID_HEADERS = {"organization": "OpenAI-Organization", "project": "OpenAI-Project"
               "workspace": "anthropic-workspace-id"}
 ID_SHAPE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
 
-# The protocols the egress proxy forwards, each with the request paths the
-# model client posts to (litellm, through the SDK). A path outside its
-# adapter's protocol is refused.
+# The protocols the egress proxy forwards, each with the request paths a
+# model client posts to. A path outside its adapter's protocol is refused.
 PROTOCOL_PATHS: dict[str, tuple[str, ...]] = {
     wire.ANTHROPIC: ("/v1/messages",),
     wire.OPENAI_CHAT: ("/chat/completions",),
@@ -121,8 +120,8 @@ class Adapter:
     forwards_retry_after: bool = False
     # Request fields the client library sends that the provider does not document,
     # removed before the request is forwarded, so it stays inside the provider's
-    # documented API: Z.ai documents no ``prompt_cache_key`` (the OpenHands SDK sets
-    # one on every call, and litellm 1.110 passes it on to OpenAI-compatible APIs).
+    # documented API: Z.ai documents no ``prompt_cache_key`` (the OpenHands entry's SDK
+    # sets one on every call, and litellm 1.110 passes it on to OpenAI-compatible APIs).
     undocumented_fields: tuple[str, ...] = ()
     # JSON Schema keywords removed from a Chat Completions request's tool parameters (at
     # every depth, never a property's own name) because the provider refuses them: Gemini's

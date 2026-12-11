@@ -2321,13 +2321,11 @@ Pinned sources live in two folders. `catalog_upstream/<id>/` holds the catalog e
 open-source projects Haskap itself runs on, which are not catalog entries: the voice engine
 (sherpa-onnx), the workflow host (LangGraph), FFmpeg (the commit of the build Haskap's pinned
 wheel carries), the machines layer (Incus, and ansible-core, which sets a machine up), and
-the agent SDK (`system_upstream/openhands-sdk`: the OpenHands software-agent SDK's four
-packages). Haskap runs the others' pinned builds from `config/toolchains.yaml`; their source
-is kept so it is always at hand, unmodified, under its own licence. The SDK is installed
-from its copy: `./setup.sh` fetches it from its record when missing and builds and installs its
-packages from a copy of it (so nothing is written into the pinned tree), and the release
-archive and the Linux desktop package carry it, so they install with no
-connection. The same tree hash checks both folders.
+Haskap's conversation memory (LangMem). Haskap runs their pinned builds (`config/toolchains.yaml`,
+`requirements.lock`); their source is kept so it is always at hand, unmodified, under its own
+licence. The same tree hash checks both folders. Haskap's own Python environment does not
+install any catalog entry: the OpenHands entry, for one, runs from `catalog_upstream/openhands`
+on its own locked packages in its own installation, as every entry does.
 One id names one pinned source: a project that is both (Kokoro is a catalog entry, and the
 voice does not use it) is kept only where it is used.
 

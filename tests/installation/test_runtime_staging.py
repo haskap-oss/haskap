@@ -216,13 +216,3 @@ def test_bytecode_is_hash_based_and_never_written_at_run_time(tmp_path):
     site = lib / "python3.12" / "sitecustomize.py"
     assert "sys.dont_write_bytecode = True" in site.read_text()
     assert list((lib / "python3.12" / "__pycache__").glob("sitecustomize.*.pyc"))
-
-
-def test_unused_google_discovery_documents_are_pruned(tmp_path):
-    documents = tmp_path / "lib/python3.12/site-packages/googleapiclient/discovery_cache/documents"
-    documents.mkdir(parents=True)
-    for name in ("gmail.v1.json", "drive.v3.json", "youtube.v3.json"):
-        (documents / name).write_text("{}")
-    (documents / "__init__.py").write_text("")
-    assert stage_runtime._prune_unused(tmp_path / "lib") == 2
-    assert sorted(p.name for p in documents.iterdir()) == ["__init__.py", "gmail.v1.json"]

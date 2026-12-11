@@ -18,9 +18,15 @@ class InstallationChecks(unittest.TestCase):
         self.assertGreaterEqual(sys.version_info[:2], (3, 12))
 
     def test_backend_dependencies(self):
-        for name in ('pydantic', 'yaml', 'litellm', 'openhands.sdk'):
+        for name in ('pydantic', 'yaml', 'litellm', 'langgraph', 'langmem', 'pyagentspec',
+                     'jwt', 'PIL', 'pypdf', 'resvg_py'):
             with self.subTest(package=name):
                 self.assertIsNotNone(importlib.util.find_spec(name))
+
+    def test_no_catalog_entry_in_haskaps_environment(self):
+        # Each entry runs on its own locked packages in its own installation (the OpenHands
+        # entry from catalog_upstream/openhands); Haskap's environment carries none of them.
+        self.assertIsNone(importlib.util.find_spec('openhands'))
 
     def test_configuration(self):
         from harness.config import load_config

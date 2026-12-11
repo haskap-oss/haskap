@@ -38,7 +38,6 @@ RUN chown haskap:haskap /opt/haskap \
 ENV HASKAP_HOME=/home/haskap/haskap-data \
     HASKAP_DESKTOP_CONTAINER=1 \
     HASKAP_DESKTOP_PORT=8765 \
-    OPENHANDS_SUPPRESS_BANNER=1 \
     PYTHONUNBUFFERED=1
 USER haskap
 # Health is informational only (nothing waits on it), so check once a minute:

@@ -10,14 +10,14 @@
   "light": {
    "name": "Light",
    "default": false,
-   "bytes": 12138568931,
-   "needs_bytes": 13724357859,
+   "bytes": 11948440803,
+   "needs_bytes": 13534229731,
    "unknown_entries": 0,
    "parts": [
     {
      "id": "haskap",
      "name": "Haskap and its Python environment",
-     "bytes": 929345536
+     "bytes": 739217408
     },
     {
      "id": "clients",
@@ -159,14 +159,14 @@
   "medium": {
    "name": "Medium",
    "default": true,
-   "bytes": 35751247075,
-   "needs_bytes": 37637692643,
+   "bytes": 35561118947,
+   "needs_bytes": 37447564515,
    "unknown_entries": 0,
    "parts": [
     {
      "id": "haskap",
      "name": "Haskap and its Python environment",
-     "bytes": 929345536
+     "bytes": 739217408
     },
     {
      "id": "clients",
@@ -514,14 +514,14 @@
   "full": {
    "name": "Full",
    "default": false,
-   "bytes": 172416318691,
-   "needs_bytes": 182557570275,
+   "bytes": 172226190563,
+   "needs_bytes": 182367442147,
    "unknown_entries": 0,
    "parts": [
     {
      "id": "haskap",
      "name": "Haskap and its Python environment",
-     "bytes": 929345536
+     "bytes": 739217408
     },
     {
      "id": "clients",
@@ -1145,5 +1145,5 @@
    "sources": []
   }
  },
- "min_needs_bytes": 13724357859
+ "min_needs_bytes": 13534229731
 }

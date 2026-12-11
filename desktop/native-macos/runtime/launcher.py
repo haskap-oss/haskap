@@ -18,8 +18,7 @@ import socket
 import sys
 from pathlib import Path
 
-PACKAGES = ("pydantic", "PyYAML", "litellm", "openhands-sdk", "openhands-tools",
-            "openhands-workspace", "openhands-agent-server", "pypdf", "PyJWT", "Pillow")
+PACKAGES = ("pydantic", "PyYAML", "litellm", "pypdf", "PyJWT", "Pillow")
 EXECUTION_REASON = (
     "Native workflow validation is unfinished. Agent commands remain blocked "
     "until the native isolation checks pass; no VM or unconfined fallback will be started."
@@ -139,7 +138,6 @@ def native_environment(data: Path, base: dict[str, str]) -> dict[str, str]:
     # bundle (an added file breaks its code signature): harness.entries.registry.
     result["HASKAP_UPSTREAM_ROOT"] = str(data / "upstream")
     result["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
-    result["OPENHANDS_SUPPRESS_BANNER"] = "1"
     return result
 
 

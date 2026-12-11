@@ -89,7 +89,6 @@ def isolate_process(root: Path) -> dict[str, str]:
         "HASKAP_ARCHIVE_ROOT": str(root / "archive"),
         "HASKAP_ROOTS_HOME": str(root / "home"),
         "LITELLM_LOCAL_MODEL_COST_MAP": "True",
-        "OPENHANDS_SUPPRESS_BANNER": "1",
         # The one named host still reachable: the npm registry (NPM_UPSTREAM) a check's
         # package install fetches from. Not a provider; no credential.
         "HASKAP_NETWORK_ALLOW": npm_registry_host(),

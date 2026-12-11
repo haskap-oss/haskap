@@ -1,22 +1,19 @@
 # tests/installation/test_release_contents.py
-# Purpose: Checks what the release installs and ships: the MIT licence, the
-#   excluded proprietary package, and the release archive's contents.
+# Purpose: Checks what the release installs and ships: the licence, the lock's overrides and
+#   how ./setup.sh installs the lock, and the release archive's contents.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
-# The MIT licence is stated in the package metadata and the notices; no package
-# from config/lock-excludes.txt (lmnr-claude-code-proxy, which is proprietary) is
-# in requirements.lock or installed by ./setup.sh; the SDK and Haskap work without
-# it; the release archive carries the pinned SDK copy only unchanged, lists
-# the files git does not track (refused by --strict unless --allow-untracked names
-# them), and with --tracked-only packs exactly the last commit.
+# The licence is stated in the package metadata and the notices; Haskap's environment is
+# requirements.lock exactly, with no catalog entry's packages in it; the release archive
+# carries a pinned upstream copy's record only, lists the files git does not track (refused
+# by --strict unless --allow-untracked names them), and with --tracked-only packs exactly the
+# last commit.
 
 from __future__ import annotations
 
 import importlib.util
-import os
 import re
 import subprocess
-import sys
 import tarfile
 import tomllib
 from pathlib import Path
@@ -24,13 +21,6 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-
-
-# Returns the package names listed in config/lock-excludes.txt, without blank and
-# comment lines.
-def _excluded() -> list[str]:
-    lines = (ROOT / "config/lock-excludes.txt").read_text().splitlines()
-    return [ln.strip() for ln in lines if ln.strip() and not ln.lstrip().startswith("#")]
 
 
 # Returns the lower-cased package names pinned with "==" in requirements.lock.
@@ -55,34 +45,19 @@ def test_the_licence_is_apache_2_0_everywhere_it_is_stated():
     assert "Apache License 2.0 ([`LICENSE`](LICENSE))" in (ROOT / "THIRD_PARTY_NOTICES.md").read_text()
 
 
-# Checks that no excluded package is pinned (lmnr itself is), and that both the
-# lock's recorded command and `make lock` pass the excludes file.
-def test_the_lock_leaves_out_the_excluded_packages():
-    excluded = _excluded()
-    assert "lmnr-claude-code-proxy" in excluded
+# Checks that Haskap's environment holds no catalog entry: the OpenHands SDK's packages (the
+# OpenHands entry installs them in its own installation, from catalog_upstream/openhands) and
+# the packages only they needed are neither declared nor locked.
+def test_the_lock_holds_no_catalog_entrys_packages():
     pinned = _pinned()
-    assert "lmnr" in pinned, "the OpenHands SDK needs lmnr itself"
-    assert [p for p in excluded if p.lower() in pinned] == []
-    # Regenerating the lock keeps them out: both its recorded command and
-    # `make lock` pass the file.
-    header = (ROOT / "requirements.lock").read_text().splitlines()[1]
-    assert "--excludes config/lock-excludes.txt" in header
-    lock_target = (ROOT / "Makefile").read_text().split("\nlock:", 1)[1].split("\n\n", 1)[0]
-    assert "--excludes config/lock-excludes.txt" in lock_target
-
-
-# Checks that setup.sh installs with the excludes file, uninstalls the excluded
-# packages, and installs again when the list changes.
-def test_setup_installs_without_them_and_removes_an_earlier_copy():
-    script = (ROOT / "setup.sh").read_text()
-    install = script.split("--require-hashes -r requirements.lock", 1)[1].split("||", 1)[0]
-    # The excludes file is passed at install time too, so a package it names is
-    # never installed whatever asks for it.
-    assert "--excludes config/lock-excludes.txt" in install
-    assert re.search(r'"\$UV" pip uninstall --quiet --python "\$PY" -r config/lock-excludes\.txt',
-                     script)
-    # A change to the list installs again.
-    assert re.search(r"want=.*config/lock-excludes\.txt", script)
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    extras = project["project"]["optional-dependencies"].values()
+    declared = " ".join([*project["project"]["dependencies"], *(r for e in extras for r in e)])
+    for name in ("openhands-sdk", "openhands-tools", "openhands-workspace",
+                 "openhands-agent-server", "lmnr", "browser-use", "fastmcp",
+                 "google-api-python-client"):
+        assert name not in pinned and name not in declared, name
+    assert "sources" not in project.get("tool", {}).get("uv", {})
 
 
 # Returns {name: requirement} of config/lock-overrides.txt's lines (no comments).
@@ -94,8 +69,9 @@ def _overrides() -> dict[str, str]:
 
 # Checks that each override is an exact pin, held in requirements.lock and in
 # pyproject.toml at that version, that `make lock` and the lock's recorded command
-# pass the file, and that setup.sh installs the lock as it is (--no-deps): uv's
-# hashed install would otherwise resolve again and refuse what the override holds.
+# pass the file, and that setup.sh installs the lock as it is (uv pip sync, which does not
+# resolve again; a resolving install would refuse what the override holds) and so removes
+# what an earlier install left that the lock no longer holds.
 def test_the_lock_holds_its_overrides_and_setup_installs_it_as_it_is():
     overrides = _overrides()
     assert overrides, "config/lock-overrides.txt holds no override"
@@ -111,46 +87,12 @@ def test_the_lock_holds_its_overrides_and_setup_installs_it_as_it_is():
     lock_target = (ROOT / "Makefile").read_text().split("\nlock:", 1)[1].split("\n\n", 1)[0]
     assert "--overrides config/lock-overrides.txt" in lock_target
     script = (ROOT / "setup.sh").read_text()
-    install = script.split("--require-hashes -r requirements.lock", 1)[1].split("||", 1)[0]
-    assert "--no-deps" in install
-
-
-_WITHOUT_PROXY = r"""
-import importlib.abc, importlib.metadata, sys
-
-PROXY = "lmnr_claude_code_proxy"
-tried = []
-
-class Absent(importlib.abc.MetaPathFinder):
-    def find_spec(self, name, path=None, target=None):
-        if name == PROXY or name.startswith(PROXY + "."):
-            tried.append(name)
-            raise ModuleNotFoundError(f"No module named {name!r}", name=name)
-        return None
-
-sys.meta_path.insert(0, Absent())
-_all = importlib.metadata.distributions
-importlib.metadata.distributions = lambda *a, **k: [
-    d for d in _all(*a, **k) if (d.metadata["Name"] or "").lower() != "lmnr-claude-code-proxy"]
-
-import harness, harness.cli
-import openhands.sdk, openhands.sdk.agent.agent, openhands.tools
-from lmnr.opentelemetry_lib.tracing import _instrument_initializers as inits
-assert inits.ClaudeAgentInstrumentorInitializer().init_instrumentor() is None
-assert not tried and PROXY not in sys.modules, f"tried to import {tried}"
-print("ok")
-"""
-
-
-# Checks, in a child process where the proxy package cannot be imported or found
-# in metadata, that Haskap and the SDK import, the Claude instrumentor initializer
-# returns None, and nothing tried to import the proxy.
-def test_haskap_and_the_sdk_work_without_the_proxy():
-    env = {k: v for k, v in os.environ.items()
-           if not k.startswith(("LMNR_", "OTEL_"))} | {"OPENHANDS_SUPPRESS_BANNER": "1"}
-    out = subprocess.run([sys.executable, "-c", _WITHOUT_PROXY], cwd=ROOT, env=env,
-                         capture_output=True, text=True, timeout=120, check=False)
-    assert out.returncode == 0 and out.stdout.strip().endswith("ok"), out.stderr[-3000:]
+    assert re.search(r'"\$UV" pip sync --quiet --python "\$PY" --require-hashes requirements\.lock',
+                     script)
+    assert re.search(r'"\$UV" pip install --quiet --python "\$PY" --no-deps --no-build-isolation -e \.',
+                     script)
+    # A change to the lock or pyproject.toml installs again.
+    assert re.search(r"want=.*requirements\.lock pyproject\.toml", script)
 
 
 # Loads scripts/release_archive.py as a module by file path and returns it.
@@ -162,36 +104,26 @@ def _release_archive():
     return mod
 
 
-# The pinned OpenHands SDK copy (system_upstream/openhands-sdk), which git ignores but for
-# its record, is packed whole, so a release installs with no connection; with --tracked-only
-# too. A copy changed since it was imported, or not fetched, stops the build and names the fix.
-def test_the_release_archive_carries_the_pinned_sdk_copy_only_unchanged(tmp_path):
+# A pinned upstream copy, which git ignores but for its record, is not packed: a release
+# carries the record, and the copy is fetched from it where it is needed.
+def test_the_release_archive_carries_a_pinned_copys_record_only(tmp_path):
     from harness.entries import upstream
 
     ra = _release_archive()
     repo = _checkout(tmp_path)
-    sdk = repo / "system_upstream/openhands-sdk"
-    (sdk / "pkg").mkdir(parents=True)
-    (sdk / "LICENSE").write_text("MIT\n")
-    (sdk / "pkg/a.py").write_text("print('a')\n")
-    upstream.write_record(sdk, repo="https://example.invalid/sdk", commit="a" * 40, tag="",
-                          licence="MIT", imported="2026-11-19")
+    pinned = repo / "system_upstream/langmem"
+    (pinned / "pkg").mkdir(parents=True)
+    (pinned / "LICENSE").write_text("MIT\n")
+    (pinned / "pkg/a.py").write_text("print('a')\n")
+    upstream.write_record(pinned, repo="https://example.invalid/langmem", commit="a" * 40,
+                          tag="", licence="MIT", imported="2026-11-19")
     (repo / ".gitignore").write_text("/system_upstream/*/\n")
     _git(repo, "add", ".gitignore")
-    _git(repo, "add", "-f", f"system_upstream/openhands-sdk/{upstream.RECORD}")
-    _git(repo, "commit", "-q", "-m", "pin the sdk")
-    want = [".gitignore", "harness/cli.py", "setup.sh",
-            *(f"system_upstream/openhands-sdk/{n}" for n in (upstream.RECORD, "LICENSE",
-                                                              "pkg/a.py"))]
+    _git(repo, "add", "-f", f"system_upstream/langmem/{upstream.RECORD}")
+    _git(repo, "commit", "-q", "-m", "pin langmem")
+    want = [".gitignore", "harness/cli.py", "setup.sh", f"system_upstream/langmem/{upstream.RECORD}"]
     assert _packed(ra.build(tmp_path / "out", root=repo)) == want
     assert _packed(ra.build(tmp_path / "out2", root=repo, tracked_only=True)) == want
-    (sdk / "pkg/__pycache__").mkdir()
-    (sdk / "pkg/__pycache__/a.cpython-312.pyc").write_bytes(b"\0")
-    with pytest.raises(SystemExit) as refused:
-        ra.build(tmp_path / "out3", root=repo)
-    assert "changed since it was imported" in str(refused.value)
-    assert "scripts/upstream_restore.py --system openhands-sdk" in str(refused.value)
-    assert not (tmp_path / "out3").exists()
 
 
 # Runs git in repo with a fixed identity and a minimal environment.

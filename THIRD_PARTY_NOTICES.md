@@ -19,20 +19,6 @@ its upstream folder. Which licences are free is decided by one list,
 
 ## Included in this repository
 
-**OpenHands Software Agent SDK** (openhands-sdk, openhands-tools, openhands-workspace and
-openhands-agent-server, v1.63.1), in `system_upstream/openhands-sdk/`,
-unmodified at the upstream commit its
-[`.haskap-upstream.json`](system_upstream/openhands-sdk/.haskap-upstream.json) records, with a
-hash of the whole tree checked by the test suite and before a release packs it. Copyright (c)
-2026 OpenHands contributors. MIT License; the full text is in
-`system_upstream/openhands-sdk/LICENSE`. Source: https://github.com/OpenHands/software-agent-sdk
-at 722e5d403cf75d4e032b79296cfaf178f8678a93 (the v1.63.1 tag): its four package folders and
-its top-level `LICENSE`, `README.md`, `pyproject.toml` and `.gitignore` (the upstream
-project's tests, examples, CI configuration and developer files are not imported). The
-repository keeps only the
-record; `./setup.sh` fetches the copy, and the release archive and the Linux and Mac desktop
-packages carry it.
-
 **models.dev**, a snapshot of its model data in `config/models-dev.json` (the providers Haskap
 connects to and some fields of each model: names, limits, prices, release dates), refreshed by
 `scripts/models_dev_snapshot.py` and never fetched at runtime. Copyright (c) 2025 models.dev. MIT
@@ -167,7 +153,7 @@ package declares.
 
 | Component | Version | Source | Licence |
 |---|---|---|---|
-| Python packages in `requirements.lock` (221) | pinned there | PyPI | each package's own, in `.venv/lib/python3.12/site-packages/*.dist-info/` |
+| Python packages in `requirements.lock` (112) | pinned there | PyPI | each package's own, in `.venv/lib/python3.12/site-packages/*.dist-info/` |
 | uv | `config/toolchains.yaml` | github.com/astral-sh/uv releases | Apache-2.0 or MIT |
 | Python 3.12 (when the computer has none) | chosen by uv | python-build-standalone, through uv | Python Software Foundation License, with the licences of its bundled components (`lib/python3.12/LICENSE.txt`) |
 | Node.js | `config/toolchains.yaml` | nodejs.org | MIT, with the licences of its bundled components (`LICENSE` in its folder) |
@@ -239,18 +225,6 @@ the installed metadata):
 
 - `certifi`, `pathspec`: MPL-2.0. `orjson`: MPL-2.0 and (Apache-2.0 or MIT).
   `tqdm`: MPL-2.0 and MIT.
-- `func-timeout` (through `openhands-tools`): LGPL-2 ("LGPLv2"). It is
-  installed from PyPI unchanged and imported as a library; it is not in this
-  repository or the release archive.
-- `agent-client-protocol` (through `openhands-sdk`): its metadata declares no
-  licence, but its wheel contains the full Apache License 2.0 text
-  (`agent_client_protocol-*.dist-info/licenses/LICENSE`).
-
-Not installed: `lmnr-claude-code-proxy` ("LicenseRef-Proprietary", Laminar's
-Terms of Service). `lmnr`, an OpenHands SDK dependency, requires it, but uses
-it only for its Claude Agent SDK instrumentation, which Haskap does not
-install. It is listed in [`config/lock-excludes.txt`](config/lock-excludes.txt),
-so `requirements.lock` and `./setup.sh` leave it out.
 
 On a Mac, the Haskap app installs uv, Node.js, Codex and Claude Code from
 their macOS builds (`darwin-arm64` or `darwin-x64` in `config/toolchains.yaml`),
@@ -272,8 +246,7 @@ Python, so it needs no Homebrew or system Python. These are inside
 | Component | Version | Source | Licence |
 |---|---|---|---|
 | CPython, as python-build-standalone's relocatable `install_only_stripped` build | `python_runtime` in `config/toolchains.yaml` (3.12.16, release 20261026) | github.com/astral-sh/python-build-standalone releases, checked against the release's `SHA256SUMS` | Python Software Foundation License 2.0 (`python/lib/python3.12/LICENSE.txt`). The build statically links third-party libraries (OpenSSL, SQLite, XZ, zlib, bzip2, libffi, Tcl/Tk and others), each under its own licence; python-build-standalone lists them in the `PYTHON.json` of its full release archives (not in the `install_only` archive). A release build should copy those texts into the app; this development build does not yet |
-| Python packages in `requirements.lock` (220, less those in `config/lock-excludes.txt`) | pinned there | PyPI, each checked against its hash by the pinned uv | each package's own, in `python/lib/python3.12/site-packages/*.dist-info/`; the non-permissive ones are listed above |
-| OpenHands Software Agent SDK packages | `system_upstream/openhands-sdk` (722e5d403cf7, v1.63.1) | built from the pinned upstream copy in this checkout | MIT |
+| Python packages in `requirements.lock` (112) | pinned there | PyPI, each checked against its hash by the pinned uv | each package's own, in `python/lib/python3.12/site-packages/*.dist-info/`; the non-permissive ones are listed above |
 
 The uv that installs the packages is used at build time only and is not in the
 app. Electron and its Chromium are under their own licences, which
