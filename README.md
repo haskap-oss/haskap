@@ -116,6 +116,10 @@ Haskap, and everything in this repository outside `nonfree_upstream/`, is open s
 Entries whose licence is not free (such as non-commercial only) live in
 `nonfree_upstream/` under their own licences, and Haskap asks before a plan uses one.
 Nothing in Haskap requires them. See [Free and non-free entries](docs/guides/entries.md#free-and-non-free-entries)
-and [Compliance](COMPLIANCE.md).
+and [Compliance](docs/reference/compliance.md).
 
 Licence: Apache-2.0 ([LICENSE](LICENSE)). [Third-party notices](THIRD_PARTY_NOTICES.md).
+
+## Contributing
+
+Want to help? Read [Contributing to Haskap](.github/CONTRIBUTING.md) first: it says what Haskap is and the rules every change follows.

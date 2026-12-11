@@ -120,6 +120,10 @@ Haskap, dan semua isi repositori ini di luar `nonfree_upstream/`, adalah open so
 Entri yang lisensinya tidak bebas (misalnya hanya untuk penggunaan nonkomersial) berada di
 `nonfree_upstream/` dengan lisensinya masing-masing, dan Haskap bertanya sebelum sebuah rencana menggunakannya.
 Tidak ada bagian Haskap yang memerlukannya. Lihat [Entri bebas dan tidak bebas](../../guides/entries.md#free-and-non-free-entries)
-dan [Kepatuhan](../../../COMPLIANCE.md).
+dan [Kepatuhan](../../reference/compliance.md).
 
 Lisensi: Apache-2.0 ([LICENSE](../../../LICENSE)). [Pemberitahuan pihak ketiga](../../../THIRD_PARTY_NOTICES.md).
+
+## Berkontribusi
+
+Ingin membantu? Baca dulu [Berkontribusi ke Haskap](../../../.github/CONTRIBUTING.md): isinya menjelaskan apa itu Haskap dan aturan yang diikuti setiap perubahan.

@@ -120,6 +120,10 @@ Haskap und alles in diesem Repository außerhalb von `nonfree_upstream/` ist Ope
 Einträge, deren Lizenz nicht frei ist (etwa nur für nicht-kommerzielle Nutzung), liegen in
 `nonfree_upstream/` unter ihren eigenen Lizenzen, und Haskap fragt nach, bevor ein Plan einen davon nutzt.
 Nichts in Haskap setzt sie voraus. Siehe [Freie und unfreie Einträge](../../guides/entries.md#free-and-non-free-entries)
-und [Compliance](../../../COMPLIANCE.md).
+und [Compliance](../../reference/compliance.md).
 
 Lizenz: Apache-2.0 ([LICENSE](../../../LICENSE)). [Hinweise zu Drittanbieter-Software](../../../THIRD_PARTY_NOTICES.md).
+
+## Mitwirken
+
+Du möchtest mithelfen? Lies zuerst [Zu Haskap beitragen](../../../.github/CONTRIBUTING.md): Dort steht, was Haskap ist und welchen Regeln jede Änderung folgt.

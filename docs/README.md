@@ -69,6 +69,10 @@ Each folder below is one part of the documentation:
 - [Support status](reference/capabilities.md): what is supported, experimental or not
   supported, and how far each part is verified.
 - [Glossary](reference/glossary.md): the terms used in these pages.
+- [Compliance](reference/compliance.md): licences, the AI subscriptions Haskap connects to,
+  and your data.
+- [Contributing](../.github/CONTRIBUTING.md): what Haskap is, and the rules every change
+  follows.
 
 ## Testing
 

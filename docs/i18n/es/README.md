@@ -98,6 +98,10 @@ cd haskap
 
 ## Libre y no libre
 
-Haskap, y todo lo que hay en este repositorio fuera de `nonfree_upstream/`, es de código abierto. Las entradas cuya licencia no es libre (por ejemplo, solo para uso no comercial) están en `nonfree_upstream/` bajo sus propias licencias, y Haskap pregunta antes de que un plan use una. Nada en Haskap las requiere. Consulta [Entradas libres y no libres](../../guides/entries.md#free-and-non-free-entries) y [Cumplimiento](../../../COMPLIANCE.md).
+Haskap, y todo lo que hay en este repositorio fuera de `nonfree_upstream/`, es de código abierto. Las entradas cuya licencia no es libre (por ejemplo, solo para uso no comercial) están en `nonfree_upstream/` bajo sus propias licencias, y Haskap pregunta antes de que un plan use una. Nada en Haskap las requiere. Consulta [Entradas libres y no libres](../../guides/entries.md#free-and-non-free-entries) y [Cumplimiento](../../reference/compliance.md).
 
 Licencia: Apache-2.0 ([LICENSE](../../../LICENSE)). [Avisos de terceros](../../../THIRD_PARTY_NOTICES.md).
+
+## Contribuir
+
+¿Quieres ayudar? Lee primero [Contribuir a Haskap](../../../.github/CONTRIBUTING.md): explica qué es Haskap y las reglas que sigue cada cambio.

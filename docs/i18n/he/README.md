@@ -120,6 +120,10 @@ Haskap, וכל מה שבמאגר הזה מחוץ ל-`nonfree_upstream/`, הוא 
 רשומות שהרישיון שלהן אינו חופשי (למשל לשימוש לא מסחרי בלבד) נמצאות
 ב-`nonfree_upstream/` תחת הרישיונות שלהן, ו-Haskap שואל לפני שתוכנית משתמשת באחת מהן.
 שום דבר ב-Haskap לא דורש אותן. ראו [רשומות חופשיות ולא חופשיות](../../guides/entries.md#free-and-non-free-entries)
-ו-[Compliance](../../../COMPLIANCE.md).
+ו-[Compliance](../../reference/compliance.md).
 
 רישיון: Apache-2.0 ([LICENSE](../../../LICENSE)). [הודעות צד שלישי](../../../THIRD_PARTY_NOTICES.md).
+
+## תרומה לפרויקט
+
+רוצים לעזור? קראו קודם את [תרומה ל-Haskap](../../../.github/CONTRIBUTING.md): שם מוסבר מה Haskap ומהם הכללים שכל שינוי מקיים.

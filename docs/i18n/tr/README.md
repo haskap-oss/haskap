@@ -120,6 +120,10 @@ Haskap ve bu depodaki `nonfree_upstream/` dışındaki her şey açık kaynaktı
 Lisansı özgür olmayan öğeler (örneğin yalnızca ticari olmayan kullanım için olanlar)
 `nonfree_upstream/` içinde kendi lisanslarıyla bulunur ve Haskap bir plan bunlardan birini kullanmadan önce sorar.
 Haskap'taki hiçbir şey bunları gerektirmez. Bkz. [Özgür ve özgür olmayan öğeler](../../guides/entries.md#free-and-non-free-entries)
-ve [Uyumluluk](../../../COMPLIANCE.md).
+ve [Uyumluluk](../../reference/compliance.md).
 
 Lisans: Apache-2.0 ([LICENSE](../../../LICENSE)). [Üçüncü taraf bildirimleri](../../../THIRD_PARTY_NOTICES.md).
+
+## Katkıda bulunma
+
+Yardım etmek mi istiyorsunuz? Önce [Haskap'a katkıda bulunma](../../../.github/CONTRIBUTING.md) belgesini okuyun: Haskap'ın ne olduğunu ve her değişikliğin uyduğu kuralları anlatır.

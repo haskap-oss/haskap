@@ -120,6 +120,10 @@ Haskap, cùng mọi thứ trong repository này nằm ngoài `nonfree_upstream/`
 Những mục có giấy phép không tự do (chẳng hạn chỉ cho mục đích phi thương mại) nằm trong
 `nonfree_upstream/` theo giấy phép riêng của chúng, và Haskap sẽ hỏi trước khi một kế hoạch dùng đến.
 Không phần nào của Haskap cần đến chúng. Xem [Mục tự do và không tự do](../../guides/entries.md#free-and-non-free-entries)
-và [Tuân thủ](../../../COMPLIANCE.md).
+và [Tuân thủ](../../reference/compliance.md).
 
 Giấy phép: Apache-2.0 ([LICENSE](../../../LICENSE)). [Thông báo bên thứ ba](../../../THIRD_PARTY_NOTICES.md).
+
+## Đóng góp
+
+Bạn muốn giúp sức? Hãy đọc [Đóng góp cho Haskap](../../../.github/CONTRIBUTING.md) trước: tài liệu này cho biết Haskap là gì và các quy tắc mà mọi thay đổi đều tuân theo.

@@ -120,6 +120,10 @@ Haskap، وكل ما في هذا المستودع خارج `nonfree_upstream/`،
 العناصر التي ترخيصها غير حر (مثل المقصورة على الاستخدام غير التجاري) موجودة في
 `nonfree_upstream/` بموجب تراخيصها الخاصة، ويسأل Haskap قبل أن تستخدم خطة أحدها.
 لا شيء في Haskap يتطلبها. راجع [العناصر الحرة وغير الحرة](../../guides/entries.md#free-and-non-free-entries)
-و[الامتثال](../../../COMPLIANCE.md).
+و[الامتثال](../../reference/compliance.md).
 
 الترخيص: Apache-2.0 ([LICENSE](../../../LICENSE)). [إشعارات الجهات الخارجية](../../../THIRD_PARTY_NOTICES.md).
+
+## المساهمة
+
+تريد المساعدة؟ اقرأ أولًا [المساهمة في Haskap](../../../.github/CONTRIBUTING.md): فهي تشرح ما هو Haskap والقواعد التي يتبعها كل تغيير.

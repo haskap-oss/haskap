@@ -120,6 +120,10 @@ O Haskap, e tudo neste repositório fora de `nonfree_upstream/`, é de código a
 Entradas cuja licença não é livre (por exemplo, só para uso não comercial) ficam em
 `nonfree_upstream/` sob suas próprias licenças, e o Haskap pergunta antes que um plano use uma delas.
 Nada no Haskap depende delas. Veja [Entradas livres e não livres](../../guides/entries.md#free-and-non-free-entries)
-e [Conformidade](../../../COMPLIANCE.md).
+e [Conformidade](../../reference/compliance.md).
 
 Licença: Apache-2.0 ([LICENSE](../../../LICENSE)). [Avisos de terceiros](../../../THIRD_PARTY_NOTICES.md).
+
+## Como contribuir
+
+Quer ajudar? Leia primeiro [Como contribuir com o Haskap](../../../.github/CONTRIBUTING.md): ele explica o que é o Haskap e as regras que toda mudança segue.

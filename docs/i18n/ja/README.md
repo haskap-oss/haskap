@@ -94,6 +94,10 @@ cd haskap
 
 ## フリーと非フリー
 
-Haskap、およびこのリポジトリのうち `nonfree_upstream/` 以外のすべてはオープンソースです。ライセンスがフリーでないエントリー（非商用限定のものなど）は、それぞれ独自のライセンスのもとで `nonfree_upstream/` に置かれ、計画でそれを使う前に Haskap が確認を求めます。Haskap のどの部分もそれらを必要としません。[フリーと非フリーのエントリー](../../guides/entries.md#free-and-non-free-entries) と [コンプライアンス](../../../COMPLIANCE.md) を参照してください。
+Haskap、およびこのリポジトリのうち `nonfree_upstream/` 以外のすべてはオープンソースです。ライセンスがフリーでないエントリー（非商用限定のものなど）は、それぞれ独自のライセンスのもとで `nonfree_upstream/` に置かれ、計画でそれを使う前に Haskap が確認を求めます。Haskap のどの部分もそれらを必要としません。[フリーと非フリーのエントリー](../../guides/entries.md#free-and-non-free-entries) と [コンプライアンス](../../reference/compliance.md) を参照してください。
 
 ライセンス: Apache-2.0（[LICENSE](../../../LICENSE)）。[サードパーティーに関する通知](../../../THIRD_PARTY_NOTICES.md)。
+
+## コントリビュート
+
+協力したい方は、まず [Haskap へのコントリビュート](../../../.github/CONTRIBUTING.md) をお読みください。Haskap とは何か、そしてすべての変更が従うルールが書かれています。

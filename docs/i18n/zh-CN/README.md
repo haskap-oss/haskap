@@ -115,6 +115,10 @@ Haskap 以及本仓库中 `nonfree_upstream/` 之外的所有内容都是开源�
 许可证不自由的条目（例如仅限非商业用途）放在 `nonfree_upstream/` 中，各自适用其许可证，
 计划要使用其中某个条目之前，Haskap 会先征求你的同意。Haskap 的任何功能都不依赖它们。
 请参见 [自由与非自由条目](../../guides/entries.md#free-and-non-free-entries)
-和 [合规](../../../COMPLIANCE.md)。
+和 [合规](../../reference/compliance.md)。
 
 许可证：Apache-2.0（[LICENSE](../../../LICENSE)）。[第三方声明](../../../THIRD_PARTY_NOTICES.md)。
+
+## 参与贡献
+
+想要帮忙？请先阅读[为 Haskap 做贡献](../../../.github/CONTRIBUTING.md)：其中说明了 Haskap 是什么，以及每一项改动都要遵守的规则。

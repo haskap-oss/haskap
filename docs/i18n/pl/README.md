@@ -120,6 +120,10 @@ Haskap i wszystko w tym repozytorium poza `nonfree_upstream/` jest open source.
 Wpisy, których licencja nie jest wolna (na przykład tylko do użytku niekomercyjnego), znajdują się w
 `nonfree_upstream/` na własnych licencjach, a Haskap pyta, zanim plan użyje któregoś z nich.
 Nic w Haskapie ich nie wymaga. Zobacz [Wolne i niewolne wpisy](../../guides/entries.md#free-and-non-free-entries)
-i [Compliance](../../../COMPLIANCE.md).
+i [Compliance](../../reference/compliance.md).
 
 Licencja: Apache-2.0 ([LICENSE](../../../LICENSE)). [Informacje o oprogramowaniu firm trzecich](../../../THIRD_PARTY_NOTICES.md).
+
+## Współtworzenie
+
+Chcesz pomóc? Najpierw przeczytaj [Współtworzenie Haskap](../../../.github/CONTRIBUTING.md): opisuje, czym jest Haskap i jakich zasad przestrzega każda zmiana.

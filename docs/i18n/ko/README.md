@@ -120,6 +120,10 @@ Haskap과, 이 저장소에서 `nonfree_upstream/` 밖에 있는 모든 것은 �
 라이선스가 자유롭지 않은(예: 비상업적 용도 전용) 항목은 각자의 라이선스에 따라
 `nonfree_upstream/`에 있으며, 계획이 그런 항목을 사용하기 전에 Haskap이 먼저 묻습니다.
 Haskap의 어떤 기능도 이들을 필요로 하지 않습니다. [자유 항목과 비자유 항목](../../guides/entries.md#free-and-non-free-entries)과
-[규정 준수](../../../COMPLIANCE.md)를 참고하세요.
+[규정 준수](../../reference/compliance.md)를 참고하세요.
 
 라이선스: Apache-2.0 ([LICENSE](../../../LICENSE)). [서드파티 고지](../../../THIRD_PARTY_NOTICES.md).
+
+## 기여하기
+
+도움을 주고 싶으신가요? 먼저 [Haskap에 기여하기](../../../.github/CONTRIBUTING.md)를 읽어 주세요. Haskap이 무엇인지, 모든 변경이 따르는 규칙이 무엇인지 설명합니다.

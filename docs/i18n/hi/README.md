@@ -120,6 +120,10 @@ Haskap, और इस repository में `nonfree_upstream/` के बाह�
 जिन entries का licence free नहीं है (जैसे केवल non-commercial), वे अपने-अपने licences के तहत
 `nonfree_upstream/` में रहती हैं, और कोई plan उनमें से किसी को इस्तेमाल करे, उससे पहले Haskap आपसे पूछता है।
 Haskap में कुछ भी उन पर निर्भर नहीं है। देखें [Free और non-free entries](../../guides/entries.md#free-and-non-free-entries)
-और [Compliance](../../../COMPLIANCE.md)।
+और [Compliance](../../reference/compliance.md)।
 
 Licence: Apache-2.0 ([LICENSE](../../../LICENSE))। [Third-party notices](../../../THIRD_PARTY_NOTICES.md)।
+
+## योगदान
+
+मदद करना चाहते हैं? पहले [Haskap में योगदान](../../../.github/CONTRIBUTING.md) पढ़ें: इसमें बताया गया है कि Haskap क्या है और हर बदलाव किन नियमों का पालन करता है।
