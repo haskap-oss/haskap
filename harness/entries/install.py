@@ -32,8 +32,8 @@
 from __future__ import annotations
 
 import errno
-import fnmatch
 import fcntl
+import fnmatch
 import hashlib
 import json
 import os

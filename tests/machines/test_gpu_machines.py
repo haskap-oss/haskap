@@ -176,7 +176,7 @@ def test_the_key_check_reads_one_key_alone(tmp_path):
 
     def check(name):
         return subprocess.run(["sh", "-c", _key_check() + f'one_key_fpr "{tmp_path / name}"'],
-                              capture_output=True, text=True, env=env).stdout.strip()
+                              capture_output=True, text=True, env=env, check=False).stdout.strip()
 
     assert check("one.asc") == fprs[0]
     assert check("two.asc") == "" and check("none.asc") == ""
@@ -187,7 +187,7 @@ def test_the_key_check_reads_one_key_alone(tmp_path):
 
 
 def test_an_nvidia_host_with_no_pinned_toolkit_is_left_alone_and_says_so(tmp_path):
-    p, log, etc = _run_block(tmp_path, gpu=True, args=False)
+    p, log, _etc = _run_block(tmp_path, gpu=True, args=False)
     assert p.returncode == 0 and "nvidia_runtime=false" in p.stdout
     assert "no pinned container toolkit" in p.stderr and log == ""
 

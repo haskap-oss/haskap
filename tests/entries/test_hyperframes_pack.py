@@ -250,7 +250,7 @@ def test_the_jail_renders_a_composition_to_an_mp4_with_no_network(tmp_path):
 
 # On a Mac with its sandbox ready (stood in: tests/entries/test_mac_catalog.py's on_a_mac), it
 # runs there as on Linux: none of its needs is one macOS cannot give.
-def test_it_runs_on_a_mac_with_its_sandbox_ready(on_a_mac):
+def test_it_runs_on_a_mac_with_its_sandbox_ready(on_a_mac):  # noqa: F811
     m = _entry().manifest
     conns = [c for c in CONNECTIONS if not support.adapter_refusal(m, c, "local")]
     assert conns and all(support.here_refusal(m, c, "local") == "" for c in conns)

@@ -127,7 +127,7 @@ def test_its_source_is_its_part_of_the_commit_unchanged():
 
 def test_it_gives_three_of_upstreams_four_tools_and_its_login_only_on_the_account():
     cli = (_entry().source_dir / "browser_use" / "mcp" / "cli_mcp.py").read_text()
-    upstream_tools = re.search(r"^TOOLS = \(([^)]*)\)", cli, re.M).group(1)
+    upstream_tools = re.search(r"^TOOLS = \(([^)]*)\)", cli, re.MULTILINE).group(1)
     listed = tuple(re.findall(r"'([a-z_]+)'", upstream_tools))
     assert listed == ("browser_exec", "browser_screenshot", "browser_login", "browser_feedback")
     srv = _entry().manifest.pack.mcp["browser"]

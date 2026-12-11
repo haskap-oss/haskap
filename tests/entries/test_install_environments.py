@@ -409,7 +409,7 @@ def test_a_script_with_a_future_import_after_its_docstring_still_runs(tmp_path):
     assert (env / "bin" / "other").read_text() == fine
     text = (env / "bin" / "tool").read_text()
     assert text.endswith(broken.split("\n\' \'\'\'\n", 1)[1])
-    out = subprocess.run([str(env / "bin" / "tool"), "x"], capture_output=True, text=True)
+    out = subprocess.run([str(env / "bin" / "tool"), "x"], capture_output=True, text=True, check=False)
     assert out.stdout.strip() == "ran ['x'] __main__", out.stderr
 
 

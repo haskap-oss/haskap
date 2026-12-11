@@ -442,7 +442,6 @@ def _through_bridge(where: Path, port: int, request: bytes) -> bytes:
 # Its HTTP API's entry point: its Flask app and Celery worker (its backend extra, in the lock),
 # their queue Celery's file-system transport in the run's scratch, its translations kept.
 def test_its_api_serves_its_flask_app_with_its_worker_on_a_queue_of_its_own(tmp_path):
-    from types import SimpleNamespace
 
     e = registry.get("pdf-math-translate")
     point = next(p for p in e.manifest.entry_points if p.id == "api")

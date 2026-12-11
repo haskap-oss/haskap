@@ -275,10 +275,10 @@ def test_its_lockfile_has_cpu_models_only_and_every_package_is_hashed():
                            ("torchaudio", "torchaudio-2.9.0%2Bcpu", "torchaudio-2.9.0")):
         lines = sorted(ln for ln in pins if ln.startswith(name + " @ "))
         assert lines == sorted([
-            f"{name} @ {base}{x64}-cp312-cp312-manylinux_2_28_x86_64.whl ; "
-            "platform_machine == 'x86_64' and sys_platform == 'linux' \\",
-            f"{name} @ {base}{arm}-cp312-cp312-manylinux_2_28_aarch64.whl ; "
-            "platform_machine == 'aarch64' and sys_platform == 'linux' \\"])
+            (f"{name} @ {base}{x64}-cp312-cp312-manylinux_2_28_x86_64.whl ; "
+            "platform_machine == 'x86_64' and sys_platform == 'linux' \\"),
+            (f"{name} @ {base}{arm}-cp312-cp312-manylinux_2_28_aarch64.whl ; "
+            "platform_machine == 'aarch64' and sys_platform == 'linux' \\")])
     assert all(("==" in ln or " @ https://" in ln) and ln.rstrip().endswith("\\")
                for ln in pins)
 
@@ -399,7 +399,7 @@ def test_on_a_mac_it_runs_in_the_macs_linux_vm(monkeypatch):
 
     monkeypatch.setattr(support.sys, "platform", "darwin")
     monkeypatch.setattr(install, "platform_key", lambda: "darwin-arm64")
-    monkeypatch.setattr(local_vm, "state", lambda: {})
+    monkeypatch.setattr(local_vm, "state", dict)
     monkeypatch.setattr(local_vm, "unavailable", lambda: "")
     m = registry.get("docling").manifest
     assert local_vm.reason(m) == "runs only on Linux"

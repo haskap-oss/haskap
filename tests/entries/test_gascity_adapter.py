@@ -561,7 +561,7 @@ def test_a_gemini_cli_city_gets_gas_citys_hooks_and_a_checked_terminal_shell(tmp
     text = shell.read_text()
     assert "checked_shell.py" in text and "confined-shell/bash" in text
     refused = subprocess.run([str(shell), "-c", "echo hi"], capture_output=True, text=True,
-                             timeout=30, env={"PATH": "/usr/bin:/bin"})
+                             timeout=30, env={"PATH": "/usr/bin:/bin"}, check=False)
     assert refused.returncode != 0 and "hi" not in refused.stdout
 
 
@@ -1301,16 +1301,16 @@ def test_an_opencode_or_pi_city_runs_its_terminal_with_its_own_controls(tmp_path
     env = {"PATH": "/usr/bin:/bin", "HASKAP_HOST_GRANT": ctx.proxy_token}
     if host == "opencode":
         done = subprocess.run([str(wrapper), "--prompt", "Do it.", "--model", "x/y"],
-                              capture_output=True, text=True, timeout=30, env=env)
+                              capture_output=True, text=True, timeout=30, env=env, check=False)
         args = [ln[4:] for ln in done.stdout.splitlines() if ln.startswith("arg ")]
         assert done.returncode == 0 and args[-2:] == ["--prompt", "Do it."]
         assert "--model" not in args and "--standalone" in args
         refused = subprocess.run([str(wrapper), "serve"], capture_output=True, text=True,
-                                 timeout=30, env=env)
+                                 timeout=30, env=env, check=False)
         assert refused.returncode != 0
     else:
         done = subprocess.run([str(wrapper), "-e", ".pi/extensions/gc-hooks.js", "Do it."],
-                              capture_output=True, text=True, timeout=30, env=env)
+                              capture_output=True, text=True, timeout=30, env=env, check=False)
         args = [ln[4:] for ln in done.stdout.splitlines() if ln.startswith("arg ")]
         assert done.returncode == 0 and args[-1] == "Do it."
         exts = [args[i + 1] for i, a in enumerate(args) if a == "-e"]

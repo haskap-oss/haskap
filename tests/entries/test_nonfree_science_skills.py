@@ -173,7 +173,7 @@ def test_on_a_mac_deepspot_m_runs_in_the_macs_linux_vm(monkeypatch):
 
     monkeypatch.setattr(support.sys, "platform", "darwin")
     monkeypatch.setattr(install, "platform_key", lambda: "darwin-arm64")
-    monkeypatch.setattr(local_vm, "state", lambda: {})
+    monkeypatch.setattr(local_vm, "state", dict)
     monkeypatch.setattr(local_vm, "unavailable", lambda: "")
     m = registry.get("deepspot-m").manifest
     assert local_vm.reason(m) == "runs only on Linux"

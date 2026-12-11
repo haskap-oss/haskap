@@ -370,8 +370,8 @@ ACCOUNTS: dict[str, Account] = {a.id: a for a in (
              Field("TRIVY_CUSTOM_HEADERS", "Other headers it needs (Name:value, "
                    "comma-separated)", required=False)),
             "https://trivy.dev/docs/v0.76/guide/references/modes/client-server/",
-            ("Start your server: trivy server --listen 0.0.0.0:4954 --token <a token of your "
-             "own> (or localhost:4954 for this computer alone).",
+            (("Start your server: trivy server --listen 0.0.0.0:4954 --token <a token of your "
+             "own> (or localhost:4954 for this computer alone)."),
              "Enter its address (with http:// or https://) and its token here.")),
     # Codex Security's Linear publication (its own variable: sdk/typescript/src/linear.ts).
     Account("linear", "Linear",
@@ -1702,8 +1702,8 @@ ACCOUNTS.update({a.id: a for a in (
             "https://www.zotero.org/support/dev/web_api/v3/basics",
             (("In Zotero 7, open Settings, Advanced, and turn on \"Allow other applications "
               "on this computer to communicate with Zotero\"."),
-             "Enter its address and your Zotero data folder (Settings, Advanced, Files and "
-             "Folders) here.")),
+             ("Enter its address and your Zotero data folder (Settings, Advanced, Files and "
+             "Folders) here."))),
 )})
 
 # The password of the person's own cosign key (cosign generate-key-pair), which syft's attest
@@ -1715,8 +1715,8 @@ ACCOUNTS.update({a.id: a for a in (
             "(from your Library), after you say yes.",
             (Field("SYFT_ATTEST_PASSWORD", "The key's password"),),
             "https://docs.sigstore.dev/cosign/key_management/signing_with_self-managed_keys/",
-            ("Make a key pair with `cosign generate-key-pair` (or use yours) and add cosign.key "
-             "to your Library.",
+            (("Make a key pair with `cosign generate-key-pair` (or use yours) and add cosign.key "
+             "to your Library."),
              "Enter the password you gave it here (a key made without one needs no account).")),
 )})
 
@@ -1741,11 +1741,11 @@ ACCOUNTS.update({a.id: a for a in (
                    "when the server's certificate is from your own CA", required=False,
                    file=True)),
             "https://docs.github.com/en/enterprise-server@latest/authentication",
-            ("On your GitHub Enterprise Server, open Settings, Developer settings, Personal "
-             "access tokens, and create a token for the repositories you want it to work on.",
-             "Enter the server's host name and paste the token here. If its certificate is "
+            (("On your GitHub Enterprise Server, open Settings, Developer settings, Personal "
+             "access tokens, and create a token for the repositories you want it to work on."),
+             ("Enter the server's host name and paste the token here. If its certificate is "
              "from your organisation's own certificate authority, paste that authority's "
-             "certificate (PEM) too.")),
+             "certificate (PEM) too."))),
 )})
 
 # The person's Semantic Scholar API key (adapters/paper_qa_adapter): PaperQA's metadata lookups
@@ -1807,8 +1807,8 @@ ACCOUNTS.update({a.id: a for a in (
              Field("AWS_REGION", "Region (us-east-1), when the key's ARN does not name it",
                    secret=False, required=False)),
             "https://docs.sigstore.dev/cosign/key_management/overview/",
-            ("Create an access key for an IAM user or role that may use the key (kms:Sign, "
-             "kms:GetPublicKey, kms:DescribeKey).",
+            (("Create an access key for an IAM user or role that may use the key (kms:Sign, "
+             "kms:GetPublicKey, kms:DescribeKey)."),
              "Enter it here, and give the key as syft: --key awskms:///<its ARN or alias>."),
             billed=True),
     Account("azure-key-vault", "Azure Key Vault",
@@ -1818,8 +1818,8 @@ ACCOUNTS.update({a.id: a for a in (
              Field("AZURE_CLIENT_ID", "Application (client) ID", secret=False),
              Field("AZURE_CLIENT_SECRET", "Client secret")),
             "https://docs.sigstore.dev/cosign/key_management/overview/",
-            ("Register an application (a service principal) and give it the Key Vault Crypto "
-             "User role on the vault.",
+            (("Register an application (a service principal) and give it the Key Vault Crypto "
+             "User role on the vault."),
              ("Enter its tenant ID, client ID and a client secret here, and give the key as "
               "syft: --key azurekms://<vault>.vault.azure.net/<key>.")),
             billed=True),
@@ -1836,10 +1836,10 @@ ACCOUNTS.update({a.id: a for a in (
              Field("TRANSIT_SECRET_ENGINE_PATH", "The transit engine's path, when not "
                    "transit", secret=False, required=False)),
             "https://docs.sigstore.dev/cosign/key_management/overview/",
-            ("Make a signing key in the transit engine (vault write -f transit/keys/<name> "
-             "type=ecdsa-p256) and a token whose policy may read it and sign with it.",
-             "Enter Vault's address and the token here, and give the key as syft: --key "
-             "hashivault://<name>.")),
+            (("Make a signing key in the transit engine (vault write -f transit/keys/<name> "
+             "type=ecdsa-p256) and a token whose policy may read it and sign with it."),
+             ("Enter Vault's address and the token here, and give the key as syft: --key "
+             "hashivault://<name>."))),
 )})
 
 # The person's AWS account, which GuardDog's scan of an S3 path (package: <ecosystem>
@@ -1858,11 +1858,11 @@ ACCOUNTS.update({a.id: a for a in (
                    "(MinIO, Cloudflare R2: https://host[:port])", secret=False,
                    required=False)),
             "https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_access-keys.html",
-            ("Create an access key for an IAM user or role that may read the bucket "
-             "(s3:GetObject, s3:ListBucket).",
-             "Enter it here, with the bucket's region when it is not us-east-1, or your "
+            (("Create an access key for an IAM user or role that may read the bucket "
+             "(s3:GetObject, s3:ListBucket)."),
+             ("Enter it here, with the bucket's region when it is not us-east-1, or your "
              "S3-compatible server's address, its own access key and its region (MinIO: "
-             "us-east-1; Cloudflare R2: auto)."),
+             "us-east-1; Cloudflare R2: auto).")),
             billed=True),
 )})
 
@@ -1886,10 +1886,10 @@ ACCOUNTS.update({a.id: a for a in (
                    file=True)),
             "https://learn.microsoft.com/en-us/sharepoint/dev/solution-guidance/"
             "security-apponly-azuread",
-            ("Register an app in Microsoft Entra ID, give it SharePoint's Sites.Read.All "
-             "application permission (admin consent), and upload its certificate.",
-             "Enter your site's address, the tenant and client IDs, and paste the PEM file with "
-             "the certificate and its private key.")),
+            (("Register an app in Microsoft Entra ID, give it SharePoint's Sites.Read.All "
+             "application permission (admin consent), and upload its certificate."),
+             ("Enter your site's address, the tenant and client IDs, and paste the PEM file with "
+             "the certificate and its private key."))),
     Account("azure-storage", "Azure Blob Storage",
             "promptfoo loads test cases from blobs in your Azure Storage account "
             "(az://<account>/<container>/<blob>) on its connection string.",
@@ -1897,8 +1897,8 @@ ACCOUNTS.update({a.id: a for a in (
                    "account key, or a shared access signature)"),),
             "https://learn.microsoft.com/en-us/azure/storage/common/"
             "storage-configure-connection-string",
-            ("In the Azure portal, open the storage account's Access keys (or make a shared "
-             "access signature with read access) and copy its connection string.",
+            (("In the Azure portal, open the storage account's Access keys (or make a shared "
+             "access signature with read access) and copy its connection string."),
              "Paste it here.")),
     Account("azure-app", "Microsoft Entra app (client secret)",
             "promptfoo loads test cases from Azure Blob Storage as your Microsoft Entra app.",
@@ -1906,8 +1906,8 @@ ACCOUNTS.update({a.id: a for a in (
              Field("AZURE_CLIENT_ID", "Application (client) ID", secret=False),
              Field("AZURE_CLIENT_SECRET", "Client secret")),
             "https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app",
-            ("Register an app in Microsoft Entra ID, give it the Storage Blob Data Reader role "
-             "on the storage account, and make a client secret.",
+            (("Register an app in Microsoft Entra ID, give it the Storage Blob Data Reader role "
+             "on the storage account, and make a client secret."),
              "Enter its tenant ID, client ID and the secret here.")),
 )})
 
@@ -1921,8 +1921,8 @@ ACCOUNTS.update({a.id: a for a in (
             (Field("GOOGLE_SEARCH_API_KEY", "Custom Search API key"),
              Field("GOOGLE_SEARCH_ENGINE_ID", "Search engine ID (cx)", secret=False)),
             "https://developers.google.com/custom-search/v1/overview",
-            ("Create an API key with the Custom Search API enabled, and a Programmable Search "
-             "Engine that searches the whole web, with image search on.",
+            (("Create an API key with the Custom Search API enabled, and a Programmable Search "
+             "Engine that searches the whole web, with image search on."),
              "Enter the key and the search engine's ID (cx) here."),
             billed=True),
 )})

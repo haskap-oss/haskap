@@ -56,10 +56,9 @@ def _answer(obj: dict) -> None:
 
 class Turn:
     def __init__(self, cfg: dict):
+        import melspec
         import numpy as np
         import onnxruntime as ort
-
-        import melspec
 
         self.np = np
         self.melspec = melspec

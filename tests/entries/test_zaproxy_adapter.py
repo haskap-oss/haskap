@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -147,7 +148,6 @@ def test_zap_to_sarif_handles_an_empty_report():
 # Its other scans: full (active), API (a definition file), its Automation Framework on a plan;
 # its own options from zap: lines, a file they name copied into its container.
 def test_its_full_api_and_automation_scans_take_their_plans_from_the_task(tmp_path):
-    import dataclasses
 
     from adapters.zaproxy_adapter import runner
 

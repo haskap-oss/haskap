@@ -167,7 +167,7 @@ def test_anything_else_is_answered_by_haskaps_own_model_unsent(tmp_path, monkeyp
     try:
         code, out = _post(p.base_url, token, {"model": model, "input": TEXTS,
                                               "dimensions": 4})
-        code64, out64 = _post(p.base_url, token, {"model": model, "input": TEXTS[0],
+        _code64, out64 = _post(p.base_url, token, {"model": model, "input": TEXTS[0],
                                                   "encoding_format": "base64"})
     finally:
         p.stop()

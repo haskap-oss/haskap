@@ -1916,7 +1916,12 @@ class Broker:
     # Errors: Refused when it cannot run here or does not start (its log's end said).
     def _daemon_for(self, m, proxy_sock, rw, mounts=()):
         from harness import paths
-        from harness.entries import ask_person, meter_service, rendered_skills, signin_hold
+        from harness.entries import (
+            ask_person,
+            meter_service,
+            rendered_skills,
+            signin_hold,
+        )
         from harness.runtime import podman_engine
 
         # What a container of the run may be given beside the run's writable places: the

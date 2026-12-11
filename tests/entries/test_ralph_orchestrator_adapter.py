@@ -790,7 +790,7 @@ def test_a_roo_cli_agent_gets_exactly_roo_clis_own_controls(tmp_path):
                       (["--print", "Do it."], tmp_path),
                       (["--print", "-w", str(tmp_path), "Do it."], review)):
         refused = subprocess.run([str(wrapper), *argv], capture_output=True, text=True,
-                                 timeout=30, cwd=cwd, env={"PATH": "/usr/bin:/bin"})
+                                 timeout=30, cwd=cwd, env={"PATH": "/usr/bin:/bin"}, check=False)
         assert refused.returncode == 64 and ("not offered" in refused.stderr
                                              or "only in" in refused.stderr), argv
 

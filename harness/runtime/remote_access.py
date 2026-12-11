@@ -617,7 +617,7 @@ def ensure_gateway_ca(origin: str | list[str] | tuple[str, ...], folder: Path | 
     key = ec.generate_private_key(ec.SECP256R1())
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Haskap gateway"),
                       x509.NameAttribute(NameOID.ORGANIZATION_NAME, "Haskap")])
-    now = datetime.datetime.now(datetime.timezone.utc)
+    now = datetime.datetime.now(datetime.UTC)
     cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name)
             .public_key(key.public_key()).serial_number(x509.random_serial_number())
             .not_valid_before(now - datetime.timedelta(minutes=5))
@@ -687,7 +687,7 @@ def ensure_server_cert(origins: list[str] | tuple[str, ...], folder: Path | None
             sans.append(x509.IPAddress(ipaddress.ip_address(h)))
         except ValueError:
             sans.append(x509.DNSName(h))
-    when = datetime.datetime.fromtimestamp(time.time() if now is None else now, datetime.timezone.utc)
+    when = datetime.datetime.fromtimestamp(time.time() if now is None else now, datetime.UTC)
     try:
         have = x509.load_pem_x509_certificate((folder / SERVER_CERT_FILE).read_bytes())
         names = have.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
