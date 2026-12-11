@@ -178,7 +178,7 @@ def place_of(path, homes: list[Path] | None = None) -> Path | None:
     if entries in p.parents:
         parts = p.relative_to(entries).parts
         if len(parts) >= 2 and not parts[0].startswith(".") and not parts[1].startswith(".") \
-                and not parts[1].startswith("tmp"):
+                and not writable_in_entry(parts[1]):
             folder = entries / parts[0] / parts[1]
             marker = folder / ENTRY_MARKER
             if marker.is_file() and not marker.is_symlink():
@@ -199,6 +199,14 @@ def place_of(path, homes: list[Path] | None = None) -> Path | None:
 # folder (haskap-gpu-<id>-*). None of them is an installation, and none is ever shared.
 WRITABLE_IN_ENTRY = ("cache",)
 WRITABLE_IN_ENTRY_PREFIXES = ("tmp", "haskap-gpu-")
+
+
+# Returns: Whether ``name``, a folder directly in an entry's folder, is one a confined process
+#   may be given writable (WRITABLE_IN_ENTRY(_PREFIXES)). Such a folder is never an installation,
+#   even holding a marker a process wrote there: writable_refusal, place_of and places all
+#   decide by this one test so that they cannot disagree.
+def writable_in_entry(name: str) -> bool:
+    return name in WRITABLE_IN_ENTRY or name.startswith(WRITABLE_IN_ENTRY_PREFIXES)
 
 
 # Returns: Why ``path`` may not be made writable for a jailed or confined process ("" when it
@@ -223,8 +231,8 @@ def writable_refusal(path, *, ancestors: bool = True) -> str:
     p = _real(path)
     if _under(p, root):
         parts = p.relative_to(root).parts
-        if len(parts) >= 3 and parts[0] == "entries" and not parts[1].startswith(".") and (
-                parts[2] in WRITABLE_IN_ENTRY or parts[2].startswith(WRITABLE_IN_ENTRY_PREFIXES)):
+        if len(parts) >= 3 and parts[0] == "entries" and not parts[1].startswith(".") \
+                and writable_in_entry(parts[2]):
             return ""
         return (f"{path} is in Haskap's installed tools and installations ({root}), which are "
                 "never writable")
@@ -261,8 +269,13 @@ def _same_bytes(a: str, b: str) -> bool:
 # macOS gives every file a process writes com.apple.provenance (which app made it, for
 # Gatekeeper), so every file of every installation there carries it and none would be shared.
 # It says nothing about the bytes and a clone carries the store file's own, so it is not
-# counted; any other attribute still leaves the file as it is.
-IGNORED_XATTRS = frozenset({"com.apple.provenance"}) if sys.platform == "darwin" else frozenset()
+# counted; any other attribute still leaves the file as it is. On Linux with SELinux every file
+# carries security.selinux (its label), so the same holds there: without ignoring it nothing
+# would be shared. The label says nothing about the bytes, and files of one installation
+# folder tree get the label of the folder they are made in.
+IGNORED_XATTRS = (frozenset({"com.apple.provenance"}) if sys.platform == "darwin"
+                  else frozenset({"security.selinux"}) if sys.platform.startswith("linux")
+                  else frozenset())
 
 
 # Returns: Whether the file at ``path`` has extended attributes other than IGNORED_XATTRS (or
@@ -629,7 +642,8 @@ def places() -> list[Path]:
             if e.name.startswith(".") or not e.is_dir() or e.is_symlink():
                 continue
             out += [p for p in sorted(e.iterdir()) if p.is_dir() and not p.is_symlink()
-                    and not p.name.startswith((".", "tmp")) and (p / ENTRY_MARKER).is_file()]
+                    and not p.name.startswith(".") and not writable_in_entry(p.name)
+                    and (p / ENTRY_MARKER).is_file()]
     return out + toolchain_homes()
 
 
