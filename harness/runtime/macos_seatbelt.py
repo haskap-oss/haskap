@@ -407,6 +407,15 @@ def profile(
     """
     if net not in ("none", "registries", "open", "app", "orchestrator"):
         raise ValueError("unsupported native network mode")
+    # Nothing under the toolchains' root is writable but an entry's cache and staging folders
+    # (harness.entries.shared_files.writable_refusal; a grant of a folder holding that root
+    # makes all of it writable whatever is shared: ancestors=False).
+    from harness.entries.shared_files import writable_refusal
+
+    for p in writable:
+        why = writable_refusal(p, ancestors=False)
+        if why:
+            raise ValueError(f"refused: {why}")
     writes = list(dict.fromkeys(_real(p) for p in writable))
     keeps = list(dict.fromkeys(_real(p) for p in [*readable, *writes]))
     hides = {_real(p) for p in hidden}

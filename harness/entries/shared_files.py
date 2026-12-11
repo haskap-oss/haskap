@@ -3,27 +3,39 @@
 #   Node package in two entries' environments, the same pinned runtime unpacked twice) on disk
 #   once. After an installation is made, each of its files is looked up by its content in a
 #   store beside the installations (toolchains/.shared-files/objects/, named by sha256 and
-#   mode, as the data store names its files); the first file of a content becomes the store's
-#   (a second name for it there), and each later one is replaced by a copy-on-write clone of it
-#   (a reflink: btrfs or XFS on Linux, APFS on macOS) or, where the file system has none (ext4),
-#   on Linux only, by a hard link to it. Removing an installation removes its own names only: a
-#   file another installation still names stays (the file system counts its links), and the
-#   store's name for a file nothing else names any more is removed (prune).
+#   mode, as the data store names its files). Where the file system makes copy-on-write clones
+#   (a reflink: btrfs or XFS on Linux, APFS on macOS), the first file of a content is cloned
+#   into the store and each later one is replaced by a clone of the store's: every file stays a
+#   file of its own, sharing blocks but no inode. Where it makes none (ext4), on Linux only, the
+#   first file becomes the store's (a second name for it there) and each later one is replaced
+#   by a hard link to it. Removing an installation removes its own names only: the store's
+#   file nothing uses any more is removed (prune: a hard link's link count, a clone's record of
+#   the places that use it).
 # Used by: harness.entries.install (each new installation and environment; prune after an
-#   uninstall), harness.cli (`harness entries share`), harness.runtime.confine_check.jailed and
-#   harness.runtime.confine.command (writable_refusal), tests/entries/test_shared_files.py.
+#   uninstall), harness.cli (`harness entries share`), harness.runtime.confine_check.jailed,
+#   harness.runtime.confine.command, harness.runtime.sandbox.bwrap_argv and
+#   harness.runtime.macos_seatbelt.profile (writable_refusal), harness.entries.remote (shipped
+#   in a machine's kit, where it refuses nothing: nothing is installed there),
+#   tests/entries/test_shared_files.py.
 #
-# Why this is safe. A clone is a file of its own: a write to it, or a chmod, never reaches the
-# file it was cloned from. A hard link is the same file under two names, so it is made only
-# where nothing can write it, and each condition is checked here, never assumed:
+# Why this is safe. A clone is a file of its own: a write to it, a chmod, a change of its times
+# or extended attributes never reaches the file it was cloned from. A hard link is the same file
+# under two names, so it is made only where nothing can write it, and each condition is checked
+# here, never assumed:
 # * Only inside a finished installation (an entry's folder under toolchains/entries/<id>/ that
 #   holds its marker, or a pinned toolchain's folder that holds its sha256 marker), and only
-#   to the store's file. Every jail binds an installation read-only (bubblewrap's --ro-bind:
-#   the kernel refuses a write and a chmod there) and never shows the store.
-#   writable_refusal is the other half: a jail (confine_check.jailed) or a Landlock or Seatbelt
-#   confinement (confine.command) that would make an installation, the store, a folder holding
-#   them or any folder above them writable is refused before it starts, so no writable path
-#   ever reaches a linked file.
+#   to the store's file. No confined process is ever given anything under the toolchains' root
+#   writable but an entry's cache and its install's staging folders (writable_refusal, checked
+#   by every jail, Landlock, Seatbelt and build sandbox launcher before it starts), so the
+#   kernel refuses a write to a linked file from every one of them. What else they can do to
+#   it differs. A jail binds an installation read-only (bubblewrap's --ro-bind: a read-only
+#   mount), so there a chmod, a change of its times or of its extended attributes is refused
+#   too. Landlock restricts what a process may write, not a file's metadata: a process confined
+#   by Landlock alone (confine.command, a check's or a worker's) that can see a linked file can
+#   still chmod it, change its times or set a user extended attribute on it, which every other
+#   name for that file then shows (its bytes never change). A store file whose mode no longer
+#   matches its name is dropped from the store (prune; it is never linked to again), and one
+#   with extended attributes is never linked to.
 # * Only a regular file of this user, not set-user-ID, set-group-ID or sticky, with no
 #   extended attributes and with one link (a file the installer already linked, such as a
 #   data file of the shared data store, is left as it is); only to a store file of the same
@@ -32,10 +44,9 @@
 # * The two files are compared byte for byte just before, and the file is replaced by a rename
 #   only when it is unchanged since it was read; a file that differs is never linked, and a
 #   store file that no longer holds what its name says is dropped from the store.
-# * Installations share hard links on Linux only. macOS's sandbox and Windows's ACLs are given
-#   per path or per file, so there two installations' names for one file could carry a grant
-#   from one to the other: macOS gets clones (APFS) or nothing, Windows nothing. (On macOS the
-#   store's name for the first file is still a link: no jail is ever given the store.)
+# * Hard links on Linux only. macOS's sandbox and Windows's ACLs are given per path or per
+#   file, so there two installations' names for one file could carry a grant from one to the
+#   other: macOS gets clones (APFS) or nothing, Windows nothing.
 # A linked file keeps the mode it had (a program that copies its own files gets the copies it
 # always got); the one thing it shares with the files it is linked to is their times.
 #
@@ -56,6 +67,9 @@ from pathlib import Path
 FOLDER = ".shared-files"
 OBJECTS = "objects"
 PLACES = "places.json"
+# The folder of the store that records, for each place shared, the store's files it uses: a
+# store file made as a clone has no link count to say whether anything still uses it (prune).
+USES = "uses"
 # The smallest file worth sharing, in bytes (an empty file takes no block).
 MIN_BYTES = 1
 # The names of the files Haskap itself writes into an installation (its markers, the .pth
@@ -83,6 +97,8 @@ class Report:
     linked: int = 0
     saved: int = 0
     left: dict[str, int] = field(default_factory=dict)
+    # The store's files (objects/<2>/<name>) the files read now use.
+    used: set[str] = field(default_factory=set)
 
     def leave(self, why: str) -> None:
         self.left[why] = self.left.get(why, 0) + 1
@@ -94,6 +110,7 @@ class Report:
         self.saved += other.saved
         for k, v in other.left.items():
             self.left[k] = self.left.get(k, 0) + v
+        self.used |= other.used
 
 
 # Returns: Whether files are shared on this computer: on Linux and macOS, unless
@@ -174,35 +191,48 @@ def place_of(path, homes: list[Path] | None = None) -> Path | None:
     return None
 
 
+# The folders under an entry's own folder (toolchains/entries/<id>/) that Haskap gives a
+# confined process writable, the only places under the toolchains' root it ever does: the
+# entry's cache (harness.entries.entry_cache, bound into its runs), an install's staging
+# folders (tmp*: harness.entries.install._staging and its builds' TemporaryDirectory, where
+# harness.entries.source_build and py_source_build build) and a GPU environment's temporary
+# folder (haskap-gpu-<id>-*). None of them is an installation, and none is ever shared.
+WRITABLE_IN_ENTRY = ("cache",)
+WRITABLE_IN_ENTRY_PREFIXES = ("tmp", "haskap-gpu-")
+
+
 # Returns: Why ``path`` may not be made writable for a jailed or confined process ("" when it
-#   may): it is in an installation or toolchain folder whose files may be shared (place_of), or
-#   it holds one (the entries' folder, an entry's folder holding an installation, the
-#   toolchains' root or any folder above it), or it is in the store. A hard-linked file is then
-#   never reachable by a writable path. Checked whether or not sharing is on now, once files
-#   were shared here.
-def writable_refusal(path) -> str:
-    p = _real(path)
+#   may), checked whether or not files are shared here (or ever were):
+#   * it is the toolchains' root or anything under it, other than the folders of
+#     WRITABLE_IN_ENTRY(_PREFIXES) in an entry's folder: every installation, every pinned
+#     toolchain, the data store and the store of shared files are there, and none is ever
+#     writable; or
+#   * ``ancestors`` (a bubblewrap jail's binds) and it holds the toolchains' root, once files
+#     were shared here (the store's folder is there). A jail binds the installations it shows
+#     read-only over such a folder, but a hard link's other names (another installation's, the
+#     store's) would stay writable beneath it. A Landlock or Seatbelt grant (``ancestors``
+#     False) of such a folder makes everything in it writable in any case, so a link widens
+#     nothing there; and before anything was shared, no file under it has a second name.
+#   "" too when the toolchains' root cannot be named (a machine's copy of Haskap,
+#   harness.entries.remote, ships no harness.runtime.toolchains: nothing is installed there).
+def writable_refusal(path, *, ancestors: bool = True) -> str:
     try:
         root = _real(_root())
     except Exception:  # noqa: BLE001 - no toolchains root known: nothing installed to protect
         return ""
-    # Until files were first shared here (the store's folder is made before the first link and
-    # never removed by Haskap), no installation holds a link this module made.
-    if not (root / FOLDER).is_dir():
-        return ""
-    entries = root / "entries"
-    if _under(root, p) or p == entries:
-        return f"{path} holds Haskap's installations, which are never writable"
-    if _under(p, root / FOLDER):
-        return f"{path} is in the store of files installations share, which is never writable"
-    if entries in p.parents:
-        parts = p.relative_to(entries).parts
-        if len(parts) == 1 and (entries / parts[0]).is_dir() and any(
-                (c / ENTRY_MARKER).is_file() for c in (entries / parts[0]).iterdir()
-                if c.is_dir() and not c.is_symlink()):
-            return f"{path} holds an installation, which is never writable"
-    if root in p.parents and place_of(p) is not None:
-        return f"{path} is in an installation, which is never writable"
+    p = _real(path)
+    if _under(p, root):
+        parts = p.relative_to(root).parts
+        if len(parts) >= 3 and parts[0] == "entries" and not parts[1].startswith(".") and (
+                parts[2] in WRITABLE_IN_ENTRY or parts[2].startswith(WRITABLE_IN_ENTRY_PREFIXES)):
+            return ""
+        return (f"{path} is in Haskap's installed tools and installations ({root}), which are "
+                "never writable")
+    if ancestors and p in root.parents and (root / FOLDER).is_dir():
+        return (f"{path} holds Haskap's installed tools and installations ({root}), whose files "
+                "installations may share, so it is never writable in a jail: give a folder "
+                "inside it that does not hold them, or keep Haskap's data elsewhere "
+                "(HASKAP_HOME or HASKAP_TOOLCHAINS)")
     return ""
 
 
@@ -309,15 +339,37 @@ def _unfit(obj: os.stat_result, st: os.stat_result) -> str:
     return ""
 
 
-# Makes the file at ``path`` the store's file ``obj`` (a second name for it, in the store).
-# Returns: True, or False when it could not be linked there.
-def _adopt(path: str, obj: Path) -> bool:
+# Makes the store's file ``obj`` for the file at ``path`` (as ``st`` when read): a clone of it
+# where the file system makes clones, so the installation's file and the store's are two files
+# and share no inode; else, on Linux only (ext4), a second name for it (a hard link). On macOS
+# without clones nothing is kept: a file there is never a link to the store's.
+# Returns: "cloned", "linked", or why nothing was kept.
+def _adopt(path: str, obj: Path, st: os.stat_result, clones: dict) -> str:
     obj.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if clones.get(st.st_dev, True):
+        tmp = obj.parent / (TEMP_PREFIX + os.urandom(6).hex())
+        try:
+            if _clone(path, str(tmp)):
+                os.chmod(tmp, stat.S_IMODE(st.st_mode))
+                now = os.lstat(path)
+                if (now.st_ino, now.st_size, now.st_mtime_ns) != \
+                        (st.st_ino, st.st_size, st.st_mtime_ns):
+                    os.unlink(tmp)
+                    return "changed"
+                os.rename(tmp, obj)
+                return "cloned"
+            clones[st.st_dev] = False
+        except OSError:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp)
+            return "error"
+    if not _links_allowed():
+        return "no clones here"
     try:
         os.link(path, obj, follow_symlinks=False)
-        return True
+        return "linked"
     except OSError:
-        return False
+        return "error"
 
 
 # Replaces the file at ``path`` (as ``st`` when read) by a clone of, or a hard link to, the
@@ -438,21 +490,88 @@ def share(folder, *, _held: bool = False, _homes: list[Path] | None = None) -> R
                         os.unlink(obj)
                     ost = None
             if ost is None:
-                if not _adopt(path, obj):
-                    report.leave("error")
+                done = _adopt(path, obj, st, clones)
+                if done in ("cloned", "linked"):
+                    report.used.add(_name(obj))
+                else:
+                    report.leave(done)
                 continue
             done = _swap(str(obj), path, st, clones)
             if done in ("cloned", "linked"):
                 setattr(report, done, getattr(report, done) + 1)
                 report.saved += st.st_blocks * 512
+                report.used.add(_name(obj))
             else:
                 report.leave(done)
+    place = place_of(top, homes)
+    if place is not None:
+        _record_uses(place, report.used, whole=place == top)
     return report
 
 
-# Removes each of the store's files that nothing else names any more (one link: the store's
-# own), after an installation was removed. A clone's source kept in the store goes too: the
-# clones keep their blocks.
+# Returns: The store's name for ``obj`` as the uses records hold it (<2>/<sha256>-<mode>).
+def _name(obj: Path) -> str:
+    return f"{obj.parent.name}/{obj.name}"
+
+
+# Returns: The file that records which of the store's files ``place`` uses.
+def _uses_file(place: Path) -> Path:
+    return _root() / FOLDER / USES / (hashlib.sha256(str(place).encode()).hexdigest()[:32]
+                                      + ".json")
+
+
+# Records ``used`` as the store's files ``place`` uses: all of them (``whole``, the place was
+# read whole), else besides those recorded already (an environment in it).
+def _record_uses(place: Path, used: set[str], *, whole: bool) -> None:
+    import json
+
+    f = _uses_file(place)
+    have: set[str] = set()
+    if not whole:
+        with contextlib.suppress(OSError, ValueError, TypeError):
+            have = set(json.loads(f.read_text(encoding="utf-8"))["objects"])
+    f.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    tmp = f.with_name(f"{f.name}.{os.getpid()}")
+    tmp.write_text(json.dumps({"place": str(place), "objects": sorted(have | used)}) + "\n",
+                   encoding="utf-8")
+    tmp.replace(f)
+
+
+# Returns: The store's files the places there still are use (their uses records); the record
+#   of a place that is gone (its folder or its marker) is removed.
+def _live_uses() -> set[str]:
+    import json
+
+    from harness.runtime import toolchains
+
+    live: set[str] = set()
+    folder = _root() / FOLDER / USES
+    if not folder.is_dir():
+        return live
+    for f in folder.iterdir():
+        try:
+            got = json.loads(f.read_text(encoding="utf-8"))
+            place = Path(got["place"])
+            objects = [str(o) for o in got["objects"]]
+        except (OSError, ValueError, TypeError, KeyError):
+            with contextlib.suppress(OSError):
+                f.unlink()
+            continue
+        if any((place / m).is_file() and not (place / m).is_symlink()
+               for m in (ENTRY_MARKER, toolchains.MARKER)):
+            live.update(objects)
+        else:
+            with contextlib.suppress(OSError):
+                f.unlink()
+    return live
+
+
+# Removes each of the store's files that nothing uses any more, after an installation was
+# removed: a store file that is a hard link is used while another name for it is there (its
+# link count); one that is a clone, while a place there still is records it (_record_uses; the
+# clones keep their blocks). A store file whose mode is no longer the one its name says (a
+# chmod reached it through an installation's name for it) goes too, as does a temporary name a
+# stopped pass left.
 # Returns: How many were removed.
 def prune(*, _held: bool = False) -> int:
     objects = _root() / FOLDER / OBJECTS
@@ -461,6 +580,7 @@ def prune(*, _held: bool = False) -> int:
     if not _held:
         with _locked():
             return prune(_held=True)
+    live = _live_uses()
     n = 0
     for sub in objects.iterdir():
         if sub.is_symlink() or not sub.is_dir():
@@ -468,7 +588,11 @@ def prune(*, _held: bool = False) -> int:
         for f in sub.iterdir():
             try:
                 st = f.lstat()
-                if stat.S_ISREG(st.st_mode) and st.st_nlink == 1:
+                if not stat.S_ISREG(st.st_mode):
+                    continue
+                mode = f.name.rpartition("-")[2]
+                if f.name.startswith(TEMP_PREFIX) or mode != f"{stat.S_IMODE(st.st_mode):o}" \
+                        or (st.st_nlink == 1 and _name(f) not in live):
                     f.unlink()
                     n += 1
             except OSError:
