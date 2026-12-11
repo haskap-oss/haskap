@@ -1,7 +1,8 @@
 # Windows (experimental)
 
-Native Windows support is **experimental and off by default**. It has not yet been
-verified on a real Windows PC. Until it is, Haskap does not claim to run on Windows.
+Native Windows support is **experimental and off by default**. Its sandbox checks pass on
+a real Windows 11 PC, but Haskap as a whole has not yet been verified there. Until it is,
+Haskap does not claim to run on Windows.
 
 ## What it does
 
@@ -12,7 +13,8 @@ run finishes. No administrator rights are needed. The entry reaches its model an
 web only through Haskap's proxy, as on Linux and macOS.
 
 Before any entry runs, Haskap checks that the confinement really works: secrets stay
-hidden, read-only folders stay read-only, no internet, and the whole process tree ends.
+hidden, read-only folders stay read-only (also inside a writable one), no internet, and the
+whole process tree ends.
 If any check fails, it refuses to run entries natively.
 
 Entries run natively only if they publish a Windows build and list `windows-x64` or

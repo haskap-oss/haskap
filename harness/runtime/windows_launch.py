@@ -76,8 +76,10 @@ class Ledger:
         self.data["container"] = name
         self._save()
 
-    def grant(self, path: str, sid: str, access: str) -> None:
-        self.data["grants"].append([path, sid, access])
+    # Records a grant about to be made, with what revoking it puts back (``before``:
+    #   windows_sandbox.restore_point, "" for a grant that only adds an entry).
+    def grant(self, path: str, sid: str, access: str, before: str = "") -> None:
+        self.data["grants"].append([path, sid, access, before])
         self._save()
 
     def remove(self) -> None:
@@ -105,9 +107,9 @@ def undo_ledger(path: Path, *, only_dead: bool = False) -> bool:
     pid = int(data.get("pid") or 0)
     if only_dead and pid and _alive(pid):
         return False
-    for p, sid, access in reversed(data.get("grants") or []):
+    for p, sid, access, before in reversed(data.get("grants") or []):
         with contextlib.suppress(Exception):
-            windows_sandbox.Grant(path=p, sid=sid, access=access).revoke()
+            windows_sandbox.Grant(path=p, sid=sid, access=access, before=before).revoke()
     name = str(data.get("container") or "")
     if name:
         with contextlib.suppress(Exception):
@@ -135,8 +137,9 @@ def run(plan_path: Path) -> int:
         container = windows_sandbox.new_container(plan["name"])
         ledger.container(container.name)
         for path, access in plan.get("grants") or []:
-            ledger.grant(path, container.sid, access)
-            grants.append(windows_sandbox.grant(path, container.sid, access))
+            before = windows_sandbox.restore_point(path, access)
+            ledger.grant(path, container.sid, access, before)
+            grants.append(windows_sandbox.grant(path, container.sid, access, before=before))
         limits = windows_sandbox.Limits(**(plan.get("limits") or {}))
         job = "Local\\" + plan["name"]
         fwd = plan.get("forward")
