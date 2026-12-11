@@ -254,6 +254,36 @@ def test_nothing_outside_a_finished_installation_is_shared(two, tmp_path):
     assert shared_files.places() == [two["echo"]]
 
 
+def test_a_marker_in_a_folder_a_process_may_write_does_not_make_an_installation(two):
+    # A sandbox given an entry's cache or a GPU build folder could plant a marker there; the
+    # folders writable_refusal allows are never places, whatever they hold.
+    entries = two["toolchains"] / "entries"
+    planted = [entries / "echo-agent" / "cache", entries / "echo-agent" / "haskap-gpu-x",
+               entries / "echo-agent" / "tmpabc"]
+    for p in planted:
+        (p / "sub").mkdir(parents=True)
+        (p / "sub" / "numpy.py").write_bytes(NUMPY)
+        (p / install.MARKER).write_text("{}")
+        assert shared_files.writable_refusal(p) == ""
+        assert shared_files.place_of(p / "sub" / "numpy.py") is None
+        assert shared_files.share(p).left == {"not an installation": 1}
+    assert shared_files.places() == [two["echo"], two["talk"]]
+    shared_files.share_all()
+    for p in planted:
+        assert os.lstat(p / "sub" / "numpy.py").st_nlink == 1
+
+
+def test_a_file_with_only_the_selinux_label_is_shared(two, monkeypatch):
+    # SELinux labels every file (security.selinux); that alone must not keep it from being shared.
+    monkeypatch.setattr(os, "listxattr", lambda p, **kw: ["security.selinux"], raising=False)
+    monkeypatch.setattr(shared_files, "IGNORED_XATTRS", frozenset({"security.selinux"}))
+    assert not shared_files._has_xattrs(str(_site(two["echo"]) / "numpy.py"))
+    shared_files.share_all()
+    assert _ino(_site(two["echo"]) / "numpy.py") == _ino(_site(two["talk"]) / "numpy.py")
+    monkeypatch.setattr(os, "listxattr", lambda p, **kw: ["security.selinux", "user.x"])
+    assert shared_files._has_xattrs(str(_site(two["echo"]) / "numpy.py"))
+
+
 def test_turned_off_it_shares_nothing(two, monkeypatch):
     monkeypatch.setenv("HASKAP_SHARE_FILES", "0")
     assert shared_files.share_all().linked == 0
