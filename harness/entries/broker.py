@@ -482,7 +482,12 @@ def _signal_tree(root: int, sig: int, mark: str = "") -> None:
             if pid not in tree:
                 macos_process.signal_member(pid, row["start"], mark, sig)
         return
+    # The exec check's Rust supervisor, when it is the root, is left out (but of a kill): it
+    # passes on to the jail what it is sent, and it keeps checking while the jail is paused.
+    keep = root if sig != SIGKILL and execve_guard.supervisor(root) else 0
     for pid in _tree(root):
+        if pid == keep:
+            continue
         with contextlib.suppress(ProcessLookupError, PermissionError):
             os.kill(pid, sig)
 
@@ -2394,7 +2399,10 @@ class Broker:
                 from harness.runtime import memory_limit
 
                 unit = memory_limit.unit_name(got.entry.id)
-                cmd = [*memory_limit.argv(got.memory_mb, unit, got.tasks_max or None), *cmd]
+                scope = memory_limit.argv(got.memory_mb, unit, got.tasks_max or None)
+                # Behind the exec check's helper: the scope holds the jail alone, never the
+                # check's own supervisor (ExecGuard.under).
+                cmd = guard.under(scope, cmd) if guard is not None else [*scope, *cmd]
                 watch = memory_limit.Watch(unit, got.memory_mb)
             try:
                 bus = {}

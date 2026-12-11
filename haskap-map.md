@@ -39,7 +39,9 @@ every entry gets ALL of Haskap, and works 100% as upstream.
   Docker and kind steps).
 - service_stack.py / stack_holder.py: multi-container stacks (Penpot).
 - gpu.py: GPU device nodes into the jail. display.py: Xvfb. browser_relay.py: Chrome via CDP.
-- execve_guard.py: kernel-level check of every program started.
+- execve_guard.py: kernel-level check of every program started; its supervisor is
+  native/exec_guard (Rust, the jail's parent, no Python per exec) where built, else this
+  file's Python, the reference it is tested against.
 - images.py, speech.py, cloud_tts.py, native_media.py, realtime.py, openrouter_images.py,
   gemini.py: media and native-API routes through the proxy.
 - notifications.py: the owner's notifications (persist across reloads, every tab and device).

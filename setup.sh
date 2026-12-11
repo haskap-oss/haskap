@@ -767,6 +767,29 @@ else
 	printf '%s\n' "$want" >.venv/.haskap-installed
 	say "  installed"
 fi
+# Haskap's native programs (each folder of native/ with a Cargo.toml: native/exec_guard is
+# the exec check's supervisor) are built when Rust's cargo is here, as the desktop app's
+# build builds them (desktop/electron/build.cjs); one whose Cargo.toml names other systems
+# is skipped. Without cargo, or when one does not build, Haskap uses its Python equivalent
+# (harness.runtime.execve_guard), so setup goes on either way.
+native_os=linux
+[ "$(uname -s)" = Darwin ] && native_os=macos
+for manifest in native/*/Cargo.toml; do
+	[ -e "$manifest" ] || continue
+	only="$(grep -E '^[[:space:]]*platforms[[:space:]]*=' "$manifest" || true)"
+	if [ -n "$only" ] && ! printf '%s' "$only" | grep -q "\"$native_os\""; then
+		continue
+	fi
+	if ! command -v cargo >/dev/null 2>&1; then
+		say "Native programs: Rust's cargo is not installed; their Python equivalents are used"
+		break
+	fi
+	if cargo build --quiet --release --locked --manifest-path "$manifest" >/dev/null 2>&1; then
+		say "Native program ${manifest%/Cargo.toml}: built"
+	else
+		say "Native program ${manifest%/Cargo.toml}: did not build; its Python equivalent is used"
+	fi
+done
 write_progress done
 
 # ------------------------------------------------------------------ haskap-data
