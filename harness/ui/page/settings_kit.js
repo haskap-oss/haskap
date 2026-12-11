@@ -178,6 +178,19 @@ details[open]>summary:not(:has(svg)):not(.no-chev):not(.er-dd>summary)::before{t
 `;
 (() => { const s = document.createElement('style'); s.id = 'settings-kit-css'; s.textContent = SETTINGS_KIT_CSS; document.head.append(s); })();
 
+// Returns: a small icon button that copies text (a check mark for a moment once copied).
+function copyIcon(text){
+  const ns = 'http://www.w3.org/2000/svg';
+  const icon = d => { const svg = document.createElementNS(ns, 'svg'); svg.setAttribute('viewBox', '0 0 16 16'); svg.setAttribute('width', '14'); svg.setAttribute('height', '14');
+    svg.setAttribute('aria-hidden', 'true'); svg.style.cssText = 'width:14px;height:14px;flex:none;display:block'; const p = document.createElementNS(ns, 'path'); p.setAttribute('d', d); p.setAttribute('fill', 'none');
+    p.setAttribute('stroke', 'currentColor'); p.setAttribute('stroke-width', '1.4'); p.setAttribute('stroke-linejoin', 'round'); svg.append(p); return svg; };
+  const two = 'M5.5 5.5h7v7h-7z M3.5 10.5v-7h7', done = 'M3.5 8.5l3 3 6-7';
+  const b = el('button', 'ghost small copy-icon'); b.type = 'button'; b.setAttribute('aria-label', T('Copy')); b.title = T('Copy');
+  b.append(icon(two));
+  b.onclick = async () => { try { await navigator.clipboard.writeText(text); b.replaceChildren(icon(done)); announce(T('Copied')); }
+    catch (e) { announce(T('Select and copy')); } setTimeout(() => b.replaceChildren(icon(two)), 1500); };
+  return b; }
+
 // Returns: the chevron (an SVG pointing right; turned down by CSS when its button is expanded).
 function uiChevron(){
   const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg');

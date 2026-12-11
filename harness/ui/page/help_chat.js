@@ -10,8 +10,9 @@
 // Used by: startApp in index.html (helpChatStart, once signed in).
 
 const HELP_DOCS = 'https://github.com/haskap-oss/haskap/blob/main/';
+// (Under menus, pop-ups and dialogs, z-index 40 and up, so none of them is ever covered by it.)
 const HELP_CHAT_CSS = `
-.help-fab{position:fixed;right:22px;bottom:calc(22px + var(--help-fab-up, 0px));z-index:60;width:44px;height:44px;min-height:44px;padding:0;
+.help-fab{position:fixed;right:22px;bottom:calc(22px + var(--help-fab-up, 0px));z-index:28;width:44px;height:44px;min-height:44px;padding:0;
   border-radius:min(999px,var(--r-cap));border:1px solid var(--line);background:var(--raised);color:var(--ink);
   box-shadow:0 6px 18px rgba(0,0,0,.14);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;
   transition:transform .18s cubic-bezier(.2,.8,.2,1),box-shadow .18s ease,background .15s ease,bottom .2s ease}
@@ -20,7 +21,7 @@ const HELP_CHAT_CSS = `
 .help-fab[hidden]{display:none}
 .help-fab[aria-expanded=true]{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
 .help-fab:focus-visible{outline:2px solid var(--link);outline-offset:2px}
-.help-chat{position:fixed;right:22px;bottom:calc(78px + var(--help-fab-up, 0px));z-index:61;
+.help-chat{position:fixed;right:22px;bottom:calc(78px + var(--help-fab-up, 0px));z-index:29;
   transform-origin:calc(100% - 22px) calc(100% + 34px);opacity:0;transform:translateY(10px) scale(.94);
   transition:opacity .16s ease,transform .22s cubic-bezier(.2,.8,.2,1);width:min(380px,calc(100vw - 24px));
   max-height:min(560px,calc(100vh - 120px - var(--help-fab-up, 0px)));display:flex;flex-direction:column;background:var(--raised);color:var(--ink);

@@ -365,8 +365,8 @@ def test_the_page_never_uses_innerhtml():
         assert bad not in code, f"the page uses {bad}"
 
 
-# The page references no outside address, CDN or remote script; the one exception is the
-# Google app-password link the person opens.
+# The page references no outside address, CDN or remote script; the exceptions are links the
+# person opens: Google's app-password page and Tailscale's download page.
 def test_the_page_loads_nothing_from_the_network():
     code = _page_code()
     # The one outside address is a link the person follows (Google's app
@@ -374,6 +374,10 @@ def test_the_page_loads_nothing_from_the_network():
     link = "'https://myaccount.google.com/apppasswords'"
     assert code.count(link) == 1 and "a.href = APP_PASSWORDS_URL" in code
     code = code.replace(link, "''")
+    # And Tailscale's download page, a link the person opens from From anywhere (a new tab).
+    tailscale = "'https://tailscale.com/download'"
+    assert code.count(tailscale) == 1 and "btn.href = TAILSCALE_URL" in code
+    code = code.replace(tailscale, "''")
     # Help quotes real command output as text, never fetched: setup.sh names this computer's
     # Haskap address (loopback), and `entries list` names where Codex comes from. Only these
     # exact strings are allowed.

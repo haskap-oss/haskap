@@ -1907,6 +1907,9 @@ const APP_PASSWORD_WHAT = T('Google creates this separate password so Haskap can
 const APP_PASSWORD_HOW = T('Turn on Google 2-Step Verification, create an app password named Haskap, then paste it here. Do not enter your normal Google password.');
 const APP_PASSWORD_NONE = T('Google offers app passwords only once 2-Step Verification is on: turn it on in your Google Account, then use the link above. For a work or school account, ask its Google Workspace administrator to allow app passwords. Accounts in Google’s Advanced Protection Program cannot make them: use another Google account’s address.');
 const APP_PASSWORDS_URL = 'https://myaccount.google.com/apppasswords';
+// Tailscale's download page (it picks the device's version), a link the person opens from Settings,
+// Access & devices, From anywhere: the page never loads it.
+const TAILSCALE_URL = 'https://tailscale.com/download';
 // The Gmail app password field with what it is, the link that creates one,
 // and the folded help for an account that offers none. Returns {f, input}.
 function appPasswordField(id){
@@ -5421,18 +5424,6 @@ function helpLink(id, label){
 
 // ------------------------------------------------------------------ copying
 // A Copy button that writes text to the clipboard ("Select and copy" when the browser refuses).
-// Returns: a small icon button that copies text (a check mark for a moment once copied).
-function copyIcon(text){
-  const ns = 'http://www.w3.org/2000/svg';
-  const icon = d => { const svg = document.createElementNS(ns, 'svg'); svg.setAttribute('viewBox', '0 0 16 16'); svg.setAttribute('width', '14'); svg.setAttribute('height', '14');
-    svg.setAttribute('aria-hidden', 'true'); svg.style.cssText = 'width:14px;height:14px;flex:none;display:block'; const p = document.createElementNS(ns, 'path'); p.setAttribute('d', d); p.setAttribute('fill', 'none');
-    p.setAttribute('stroke', 'currentColor'); p.setAttribute('stroke-width', '1.4'); p.setAttribute('stroke-linejoin', 'round'); svg.append(p); return svg; };
-  const two = 'M5.5 5.5h7v7h-7z M3.5 10.5v-7h7', done = 'M3.5 8.5l3 3 6-7';
-  const b = el('button', 'ghost small copy-icon'); b.type = 'button'; b.setAttribute('aria-label', T('Copy')); b.title = T('Copy');
-  b.append(icon(two));
-  b.onclick = async () => { try { await navigator.clipboard.writeText(text); b.replaceChildren(icon(done)); announce(T('Copied')); }
-    catch (e) { announce(T('Select and copy')); } setTimeout(() => b.replaceChildren(icon(two)), 1500); };
-  return b; }
 function copyBtn(text, label){ const b = el('button', 'ghost small', label || T('Copy')); b.type = 'button';
   b.onclick = async () => { try { await navigator.clipboard.writeText(text); b.textContent = T('Copied'); }
     catch (e) { b.textContent = T('Select and copy'); } setTimeout(() => { b.textContent = label || T('Copy'); }, 1500); };
@@ -5598,7 +5589,7 @@ function anywhereRow(d, go){
     // One app to install: Tailscale (its download page picks the device's version). A VPN the
     // person already uses (NetBird, ZeroTier, WireGuard, Nebula) is found all the same.
     desc.append(T('Off. To open Haskap on mobile data or another Wi-Fi, install the free Tailscale app on this computer and on your devices, and sign in to the same account on each. Haskap then finds it here.'));
-    btn = el('a', 'button', T('Download Tailscale')); btn.href = 'https://tailscale.com/download';
+    btn = el('a', 'button', T('Download Tailscale')); btn.href = TAILSCALE_URL;
     btn.target = '_blank'; btn.rel = 'noopener noreferrer'; btn.id = 'access-anywhere-get';
   }
   if (btn && btn.tagName === 'BUTTON') { btn.type = 'button'; btn.id = 'access-anywhere'; }
