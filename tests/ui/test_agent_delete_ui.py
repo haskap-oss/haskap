@@ -182,3 +182,26 @@ def test_an_agent_of_the_person_s_is_restored_then_deleted_permanently(world, tm
         assert not page.errors, page.errors
     finally:
         page.close()
+
+
+# A card's ⋯ menu is drawn where the card was: scrolling the page closes it, so it never floats
+# away from its card (as the sidebar's row menus close too).
+def test_a_cards_menu_closes_when_the_page_scrolls(world, tmp_path):  # noqa: F811
+    page = Page(tmp_path / "chrome", width=1440, height=500)
+    try:
+        signin.open_signed_in(page, world, "/#agent-profiles")
+        page.js("await until(() => document.getElementById('agent-card-critic'), 30000); return 1")
+        page.click("#agent-card-critic [data-part=agent-card-more]")
+        got = page.js("""await until(() => document.querySelector('#conv-menu[data-ui-menu=open]'), 5000);
+            await new Promise(r => setTimeout(r, 50));
+            let box = document.getElementById('agent-card-critic').parentElement;
+            while (box && !(box.scrollHeight > box.clientHeight + 20 && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+            const scroller = box || document.scrollingElement;
+            const before = scroller.scrollTop; scroller.scrollBy(0, 200);
+            await until(() => !document.querySelector('#conv-menu[data-ui-menu=open]'), 3000).catch(() => 0);
+            return {moved: scroller.scrollTop !== before,
+                    open: !!document.querySelector('#conv-menu[data-ui-menu=open]'),
+                    marked: !!document.querySelector('#agent-card-critic .menu-open, #agent-card-critic.menu-open')}""")
+        assert got == {"moved": True, "open": False, "marked": False}, got
+    finally:
+        page.close()

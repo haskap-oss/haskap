@@ -1093,6 +1093,7 @@ function awAnchoredMenu(btn, sheetEl, label, part, fill){
     if (!menu) return;
     const was = menu; menu = null; btn.setAttribute('aria-expanded', 'false');
     document.removeEventListener('mousedown', outside, true); removeEventListener('resize', place);
+    removeEventListener('scroll', place, true);
     uiMenuClose(was); if (back) btn.focus();
   }
   btn.onclick = e => {
@@ -1104,7 +1105,10 @@ function awAnchoredMenu(btn, sheetEl, label, part, fill){
     fill(menu, () => shut(true));
     uiMenuOpen(menu, btn);
     menu.addEventListener('keydown', ev => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); shut(true); } });
+    // (Scrolling the pop-up under it moves it with its button: it has a search field, and a phone's
+    // keyboard scrolls the page as it opens, so scrolling does not close it.)
     document.addEventListener('mousedown', outside, true); addEventListener('resize', place);
+    addEventListener('scroll', place, true);
   };
 }
 

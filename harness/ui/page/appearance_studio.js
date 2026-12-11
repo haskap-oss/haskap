@@ -396,6 +396,8 @@
   function prepareHold(surface){if(held.has(surface))return;held.add(surface);surface.addEventListener('pointerdown',event=>{if(editing)startSurfacePointer(event,surface);else armHold(event,surface);},true);surface.addEventListener('click',event=>{if(editing&&!event.target?.closest?.('.as-region-drag')){event.preventDefault();event.stopPropagation();}},true);}
   document.addEventListener('pointermove',event=>{moveHold(event);movePointer(event);},{passive:false});document.addEventListener('pointerup',event=>{cancelHold();finishPointer(event);},{passive:true});document.addEventListener('pointercancel',()=>{cancelHold();cancelPointer();},{passive:true});
   document.addEventListener('pointerdown',event=>{if(visibilityMenu&&!visibilityMenu.contains(event.target)&&!menuOpener?.contains?.(event.target))closeVisibilityMenu(false);},true);
+  // Scrolling closes it too: it is drawn where its button was and would float away from it.
+  document.addEventListener('scroll',event=>{if(visibilityMenu&&!visibilityMenu.contains(event.target))closeVisibilityMenu(false);},true);
   document.addEventListener('keydown',event=>{if(event.ctrlKey&&event.shiftKey&&event.key===' '){event.preventDefault();if(editing)exit();else enter();return;}if(event.key==='Escape'&&visibilityMenu){event.preventDefault();closeVisibilityMenu();return;}if(event.key==='Escape'&&editing){event.preventDefault();exit();}});
   function clearDropzones(){document.documentElement.classList.remove('as-is-dragging');}
   function startSurfacePointer(event,surface){

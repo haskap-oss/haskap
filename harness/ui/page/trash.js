@@ -129,10 +129,11 @@ function openConvMenu(row, it, x, y){
     else if (e.key === 'Tab') { e.preventDefault(); closeConvMenu(true); }
   });
   const st = convMenuState = {menu, row, away: e => { if (!menu.contains(e.target)) closeConvMenu(false); }};
-  // A press elsewhere closes it: listened for after this event, and only while this menu is still
-  // the open one.
+  // A press elsewhere closes it, and so does scrolling the page or a list under it (it is drawn
+  // where its row was, so it would float away from the row): listened for after this event, and
+  // only while this menu is still the open one.
   setTimeout(() => { if (convMenuState !== st) return;
-    document.addEventListener('pointerdown', st.away, true); }, 0);
+    document.addEventListener('pointerdown', st.away, true); document.addEventListener('scroll', st.away, true); }, 0);
   buttons()[0].focus();
   return menu;
 }
@@ -143,6 +144,7 @@ function closeConvMenu(refocus){
   convMenuState = null;
   uiMenuClose(st.menu); st.row.classList.remove('menu-open');
   document.removeEventListener('pointerdown', st.away, true);
+  document.removeEventListener('scroll', st.away, true);
   if (refocus && document.contains(st.row)) st.row.focus();
 }
 // Gives sidebar row (item it) its menu: the row's "⋯" button (shown on hover or focus, always on
