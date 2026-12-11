@@ -132,6 +132,16 @@ def test_env_block():
             ws.env_block(bad)
 
 
+def test_start_needs_localappdata():
+    # Windows refuses an AppContainer start without it (ERROR_ENVVAR_NOT_FOUND, seen on a real
+    # Windows 11 PC); start says so before it touches Windows, on any platform.
+    c = ws.Container(name="haskap.jail.00", sid="S-1-15-2-1")
+    for env in ({}, {"SystemRoot": r"C:\Windows", "TEMP": r"C:\t"}):
+        with pytest.raises(ValueError, match="LOCALAPPDATA"):
+            ws.start(["python.exe"], container=c, cwd=r"C:\t", env=env, limits=ws.Limits(),
+                     job_name="Local\\haskap.jail.00")
+
+
 def _all_pass():
     return {key: {"ok": True, "detail": ""} for key, _ in ws.CONTROLS}
 

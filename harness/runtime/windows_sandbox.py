@@ -842,12 +842,16 @@ def _inheritable_copy(handle) -> int | None:
 #   job from its first instruction (PROC_THREAD_ATTRIBUTE_JOB_LIST), and inherits only its
 #   three standard handles (``stdin``/``stdout``/``stderr``: OS handles, None = this process's
 #   own) and the handles in ``inherit`` (made inheritable here; the child sees the same values).
+#   ``env`` must name LOCALAPPDATA: Windows refuses to start an AppContainer program without it
+#   (ERROR_ENVVAR_NOT_FOUND) and gives the program <LOCALAPPDATA>\Packages\<container>\AC.
 # Errors: WindowsSandboxError (nothing is left running); ValueError for a bad argv or env.
 def start(argv: list[str], *, container: Container, cwd: str, env: dict[str, str],
           limits: Limits, job_name: str, stdin=None, stdout=None, stderr=None,
           inherit: tuple[int, ...] = ()) -> Started:
     if not job_name:
         raise ValueError("a job name is needed")
+    if not any(k.upper() == "LOCALAPPDATA" for k in env):
+        raise ValueError("a program in an AppContainer needs LOCALAPPDATA in its environment")
     line = ctypes.create_unicode_buffer(command_line(argv))
     block = ctypes.create_unicode_buffer(env_block(env))
     api = _api()
@@ -1206,7 +1210,8 @@ def _probe() -> dict:
                "tcp_port": host.getsockname()[1], "unix_path": sock_path}
         env = {k: v for k, v in os.environ.items()
                if k.upper() in ("SYSTEMROOT", "WINDIR", "PATH", "PATHEXT", "COMSPEC")}
-        env.update(TEMP=paths["rw"], TMP=paths["rw"])
+        # LOCALAPPDATA is the probe's own folder, never this person's (start needs one).
+        env.update(TEMP=paths["rw"], TMP=paths["rw"], LOCALAPPDATA=paths["rw"])
         out_r, out_w = os.pipe()
         in_r, in_w = os.pipe()
         stack.callback(_quiet, os.close, out_r)
