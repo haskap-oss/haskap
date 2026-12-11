@@ -134,6 +134,23 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
         produces. Move each with a new pin of its entry, faithful to upstream (where the lockfile
         mirrors upstream's own, upstream's bump first, else an override documented in the
         adapter), reinstall it and rerun its tests (and a live run where its tests have one).
+        Done 2026-12-11 for 11 entries, pins unchanged, by steps 1 and 2 (overrides in each
+        adapter's package.json, the reason in its manifest): the critical cross-spawn is gone
+        from pi, promptfoo, promptfoo MCP, rea and Strudel; pi (ws, protobufjs, brace-expansion,
+        undici), promptfoo and its MCP entry (engine.io, mongoose, @hono/node-server, ws), rea
+        (ws, minimatch), Lighthouse CI (minimatch, basic-ftp 6.2.6, tar 8.1.7, sequelize's uuid),
+        markdownlint-cli2 (katex 0.18.2), Marp (basic-ftp), Mermaid CLI (dompurify 3.5.1, its
+        manifest data too), Qwen Code (sharp 0.35.5), Slidev (dompurify, image-size 2.0.4).
+        Each reinstalled here and its tests run (jailed and live tests skipped: no bubblewrap in
+        the cloud container); Strudel's lock only checked (`npm ci --dry-run`), as codeberg.org
+        is not reachable there. Left: promptfoo's basic-ftp 5 chain (high; get-uri needs a major;
+        ftp proxy scripts only, dismiss or promptfoo 0.127.0), pi's minimatch and
+        fast-xml-parser (moderate), rea's 13 moderates in release and dev tooling (dismiss),
+        glob 7 under rimraf 3 in Lighthouse CI and Strudel (dismiss), Marp's extract-zip, zod 3
+        and katex 0.17 (dismiss or a new marp-cli pin), Motion Canvas's Vite 4.5.14 and esbuild
+        0.18.20 (needs a newer Motion Canvas pin). Found: the installer's npm drops
+        NODE_EXTRA_CA_CERTS, so behind a TLS-inspecting proxy an entry install fails with
+        SELF_SIGNED_CERT_IN_CHAIN.
       - Vite's in Motion Canvas and AI-Scientist-v3's inspector (their live previews) are mostly
         Windows-only (launch-editor, server.fs.deny bypasses): raise them when Windows work
         starts (section 8).
