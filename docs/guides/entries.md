@@ -625,6 +625,23 @@ sizes, and an image's size is known only once it is pulled). On 26 November 2026
 (the 104 entries and the Android SDK) were measured (about 148 GB in all). Run the script again after installing the
 others, or after a pin changes.
 
+**Files installations share are kept once.** Many entries install the same files (the same
+torch, numpy or Node packages, the same pinned runtime). After each installation is made,
+`harness/entries/shared_files.py` looks each of its files up by its content in a store beside
+the installations (`toolchains/.shared-files/`, named by sha256 and mode): the first file of a
+content becomes the store's, and each later one becomes a copy-on-write clone of it where the
+file system has them (btrfs, XFS, APFS) or, on Linux elsewhere (ext4), a hard link to it. Nothing
+an entry runs changes: the bytes are compared before, and each file keeps its name and mode.
+Removing an entry removes only its own names; a file another installation still names stays, and
+the store keeps nothing that no installation names. `harness entries share` does the same for
+what was installed before (its pinned toolchains too: Node, uv, the entries' Pythons, the pinned
+tools), and `HASKAP_SHARE_FILES=0` turns it off. Measured with nine entries (browser-use and its
+MCP server, mini-SWE-agent, PR-Agent, promptfoo and its MCP server, Gemini CLI, Qwen Code and
+Marp) and their toolchains, the 8.9 GB they took became 5.2 GB (the entries alone: 7.8 GB to
+4.3 GB). The sizes above are each entry's alone, so entries installed together take less, and
+Uninstall can free less than its card says. Why a hard link here is safe is in
+[security.md](../reference/security.md#jails).
+
 ## Using an entry
 
 Ask Haskap in the conversation: it proposes a plan naming the entries, and the plan's run

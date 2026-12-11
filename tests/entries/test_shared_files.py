@@ -1,0 +1,487 @@
+# tests/entries/test_shared_files.py
+# Purpose: Checks that a file two installations hold byte for byte is kept on disk once
+#   (harness.entries.shared_files): a clone or, on Linux without clones, a hard link to the
+#   store's file; and the conditions that make that safe: only inside finished installations and
+#   pinned toolchain folders, never a file that differs, changed, is another user's, has a
+#   special mode or another mode, is already linked or is one Haskap writes; removing one
+#   installation leaves the other whole, and the store keeps nothing nothing else names; no jail
+#   (bubblewrap) or confinement (Landlock, Seatbelt) may make an installation, the store, or a
+#   folder holding them, writable; and a new installation is shared as it is installed.
+# Used by: pytest (scripts/run_tests.py collects it).
+#
+# Every installation here is a test's own (a test toolchains folder): nothing installed on this
+# computer is touched.
+
+from __future__ import annotations
+
+import hashlib
+import os
+import shutil
+import stat
+import sys
+
+import pytest
+import yaml
+
+from harness.entries import install, registry, shared_files, upstream
+from harness.runtime import confine, confine_check, toolchains
+from tests.entries.test_manifest_and_registry import COMMIT, _m
+
+pytestmark = pytest.mark.skipif(not sys.platform.startswith("linux"),
+                                reason="hard links are made on Linux only")
+
+TORCH = b"\x7fELF torch kernels " * 4096
+NUMPY = b"numpy core " * 1000
+
+
+@pytest.fixture
+def two(tmp_path, monkeypatch):
+    tc = tmp_path / "toolchains"
+    monkeypatch.setattr(toolchains, "install_root", lambda: tc)
+    monkeypatch.delenv("HASKAP_SHARE_FILES", raising=False)
+    # No clones on this test's file system: a hard link is what is checked (a clone is below).
+    monkeypatch.setattr(shared_files, "_clone", lambda src, dst: False)
+    co = tmp_path / "co"
+    adapters = co / "adapters"
+    adapters.mkdir(parents=True)
+    ids = ["echo-agent", "talk-agent"]
+    (adapters / "index.yaml").write_text(yaml.safe_dump({"entries": ids}))
+    for i in ids:
+        a = adapters / (i.replace("-", "_") + "_adapter")
+        a.mkdir()
+        (a / "manifest.yaml").write_text(yaml.safe_dump(
+            _m(id=i, name=i.capitalize(), source={"path": f"catalog_upstream/{i}"})))
+        (a / "requirements.lock").write_text(f"{i}==1.0 --hash=sha256:" + "0" * 64 + "\n")
+        src = co / "catalog_upstream" / i
+        src.mkdir(parents=True)
+        (src / "main.py").write_text("print('hi')\n")
+        upstream.write_record(src, repo=f"https://github.com/example/{i}", commit=COMMIT,
+                              tag="v1", licence="MIT", imported="2026-11-13")
+    found = registry.entries(co)
+    dests = {}
+    for i in ids:
+        dest = install.install_dir(found[i])
+        site = dest / "venv" / "lib" / "python3.12" / "site-packages"
+        (site / "torch").mkdir(parents=True)
+        (site / "torch" / "_C.so").write_bytes(TORCH)
+        (site / "torch" / "_C.so").chmod(0o755)
+        (site / "numpy.py").write_bytes(NUMPY)
+        (site / "own.py").write_text(f"NAME = {i!r}\n")
+        (site / "_haskap_layer_x.pth").write_text("../envs/x\n")
+        install._write_marker(found[i], dest, {})
+        dests[i] = dest
+    assert all(install.installed(found[i]) is not None for i in ids)
+    return {"entries": found, "echo": dests["echo-agent"], "talk": dests["talk-agent"],
+            "toolchains": tc}
+
+
+def test_its_marker_is_the_installer_s():
+    assert shared_files.ENTRY_MARKER == install.MARKER
+
+
+def _site(dest):
+    return dest / "venv" / "lib" / "python3.12" / "site-packages"
+
+
+def _ino(p):
+    return os.lstat(p).st_ino
+
+
+def test_a_file_two_installations_hold_is_kept_once(two):
+    first = shared_files.share(two["echo"])
+    assert first.linked == 0 and first.files >= 3
+    second = shared_files.share(two["talk"])
+    a, b = _site(two["echo"]), _site(two["talk"])
+    for rel in ("torch/_C.so", "numpy.py"):
+        assert _ino(a / rel) == _ino(b / rel)
+        assert (b / rel).read_bytes() == (a / rel).read_bytes()
+    assert second.linked == 2 and second.saved >= len(TORCH)
+    # Its mode is kept as it was (nothing made read-only): a program that copies its own files
+    # gets the copies it always got.
+    assert stat.S_IMODE(os.lstat(b / "torch" / "_C.so").st_mode) == 0o755
+    # What differs stays its own; so do the files Haskap writes itself (markers, .pth files).
+    assert _ino(a / "own.py") != _ino(b / "own.py")
+    assert _ino(a / "_haskap_layer_x.pth") != _ino(b / "_haskap_layer_x.pth")
+    assert _ino(two["echo"] / install.MARKER) != _ino(two["talk"] / install.MARKER)
+    # Both are still installed as pinned, and sharing again changes nothing.
+    assert all(install.installed(e) is not None for e in two["entries"].values())
+    # The store holds the third name of each shared file, under its content and mode.
+    obj = shared_files._object(hashlib.sha256(NUMPY).hexdigest(), 0o644)
+    assert obj.name.endswith("-644") and _ino(obj) == _ino(a / "numpy.py")
+    again = shared_files.share(two["talk"])
+    assert again.linked == 0 and again.left.get("already linked") == again.files
+
+
+def test_disk_use_drops_by_what_was_shared(two):
+    from harness.entries import sizes
+
+    before = sizes.usage([two["echo"], two["talk"]])
+    shared_files.share_all()
+    after = sizes.usage([two["echo"], two["talk"]])
+    assert before - after >= len(TORCH) + len(NUMPY) - 8192
+
+
+def test_removing_one_installation_leaves_the_other_whole(two):
+    shared_files.share_all()
+    talk = _site(two["talk"])
+    assert os.lstat(talk / "torch" / "_C.so").st_nlink == 3
+    install.uninstall(two["entries"]["echo-agent"])
+    assert not two["echo"].exists()
+    assert (talk / "torch" / "_C.so").read_bytes() == TORCH
+    assert (talk / "numpy.py").read_bytes() == NUMPY
+    assert os.lstat(talk / "torch" / "_C.so").st_nlink == 2
+    assert install.installed(two["entries"]["talk-agent"]) is not None
+    # The store kept what the other still names; echo-agent's own file went with it.
+    objects = two["toolchains"] / shared_files.FOLDER / shared_files.OBJECTS
+    names = {f.name.split("-")[0] for f in objects.rglob("*") if f.is_file()}
+    assert hashlib.sha256(TORCH).hexdigest() in names
+    assert hashlib.sha256(b"NAME = 'echo-agent'\n").hexdigest() not in names
+
+
+def test_installed_again_it_shares_with_what_stayed(two):
+    shared_files.share_all()
+    echo = two["entries"]["echo-agent"]
+    install.uninstall(echo)
+    # The same installation made again (new files): shared with talk-agent's through the store,
+    # though the file first kept was in the one removed.
+    dest = install.install_dir(echo)
+    (_site(dest) / "torch").mkdir(parents=True)
+    (_site(dest) / "torch" / "_C.so").write_bytes(TORCH)
+    (_site(dest) / "torch" / "_C.so").chmod(0o755)
+    install._write_marker(echo, dest, {})
+    assert shared_files.share(dest).linked == 1
+    assert _ino(_site(dest) / "torch" / "_C.so") == _ino(_site(two["talk"]) / "torch" / "_C.so")
+
+
+def test_the_store_keeps_nothing_once_every_installation_is_gone(two):
+    shared_files.share_all()
+    objects = two["toolchains"] / shared_files.FOLDER / shared_files.OBJECTS
+    assert any(f.is_file() for f in objects.rglob("*"))
+    for e in two["entries"].values():
+        install.uninstall(e)
+    assert not any(f.is_file() for f in objects.rglob("*"))
+
+
+def test_a_file_that_differs_is_never_linked(two):
+    (_site(two["talk"]) / "numpy.py").write_bytes(NUMPY[:-1] + b"!")
+    shared_files.share_all()
+    assert _ino(_site(two["echo"]) / "numpy.py") != _ino(_site(two["talk"]) / "numpy.py")
+    assert (_site(two["talk"]) / "numpy.py").read_bytes().endswith(b"!")
+
+
+def test_a_store_file_changed_since_it_was_kept_is_not_linked_to(two):
+    shared_files.share(two["echo"])
+    kept = _site(two["echo"]) / "numpy.py"
+    obj = shared_files._object(hashlib.sha256(NUMPY).hexdigest(), 0o644)
+    assert _ino(obj) == _ino(kept)
+    # Other bytes of the same size and time under the content's name: the byte comparison
+    # catches what the name cannot.
+    st = os.lstat(kept)
+    kept.write_bytes(b"X" * len(NUMPY))
+    os.utime(kept, ns=(st.st_atime_ns, st.st_mtime_ns))
+    report = shared_files.share(two["talk"])
+    other = _site(two["talk"]) / "numpy.py"
+    assert _ino(kept) != _ino(other) and other.read_bytes() == NUMPY
+    assert report.left.get("differs") == 1
+    # The unchanged one is the store's from then on.
+    assert _ino(obj) == _ino(other)
+
+
+def test_a_store_name_that_is_a_link_is_never_followed(two, tmp_path):
+    outside = tmp_path / "outside.py"
+    outside.write_bytes(NUMPY)
+    obj = shared_files._object(hashlib.sha256(NUMPY).hexdigest(), 0o644)
+    obj.parent.mkdir(parents=True)
+    obj.symlink_to(outside)
+    shared_files.share(two["echo"])
+    site = _site(two["echo"])
+    assert _ino(site / "numpy.py") != _ino(outside) and not obj.is_symlink()
+    assert _ino(obj) == _ino(site / "numpy.py") and outside.read_bytes() == NUMPY
+
+
+def test_a_file_of_another_mode_is_not_linked(two):
+    (_site(two["talk"]) / "numpy.py").chmod(0o755)
+    shared_files.share_all()
+    assert _ino(_site(two["echo"]) / "numpy.py") != _ino(_site(two["talk"]) / "numpy.py")
+
+
+def test_special_or_already_linked_files_are_left(two, tmp_path):
+    a, b = _site(two["echo"]), _site(two["talk"])
+    for site in (a, b):
+        (site / "setuid").write_bytes(NUMPY)
+        (site / "setuid").chmod(0o4755)
+    # A file the installer already linked (the shared data store's) is left as it is.
+    store = tmp_path / "store-file"
+    store.write_bytes(TORCH)
+    os.link(store, b / "data.bin")
+    (a / "data.bin").write_bytes(TORCH)
+    report = shared_files.share_all()
+    assert _ino(a / "setuid") != _ino(b / "setuid")
+    assert _ino(b / "data.bin") == _ino(store) and os.lstat(store).st_nlink == 2
+    assert report.left.get("special mode") == 2 and report.left.get("already linked") == 1
+
+
+def test_a_file_with_extended_attributes_is_left(two, monkeypatch):
+    real = shared_files._has_xattrs
+    monkeypatch.setattr(shared_files, "_has_xattrs",
+                        lambda p: p.endswith("numpy.py") or real(p))
+    shared_files.share_all()
+    assert _ino(_site(two["echo"]) / "numpy.py") != _ino(_site(two["talk"]) / "numpy.py")
+    assert _ino(_site(two["echo"]) / "torch" / "_C.so") == \
+        _ino(_site(two["talk"]) / "torch" / "_C.so")
+
+
+def test_nothing_outside_a_finished_installation_is_shared(two, tmp_path):
+    # A staging folder (no marker yet), an entry's cache beside its installations and a folder
+    # elsewhere hold the same bytes: none is read or linked.
+    entries = two["toolchains"] / "entries"
+    places = [entries / "echo-agent" / "tmpabc" / "env", entries / "echo-agent" / "cache",
+              tmp_path / "elsewhere"]
+    for p in places:
+        p.mkdir(parents=True)
+        (p / "numpy.py").write_bytes(NUMPY)
+    shared_files.share(two["echo"])
+    for p in places:
+        report = shared_files.share(p)
+        assert report.left == {"not an installation": 1}
+        assert os.lstat(p / "numpy.py").st_nlink == 1
+    # An installation whose marker is gone is not one either.
+    (two["talk"] / install.MARKER).unlink()
+    assert shared_files.share(two["talk"]).left == {"not an installation": 1}
+    assert shared_files.places() == [two["echo"]]
+
+
+def test_turned_off_it_shares_nothing(two, monkeypatch):
+    monkeypatch.setenv("HASKAP_SHARE_FILES", "0")
+    assert shared_files.share_all().linked == 0
+    assert _ino(_site(two["echo"]) / "numpy.py") != _ino(_site(two["talk"]) / "numpy.py")
+
+
+def test_where_hard_links_are_not_allowed_nothing_is_linked(two, monkeypatch):
+    monkeypatch.setattr(shared_files, "_links_allowed", lambda: False)
+    report = shared_files.share_all()
+    assert report.linked == 0 and report.left.get("no clones here") == 2
+    assert _ino(_site(two["echo"]) / "numpy.py") != _ino(_site(two["talk"]) / "numpy.py")
+
+
+def test_a_clone_is_a_file_of_its_own_with_its_own_mode_and_times(two, monkeypatch):
+    # A stand-in for a copy-on-write clone (FICLONE, clonefile): a new file with the same bytes.
+    def clone(src, dst):
+        shutil.copyfile(src, dst)
+        return True
+
+    monkeypatch.setattr(shared_files, "_clone", clone)
+    b = _site(two["talk"]) / "numpy.py"
+    os.utime(b, ns=(1_000_000_000, 2_000_000_000))
+    shared_files.share(two["echo"])
+    report = shared_files.share(two["talk"])
+    assert report.cloned == 2 and report.linked == 0
+    a = _site(two["echo"]) / "numpy.py"
+    assert _ino(a) != _ino(b) and b.read_bytes() == NUMPY
+    assert os.lstat(b).st_mtime_ns == 2_000_000_000
+    assert stat.S_IMODE(os.lstat(_site(two["talk"]) / "torch" / "_C.so").st_mode) == 0o755
+
+
+def test_a_real_clone_where_the_file_system_has_them(tmp_path):
+    src, dst = tmp_path / "a", tmp_path / "b"
+    src.write_bytes(NUMPY)
+    if not shared_files._clone(str(src), str(dst)):
+        assert not dst.exists()
+        pytest.skip("this file system makes no clones")
+    assert dst.read_bytes() == NUMPY and _ino(src) != _ino(dst)
+
+
+def test_a_pinned_toolchain_s_files_are_shared_with_an_installation(two):
+    tc = two["toolchains"]
+    decl = toolchains.declared()["node"]
+    home = toolchains.node_home(decl)
+    (home / "lib").mkdir(parents=True)
+    (home / "lib" / "numpy.py").write_bytes(NUMPY)
+    (home / toolchains.MARKER).write_text(decl["sha256"] + "\n")
+    assert home in shared_files.toolchain_homes() and tc in home.parents
+    shared_files.share_all()
+    assert _ino(home / "lib" / "numpy.py") == _ino(_site(two["echo"]) / "numpy.py") == \
+        _ino(_site(two["talk"]) / "numpy.py")
+    # A folder of the toolchains' root that is no pinned toolchain's (container images, a
+    # model) is never read.
+    other = tc / "images" / "abc"
+    other.mkdir(parents=True)
+    (other / "numpy.py").write_bytes(NUMPY)
+    assert shared_files.share(other).left == {"not an installation": 1}
+
+
+def test_the_file_is_replaced_only_when_unchanged_since_it_was_read(two, monkeypatch):
+    shared_files.share(two["echo"])
+    target = _site(two["talk"]) / "numpy.py"
+    real = shared_files._same_bytes
+
+    def change_it(kept, path):
+        ok = real(kept, path)
+        if path == str(target):
+            target.write_bytes(b"changed while being compared")
+        return ok
+
+    monkeypatch.setattr(shared_files, "_same_bytes", change_it)
+    report = shared_files.share(two["talk"])
+    assert target.read_bytes() == b"changed while being compared"
+    assert report.left.get("changed") == 1
+    assert not list(target.parent.glob(shared_files.TEMP_PREFIX + "*"))
+
+
+# ------------------------------------------------------------------ never writable
+
+
+def test_an_installation_or_a_folder_holding_one_is_never_writable(two, tmp_path):
+    tc, entries = two["toolchains"], two["toolchains"] / "entries"
+    # Before files were ever shared here, no link of this module's is there to protect.
+    assert shared_files.writable_refusal(two["echo"]) == ""
+    shared_files.share_all()
+    store = tc / shared_files.FOLDER
+    refused = [two["echo"], _site(two["echo"]), _site(two["echo"]) / "torch",
+               entries, entries / "echo-agent", tc, tmp_path, store, store / "objects"]
+    for p in refused:
+        assert shared_files.writable_refusal(p), p
+    # What an install or a run writes beside them: a staging folder, the entry's cache, the
+    # data root's own places.
+    (entries / "echo-agent" / "tmpabc").mkdir()
+    (entries / "echo-agent" / "cache").mkdir()
+    allowed = [entries / "echo-agent" / "tmpabc", entries / "echo-agent" / "cache",
+               tmp_path / "runs" / "r1", tmp_path / "entry-homes" / "echo-agent"]
+    for p in allowed:
+        assert shared_files.writable_refusal(p) == "", p
+
+
+def test_a_link_to_an_installation_is_refused_as_the_installation(two, tmp_path):
+    shared_files.share_all()
+    link = tmp_path / "innocent"
+    link.symlink_to(_site(two["echo"]), target_is_directory=True)
+    assert shared_files.writable_refusal(link)
+
+
+def test_a_jail_that_binds_an_installation_writable_is_refused(two):
+    shared_files.share_all()
+    base = ["/usr/bin/bwrap", "--die-with-parent", "--unshare-pid", "--unshare-ipc",
+            "--tmpfs", os.path.expanduser("~")]
+    ro = [*base, "--ro-bind", str(two["echo"]), str(two["echo"]), "--", "/bin/true"]
+    assert confine_check.jailed(ro) == ro
+    for op in ("--bind", "--bind-try", "--dev-bind"):
+        rw = [*base, "--ro-bind", str(two["echo"]), str(two["echo"]),
+              op, str(_site(two["echo"])), "/x", "--", "/bin/true"]
+        with pytest.raises(confine_check.ConfinementRefused, match="never writable"):
+            confine_check.jailed(rw)
+
+
+def test_a_confined_process_may_not_write_an_installation(two, tmp_path):
+    shared_files.share_all()
+    ok = confine.command(["/bin/true"], [tmp_path / "work"])
+    assert ok[-1] == "/bin/true"
+    with pytest.raises(ValueError, match="never writable"):
+        confine.command(["/bin/true"], [tmp_path / "work", _site(two["echo"])])
+
+
+# ------------------------------------------------------------------ as installed
+
+
+def test_a_new_installation_is_shared_as_it_is_installed(two, monkeypatch):
+    entries = two["entries"]
+    shared_files.share(two["echo"])
+    dest = install.install_dir(entries["talk-agent"])
+
+    # The pip-venv method stand-in: the installation as the installer leaves it.
+    def made(entry, **_kw):
+        (_site(dest) / "torch").mkdir(parents=True)
+        (_site(dest) / "numpy.py").write_bytes(NUMPY)
+        install._write_marker(entry, dest, {})
+        return "installed"
+
+    shutil.rmtree(dest)
+    monkeypatch.setattr(install, "METHODS", {**install.METHODS, "pip-venv": made})
+    install.install(entries["talk-agent"])
+    assert install.installed(entries["talk-agent"]) == dest
+    assert _ino(_site(dest) / "numpy.py") == _ino(_site(two["echo"]) / "numpy.py")
+    assert str(dest.resolve()) in shared_files._done()
+
+
+def test_a_failure_while_sharing_never_fails_the_install(two, monkeypatch):
+    def broken(*_a, **_k):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(shared_files, "share", broken)
+    assert shared_files.after_install(two["talk"]) is None
+
+
+def test_the_cli_shares_what_is_installed(two, capsys):
+    from harness import cli
+
+    assert cli.cmd_entries(type("A", (), {"action": "share", "entry": ""})()) == 0
+    out = capsys.readouterr().out
+    assert "2 linked" in out, out
+    assert _ino(_site(two["echo"]) / "numpy.py") == _ino(_site(two["talk"]) / "numpy.py")
+
+
+def test_the_store_is_kept_beside_the_installations(two):
+    shared_files.share_all()
+    store = two["toolchains"] / shared_files.FOLDER
+    assert (store / shared_files.PLACES).is_file()
+    assert stat.S_IMODE(store.stat().st_mode) == 0o700
+    # And it is not taken for an entry left behind (harness.entries.leftovers).
+    from harness.entries import leftovers
+
+    assert shared_files.FOLDER not in [x["id"] for x in leftovers.found()]
+    # A second pass reads only what changed since: nothing.
+    assert shared_files.share_all().files == 0
+
+
+def test_a_pass_stopped_between_link_and_rename_leaves_nothing_behind(two):
+    stray = _site(two["echo"]) / (shared_files.TEMP_PREFIX + "abc")
+    stray.write_bytes(NUMPY)
+    shared_files.share(two["echo"])
+    assert not stray.exists()
+
+
+def _ro_namespace() -> bool:
+    import subprocess
+
+    try:
+        return subprocess.run(["unshare", "-rm", "true"], capture_output=True,
+                              timeout=10, check=False).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def test_the_kernel_refuses_a_write_through_a_read_only_bind_of_a_linked_file(two):
+    import subprocess
+
+    if not _ro_namespace():
+        pytest.skip("no user and mount namespaces here")
+    shared_files.share_all()
+    mine, theirs = _site(two["talk"]) / "numpy.py", _site(two["echo"]) / "numpy.py"
+    assert _ino(mine) == _ino(theirs)
+    # As a jail binds an installation (bubblewrap's --ro-bind is this read-only bind): a write,
+    # a chmod and a truncate of the linked file are each refused, and the other installation's
+    # file is as it was.
+    inst = str(two["talk"])
+    script = (f"mount --bind {inst} {inst} || exit 3; "
+              f"mount -o remount,bind,ro {inst} || exit 4; "
+              f"for c in 'echo x >> {mine}' 'chmod 666 {mine}' 'truncate -s0 {mine}'; do "
+              "sh -c \"$c\" 2>/dev/null && echo WROTE; done; true")
+    out = subprocess.run(["unshare", "-rm", "sh", "-c", script], capture_output=True,
+                         text=True, timeout=30, check=False)
+    assert out.returncode == 0 and "WROTE" not in out.stdout, out
+    assert theirs.read_bytes() == NUMPY and stat.S_IMODE(os.lstat(theirs).st_mode) == 0o644
+
+
+def test_the_pinned_node_is_copied_into_a_run_s_scratch_never_linked(tmp_path, monkeypatch):
+    from adapters._shared.injail import package_install
+
+    home = tmp_path / "node-home"
+    (home / "bin").mkdir(parents=True)
+    (home / "bin" / "node").write_bytes(TORCH)
+    (home / "lib" / "node_modules" / "npm" / "bin").mkdir(parents=True)
+    (home / "lib" / "node_modules" / "npm" / "bin" / "npm-cli.js").write_text("//\n")
+    monkeypatch.setattr(toolchains, "node", lambda: {"home": str(home)})
+    node, _cli = package_install.npm_tool(tmp_path / "scratch" / "npm-tool")
+    # The run writes its scratch: a link there would make the pinned Node (and every
+    # installation sharing its file) one write away.
+    assert node.read_bytes() == TORCH and _ino(node) != _ino(home / "bin" / "node")
+    assert os.lstat(home / "bin" / "node").st_nlink == 1
