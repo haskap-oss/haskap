@@ -80,7 +80,9 @@ def install_documents() -> str:
             [str(uv), "pip", "install", "--quiet", "--python", sys.executable, "--target",
              str(readers), "--link-mode", "copy", "--require-hashes", "--only-binary", ":all:",
              "--no-deps", "--no-compile", "-r", str(harness_root() / decl["readers"])],
-            cwd=tmp, env=subprocess_env(_env(), harness_tools=False), capture_output=True, text=True, timeout=900, check=False)
+            cwd=tmp, env=subprocess_env({**_env(), "UV_CACHE_DIR": str(Path(tmp) / "uv-cache")},
+                                        harness_tools=False),
+            capture_output=True, text=True, timeout=900, check=False)
         if done.returncode != 0:
             tail = " | ".join((done.stderr or done.stdout).strip().splitlines()[-4:])[-600:]
             raise InstallError(f"refused: installing the document readers failed: "

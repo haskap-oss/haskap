@@ -868,6 +868,21 @@ def _commit(root: Path) -> str:
         return ""
 
 
+# A UI log past this many bytes is kept as <log>.1 (replacing an earlier one) before a new start
+# appends to a fresh log, so restarts never grow it without limit.
+LOG_KEEP_BYTES = 20 * 1024 * 1024
+
+
+# Moves ``path`` aside to ``path.1`` when it is larger than LOG_KEEP_BYTES (a missing one is left).
+# Side effects: Renames the file. A process still writing to the old file keeps writing to it.
+def keep_log_size(path: Path) -> None:
+    try:
+        if path.stat().st_size > LOG_KEEP_BYTES:
+            os.replace(path, path.with_name(path.name + ".1"))
+    except FileNotFoundError:
+        pass
+
+
 # Starts `python -m harness.cli ui --port <port>` for this checkout in the
 # background (a new session, output to ui-<port>.log), records it in
 # ui-<port>.json (its pid with its kernel start time and boot id, read while it
@@ -878,6 +893,7 @@ def _commit(root: Path) -> str:
 def start(port: int, *, extra_args: list[str] = ()) -> dict:
     root = harness_root()
     state_dir().mkdir(parents=True, exist_ok=True)
+    keep_log_size(log_path(port))
     log = open(log_path(port), "ab")  # noqa: SIM115 - handed to the child for its life
     proc = subprocess.Popen([sys.executable, "-m", "harness.cli", "ui", "--port", str(int(port)),
                              *extra_args], cwd=str(root), stdin=subprocess.DEVNULL, stdout=log,
