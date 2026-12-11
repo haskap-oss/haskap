@@ -283,7 +283,8 @@ def test_an_overloaded_service_is_an_outage_and_a_model_the_plan_lacks_is_unsupp
     _, _, g = _failed(glm, refusal("1311", "The current plan does not include this model"))
     assert (g.kind, g.code) == (classify.UNSUPPORTED, "zai_plan_model") and not g.transient
     # Z.ai refuses an unknown model on every request. Claude Code re-sends a 400
-    # without its newer betas one by one (seen on 2.1.328, not re-run on 2.1.332: six requests, past its own
+    # without its newer betas one by one (seen on 2.1.328, not re-run on 2.1.332: six
+    # requests, past its own
     # retry bound); Haskap turns those betas off on the plan
     # (claude_runtime.NO_BETAS_ENV), so it is asked at most twice, never retried
     # as a limit or an outage is.

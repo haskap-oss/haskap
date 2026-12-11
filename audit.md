@@ -239,7 +239,8 @@ the first two for orchestrators). Upstreams support many more.
       subprocesses go through the guard); the visualizer given no grant; tested jailed (one
       prompt through the web interface, its commands checked, the grant in none).
 - [~] Claude Code: the working copy's own Claude Code project configuration, which
-      `--setting-sources ""` withholds whole (checked with the pinned binary, 2.1.328 then 2.1.332: its settings,
+      `--setting-sources ""` withholds whole (checked with the pinned binary, 2.1.328 then
+      2.1.332: its settings,
       .mcp.json, CLAUDE.md files, rules and imports, agents, commands and skills), given through
       Haskap's controls (adapters/_shared/claude_project.py): .claude/settings.json and
       settings.local.json merged as Claude Code merges its sources, under Haskap's --settings;
