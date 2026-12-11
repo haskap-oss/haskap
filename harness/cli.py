@@ -309,8 +309,10 @@ def build_parser() -> argparse.ArgumentParser:
     sc.set_defaults(func=cmd_sandbox_check)
 
     en = sub.add_parser("entries", help="the catalog's entries: list them with where they "
-                                        "work, check their pinned sources, install one")
-    en.add_argument("action", choices=("list", "check", "install", "leftovers", "remove"))
+                                        "work, check their pinned sources, install one, "
+                                        "keep the files installations share once")
+    en.add_argument("action", choices=("list", "check", "install", "leftovers", "remove",
+                                       "share"))
     en.add_argument("entry", nargs="?", default="",
                     help="install: the entry to install; remove: the leftover installation "
                          "of an entry the catalog no longer has")
@@ -332,7 +334,9 @@ def build_parser() -> argparse.ArgumentParser:
 # computer as supported or why not; check verifies every entry's upstream copy is the pinned
 # commit unchanged (and each fetched system_upstream/ copy too); install installs one exactly
 # as pinned; leftovers lists what is left installed of entries the catalog no longer has, and
-# remove removes one of those (harness.entries.leftovers).
+# remove removes one of those (harness.entries.leftovers); share keeps each file that
+# installations hold byte for byte on disk once (harness.entries.shared_files: what was installed
+# before it was on, or by a Haskap without it).
 # Returns: 0, or 1 when a check fails or an install is refused; 2 for an unknown entry.
 def cmd_entries(args: argparse.Namespace) -> int:
     from harness.entries import areas, install, registry, support, upstream
@@ -367,6 +371,16 @@ def cmd_entries(args: argparse.Namespace) -> int:
             print(line)
             bad += not ok
         return 1 if bad else 0
+    if args.action == "share":
+        from harness.entries import shared_files
+
+        if not shared_files.enabled():
+            print("files are not shared on this computer (HASKAP_SHARE_FILES, or its system)")
+            return 0
+        r = shared_files.share_all(say=lambda p: print(f"reading {p}", flush=True))
+        print(f"{r.files} files read: {r.linked} linked, {r.cloned} cloned, "
+              f"{r.saved / 1e6:.0f} MB kept once")
+        return 0
     if args.action in ("leftovers", "remove"):
         # What is left installed of entries the catalog no longer has (harness.entries.leftovers).
         from harness.entries import leftovers

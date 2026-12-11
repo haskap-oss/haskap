@@ -111,12 +111,19 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       70 medium, 21 low; 122 on 2026-12-02, as GitHub keeps finding more in the same pins).
       Where they are, which decides how soon each matters (docs/reference/security.md, "Why every
       program is pinned" and "A pinned version can have known vulnerabilities"):
-      - **Haskap's own code, first.** The desktop app's lockfile (23: tar 20, cross-spawn 2 with
-        1 critical, minimatch 1), all in its build tooling (development scope), not in the
-        installed app; config/kimi-code/package-lock.json (ws, high, runtime: the Kimi Code CLI,
-        which runs in its own sandbox with Haskap's tools only); config/tool_search/
-        requirements.txt (filelock, 3 low/medium, in the tool search model's environment). Move
-        these in the next Haskap release and rerun the tests that cover each.
+      - **Haskap's own code, first**: done 2026-12-11, by steps 1 and 2 below. Desktop app's
+        lockfile (desktop/electron): cross-spawn 7.0.6 -> 7.1.2 (critical, inside electron-
+        builder's ^7), minimatch override 11.0.9 -> 11.0.10, and a new override `tar` 8.0.2
+        (every 7.x is affected, so the override is the only fix; node-gyp's and electron-
+        builder's ranges both accept it by override). config/kimi-code: ws 8.22.0 -> 8.23.2
+        (high, inside ^8.18.0), with config/toolchains.yaml's lockfile_sha256 following.
+        config/tool_search/requirements.txt: filelock 4.2.4 -> 4.3.0. Lockfiles edited by hand
+        (npm 10.9.9 drops `libc` fields), integrity from the registry; `npm audit` now shows 0
+        for kimi-code and 10 moderate for the desktop app (was 23 alerts including 1 critical,
+        high and low). Left: the glob 7 chain in electron-builder (@electron/asar, rimraf,
+        temp, electron-winstaller, app-builder-lib, dmg-builder), build tooling only; its fix
+        is glob 14, which glob 7's callers do not fit, and npm's only offer is a downgrade of
+        electron-builder. Revisit with electron-builder's next major.
       - **Catalog entries' lockfiles, the rest (173).** Nearly all transitive npm packages:
         cross-spawn (critical) in pi, promptfoo, promptfoo MCP, rea, Scientific Skills' node
         packages and Strudel; pi 28, Scientific Skills 25, Lighthouse CI 25, AI-Scientist-v3 19,
@@ -197,11 +204,28 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
         linux-arm64 (the flag's text is in all four builds).
   - [ ] macOS native (the person's own CLI, `native_claude.py` SUPPORTED_VERSION 2.1.316)
         keeps `/project:` names; check `--project-config-root` there before widening.
-  - [ ] the old 2.1.328 toolchain is still in haskap-data; older 2.1.328 comments remain in
-        `claude_runtime.py`, `models.yaml`, `plan_names.py` and some tests; Claude Code's
-        legal terms not re-read for 2.1.332.
-  - [ ] the short sign-in link (2.1.330+) is not tested offline (the stand-in is given the
-        full one); the live Claude plan check covers it.
+  - [x] older 2.1.328 comments in `claude_runtime.py`, `models.yaml`, `plan_names.py`, `audit.md`
+        and some tests. Done (2026-12-11): each now says which version it was checked on and
+        that it was not re-checked on 2.1.332 (nothing re-run offline); the pin, hashes and
+        `native_claude.py` SUPPORTED_VERSION are unchanged. The version lists in
+        `config/toolchains.yaml` and the sign-in comments already name 2.1.332 correctly.
+  - [x] the old 2.1.328 toolchain is still in haskap-data (the owner's local data): Haskap had
+        no code that removed an older Claude Code folder (`install_claude_code` replaces only
+        the folder of the pinned version). Done (2026-12-11): `install_component` now removes,
+        after Node, Codex, the Kimi Code CLI, Claude Code or the Copilot CLI is installed (or
+        found installed), the folders of that family's other versions
+        (`toolchain_install.prune_superseded`): only folders with Haskap's marker, named as the
+        family names them, while the pinned version is installed and valid, never one a process
+        runs from; configuration and sign-in folders are elsewhere and untouched
+        (`tests/installation/test_claude_code_upgrade.py`). An older Haskap checkout sharing
+        the data folder installs its own pin again at its next setup.
+  - [ ] Claude Code's legal terms not re-read for 2.1.332.
+  - [x] the short sign-in link (2.1.330+) not tested offline. Done (2026-12-11):
+        `tests/subscriptions/test_claude_signin.py` runs a stand-in `claude auth login` that
+        prints the short form and the full form, and checks Haskap shows the address as printed,
+        waits for the code, passes it on unchanged, keeps it nowhere and completes on the exit
+        (and ends on a refused code). Haskap needed no change. The short form's exact query was
+        not read from a real run; the live Claude plan check still covers that.
 - [ ] **Copilot CLI in an orchestrator: project language servers** (M), still blocked upstream:
       no release up to 1.0.119 (re-checked on its binary 2026-12-02) takes another LSP
       configuration path or can turn the project's `.github/lsp.json` off (docs: add-lsp-servers, lsp-servers). Language

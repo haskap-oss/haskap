@@ -67,7 +67,7 @@ setup:
 # platform, and a package with no wheel for one (iroh: none for Intel Macs or Windows on Arm)
 # is skipped there by its marker instead of failing the whole install.
 lock:
-	$$($(PYTHON) -c "from harness.runtime import toolchains; print(toolchains.uv() or 'uv')") pip compile pyproject.toml --extra dev --extra browser --extra build --generate-hashes \
+	$$($(PYTHON) -c "from harness.runtime import toolchains; print(toolchains.uv() or 'uv')") pip compile pyproject.toml --extra dev --extra build --generate-hashes \
 		--overrides config/lock-overrides.txt \
 		--python-version $(PY_VERSION) --no-strip-markers -o requirements.lock
 
@@ -99,7 +99,7 @@ sandbox-check:
 # Chrome, Node, the Codex runtime, the Kimi Code CLI or Claude Code is missing, and the
 # tests that need the agents' sandbox skip without bubblewrap and Landlock ABI 6,
 # except under test-release and test-browser, which fail instead (./setup.sh
-# installs all but Chrome). websockets and Playwright come with requirements.lock.
+# installs all but Chrome). websockets comes with requirements.lock.
 RUN_TESTS := $(PYTHON) scripts/run_tests.py $(if $(N),-n $(N),)
 TOOLS_REQUIRED := HASKAP_SANDBOX_TESTS=required HASKAP_BROWSER_TESTS=required HASKAP_NODE_TESTS=required HASKAP_CODEX_TESTS=required HASKAP_KIMI_TESTS=required HASKAP_CLAUDE_TESTS=required
 # The release check also runs the SSH and HTTPS-gateway journeys against real

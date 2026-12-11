@@ -2223,7 +2223,6 @@
  "Install git (Ubuntu: sudo apt install git).": "ثبّت git (Ubuntu: sudo apt install git).",
  "Install Python 3.12 or later.": "ثبّت Python 3.12 أو أحدث.",
  "Install Google Chrome (google.com/chrome) on this host; Chromium does not do.": "ثبّت Google Chrome (google.com/chrome) على هذا المضيف؛ لا يكفي Chromium.",
- "In the Haskap checkout: ./setup.sh (Playwright is one of Haskap's Python packages; it uses the installed Chrome and downloads no browser).": "في نسخة Haskap المسحوبة: ./setup.sh (Playwright إحدى حزم Python الخاصة بـ Haskap؛ يستخدم Chrome المثبّت ولا ينزّل أي متصفح).",
  "Install Docker Engine and add your user to the docker group.": "ثبّت Docker Engine وأضف مستخدمك إلى مجموعة docker.",
  "In the Haskap checkout: ./setup.sh install node (Node from nodejs.org, checked against the sha256 in config/toolchains.yaml).": "في نسخة Haskap المسحوبة: ./setup.sh install node (Node من nodejs.org، مفحوص مقابل قيمة sha256 في config/toolchains.yaml).",
  "The document readers are missing from this installation: in the Haskap checkout, run ./setup.sh to repair it.": "قارئات المستندات مفقودة من هذا التثبيت: في نسخة Haskap المسحوبة، شغّل ./setup.sh لإصلاحه.",

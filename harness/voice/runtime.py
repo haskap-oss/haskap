@@ -232,6 +232,26 @@ def default_id(raw: dict) -> str:
     return named if _chosen_before() else lightest(raw)
 
 
+# Returns: The folders of earlier pins of a speech model that is installed as pinned now: a
+#   voice-<12 hex> folder that is not any pinned model's folder (home_dir) and holds the same
+#   model repository as one that is, each its own engine and model. A folder of a model with no
+#   current installation stays (it is what its person chose, and what default_id reads).
+def superseded() -> list[Path]:
+    raw = section()
+    root = toolchains.install_root()
+    if not raw.get("model") or not root.is_dir():
+        return []
+    current = {}
+    for cid in _models(raw):
+        decl = with_default(raw, cid)
+        home = home_dir(decl)
+        current[home] = _source(home) if _marker(home) == digest(decl) else ""
+    have = {src for src in current.values() if src}
+    return [h for h in sorted(root.glob(PREFIX + "*"))
+            if _HOME.fullmatch(h.name) and h not in current and h.is_dir()
+            and not h.is_symlink() and _marker(h) and _source(h) in have]
+
+
 # Returns: The repository of the model an installed folder holds (its runtime.json), or "".
 def _source(home: Path) -> str:
     try:

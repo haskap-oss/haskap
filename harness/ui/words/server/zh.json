@@ -2247,7 +2247,6 @@
  "Install git (Ubuntu: sudo apt install git).": "请安装 git（Ubuntu：sudo apt install git）。",
  "Install Python 3.12 or later.": "请安装 Python 3.12 或更高版本。",
  "Install Google Chrome (google.com/chrome) on this host; Chromium does not do.": "请在这台主机上安装 Google Chrome（google.com/chrome）；Chromium 不行。",
- "In the Haskap checkout: ./setup.sh (Playwright is one of Haskap's Python packages; it uses the installed Chrome and downloads no browser).": "在 Haskap 检出目录中：./setup.sh（Playwright 是 Haskap 的 Python 包之一；它使用已安装的 Chrome，不下载任何浏览器）。",
  "Install Docker Engine and add your user to the docker group.": "请安装 Docker Engine，并把你的用户加入 docker 组。",
  "In the Haskap checkout: ./setup.sh install node (Node from nodejs.org, checked against the sha256 in config/toolchains.yaml).": "在 Haskap 检出目录中：./setup.sh install node（来自 nodejs.org 的 Node，按 config/toolchains.yaml 中的 sha256 校验）。",
  "The document readers are missing from this installation: in the Haskap checkout, run ./setup.sh to repair it.": "这次安装缺少文档读取器：请在 Haskap 检出目录中运行 ./setup.sh 进行修复。",

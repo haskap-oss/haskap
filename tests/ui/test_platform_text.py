@@ -230,7 +230,6 @@ def test_mac_missing_program_hints_do_not_say_choose_install_for_git_or_ssh(monk
         if m in capabilities.SETUP and m in app_install.APP_COMPONENTS:
             assert "choose Install for it in Settings > System > Tools on this Mac" in \
                 capabilities.setup_hint(m)
-    assert "choose Install" not in capabilities.setup_hint("playwright")
     # Linux keeps its text.
     monkeypatch.delenv("HASKAP_NATIVE_DESKTOP")
     assert capabilities.setup_hint("git") == capabilities.SETUP["git"]

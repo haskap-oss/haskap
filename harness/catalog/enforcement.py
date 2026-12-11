@@ -118,10 +118,10 @@ BASES: dict[str, Executor] = {
         host_needs=frozenset({"bubblewrap"}), web_when_allowed=True),
     "browser_acceptance": Executor(
         role="browser_acceptance", tools=frozenset({"browser", "finish"}),
-        host_needs=frozenset({"bubblewrap", "chrome", "playwright"}), web_when_allowed=True),
+        host_needs=frozenset({"bubblewrap", "chrome"}), web_when_allowed=True),
     "visual_inspector": Executor(
         role="visual_inspector", tools=frozenset({"closer_view", "finish"}),
-        host_needs=frozenset({"bubblewrap", "chrome", "playwright"}), web_when_allowed=True),
+        host_needs=frozenset({"bubblewrap", "chrome"}), web_when_allowed=True),
 }
 
 
@@ -195,7 +195,7 @@ CAPABILITIES_SELECTABLE: dict[str, Capability] = {
     "browser": Capability(
         "See", "Use the app in a browser", "Opens and uses the application under test in a "
         "fresh browser.", ("browser",),
-        requires=("see_images",), host_needs=("chrome", "playwright")),
+        requires=("see_images",), host_needs=("chrome",)),
     "read_documents": Capability(
         "Documents", "Read documents", "Reads PDF, Word and spreadsheet files in its copy.",
         ("documents",), requires=("read_files",), host_needs=("documents",)),

@@ -67,9 +67,6 @@ dev = ["pytest==9.2.0", "ruff==0.17.6", "websockets==16.1.1",
        # The KeyGate tests drive a real Google service-account sign-in and a real gRPC call
        # through it (tests/entries/test_machine_keys.py).
        "google-auth==2.63.1", "grpcio==1.85.3"]
-# The browser roles (browser acceptance, visual inspector, simulated user)
-# drive the installed Google Chrome through Playwright; no browser download.
-browser = ["playwright==1.65.2"]
 # What builds Haskap in place (its build-system requires), so ./setup.sh installs them from
 # the hashed lock and builds without fetching anything unchecked (--no-build-isolation).
 build = ["editables==0.6", "hatchling==1.33.0"]
