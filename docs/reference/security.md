@@ -78,24 +78,24 @@ Haskap's own agents (the planner and the guests of a conversation) run their
 plan's client in a bubblewrap sandbox of its own, with only Haskap's tools.
 Where a jail cannot be made, nothing starts. See [Sandbox](#sandbox).
 
-**Catalog entries run under the same controls.** Each catalog entry is a
-pinned, unmodified open-source project. The broker, not the run, decides what
-its jail may read and write: the entry's installation, its adapter folder and
-the run's own writable places. The entry's model requests go through Haskap's
-model proxy on a grant that expires unless kept alive and is revoked when the
-entry ends, so the spending and request limits apply. Its commands go through
-Haskap's risky-command check (`harness/entries/risk_service.py`), which fails
-closed; an entry with no hook for it is checked at the kernel, each program it
-starts (`harness/runtime/execve_guard.py`; on Linux a small Rust program,
+**Catalog entries run under the same controls.** Each catalog entry is a pinned,
+unmodified open-source project. The broker, not the run, decides what its jail
+may read and write: the entry's installation, its adapter folder and the run's
+own writable places. The entry's model requests go through Haskap's model proxy
+on a grant that expires unless kept alive and is revoked when the entry ends, so
+the spending and request limits apply. Its commands go through Haskap's
+risky-command check (`harness/entries/risk_service.py`), which fails closed; an
+entry with no hook for it is checked at the kernel, each program it starts
+(`harness/runtime/execve_guard.py`; on Linux a small Rust program,
 `native/exec_guard`, does this as the jail's parent process, with no Python in
 its way). An entry that must reach hosts of its own gets exactly the hosts its
-manifest names, through one allow-list way out (`harness/entries/way_out.py`); everything else is refused and recorded. A
-login, payment or purchase that an entry's browser is about to make stops the
-entry until you answer it, whatever the approval mode
-(`harness/entries/browser_approval.py`). The request's body is read as its
-Content-Type says, and a body that cannot be read counts as a login. An approval
-covers the same kind of action to the same origin for 30 seconds. See
-[What every entry gets](../guides/entries.md#what-every-entry-gets).
+manifest names, through one allow-list way out (`harness/entries/way_out.py`);
+everything else is refused and recorded. A login, payment or purchase that an
+entry's browser is about to make stops the entry until you answer it, whatever
+the approval mode (`harness/entries/browser_approval.py`). The request's body is
+read as its Content-Type says, and a body that cannot be read counts as a login.
+An approval covers the same kind of action to the same origin for 30 seconds.
+See [What every entry gets](../guides/entries.md#what-every-entry-gets).
 
 **Network access is a named permission.** A jail has no network of its own,
 only its one way out. Each process that Haskap starts itself on code it does
