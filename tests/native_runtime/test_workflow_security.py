@@ -17,6 +17,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from seatbelt_check import sandbox_denies
+
 from harness.runtime import macos_seatbelt
 
 
@@ -91,8 +93,8 @@ sys.stdin.buffer.read(1)
                 self.assertTrue(select.select([child.stdout], [], [], 5)[0])
                 self.assertEqual(json.loads(child.stdout.readline()),
                                  {'positive': True, 'negative': True})
-                self.assertFalse(macos_seatbelt.sandbox_denies(child.pid, 'file-read-data', allowed))
-                self.assertTrue(macos_seatbelt.sandbox_denies(child.pid, 'file-read-data', denied))
+                self.assertFalse(sandbox_denies(child.pid, 'file-read-data', allowed))
+                self.assertTrue(sandbox_denies(child.pid, 'file-read-data', denied))
                 child.stdin.write('x'); child.stdin.flush()
                 self.assertEqual(child.wait(timeout=5), 0)
             finally:

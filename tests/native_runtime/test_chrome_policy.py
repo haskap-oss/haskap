@@ -24,6 +24,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from seatbelt_check import sandbox_denies
+
 from harness.runtime import confine, macos_seatbelt
 
 MAC = sys.platform == "darwin" and os.path.isfile(macos_seatbelt.SANDBOX_EXEC)
@@ -59,6 +61,8 @@ class RuleShape(unittest.TestCase):
             '(allow mach-lookup (global-name "com.apple.coreservices.launchservicesd"))',
             '(allow mach-register (global-name-prefix "com.google.Chrome.MachPortRendezvousServer."))',
             '(allow mach-lookup (global-name-prefix "com.google.Chrome.MachPortRendezvousServer."))',
+            '(allow mach-register (global-name-prefix "org.chromium.crashpad.child_port_handshake."))',
+            '(allow mach-lookup (global-name-prefix "org.chromium.crashpad.child_port_handshake."))',
             "(allow network-bind (local unix-socket (subpath " + json.dumps(str(self.work)) + ")))",
         ])
 
@@ -292,8 +296,8 @@ class RealChrome(unittest.TestCase):
                                  "5"])
         try:
             time.sleep(0.5)
-            self.assertTrue(macos_seatbelt.sandbox_denies(live.pid, "lsopen"))
-            self.assertTrue(macos_seatbelt.sandbox_denies(live.pid, "process-info-pidinfo"))
+            self.assertTrue(sandbox_denies(live.pid, "lsopen"))
+            self.assertTrue(sandbox_denies(live.pid, "process-info-pidinfo"))
         finally:
             live.kill()
             live.wait()

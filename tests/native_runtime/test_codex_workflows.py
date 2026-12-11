@@ -11,6 +11,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from seatbelt_check import sandbox_denies
+
 from harness.subscription import codex_runtime as cr
 from harness.subscription import native_codex as native
 
@@ -267,7 +269,6 @@ class NativeCodexWorkflowTests(unittest.TestCase):
 )
 class NativeCodexOfflineTests(unittest.TestCase):
     def test_real_seatbelt_runtime_verifies_effective_config_and_only_haskap_mcp(self):
-        from harness.runtime import macos_seatbelt
         from tests.support.claude_mcp import Mcp
 
         with patch.dict(os.environ, {"HASKAP_NATIVE_DESKTOP": "1", "HASKAP_NATIVE_WORKFLOWS": "1"}), tempfile.TemporaryDirectory(prefix="haskap-codex-test-", dir="/private/tmp") as temp:
@@ -307,8 +308,8 @@ print(json.dumps(result))
                 self.assertEqual(runtime.boundary["verified_mcp_servers"], ["haskap"])
                 self.assertEqual(runtime.boundary["sandbox"], "sandbox-exec")
                 self.assertFalse(runtime.boundary["native_tools"])
-                self.assertTrue(macos_seatbelt.sandbox_denies(runtime.proc.pid, "file-read-data", str(Path.home() / ".codex/auth.json")))
-                self.assertTrue(macos_seatbelt.sandbox_denies(runtime.proc.pid, "file-write-data", str(root / "outside")))
+                self.assertTrue(sandbox_denies(runtime.proc.pid, "file-read-data", str(Path.home() / ".codex/auth.json")))
+                self.assertTrue(sandbox_denies(runtime.proc.pid, "file-write-data", str(root / "outside")))
                 self.assertEqual(tools.calls, [])
                 # No thread, turn or auth operation is sent. The dummy token and
                 # closed loopback API also preclude a paid provider request.

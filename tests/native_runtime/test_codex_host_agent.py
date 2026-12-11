@@ -166,13 +166,26 @@ def test_on_a_mac_it_starts_the_native_codex_without_a_login_shell(tmp_path):
     assert plan.env[runner.KEY_ENV] == TOKEN
 
 
+# Returns: How the native helper starts the pre-tool hook ("<binary> "), when it is built and
+#   chosen (adapters/_shared/injail/helper_bin.py); "" when the hook runs on Python.
+def _native_start() -> str:
+    import shlex
+
+    from adapters._shared.injail import helper_bin
+
+    hook = Path(helper_bin.__file__).with_name("pretooluse_hook.py")
+    native = helper_bin.binary(hook)
+    return shlex.quote(native) + " " if native else ""
+
+
 @pytest.mark.usefixtures("no_source")
 def test_on_a_mac_its_helpers_run_on_haskaps_interpreter(tmp_path):
     _found, plan = _plan(tmp_path, mac=True)
     got = _settings(plan.argv)
     py = str(Path(sys.executable).resolve())
     hooks = next(s for s in got if s.startswith("hooks.PreToolUse="))
-    assert f"{py} -I " in hooks and "/usr/bin/python3" not in hooks
+    # (Started by Haskap's interpreter, or by the native helper when it is built: helper_bin.)
+    assert (_native_start() or f"{py} -I ") in hooks and "/usr/bin/python3" not in hooks
     # Haskap's ask tool (every run that can ask the person).
     assert any(s.startswith("mcp_servers.") and s.endswith(f'.command="{py}"') for s in got)
     assert not any(s.endswith('.command="/usr/bin/python3"') for s in got)
@@ -196,7 +209,8 @@ def test_on_linux_its_plan_is_unchanged(tmp_path):
     got = _settings(plan.argv)
     for s in runner.MAC_SETTINGS:
         assert s not in got
-    assert "/usr/bin/python3 -I " in next(s for s in got if s.startswith("hooks.PreToolUse="))
+    assert (_native_start() or "/usr/bin/python3 -I ") in next(
+        s for s in got if s.startswith("hooks.PreToolUse="))
     assert any(s.endswith('.command="/usr/bin/python3"') for s in got)
     for k in native_codex.TLS_ENVIRONMENT:
         assert k not in plan.env
