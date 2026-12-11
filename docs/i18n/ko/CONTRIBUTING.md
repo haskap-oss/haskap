@@ -1,7 +1,3 @@
-<p align="center">
-  <img src="../../../assets/haskap-oss.png" alt="Haskap logo" width="112">
-</p>
-
 <h1 align="center">Haskap에 기여하기</h1>
 
 <p align="center">
