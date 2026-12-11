@@ -195,3 +195,11 @@ test('sign_update: names give kind, system and architecture; the manifest verifi
 });
 
 test('the pinned release key is a valid Ed25519 public key',()=>{for(const key of u.PUBLIC_KEYS)assert.equal(crypto.createPublicKey(key).asymmetricKeyType,'ed25519');});
+
+test('isReleasePage: only a release tag page, no traversal, query or other host',()=>{
+  const ok='https://github.com/haskap-oss/Haskap/releases/tag/v0.8.0-alpha.1';
+  assert.equal(u.isReleasePage(ok),true);
+  for(const bad of['https://github.com/haskap-oss/Haskap/releases/../../evil/x','https://github.com/haskap-oss/Haskap/releases/tag/..','https://github.com/haskap-oss/Haskap/releases/tag/%2e%2e/x',ok+'?a=1',ok+'#x','https://github.com/haskap-oss/Haskap/releases/','https://evil.example/haskap-oss/Haskap/releases/tag/v1',undefined])assert.equal(u.isReleasePage(bad),false,String(bad));
+  assert.equal(u.pageState({state:'available',notes:'https://github.com/haskap-oss/Haskap/releases/../../evil/x'}).notes,'');
+  assert.equal(u.pageState({state:'available',notes:ok}).notes,ok);
+});
