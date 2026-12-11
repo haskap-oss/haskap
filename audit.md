@@ -536,14 +536,63 @@ the first two for orchestrators). Upstreams support many more.
       the CLI's environment, the grant probe finding nothing:
       tests/entries/test_hosted_project_config.py), and a real Gas City polecat's terminal
       loading its worktree's extension, checked, with no trust or launch question
-      (tests/entries/test_gascity_adapter.py). Still not given (S): code an extension builds
-      from a string (eval, new Function, vm) is not checked, as for pi's and Roo Code's; the
-      person's own ~/.copilot/extensions are not read (nothing of the person's Copilot folder
-      is), and a repository settings file's `extensions` or `experimental` is named as not
-      given; in Gas City's terminal `/extensions manage` and `/extensions mode` cannot save a
-      choice (its settings are Haskap's, read-only: they hold its check; whether the choice
-      holds for the session was not checked), and without the task line it cannot turn
-      extensions on (`/settings experimental on` saves to that file too).
+      (tests/entries/test_gascity_adapter.py).
+      2026-12-10: (1) code an extension builds from a string is checked as it is built, by the
+      same hooks module, in every thread: a function from the Function constructor or its
+      async and generator kin (the function built, its body compiled but not run, its text as
+      the engine keeps it checked, then returned), vm's Script, runInThisContext, runInContext,
+      runInNewContext and compileFunction (SourceTextModule where Node has it), a module
+      compiled from a string (Module.prototype._compile called by code, not by Node's loading
+      of a file, which the load hook checks), a worker from a string (`eval: true`). Each is a
+      stand-in for Node's own (a Proxy for a constructor: `instanceof`, subclasses and
+      `.constructor` hold), which passes the call on unchanged once allowed; a refused one
+      throws an EvalError, named in the outcome. What Copilot CLI's package or Haskap's folder
+      builds is not checked (the caller known by its stack: its bootstrap's watchdog worker);
+      a frame naming a file given to vm or _compile is not taken as theirs. Not checked: eval,
+      and it cannot be without breaking upstream behaviour. A stand-in for the global eval makes
+      every direct `eval(...)` an indirect one: run in the global scope instead of the caller's,
+      its strict mode lost, so code that reads its own variables through it breaks (the common
+      `eval("require")` of bundled CommonJS packages, checked: it works now and would throw);
+      V8's one hook that sees eval's text (its code-generation callback) is Node's own and not
+      reachable from JavaScript, and Node's only switch there
+      (--disallow-code-generation-from-strings) refuses eval rather than checking it. So these
+      checks are not a boundary against an extension that means to get past them (eval, or the
+      Function of another vm context, runs what it builds unchecked); the file that calls eval
+      is checked as it loads. pi's and Roo Code's preloads still check no string-built code.
+      (2) An extension that asks for the grant's variable among its requestedEnvironmentVariables
+      now loads, without it: the SDK's extension module (its bundled extension.js) is served,
+      by the load hook, however it is reached (import or require, its two names or its path),
+      as Haskap's module (shim/haskap_extension_join.mjs: everything the SDK exports, its
+      joinSession taking the grant's variable out of the request), so it joins as upstream's
+      does where that variable is unset (upstream asks for and gives nothing it does not
+      have), its other names asked for as it asked; named in the outcome. Read in the pinned
+      package: the SDK sends the names with session.resume and writes what is granted into
+      process.env; the CLI (its native runtime) asks the person, --allow-all approves. The rule
+      stays as the guard: an extension that asks past Haskap's module (the SDK's own by the
+      address Haskap's module imports it by) is denied and not loaded. Tested jailed (an ES
+      module and a CommonJS one by the SDK's two names, one by its path; the one past it). Checked against the binary: with the rule, an extension asking for
+      GITHUB_TOKEN, OPENAI_API_KEY (both set in the CLI's environment for the check) or an unset
+      name loads and is given nothing, so only a request naming the grant's variable was ever
+      refused; without the rule the grant's value was handed over. (3) The person's own
+      extensions (their Copilot folder's extensions: $COPILOT_HOME, else ~/.copilot, as upstream
+      reads them) are copied into the run's own extensions folder with the --experimental line,
+      standalone and hosted, each checked as it loads like a project's; links followed as
+      upstream follows them, but none into the rest of their Copilot folder (sign-in, sessions,
+      settings, approvals: never given) or a folder that holds credentials
+      (sandbox.secret_paths), each such named; of their settings only
+      `extensions.disabledExtensions` is read, carried into Haskap's settings, so one they
+      turned off stays off (project ones too). A copy, not their folder: a
+      jailed run must not write code into a folder their own Copilot CLI runs unjailed later, so
+      what the run changes or adds there stays in the run. (4) In Gas City's terminal
+      `/extensions manage` and `/extensions mode` cannot save a choice (its settings are
+      Haskap's, read-only: they hold its check), and checked with the real terminal: the choice
+      does not hold for the session either, as Copilot CLI applies it only once saved; it says
+      "Failed to update extensions" / "Failed to set extension mode" (the settings file is a
+      bind, so its rename fails with EBUSY), the extension keeps running and extensions stay
+      enabled (tests/entries/test_gascity_adapter.py). A person keeps one off with their own
+      settings' disabledExtensions (3). Still not given, by design: without the task line the
+      terminal cannot turn extensions on (`/settings experimental on` saves to that file too),
+      and a repository settings file's `extensions` or `experimental` is named as not given.
 - [~] pi: upstream's headless run ignores a project's resources without a saved trust decision
       ("ask" as "never"), and Haskap's matches; a task line `pi: --approve` (its own flag) gives
       its skills (.pi/skills, .agents/skills) by --skill, its prompt templates by

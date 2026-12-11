@@ -16,11 +16,17 @@
 #     whose orchestrator's LaunchPlan carries its agents' sealed folders but no swapped file,
 #     written over the bootstrap in Haskap's own unpacked package, sealed with it), which
 #     starts Haskap's bootstrap (the process confined in a Landlock domain of its own, every
-#     file it loads from outside the pinned package checked, a refused one not loaded), and
-#     Haskap's copies of Copilot CLI's own bootstrap and SDK resolver, unchanged, which it
-#     then runs;
-#   * what was checked and refused is kept in a list in the run's scratch (``said``, for the
-#     outcome; an orchestrator's, adapters/_shared/host_agents.not_given).
+#     file it loads from outside the pinned package checked, a refused one not loaded, and
+#     code it builds from a string checked as it is built, eval apart:
+#     shim/haskap_extension_hooks.mjs), and Haskap's copies of Copilot CLI's own bootstrap and
+#     SDK resolver, unchanged, which it then runs; the SDK's joinSession is Haskap's module
+#     first (shim/haskap_extension_join.mjs: the grant's variable taken out of what an
+#     extension asks for, so it loads as where that variable is unset);
+#   * what was checked and refused, and each extension not given the grant's variable it asked
+#     for, is kept in a list in the run's scratch (``said``, for the outcome; an
+#     orchestrator's, adapters/_shared/host_agents.not_given);
+#   * the person's own extensions (their Copilot folder's extensions, as upstream reads them:
+#     ``person_extensions``) copied into the run's, each checked as it loads as a project's.
 # Used by: adapters/copilot_cli_adapter/runner.py.
 
 from __future__ import annotations
@@ -39,6 +45,7 @@ HERE = Path(__file__).resolve().parent
 SHIM = HERE / "shim"
 BOOTSTRAP = "haskap_extension_bootstrap.mjs"
 HOOKS = "haskap_extension_hooks.mjs"
+JOIN = "haskap_extension_join.mjs"
 # Its own marker of a complete unpacked package (its sea-loader's ".extraction-complete").
 COMPLETE = ".extraction-complete"
 # The files its loader needs in a package to take it as complete (its sea-loader's
@@ -149,14 +156,16 @@ STUB_MARK = "// Haskap's stub, read by GitHub Copilot CLI in its own extension b
 # Returns: (the run's folder of Haskap's own, read-only to it; (the stub, the bootstrap it is
 #   read as), for LaunchPlan.swapped): written in ``scratch`` for the package ``package`` (its
 #   unpacked folder), ``shared`` Haskap's injail folder (its confining launcher and code
-#   check) and ``risk_socket`` the run's. ``in_place`` (an orchestrator's hosted Copilot CLI,
+#   check), ``risk_socket`` the run's and ``withheld`` the variables no extension is asked for
+#   by Haskap's joinSession (the grant's). ``in_place`` (an orchestrator's hosted Copilot CLI,
 #   whose orchestrator's LaunchPlan takes its agents' sealed folders but no swapped file): the
 #   stub is written over the bootstrap in Haskap's own unpacked package instead (sealed with it:
 #   the same file read, by the same path), and the pair returned is None.
 # Errors: ValueError when the package's bootstrap is already Haskap's stub and Haskap's copy of
 #   Copilot CLI's own is not in the folder (it would import itself).
 def write_run(scratch: Path, package: Path, shared: Path, risk_socket: str,
-              in_place: bool = False) -> tuple[Path, tuple[Path, Path] | None]:
+              in_place: bool = False, withheld: tuple[str, ...] = ()
+              ) -> tuple[Path, tuple[Path, Path] | None]:
     folder = Path(scratch) / RUN_DIR
     boot = Path(package) / "preloads" / PRELOADS[0]
     # Copilot CLI's own bootstrap and SDK resolver, unchanged, side by side as in its package
@@ -175,14 +184,16 @@ def write_run(scratch: Path, package: Path, shared: Path, risk_socket: str,
     (folder / "upstream").mkdir(parents=True)
     for name, data in kept.items():
         (folder / "upstream" / name).write_bytes(data)
-    for name in (BOOTSTRAP, HOOKS):
+    for name in (BOOTSTRAP, HOOKS, JOIN):
         shutil.copyfile(SHIM / name, folder / name)
     spec = {"launcher": ["/usr/bin/python3", "-I", str(Path(shared) / "tool_shell.py")],
             "check": str(Path(shared) / "code_check.py"), "risk_socket": risk_socket,
             "hooks": str(folder / HOOKS), "upstream": str(folder / "upstream" / PRELOADS[0]),
             # Its pinned package and Haskap's own folder: the code not checked as it loads.
             "trusted": [str(package), str(folder)],
-            "record": str(Path(scratch) / RECORD)}
+            "record": str(Path(scratch) / RECORD),
+            # Haskap's joinSession, and the variables it asks for no extension.
+            "join": str(folder / JOIN), "withheld": list(withheld)}
     (folder / "spec.json").write_text(json.dumps(spec, indent=2) + "\n", encoding="utf-8")
     text = (f"{STUB_MARK} for\n"
             "// this run (adapters/copilot_cli_adapter/extensions.py): Haskap's bootstrap, with the\n"
@@ -215,9 +226,122 @@ def _is_stub_text(data: bytes) -> bool:
     return data.startswith(STUB_MARK.encode("utf-8"))
 
 
+# Returns: The person's own Copilot CLI folder, as upstream finds it (`copilot help
+#   extensions`: ~/.copilot, or $COPILOT_HOME when set). Haskap's own Copilot CLI folder (for
+#   the Copilot plan's sign-in) is another (harness.paths.copilot_home).
+def person_home() -> Path:
+    return Path(os.environ.get("COPILOT_HOME") or Path.home() / ".copilot")
+
+
+# Returns: Whether ``path`` (resolved) is ``root`` or lies under it.
+def _within(path: str, root: str) -> bool:
+    return path == root or path.startswith(root.rstrip(os.sep) + os.sep)
+
+
+# Copies the folder ``src`` into the new folder ``dst`` as upstream reads it: links followed
+#   (each to what it leads to), each file's mode kept; a link that leads into one of ``kept``
+#   (resolved paths of folders that hold credentials, or of the person's Copilot folder outside
+#   its extensions), back into a folder it is in, or to something other than a file or folder,
+#   is left out, said in ``said`` (``rel`` its place, for the outcome).
+def _copy_folder(src: Path, dst: Path, kept: list[str], said: list[str], rel: str,
+                 above: tuple[str, ...] = ()) -> None:
+    here = os.path.realpath(src)
+    dst.mkdir(parents=True, exist_ok=True)
+    try:
+        entries = sorted(os.scandir(src), key=lambda e: e.name)
+    except OSError as exc:
+        said.append(f"{rel} (could not be read: {exc.strerror or exc})")
+        return
+    for entry in entries:
+        place = f"{rel}/{entry.name}"
+        target = os.path.realpath(entry.path)
+        if any(_within(target, k) for k in kept):
+            said.append(f"{place} (it leads to {target}, which Haskap keeps out of every run)")
+            continue
+        try:
+            if entry.is_dir():
+                if target in (*above, here):
+                    said.append(f"{place} (a link back into a folder it is in)")
+                    continue
+                _copy_folder(Path(entry.path), dst / entry.name, kept, said, place,
+                             (*above, here))
+            elif entry.is_file():
+                shutil.copyfile(entry.path, dst / entry.name)
+                os.chmod(dst / entry.name, os.stat(entry.path).st_mode & 0o755 | 0o600)
+            else:
+                said.append(f"{place} (neither a file nor a folder)")
+        except OSError as exc:
+            said.append(f"{place} (could not be read: {exc.strerror or exc})")
+
+
+# Returns: (the names of the person's own extensions copied into ``into`` (the run's own
+#   extensions folder, writable), what of them is not given, each said): every folder of the
+#   person's extensions folder (``home``, default person_home(): its extensions), as upstream
+#   lists them there, copied whole (``_copy_folder``), so each loads and is checked as it loads
+#   as a project's is. What upstream does with them is unchanged (it discovers them, and turns
+#   off those the person turned off: ``person_disabled``). Nothing else of the person's Copilot
+#   folder is given (their sign-in, sessions, settings, approvals). A copy: what the run changes
+#   or adds in its extensions folder stays in the run, never in the person's folder (where it
+#   would run without Haskap afterwards).
+def person_extensions(into: Path, home: Path | None = None
+                      ) -> tuple[list[str], list[str]]:
+    from harness.runtime import sandbox
+
+    home = Path(home) if home is not None else person_home()
+    src = home / "extensions"
+    if not src.is_dir():
+        return [], []
+    ext_real = os.path.realpath(src)
+    # Every folder that holds credentials, and the person's Copilot folder outside its
+    # extensions (their sign-in, sessions, settings, approvals), are kept out.
+    kept = [os.path.realpath(p) for p in sandbox.secret_paths()]
+    kept += [os.path.realpath(p) for p in home.iterdir() if os.path.realpath(p) != ext_real]
+    names: list[str] = []
+    said: list[str] = []
+    for entry in sorted(os.scandir(src), key=lambda e: e.name):
+        if not entry.is_dir():
+            continue
+        if (Path(into) / entry.name).exists():
+            said.append(f"{entry.name} (an extension of Haskap's run has that name)")
+            continue
+        if any(_within(os.path.realpath(entry.path), k) for k in kept):
+            said.append(f"{entry.name} (it leads to {os.path.realpath(entry.path)}, which "
+                        "Haskap keeps out of every run)")
+            continue
+        _copy_folder(Path(entry.path), Path(into) / entry.name, kept, said, entry.name)
+        names.append(entry.name)
+    return names, said
+
+
+# Returns: The extensions the person turned off in their own settings (their Copilot folder's
+#   settings.json, `extensions.disabledExtensions`, which /extensions manage saves), as upstream
+#   reads them, so Haskap's settings keep them off; [] when none or unreadable. Nothing else of
+#   that file is read.
+def person_disabled(home: Path | None = None) -> list[str]:
+    home = Path(home) if home is not None else person_home()
+    try:
+        doc = _jsonc((home / "settings.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    got = ((doc.get("extensions") or {}) if isinstance(doc, dict) else {})
+    got = got.get("disabledExtensions") if isinstance(got, dict) else None
+    return [str(x) for x in got if isinstance(x, str)] if isinstance(got, list) else []
+
+
+# Returns: The JSON value of ``text``, read as Copilot CLI reads its settings (comments and
+#   trailing commas allowed).
+# Errors: ValueError when it is not that.
+def _jsonc(text: str):
+    from adapters._shared.injail import project_config
+
+    return json.loads(project_config.strip_trailing_commas(project_config.strip_comments(text)))
+
+
 # Returns: What Haskap's list in ``scratch`` says of its extensions' code (a sentence for the
-#   outcome; "" when no extension loaded code): the files checked and allowed, by extension,
-#   and each refused, with why.
+#   outcome; "" when no extension loaded code): the files (and code built from a string)
+#   checked and allowed, by extension, each refused, with why, each extension that asked for
+#   the grant's variable and joined without it, and the person's own extensions given (and
+#   what of them was not).
 def said(scratch: Path) -> str:
     try:
         lines = (Path(scratch) / RECORD).read_text(encoding="utf-8").splitlines()
@@ -225,6 +349,9 @@ def said(scratch: Path) -> str:
         return ""
     allowed: dict[str, list[str]] = {}
     refused: list[str] = []
+    withheld: dict[str, list[str]] = {}
+    person: list[str] = []
+    person_not: list[str] = []
     for line in lines:
         try:
             row = json.loads(line)
@@ -233,7 +360,14 @@ def said(scratch: Path) -> str:
         if not isinstance(row, dict):
             continue
         name, file = str(row.get("extension") or "?"), str(row.get("file") or "?")
-        if row.get("allowed"):
+        if "person_given" in row:
+            person += [str(v) for v in row.get("person_given") or () if str(v) not in person]
+            person_not += [str(v) for v in row.get("person_not_given") or ()
+                           if str(v) not in person_not]
+        elif isinstance(row.get("withheld"), list):
+            got = withheld.setdefault(name, [])
+            got += [str(v) for v in row["withheld"] if str(v) not in got]
+        elif row.get("allowed"):
             allowed.setdefault(name, [])
             if file not in allowed[name]:
                 allowed[name].append(file)
@@ -243,12 +377,21 @@ def said(scratch: Path) -> str:
             if item not in refused:
                 refused.append(item)
     out = ""
+    if person:
+        out += (" The person's own extensions (their Copilot folder's), given as copies: "
+                + ", ".join(person) + ".")
+    if person_not:
+        out += " Of the person's own extensions, not given: " + "; ".join(person_not) + "."
     if allowed:
         out += " Its extensions' code, checked by Haskap as it loaded: " + "; ".join(
             f"{n}: {', '.join(fs)}" for n, fs in allowed.items()) + "."
     if refused:
         out += (" Refused by Haskap's safety check, so not loaded (its extension then does not "
                 "run): " + "; ".join(refused) + ".")
+    if withheld:
+        out += (" Its extensions that asked for the grant's variable, joined without it (as "
+                "where it is unset; no extension is given Haskap's grant): " + "; ".join(
+                    f"{n} ({', '.join(vs)})" for n, vs in withheld.items()) + ".")
     return out
 
 

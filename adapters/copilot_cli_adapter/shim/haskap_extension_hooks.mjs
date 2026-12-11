@@ -21,19 +21,51 @@
 //     outcome names;
 //   * every worker thread the process starts (worker_threads.Worker) imports this module first
 //     too (`--import`, its own address with the spec), as module hooks hold for one thread
-//     only, so a worker's modules are checked the same way.
+//     only, so a worker's modules are checked the same way;
+//   * code the extension builds from a string is checked the same way before it runs: a
+//     function made by the Function constructor or its async and generator kin (`new
+//     Function(...)`, `(async () => {}).constructor(...)`; the function's own text, as the
+//     engine compiled it, is what is checked, before it is returned), vm's Script,
+//     runInThisContext, runInContext, runInNewContext, compileFunction (and SourceTextModule
+//     where Node offers it), a module compiled from a string (Module.prototype._compile called
+//     by code, not by Node's own loading of a file, which the hooks above check), and a worker
+//     started from a string (`new Worker(code, { eval: true })`). Each stands in for Node's
+//     own (a Proxy for a constructor, so `instanceof`, subclasses and `.constructor` hold as
+//     before) and passes the call on unchanged once allowed; a refused one throws an EvalError,
+//     as the engine does where code may not be built from strings. What Copilot CLI's own
+//     package and Haskap's folder build (its bootstrap's watchdog worker) is not checked: the
+//     code that called is known by its stack. Not checked: eval. A stand-in for the global eval
+//     would make every direct `eval(...)` an indirect one (run in the global scope, not the
+//     caller's, its strict mode lost), which breaks code that reads its own variables through
+//     it, such as the common `eval("require")` of bundled CommonJS packages; the engine's one
+//     hook that sees eval's text (V8's code-generation callback) is Node's own, not reachable
+//     from JavaScript, and Node's only switch there, --disallow-code-generation-from-strings,
+//     refuses eval rather than checking it. So the checks above are not a boundary against an
+//     extension that means to get past them (eval, or a Function of another vm context's own,
+//     runs what it builds unchecked); the file that calls eval is itself checked as it loads;
+//   * the SDK's extension module (its bundled copy's extension.js, which Copilot CLI's resolver
+//     gives for @microsoft/copilot-sdk/extension and its older name) is served as Haskap's own
+//     module (haskap_extension_join.mjs), however it is reached: it exports all the SDK's own
+//     does (imported by its address with Haskap's query, passed through to the file) and joins
+//     through the SDK's joinSession, unchanged, but an extension that asks for the grant's
+//     variable among its requestedEnvironmentVariables is joined without asking for that one,
+//     so it loads as it does where that variable is unset (its others asked for as it asked).
+//     Copilot CLI's own rule (--deny-tool=extension-env-access) still denies any request that
+//     names it.
 //   Its spec, a JSON file Haskap writes for the run (read-only), is named in this module's own
 //   address (`?spec=<path>`): {"check": code_check.py, "risk_socket", "trusted": [folders whose
-//   code is not checked], "record"}.
+//   code is not checked], "record", "join": haskap_extension_join.mjs, "withheld": [the
+//   variables no extension is given]}.
 // Used by: haskap_extension_bootstrap.mjs (and, through `--import`, every worker thread of an
 //   extension's process). Node's own modules only.
 
 import { spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
-import { registerHooks, syncBuiltinESMExports } from "node:module";
+import Module, { registerHooks, syncBuiltinESMExports } from "node:module";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import vm from "node:vm";
 import workerThreads from "node:worker_threads";
 
 const SELF = import.meta.url;
@@ -67,10 +99,14 @@ const extensionPath = process.env.EXTENSION_PATH || "";
 const extension = extensionPath ? path.basename(path.dirname(extensionPath)) : "";
 
 // Returns: How ``file`` is named to the person and the check: relative to the working folder
-//   when it is there, its path otherwise.
+//   when it is there, as in its user folder (~/.copilot/..., where the person's own extensions
+//   are copied) when it is in the run's, its path otherwise.
 function named(file) {
 	const cwd = process.cwd();
-	return file.startsWith(cwd + path.sep) ? path.relative(cwd, file) : file;
+	if (file.startsWith(cwd + path.sep)) return path.relative(cwd, file);
+	const home = process.env.COPILOT_HOME ? real(process.env.COPILOT_HOME) : "";
+	return home && file.startsWith(home + path.sep)
+		? `~/.copilot/${path.relative(home, file)}` : file;
 }
 
 // Writes one row of what was checked (or refused) to Haskap's list of it (best effort).
@@ -145,9 +181,35 @@ function verdict(label, text, sha, module, what) {
 	return a;
 }
 
+// The address of the SDK's extension module (Copilot CLI's bundled copy, COPILOT_SDK_PATH, which
+// its resolver maps @microsoft/copilot-sdk/extension and its older name to), and the query by
+// which Haskap's joinSession module imports the SDK's own.
+const SDK_URL = process.env.COPILOT_SDK_PATH
+	? pathToFileURL(path.resolve(process.env.COPILOT_SDK_PATH, "extension.js")).href : "";
+const UPSTREAM_QUERY = "haskap-upstream";
+
+// Returns: Haskap's joinSession module (the spec's "join") as the source of the SDK's extension
+//   module, with the SDK's own address and the run's spec in it; null when there is none.
+function joinSource() {
+	try {
+		return fs.readFileSync(spec.join, "utf8")
+			.replaceAll('"HASKAP_UPSTREAM_SDK"', JSON.stringify(`${SDK_URL}?${UPSTREAM_QUERY}`))
+			.replaceAll('"HASKAP_SPEC_FILE"', JSON.stringify(specFile));
+	} catch {
+		return null;
+	}
+}
+
 registerHooks({
 	load(url, context, nextLoad) {
 		if (url.startsWith("node:")) return nextLoad(url, context);
+		// The SDK's extension module, however it is reached (import or require, by its names or
+		// its path), is Haskap's joinSession module; the SDK's own is that module's import.
+		if (SDK_URL && spec.join && url.split("?")[0] === SDK_URL
+			&& url.split("?")[1] !== UPSTREAM_QUERY) {
+			const source = joinSource();
+			if (source !== null) return { format: "module", source, shortCircuit: true };
+		}
 		let file = "";
 		if (url.startsWith("file:")) {
 			try {
@@ -185,10 +247,155 @@ registerHooks({
 	},
 });
 
-// Every worker thread imports this module first (its own address, with the spec).
+// Node's own, kept before any extension code runs (which could replace them).
+const fnToString = Function.prototype.toString;
+const captureStackTrace = Error.captureStackTrace;
+const SELF_FILE = fileURLToPath(SELF.split("?")[0]);
+// The file names code built from a string was given (vm's filename option, _compile's
+// filename): a frame that says one of them is not taken as Copilot CLI's or Haskap's own.
+const givenNames = new Set();
+
+// Returns: ``name`` (a frame's or vm's file name, a path or a file: URL) as a path; "" when it
+//   names none.
+function pathOf(name) {
+	if (typeof name !== "string" || !name) return "";
+	if (!name.startsWith("file:")) return name;
+	try {
+		return fileURLToPath(name.split("?")[0]);
+	} catch {
+		return "";
+	}
+}
+
+// Returns: {internal, file} of the code that called Haskap's stand-in: ``internal`` when the
+//   frame just above it is Node's own; ``file`` the path of the first frame above it that is
+//   neither Node's own nor a built-in, or "" when that code was itself built from a string
+//   (or given one of givenNames) or no such frame is found.
+function caller() {
+	const keepPrepare = Error.prepareStackTrace;
+	const keepLimit = Error.stackTraceLimit;
+	let sites = [];
+	try {
+		Error.prepareStackTrace = (_e, s) => s;
+		Error.stackTraceLimit = 64;
+		const holder = {};
+		captureStackTrace(holder);
+		sites = Array.isArray(holder.stack) ? holder.stack : [];
+	} catch {
+		sites = [];
+	} finally {
+		Error.prepareStackTrace = keepPrepare;
+		Error.stackTraceLimit = keepLimit;
+	}
+	let internal = null;
+	for (const site of sites) {
+		const name = pathOf(site.getFileName() || "");
+		if (name === SELF_FILE) continue;
+		const isEval = site.isEval();
+		if (internal === null) internal = name.startsWith("node:");
+		if (name.startsWith("node:") || (!name && !isEval)) continue;
+		return { internal, file: !name || isEval || givenNames.has(name) ? "" : name };
+	}
+	return { internal: !!internal, file: "" };
+}
+
+// Checks ``text``, code built from a string by ``how`` (vm.Script, new Function...), as the
+//   header says (``module``: as an ES module), unless Copilot CLI's package or Haskap's folder
+//   built it (``from``, caller()).
+// Errors: EvalError when Haskap's check refuses it (it is then not run).
+function checkBuilt(how, text, from = caller(), module = false) {
+	if (from.file && isTrusted(real(from.file))) return;
+	const label = `${from.file ? named(from.file) : "code itself built from a string"} (${how})`;
+	const bytes = Buffer.from(text, "utf8");
+	const answer = verdict(label, text, sha256(bytes), module, "Code built from a string");
+	if (!answer.allowed) {
+		throw new EvalError(`Haskap's safety check refused code built from a string in ${label}: `
+			+ `${answer.reason || "no reason given"}`);
+	}
+}
+
+// Returns: ``value`` as the string Node makes of it, made once, so what is checked is what runs.
+const asText = (value) => (typeof value === "string" ? value : `${value}`);
+
+// The Function constructor and its async and generator kin: the function is built (its body
+// compiled, not run), its text as the engine keeps it checked, and only then returned.
+for (const make of [function () {}, async function () {}, function* () {}, async function* () {}]) {
+	const Real = Object.getPrototypeOf(make).constructor;
+	const how = `new ${Real.name}`;
+	const built = (fn) => {
+		checkBuilt(how, Reflect.apply(fnToString, fn, []));
+		return fn;
+	};
+	const Standin = new Proxy(Real, {
+		apply: (target, self, args) => built(Reflect.apply(target, self, args)),
+		construct: (target, args, newTarget) =>
+			built(Reflect.construct(target, args, newTarget === Standin ? target : newTarget)),
+	});
+	Object.defineProperty(Real.prototype, "constructor",
+		{ value: Standin, writable: true, enumerable: false, configurable: true });
+	if (Real === Function) {
+		Object.defineProperty(globalThis, "Function",
+			{ value: Standin, writable: true, enumerable: false, configurable: true });
+	}
+}
+
+// Keeps the file name in vm's ``options`` (an object's filename, or the string itself) among
+//   givenNames.
+function keepName(options) {
+	const name = pathOf(typeof options === "string" ? options : options && options.filename);
+	if (name) givenNames.add(name);
+}
+
+// vm's ways of compiling a string: each checks the code, then passes the call on unchanged.
+for (const [name, module] of [["Script", false], ["SourceTextModule", true]]) {
+	const Real = vm[name];
+	if (typeof Real !== "function") continue;
+	const Standin = new Proxy(Real, {
+		construct(target, args, newTarget) {
+			const given = [asText(args[0]), ...args.slice(1)];
+			keepName(given[1]);
+			checkBuilt(`vm.${name}`, given[0], caller(), module);
+			return Reflect.construct(target, given, newTarget === Standin ? target : newTarget);
+		},
+	});
+	vm[name] = Standin;
+}
+// (Where each takes its options: runInThisContext(code, options), the others a context or
+// parameters first.)
+for (const [name, at] of [["runInThisContext", 0], ["runInContext", 1], ["runInNewContext", 1],
+	["compileFunction", 1]]) {
+	const real = vm[name];
+	if (typeof real !== "function") continue;
+	vm[name] = function (code, ...rest) {
+		const text = asText(code);
+		keepName(rest[at]);
+		checkBuilt(`vm.${name}`, text);
+		return Reflect.apply(real, this, [text, ...rest]);
+	};
+}
+
+// A module compiled from a string by code: not Node's own loading of a file (its caller is
+// Node's loader), whose bytes the hooks above checked.
+const realCompile = Module.prototype._compile;
+Module.prototype._compile = function (content, filename, ...rest) {
+	const from = caller();
+	let text = content;
+	if (!from.internal) {
+		text = asText(content);
+		if (pathOf(filename)) givenNames.add(pathOf(filename));
+		checkBuilt("Module.prototype._compile", text, from);
+	}
+	return Reflect.apply(realCompile, this, [text, filename, ...rest]);
+};
+
+// Every worker thread imports this module first (its own address, with the spec); one started
+// from a string has that code checked first.
 const Worker = workerThreads.Worker;
 class CheckedWorker extends Worker {
 	constructor(filename, options = {}) {
+		if (options && options.eval && typeof filename === "string") {
+			checkBuilt("new Worker({ eval: true })", filename);
+		}
 		const given = Array.isArray(options && options.execArgv) ? options.execArgv : [];
 		super(filename, { ...(options || {}), execArgv: [...given, `--import=${SELF}`] });
 	}

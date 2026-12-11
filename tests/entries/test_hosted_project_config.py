@@ -358,6 +358,13 @@ def test_a_hosted_copilots_extensions_are_the_orchestrator_tasks_to_give(tmp_pat
     ctx = _fake_ctx(tmp, *MODELS["copilot-cli"])
     task = Path(ctx.inputs["task"])
     task.write_text("Do it.\ncopilot: --experimental\n")
+    # The person's own extensions (their Copilot folder's) given to every session as copies,
+    # one they turned off kept off.
+    person = tmp / "person-copilot"
+    (person / "extensions" / "mine").mkdir(parents=True)
+    (person / "extensions" / "mine" / "extension.mjs").write_text("export {};\n")
+    (person / "settings.json").write_text('{"extensions": {"disabledExtensions": ["user:x"]}}')
+    monkeypatch.setenv("COPILOT_HOME", str(person))
     h = host_agents.prepare(ctx, "copilot-cli", tmp / "bin")
     assert "--experimental" in h.flags and "--deny-tool=extension-env-access" in h.flags
     assert runner.PROMPT_MODE_ENV not in h.env
@@ -365,6 +372,13 @@ def test_a_hosted_copilots_extensions_are_the_orchestrator_tasks_to_give(tmp_pat
     scratch = tmp / "scratch" / "hosts" / "copilot-cli"
     [dist] = [p for p in (scratch / "copilot-cache" / "pkg").glob("*/*") if p.is_dir()]
     assert dist in h.sealed and scratch / extensions.RUN_DIR in h.sealed
+    home = scratch / runner.HOME_DIR / ".copilot"
+    assert (home / "extensions" / "mine" / "extension.mjs").read_text() == "export {};\n"
+    assert json.loads((home / "settings.json").read_text())["extensions"] == {
+        "disabledExtensions": ["user:x"]}
+    # Haskap's joinSession, which asks Copilot CLI for the grant's variable for no extension.
+    spec = json.loads((scratch / extensions.RUN_DIR / "spec.json").read_text())
+    assert spec["join"].endswith(extensions.JOIN) and spec["withheld"] == [runner.GRANT_ENV]
     assert (dist / "preloads" / "extension_bootstrap.mjs").read_text().startswith(
         extensions.STUB_MARK)
     stand = tmp / "env-standin"

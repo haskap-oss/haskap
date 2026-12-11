@@ -206,7 +206,7 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       configuration path or can turn the project's `.github/lsp.json` off (docs: add-lsp-servers, lsp-servers). Language
       servers given in a plugin by `--plugin-dir` are read (1.0.115's `copilot help lsp`), but
       the project file wins a name clash. Revisit on each Copilot CLI release.
-- [~] **Copilot CLI extensions are off** (M): given in its standalone run 2026-12-02, each file of their code checked by Haskap as it loads: a stub of Haskap's
+- [x] **Copilot CLI extensions are off** (M): given in its standalone run 2026-12-02, each file of their code checked by Haskap as it loads: a stub of Haskap's
       read in the place of its package's preloads/extension_bootstrap.mjs (it reads no
       NODE_OPTIONS), which restarts the extension's process in a Landlock domain of its own,
       checks every file it loads (import, require, worker threads; the bytes checked the bytes
@@ -234,17 +234,30 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       worktree's extension loaded, its files checked, one refused and named, its process without
       the grant and unable to read the CLI's environment), tests/entries/test_gascity_adapter.py
       (a real city's polecat terminal loading its worktree's extension, checked, no question).
-      Left: code an extension builds from a string (eval, new Function, vm) unchecked, as for
-      pi and Roo Code (S); an extension that asks for any sensitive variable
-      (requestedEnvironmentVariables) is not loaded at all, where upstream's --allow-all would
-      load it and hand the value over (the deny rule ignores its argument, so it cannot be
-      narrowed to the grant's variable) (S); the person's own ~/.copilot/extensions are not
-      read, as nothing of their Copilot folder is (S); in Gas City's terminal, `/extensions
-      manage` and `/extensions mode` save their choice in its user settings, which are
-      Haskap's and read-only (they hold its check), so the choice is not saved; whether it
-      still holds for the session was not checked (S); the task line stands for upstream's
-      `--experimental` and `/settings experimental on` alike: without it, the terminal cannot
-      turn extensions on (S, by design: the settings file is read-only).
+      Done 2026-12-10 (branch fix/copilot-extensions-left; audit.md has the detail):
+      code an extension builds from a string is checked as it is built (new Function and its
+      async and generator kin, vm's Script, runIn*Context and compileFunction, a module
+      compiled from a string, a worker's `eval: true`), as its files are; an extension that
+      asks for the grant's variable among its requestedEnvironmentVariables loads without it
+      (Haskap's joinSession takes that name out, so it joins as where the variable is unset;
+      the deny rule stays as the guard against a request made past it; only a request naming
+      the grant's variable was ever refused: checked, others load); the person's own
+      extensions (their Copilot folder's) are copied into the run's, checked as they load,
+      those they turned off kept off (their settings' disabledExtensions, the one key read),
+      nothing else of that folder given; in Gas City's terminal, `/extensions manage` and
+      `/extensions mode` were checked with the real terminal: the choice cannot be saved and
+      does not hold for the session either (Copilot CLI applies it only once saved; it says it
+      failed), tested.
+      Not possible: eval stays unchecked. A stand-in for the global eval turns every direct
+      `eval(...)` into an indirect one (global scope, strict mode lost), which breaks code that
+      reads its own variables through it, such as bundled packages' `eval("require")`; V8's
+      only hook on eval's text is Node's own, not reachable from JavaScript, and Node's flag
+      there refuses eval rather than checking it. So the string checks are not a boundary
+      against an extension set on getting past them. pi and Roo Code still check no
+      string-built code (their own items, if wanted). By design: the task line stands for
+      upstream's `--experimental` and `/settings experimental on` alike (the settings file is
+      read-only), and a run's change to the person's extensions stays in the run (a copy: a
+      jailed run must not write code their unjailed Copilot CLI would run later).
 - [x] **pi in an orchestrator: filters still named** (S): a package entry's filters are given
       file by file (injail/pi_filter.py, pi's own matching rules), but a filter with brace,
       bracket or extglob patterns, a manifest glob entry, or an ignore file in a folder pi would

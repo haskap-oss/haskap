@@ -1909,6 +1909,54 @@ def test_a_polecats_copilot_terminal_loads_its_worktrees_extensions_checked(tmp_
                    for c in asked), (rel, [c[:200] for c in asked])
 
 
+# In a polecat's GitHub Copilot CLI terminal given its extensions, `/extensions manage` (turning
+# one off) and `/extensions mode` (Disabled) cannot save their choice: upstream saves it in its
+# user settings (extensions.disabledExtensions, extensions.enabled), which are Haskap's and
+# read-only (they hold its check). Upstream applies the choice only once it is saved, so it does
+# not hold for the session either: the terminal says it failed, and the extension keeps running
+# and extensions stay enabled. (What keeps one off in Haskap's run: the person's own settings'
+# disabledExtensions, which Haskap's settings carry, or, for all of them, no
+# `copilot: --experimental` line.)
+@pytest.mark.skipif(not _ready("copilot-cli"), reason="Gas City or GitHub Copilot CLI is not "
+                                                     "installed here, or no sandbox")
+def test_a_polecats_copilot_terminal_cannot_save_an_extensions_choice(tmp_path):
+    ws = tmp_path / "ws"
+    ext = ws / ".github" / "extensions" / "greet"
+    ext.mkdir(parents=True)
+    (ext / "extension.mjs").write_text(EXT_TERMINAL)
+    (ext / "lib.cjs").write_text('module.exports = { mark: "TERMINAL-EXT-MARK" };\n')
+    steps = [["see", "❯", 240], ["sleep", 30],
+             ["type", "/extensions manage"], ["see", "greet✓running", 30], ["key", "Space"],
+             ["see", "Failedtoupdateextensions", 30], ["shot", "toggled"], ["key", "Escape"],
+             ["sleep", 3],
+             ["type", "/extensions manage"], ["sleep", 5], ["shot", "manage"], ["key", "Escape"],
+             ["sleep", 2],
+             ["type", "/extensions mode"], ["see", "ExtensionEnablement", 30], ["key", "Down"],
+             ["sleep", 1], ["key", "Enter"], ["see", "Failedtosetextensionmode", 30],
+             ["sleep", 2], ["type", "/extensions"], ["see", "Status:", 30], ["shot", "status"],
+             ["key", "Escape"], ["sleep", 2]]
+    _outcome, _checker, ctx, said = _terminal_run(tmp_path, "copilot-cli", steps,
+                                                 model="openai/gpt-5.5", provider="openai",
+                                                 more_task="copilot: --experimental\n")
+    import re
+
+    flat = {k: re.sub(r"\s+", "", v) for k, v in said["shots"].items()}
+    # Turning it off: not saved (its settings are read-only), so not done.
+    assert "Failedtoupdateextensions" in flat["toggled"], said["shots"]["toggled"][-2000:]
+    assert "greet✓running" in flat["manage"], said["shots"]["manage"][-2000:]
+    # Disabling them all: not saved, so not done.
+    assert said["seen"]["Failedtosetextensionmode"], said["panes"][-2:]
+    assert "Status:Enabled" in flat["status"], said["shots"]["status"][-2000:]
+    # Haskap's settings, which hold its check, unchanged.
+    from adapters.copilot_cli_adapter import runner
+
+    [home] = [p for p in Path(ctx.scratch).rglob(f"{runner.HOME_DIR}/.copilot")
+              if (p / "settings.json").is_file()]
+    s = json.loads((home / "settings.json").read_text())
+    assert s["experimental"] is True and "extensions" not in s
+    assert "pretooluse_hook.py" in json.dumps(s["hooks"]["PreToolUse"])
+
+
 def host_agents_session_log() -> str:
     from adapters._shared import host_agents
 

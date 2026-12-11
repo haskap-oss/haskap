@@ -71,14 +71,18 @@
 #     task line `copilot: --experimental`, which Haskap's settings then keep as its flag would);
 #     in its headless run a project's only with GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS=true (a
 #     task line `copilot: GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS=true`), each launch approved by
-#     its --allow-all, as upstream's -p run approves it. Every file of an extension's code is
+#     its --allow-all, as upstream's -p run approves it. Every file of an extension's code, and
+#     code it builds from a string (eval apart: shim/haskap_extension_hooks.mjs says why), is
 #     checked by Haskap's safety check as it loads, the bytes checked the bytes run, a refused
 #     one not loaded (and named in the outcome), its process confined in a Landlock domain of
 #     its own (extensions.py, shim/haskap_extension_bootstrap.mjs; its package unpacked by
-#     Haskap in its cache folder, read-only to it). Without the line, they are off, as its
-#     own default is (``settings``). Its request
-#     for a sensitive variable (joinSession's requestedEnvironmentVariables: the grant's is
-#     the only one in the run) is denied by its own rule (--deny-tool=extension-env-access,
+#     Haskap in its cache folder, read-only to it). The person's own extensions (their Copilot
+#     folder's) are copied into its user folder's, checked the same way, those they turned off
+#     kept off (``person_extensions``, ``settings``). Without the line, they are off, as its
+#     own default is (``settings``). An extension that asks for the grant's variable (joinSession's
+#     requestedEnvironmentVariables) is joined without asking for it by Haskap's joinSession
+#     (shim/haskap_extension_join.mjs), so it loads as where that variable is unset; a request
+#     for it made any other way is denied by its own rule (--deny-tool=extension-env-access,
 #     which wins over --allow-all), so no extension is given the grant; its provider-endpoint
 #     API stays off (COPILOT_ALLOW_GET_PROVIDER_ENDPOINT unset). Hosted for an orchestrator
 #     (adapters/_shared/host_agents.py reads the orchestrator's task for these lines and tells
@@ -90,7 +94,9 @@
 #     terminal in, so it asks nothing, as it did before) and the launch approved (by the
 #     --allow-all every session is given, which upstream's interactive session takes as
 #     approving every launch without saving an approval); the prompt-mode line has no effect
-#     there, as upstream's variable has none outside -p.
+#     there, as upstream's variable has none outside -p. Its `/extensions manage` and
+#     `/extensions mode` there cannot save a choice (its user settings are Haskap's, read-only),
+#     and it applies one only once saved, so the choice does not hold for the session either.
 #   For a skill pack the pack's skills are given as its personal skills, read-only. Project
 #   notes from Haskap's memory (the "notes" input) are its personal custom instructions.
 # Used by: harness.entries.run (loaded from this file as RUNNER), adapters/_shared/host_agents.py.
@@ -122,8 +128,9 @@ HOOK_TIMEOUT_S = 600
 GRANT_ENV = "COPILOT_PROVIDER_API_KEY"
 # Its user folder's entries that would add hooks, servers, plugins or extensions of their own,
 # given read-only and empty (its settings.json is Haskap's, read-only too). Its extensions
-# folder is given writable and empty in a run given its extensions, each checked as it loads
-# (``write_home``), so that, as without Haskap, its agent can write one there.
+# folder is given writable in a run given its extensions, holding copies of the person's own,
+# each checked as it loads (``write_home``), so that, as without Haskap, its agent can write
+# one there.
 SEALED_DIRS = ("hooks", "installed-plugins", "agents", "extensions")
 # Its user folder's files that would add MCP or language servers (programs it starts itself,
 # outside Haskap's check) or trust a folder (config.json's trustedFolders, which loads a
@@ -236,13 +243,17 @@ def mcp_config(ctx) -> dict:
 
 
 # Returns: Its user settings for the run: ``checked`` where it is given its extensions, each
-#   file of their code checked as it loads (the task's --experimental line: extensions.py).
-def settings(hook: str, checked: bool = False) -> dict:
+#   file of their code checked as it loads (the task's --experimental line: extensions.py),
+#   ``disabled`` the extensions the person turned off in their own settings
+#   (extensions.person_disabled), kept off.
+def settings(hook: str, checked: bool = False, disabled: tuple[str, ...] = ()) -> dict:
     if checked:
         # Its extensions as without Haskap: experimental on, as its --experimental flag (also
         # given) would save it in its settings (so it writes nothing into this read-only
-        # file), and its extensions setting its own default (enabled).
-        ext = {"experimental": True}
+        # file), and its extensions setting its own default (enabled), those the person
+        # turned off off.
+        ext = {"experimental": True,
+               **({"extensions": {"disabledExtensions": list(disabled)}} if disabled else {})}
     else:
         # Off in a run not given them (upstream's default too: experimental is off without
         # --experimental), standalone or hosted. Its extensions
@@ -297,13 +308,19 @@ def environment(ctx, home: Path, shell: Path) -> dict[str, str]:
 
 # Returns: (its folder, its settings file, its MCP configuration file, the sealed paths): its
 #   folder in ``scratch`` with Haskap's settings (``checked`` as for ``settings``), the run's
-#   pack skills and notes.
+#   pack skills and notes; ``checked``, the person's own extensions copied into its extensions
+#   folder (``person_extensions``).
 def write_home(ctx, scratch: Path, hook: str, checked: bool = False
                ) -> tuple[Path, Path, Path, tuple[Path, ...]]:
     home = scratch / HOME_DIR / ".copilot"
     home.mkdir(parents=True, exist_ok=True)
+    disabled: tuple[str, ...] = ()
+    if checked:
+        from adapters.copilot_cli_adapter import extensions
+
+        disabled = tuple(extensions.person_disabled())
     settings_file = home / "settings.json"
-    settings_file.write_text(json.dumps(settings(hook, checked), indent=2) + "\n",
+    settings_file.write_text(json.dumps(settings(hook, checked, disabled), indent=2) + "\n",
                              encoding="utf-8")
     mcp = scratch / MCP_CONFIG
     mcp.write_text(json.dumps(mcp_config(ctx), indent=2) + "\n", encoding="utf-8")
@@ -312,6 +329,8 @@ def write_home(ctx, scratch: Path, hook: str, checked: bool = False
         (home / name).mkdir(exist_ok=True)
         if not (checked and name == "extensions"):
             sealed.append(home / name)
+    if checked:
+        person_extensions(scratch, home / "extensions")
     for name, doc in SEALED_FILES.items():
         (home / name).write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
         sealed.append(home / name)
@@ -332,6 +351,35 @@ def write_home(ctx, scratch: Path, hook: str, checked: bool = False
         own.write_text(Path(notes).read_text(encoding="utf-8"), encoding="utf-8")
         sealed.append(own)
     return home, settings_file, mcp, tuple(sealed)
+
+
+# Where the names of the person's own extensions copied into a run's scratch are kept (so a
+# second launch in the same scratch copies them afresh).
+PERSON_COPIED = "copilot-person-extensions.json"
+
+
+# Copies the person's own extensions (their Copilot folder's: extensions.person_extensions)
+#   into ``into``, the run's extensions folder in ``scratch`` (those an earlier launch in that
+#   scratch copied replaced), and keeps in Haskap's list what was given and what was not, for
+#   the outcome (extensions.said).
+def person_extensions(scratch: Path, into: Path) -> None:
+    import shutil
+
+    from adapters.copilot_cli_adapter import extensions
+
+    kept = Path(scratch) / PERSON_COPIED
+    try:
+        earlier = json.loads(kept.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        earlier = []
+    for name in earlier if isinstance(earlier, list) else ():
+        if isinstance(name, str) and name and "/" not in name and name not in (".", ".."):
+            shutil.rmtree(Path(into) / name, ignore_errors=True)
+    names, said = extensions.person_extensions(into)
+    kept.write_text(json.dumps(names) + "\n", encoding="utf-8")
+    if names or said:
+        with open(Path(scratch) / extensions.RECORD, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"person_given": names, "person_not_given": said}) + "\n")
 
 
 # Returns: Its config.json in its folder ``home`` (where it keeps the folders it trusts, which it
@@ -413,7 +461,8 @@ class _Runner:
             # swapped files).
             package = extensions.unpack(program, ctx.scratch / CACHE_DIR)
             folder, swap = extensions.write_run(ctx.scratch, package, shared,
-                                                ctx.risk_socket or "", in_place=hosted)
+                                                ctx.risk_socket or "", in_place=hosted,
+                                                withheld=(GRANT_ENV,))
             given = (*given, package, folder)
             swapped = (*swapped, *((swap,) if swap is not None else ()))
             more = (*more, EXPERIMENTAL)

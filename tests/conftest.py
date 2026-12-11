@@ -92,6 +92,9 @@ def pytest_configure(config):
     # person's ~/.config/haskap or ~/.local/state/haskap either.
     os.environ["XDG_CONFIG_HOME"] = tempfile.mkdtemp(prefix="haskap-test-config-")
     os.environ["XDG_STATE_HOME"] = tempfile.mkdtemp(prefix="haskap-test-state-")
+    # The person's own GitHub Copilot CLI folder (COPILOT_HOME, else ~/.copilot), whose
+    # extensions a Copilot CLI run given its extensions copies in: an empty one of the suite's.
+    os.environ["COPILOT_HOME"] = tempfile.mkdtemp(prefix="haskap-test-copilot-")
     # And the data root (projects, working copies, run records, tickets,
     # managed clones: harness.paths.data_dir), never the person's
     # ~/.local/share/haskap. The pinned toolchains installed there are found
