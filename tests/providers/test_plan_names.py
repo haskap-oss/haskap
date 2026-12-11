@@ -16,7 +16,8 @@ from harness.providers import plan_names
 
 
 @pytest.mark.parametrize("route,facts,name,short", [
-    # Claude Code 2.1.328 on the owner's account: subscriptionType "max", planTier "max_5x".
+    # Claude Code 2.1.328 (as read then) on the owner's account: subscriptionType "max",
+    # planTier "max_5x".
     ("claude-code", {"tier": "max", "plan_tier": "max_5x"}, "Claude Max 5x", "Max"),
     ("claude-code", {"tier": "max", "plan_tier": "max_20x"}, "Claude Ultra", "Ultra"),
     ("claude-code", {"tier": "max", "plan_tier": "max_other"}, "Claude Max", "Max"),
