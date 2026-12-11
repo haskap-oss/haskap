@@ -17,6 +17,8 @@ The Mac app is alpha, like the rest of Haskap.
   does not include an Intel download. An Intel Mac can build its own app from the source
   checkout with `npm run dist:macos` in `desktop/electron`. That build is not part of the
   release.
+  On an Intel Mac, entries that drive a browser are refused: Chrome's crash reporter
+  there needs to read other processes' details, which Haskap's sandbox denies.
 
 Haskap's sandbox checks were measured on macOS 27 on Apple silicon. On other versions,
 the app runs the same checks at startup and reports the result.

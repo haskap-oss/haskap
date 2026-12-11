@@ -76,12 +76,14 @@ def notify_available() -> bool:
 # Returns why a tool may not start headless Chrome here; [] when it may. macOS: every
 # same-user control (problems("check")) and every control again under the Chrome tool policy
 # (macos_seatbelt.chrome_probe); webgl: under the
-# WebGL variant. Elsewhere [] (Chrome runs in the bubblewrap view there;
-# nothing changes).
+# WebGL variant. On an Intel Mac only macos_seatbelt.INTEL_CHROME_PROBLEM, nothing run.
+# Elsewhere [] (Chrome runs in the bubblewrap view there; nothing changes).
 def chrome_problems(webgl: bool = False) -> list[str]:
     if sys.platform != 'darwin':
         return []
-    from harness.runtime import macos_seatbelt
+    from harness.runtime import macos_seatbelt, toolchains
+    if toolchains.platform_tag() == "darwin-x64":
+        return [macos_seatbelt.INTEL_CHROME_PROBLEM]
     found = problems('check')
     _, more = macos_seatbelt.chrome_probe(webgl=webgl)
     return [*found, *more]

@@ -1142,6 +1142,13 @@ def probe():
 
 
 CHROME_PROBLEM = "the native Chrome tool policy did not pass its confinement controls"
+# Why a browser tool is refused on an Intel Mac (confine_check.chrome_problems): Chrome's
+# crash reporter there reads its browser process's details through sysctl kern.proc.pid,
+# which PROCESS_INFO_RULES deny to every tool (no other process may be listed), and Chrome
+# then crashes. Apple silicon's Chrome starts without that read. Refused rather than given it.
+INTEL_CHROME_PROBLEM = ("a browser tool does not run on an Intel Mac: Chrome's crash reporter "
+                        "there needs to read other processes' details, which Haskap's sandbox "
+                        "denies every tool; it runs on Apple silicon and Linux")
 
 
 # Every control of probe() again, under the Chrome tool policy (profile(chrome=True)), plus
