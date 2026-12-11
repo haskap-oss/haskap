@@ -78,6 +78,9 @@ def test_earlier_tool_search_folders_are_removed_once_the_declared_one_is_instal
         tmp_path, monkeypatch):
     from harness.runtime import toolchains
 
+    if toolchains.unavailable(runtime.declared()):
+        pytest.skip("tool search uses keyword matching on this computer: nothing to prune")
+
     monkeypatch.setenv("HASKAP_TOOLCHAINS", str(tmp_path))
     old = tmp_path / (runtime.PREFIX + "0" * 12)
     (old / runtime.ENGINE).mkdir(parents=True)
