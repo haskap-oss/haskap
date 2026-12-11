@@ -45,7 +45,13 @@ def test_tool_search_is_pinned_and_installable():
     assert toolchain_install.INSTALLERS["tool-search"] is toolchain_install.install_tool_search
     assert "tool-search" in setup.INSTALLABLE
     c = next(c for c in setup.components() if c.id == "tool-search")
-    assert not c.required and c.installable and c.state in ("ready", "missing")
+    from harness.runtime import toolchains
+
+    if toolchains.unavailable(decl):
+        # Where the pins give no build (an Intel or Apple silicon Mac), keyword matching.
+        assert not c.required and not c.installable
+    else:
+        assert not c.required and c.installable and c.state in ("ready", "missing")
 
 
 # Every requirement of the runtime's lock is pinned with a sha256: torch from PyTorch's CPU
@@ -77,6 +83,9 @@ def test_the_runtime_lock_pins_every_wheel_by_hash():
 def test_earlier_tool_search_folders_are_removed_once_the_declared_one_is_installed(
         tmp_path, monkeypatch):
     from harness.runtime import toolchains
+
+    if toolchains.unavailable(runtime.declared()):
+        pytest.skip("tool search uses keyword matching on this computer: nothing to prune")
 
     monkeypatch.setenv("HASKAP_TOOLCHAINS", str(tmp_path))
     old = tmp_path / (runtime.PREFIX + "0" * 12)

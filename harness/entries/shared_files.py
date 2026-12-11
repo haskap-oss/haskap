@@ -258,19 +258,38 @@ def _same_bytes(a: str, b: str) -> bool:
                 return True
 
 
-# Returns: Whether the file at ``path`` has extended attributes (or they cannot be read).
+# macOS gives every file a process writes com.apple.provenance (which app made it, for
+# Gatekeeper), so every file of every installation there carries it and none would be shared.
+# It says nothing about the bytes and a clone carries the store file's own, so it is not
+# counted; any other attribute still leaves the file as it is.
+IGNORED_XATTRS = frozenset({"com.apple.provenance"}) if sys.platform == "darwin" else frozenset()
+
+
+# Returns: Whether the file at ``path`` has extended attributes other than IGNORED_XATTRS (or
+#   they cannot be read).
 def _has_xattrs(path: str) -> bool:
     if hasattr(os, "listxattr"):
         try:
-            return bool(os.listxattr(path, follow_symlinks=False))
+            return bool(set(os.listxattr(path, follow_symlinks=False)) - IGNORED_XATTRS)
         except OSError:
             return True
     if sys.platform == "darwin":
         import ctypes
 
         libc = ctypes.CDLL(None, use_errno=True)
-        n = libc.listxattr(os.fsencode(path), None, ctypes.c_size_t(0), ctypes.c_int(0x0001))
-        return n != 0
+        listxattr = libc.listxattr
+        listxattr.restype = ctypes.c_ssize_t
+        listxattr.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_size_t, ctypes.c_int]
+        name = os.fsencode(path)
+        n = listxattr(name, None, 0, 0x0001)  # XATTR_NOFOLLOW
+        if n <= 0:
+            return n != 0
+        buf = ctypes.create_string_buffer(n)
+        got = listxattr(name, buf, n, 0x0001)
+        if got < 0 or got > n:
+            return True
+        names = {x.decode("utf-8", "replace") for x in buf.raw[:got].split(b"\0") if x}
+        return bool(names - IGNORED_XATTRS)
     return True
 
 
