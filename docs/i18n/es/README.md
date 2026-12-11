@@ -48,7 +48,11 @@
 - **Una sola conversación.** Describe lo que quieres. Haskap pregunta lo que necesita, propone un plan con lo que está instalado y lo ejecuta cuando pulsas Start run.
 - **Los mismos controles para cada entrada.** Cada ejecución se hace en un sandbox, usa tus conexiones, se mantiene dentro de tu límite de gasto, pasa sus comandos arriesgados por una comprobación y somete a comprobación lo que produjo. Apruebas el resultado antes de que se conserve nada ([Seguridad](security.md)).
 - **Tus propios agentes y flujos de trabajo.** Pide a Haskap que cree un agente para una tarea que haces a menudo y luego menciónalo con @ en cualquier conversación o úsalo como paso de un flujo de trabajo ([Agentes](../../guides/agents.md), [Flujos de trabajo](../../guides/workflows.md)).
-- **Tus modelos.** Conecta un plan de Claude, ChatGPT, Kimi o GLM, OpenRouter o una clave de API en Settings, Models ([Proveedores de modelos](../../models/providers.md)).
+- **Tus modelos.** Conecta un plan de Claude, ChatGPT, Kimi o GLM, GitHub Copilot (experimental), OpenRouter, una clave de API o un servidor de modelos local como Ollama o llama.cpp en Settings, Models ([Proveedores de modelos](../../models/providers.md)).
+- **Dónde ejecutar.** Ejecuta un paso en este ordenador, en una máquina virtual Linux dentro de él o en otro ordenador o servidor que añadas en Settings, Machines, todos con los mismos controles ([Máquinas](../../guides/machines.md)).
+- **Equipos.** Comparte una conversación con personas de confianza, cada una en su propio Haskap; el Haskap del anfitrión guarda el plan y lo ejecuta ([Equipos](../../guides/crews.md)).
+- **Desde tus otros dispositivos.** Abre Haskap desde tu teléfono u otro ordenador, en casa o a través de una VPN como Tailscale; el trabajo sigue ejecutándose en este ordenador ([Acceso remoto](../../install/remote.md)).
+- **Ayuda en cada página.** El botón **?** responde preguntas sobre Haskap a partir de su propia documentación ([Asistente de ayuda](../../guides/help-assistant.md)). Las páginas de Haskap están en 16 idiomas.
 
 ## Instalación
 
@@ -88,6 +92,9 @@ cd haskap
 
 - [Primeros pasos](../../install/getting-started.md)
 - [Entradas del catálogo](../../guides/entries.md)
+- [Agentes](../../guides/agents.md) y [flujos de trabajo](../../guides/workflows.md)
+- [Máquinas](../../guides/machines.md) y [equipos](../../guides/crews.md)
+- [Acceso remoto](../../install/remote.md)
 - [Proveedores de modelos](../../models/providers.md) y [reglas de los proveedores](../../models/providers-policy.md)
 - [Facturación y límites](../../models/billing-and-limits.md)
 - [Seguridad](security.md)

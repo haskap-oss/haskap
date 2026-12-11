@@ -55,8 +55,15 @@
 - **나만의 에이전트와 워크플로.** 자주 하는 일을 맡을 에이전트를 만들어 달라고 Haskap에 요청한 다음,
   어느 대화에서든 @멘션하거나 워크플로의 한 단계로 사용하세요
   ([에이전트](../../guides/agents.md), [워크플로](../../guides/workflows.md)).
-- **내 모델.** Settings, Models에서 Claude, ChatGPT, Kimi 또는 GLM 요금제, OpenRouter, 또는 API 키를
-  연결하세요([모델 제공자](../../models/providers.md)).
+- **내 모델.** Settings, Models에서 Claude, ChatGPT, Kimi 또는 GLM 요금제, GitHub Copilot(실험적), OpenRouter, API 키, 또는
+  Ollama나 llama.cpp 같은 로컬 모델 서버를 연결하세요([모델 제공자](../../models/providers.md)).
+- **실행할 곳.** 단계를 이 컴퓨터, 그 안의 Linux VM, 또는 Settings, Machines에서 추가한 다른 컴퓨터나 서버에서 실행하세요. 어디서나 같은 통제가
+  적용됩니다([머신](../../guides/machines.md)).
+- **크루.** 신뢰하는 사람들과 대화를 공유하세요. 각자 자신의 Haskap을 쓰며, 호스트의 Haskap이 계획을 보관하고 실행합니다([크루](../../guides/crews.md)).
+- **다른 기기에서.** 집에서나 Tailscale 같은 VPN을 통해 휴대폰이나 다른 컴퓨터에서 Haskap을 여세요. 작업은 계속 이 컴퓨터에서 실행됩니다([원격
+  접속](../../install/remote.md)).
+- **모든 페이지의 도움말.** **?** 버튼은 Haskap 자체 문서를 바탕으로 Haskap에 관한 질문에 답합니다([도움말
+  도우미](../../guides/help-assistant.md)). Haskap의 페이지는 16개 언어로 제공됩니다.
 
 ## 설치
 
@@ -106,6 +113,9 @@ cd haskap
 
 - [시작하기](../../install/getting-started.md)
 - [카탈로그 항목](../../guides/entries.md)
+- [에이전트](../../guides/agents.md) 및 [워크플로](../../guides/workflows.md)
+- [머신](../../guides/machines.md) 및 [크루](../../guides/crews.md)
+- [원격 접속](../../install/remote.md)
 - [모델 제공자](../../models/providers.md) 및 [제공자 규칙](../../models/providers-policy.md)
 - [요금 및 한도](../../models/billing-and-limits.md)
 - [보안](security.md)

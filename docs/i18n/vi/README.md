@@ -55,8 +55,17 @@
 - **Agent và workflow của riêng bạn.** Nhờ Haskap tạo một agent cho việc bạn hay làm,
   rồi @mention nó trong bất kỳ cuộc trò chuyện nào hoặc dùng nó làm một bước trong workflow
   ([Agent](../../guides/agents.md), [Workflow](../../guides/workflows.md)).
-- **Model của bạn.** Kết nối gói Claude, ChatGPT, Kimi hoặc GLM, OpenRouter, hoặc một khóa API
-  trong Cài đặt, Model ([Nhà cung cấp model](../../models/providers.md)).
+- **Model của bạn.** Kết nối gói Claude, ChatGPT, Kimi hoặc GLM, GitHub Copilot (thử nghiệm), OpenRouter, khóa
+  API, hoặc máy chủ model cục bộ như Ollama hay llama.cpp trong Cài đặt, Model ([Nhà cung cấp
+  model](../../models/providers.md)).
+- **Nơi chạy.** Chạy một bước trên máy tính này, trên một máy ảo Linux trong nó, hoặc trên máy tính hay máy
+  chủ khác mà bạn thêm trong Cài đặt, Máy, với cùng các kiểm soát ở mọi nơi ([Máy](../../guides/machines.md)).
+- **Nhóm.** Chia sẻ một cuộc trò chuyện với những người bạn tin tưởng, mỗi người dùng Haskap của riêng mình;
+  Haskap của người chủ trì giữ kế hoạch và chạy nó ([Nhóm](../../guides/crews.md)).
+- **Từ các thiết bị khác của bạn.** Mở Haskap từ điện thoại hoặc máy tính khác, ở nhà hoặc qua VPN như
+  Tailscale; công việc vẫn tiếp tục chạy trên máy tính này ([Truy cập từ xa](../../install/remote.md)).
+- **Trợ giúp ở mọi trang.** Nút **?** trả lời các câu hỏi về Haskap dựa trên chính tài liệu của Haskap ([Trợ
+  lý trợ giúp](../../guides/help-assistant.md)). Các trang của Haskap có 16 ngôn ngữ.
 
 ## Cài đặt
 
@@ -106,6 +115,9 @@ bản cài. `./setup.sh --required-only` bỏ qua các mục trong danh mục, v
 
 - [Bắt đầu](../../install/getting-started.md)
 - [Các mục trong danh mục](../../guides/entries.md)
+- [Agent](../../guides/agents.md) và [workflow](../../guides/workflows.md)
+- [Máy](../../guides/machines.md) và [nhóm](../../guides/crews.md)
+- [Truy cập từ xa](../../install/remote.md)
 - [Nhà cung cấp model](../../models/providers.md) và [quy định về nhà cung cấp](../../models/providers-policy.md)
 - [Tính phí và giới hạn](../../models/billing-and-limits.md)
 - [Bảo mật](security.md)

@@ -44,7 +44,11 @@
 - **ひとつの会話。** やりたいことを説明してください。Haskap は必要なことを尋ね、インストール済みのものを使った計画を提案し、Start run を押すとそれを実行します。
 - **すべてのエントリーに同じ管理。** どの実行もサンドボックス化され、あなたの接続を使い、支出上限の範囲に収まり、危険なコマンドがチェックされ、作ったものもチェックされます。何かが残される前に、あなたが結果を承認します（[セキュリティ](security.md)）。
 - **あなた自身のエージェントとワークフロー。** よく行う仕事のためのエージェントを Haskap に作らせ、どの会話でも @メンションしたり、ワークフローのステップとして使ったりできます（[エージェント](../../guides/agents.md)、[ワークフロー](../../guides/workflows.md)）。
-- **あなたのモデル。** Settings, Models で、Claude、ChatGPT、Kimi、GLM のプラン、OpenRouter、または API キーを接続します（[モデルプロバイダー](../../models/providers.md)）。
+- **あなたのモデル。** Settings, Models で、Claude、ChatGPT、Kimi、GLM のプラン、GitHub Copilot（試験運用）、OpenRouter、API キー、または Ollama や llama.cpp などのローカルモデルサーバーを接続します（[モデルプロバイダー](../../models/providers.md)）。
+- **実行する場所。** ステップを、このコンピューター、その上の Linux VM、または Settings, Machines で追加した別のコンピューターやサーバーで実行できます。どこでも同じ管理が適用されます（[マシン](../../guides/machines.md)）。
+- **クルー。** 信頼できる人と会話を共有します。各自が自分の Haskap を使い、ホストの Haskap が計画を保持して実行します（[クルー](../../guides/crews.md)）。
+- **ほかのデバイスから。** 自宅から、または Tailscale などの VPN 経由で、スマートフォンや別のコンピューターから Haskap を開けます。作業はこのコンピューターで実行され続けます（[リモートアクセス](../../install/remote.md)）。
+- **すべてのページにヘルプ。** **?** ボタンは、Haskap 自身のドキュメントをもとに Haskap についての質問に答えます（[ヘルプアシスタント](../../guides/help-assistant.md)）。Haskap のページは 16 言語で表示できます。
 
 ## インストール
 
@@ -84,6 +88,9 @@ cd haskap
 
 - [はじめに](../../install/getting-started.md)
 - [カタログエントリー](../../guides/entries.md)
+- [エージェント](../../guides/agents.md) と [ワークフロー](../../guides/workflows.md)
+- [マシン](../../guides/machines.md) と [クルー](../../guides/crews.md)
+- [リモートアクセス](../../install/remote.md)
 - [モデルプロバイダー](../../models/providers.md) と [プロバイダーのルール](../../models/providers-policy.md)
 - [課金と上限](../../models/billing-and-limits.md)
 - [セキュリティ](security.md)

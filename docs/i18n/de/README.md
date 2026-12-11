@@ -55,8 +55,19 @@
 - **Ihre eigenen Agenten und Workflows.** Lassen Sie Haskap einen Agenten für eine Aufgabe erstellen, die Sie oft erledigen,
   und erwähnen Sie ihn dann per @ in jeder Unterhaltung oder nutzen Sie ihn als Schritt in einem Workflow
   ([Agenten](../../guides/agents.md), [Workflows](../../guides/workflows.md)).
-- **Ihre Modelle.** Verbinden Sie ein Claude-, ChatGPT-, Kimi- oder GLM-Abo, OpenRouter oder einen API-Schlüssel
-  unter Settings, Models ([Modellanbieter](../../models/providers.md)).
+- **Ihre Modelle.** Verbinden Sie ein Claude-, ChatGPT-, Kimi- oder GLM-Abo, GitHub Copilot (experimentell),
+  OpenRouter, einen API-Schlüssel oder einen lokalen Modellserver wie Ollama oder llama.cpp unter Settings,
+  Models ([Modellanbieter](../../models/providers.md)).
+- **Orte zum Ausführen.** Führen Sie einen Schritt auf diesem Computer aus, in einer Linux-VM darauf oder auf
+  einem anderen Computer oder Server, den Sie unter Settings, Machines hinzufügen, jeweils mit denselben
+  Kontrollen ([Maschinen](../../guides/machines.md)).
+- **Crews.** Teilen Sie eine Unterhaltung mit Menschen, denen Sie vertrauen, jede Person auf ihrem eigenen
+  Haskap; das Haskap des Gastgebers behält den Plan und führt ihn aus ([Crews](../../guides/crews.md)).
+- **Von Ihren anderen Geräten.** Öffnen Sie Haskap von Ihrem Telefon oder einem anderen Computer, zu Hause
+  oder über ein VPN wie Tailscale; die Arbeit läuft weiter auf diesem Computer
+  ([Fernzugriff](../../install/remote.md)).
+- **Hilfe auf jeder Seite.** Die Schaltfläche **?** beantwortet Fragen zu Haskap aus der eigenen Dokumentation
+  ([Hilfe-Assistent](../../guides/help-assistant.md)). Die Seiten von Haskap gibt es in 16 Sprachen.
 
 ## Installation
 
@@ -106,6 +117,9 @@ oder zu reparieren. `./setup.sh --required-only` überspringt die Katalogeinträ
 
 - [Erste Schritte](../../install/getting-started.md)
 - [Katalogeinträge](../../guides/entries.md)
+- [Agenten](../../guides/agents.md) und [Workflows](../../guides/workflows.md)
+- [Maschinen](../../guides/machines.md) und [Crews](../../guides/crews.md)
+- [Fernzugriff](../../install/remote.md)
 - [Modellanbieter](../../models/providers.md) und [Anbieterregeln](../../models/providers-policy.md)
 - [Abrechnung und Limits](../../models/billing-and-limits.md)
 - [Sicherheit](security.md)

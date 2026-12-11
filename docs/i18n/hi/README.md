@@ -55,8 +55,17 @@
 - **आपके अपने एजेंट और workflows।** जो काम आप अक्सर करते हैं, उसके लिए Haskap से एक एजेंट बनवाइए,
   फिर किसी भी बातचीत में उसे @mention कीजिए या किसी workflow में एक step के रूप में इस्तेमाल कीजिए
   ([एजेंट](../../guides/agents.md), [Workflows](../../guides/workflows.md))।
-- **आपके models।** Settings, Models में Claude, ChatGPT, Kimi या GLM plan, OpenRouter, या कोई API key
-  जोड़िए ([Model providers](../../models/providers.md))।
+- **आपके models।** Settings, Models में Claude, ChatGPT, Kimi या GLM plan, GitHub Copilot (प्रयोगात्मक),
+  OpenRouter, कोई API key, या Ollama अथवा llama.cpp जैसा local model server जोड़िए ([Model
+  providers](../../models/providers.md))।
+- **चलाने की जगहें।** कोई step इसी कंप्यूटर पर, इस पर चल रही Linux VM में, या Settings, Machines में जोड़े गए
+  किसी दूसरे कंप्यूटर या server पर चलाइए, हर जगह वही नियंत्रण ([मशीनें](../../guides/machines.md))।
+- **क्रू।** अपनी बातचीत उन लोगों के साथ साझा कीजिए जिन पर आप भरोसा करते हैं, हर कोई अपने Haskap पर; host का
+  Haskap plan को रखता है और उसे चलाता है ([क्रू](../../guides/crews.md))।
+- **आपके दूसरे devices से।** अपने फ़ोन या किसी दूसरे कंप्यूटर से Haskap खोलिए, घर पर या Tailscale जैसे VPN के
+  ज़रिए; काम इसी कंप्यूटर पर चलता रहता है ([Remote access](../../install/remote.md))।
+- **हर पेज पर सहायता।** **?** बटन Haskap के अपने documentation से उसके बारे में सवालों के जवाब देता है ([Help
+  assistant](../../guides/help-assistant.md))। Haskap के पेज 16 भाषाओं में हैं।
 
 ## Install करना
 
@@ -106,6 +115,9 @@ Haskap को आपके browser में खोलता है। किस
 
 - [Getting started (शुरुआत करना)](../../install/getting-started.md)
 - [Catalog entries](../../guides/entries.md)
+- [एजेंट](../../guides/agents.md) और [workflows](../../guides/workflows.md)
+- [मशीनें](../../guides/machines.md) और [क्रू](../../guides/crews.md)
+- [Remote access](../../install/remote.md)
 - [Model providers](../../models/providers.md) और [provider नियम](../../models/providers-policy.md)
 - [Billing और सीमाएँ](../../models/billing-and-limits.md)
 - [सुरक्षा](security.md)

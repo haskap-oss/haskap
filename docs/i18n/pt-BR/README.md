@@ -55,8 +55,18 @@
 - **Seus próprios agentes e fluxos de trabalho.** Peça ao Haskap para criar um agente para uma tarefa que você faz com frequência,
   depois mencione-o com @ em qualquer conversa ou use-o como etapa de um fluxo de trabalho
   ([Agentes](../../guides/agents.md), [Fluxos de trabalho](../../guides/workflows.md)).
-- **Seus modelos.** Conecte um plano Claude, ChatGPT, Kimi ou GLM, o OpenRouter ou uma chave de API
-  em Settings, Models ([Provedores de modelos](../../models/providers.md)).
+- **Seus modelos.** Conecte um plano Claude, ChatGPT, Kimi ou GLM, o GitHub Copilot (experimental), o
+  OpenRouter, uma chave de API ou um servidor de modelos local, como Ollama ou llama.cpp, em Settings, Models
+  ([Provedores de modelos](../../models/providers.md)).
+- **Onde executar.** Execute uma etapa neste computador, em uma VM Linux nele ou em outro computador ou
+  servidor que você adiciona em Settings, Machines, todos com os mesmos controles
+  ([Máquinas](../../guides/machines.md)).
+- **Equipes.** Compartilhe uma conversa com pessoas em quem você confia, cada uma no seu próprio Haskap; o
+  Haskap do anfitrião guarda o plano e o executa ([Equipes](../../guides/crews.md)).
+- **Dos seus outros dispositivos.** Abra o Haskap no celular ou em outro computador, em casa ou por uma VPN
+  como o Tailscale; o trabalho continua rodando neste computador ([Acesso remoto](../../install/remote.md)).
+- **Ajuda em cada página.** O botão **?** responde a perguntas sobre o Haskap a partir da própria documentação
+  ([Assistente de ajuda](../../guides/help-assistant.md)). As páginas do Haskap estão em 16 idiomas.
 
 ## Instalação
 
@@ -106,6 +116,9 @@ instalação. `./setup.sh --required-only` pula as entradas do catálogo, e
 
 - [Primeiros passos](../../install/getting-started.md)
 - [Entradas do catálogo](../../guides/entries.md)
+- [Agentes](../../guides/agents.md) e [fluxos de trabalho](../../guides/workflows.md)
+- [Máquinas](../../guides/machines.md) e [equipes](../../guides/crews.md)
+- [Acesso remoto](../../install/remote.md)
 - [Provedores de modelos](../../models/providers.md) e [regras dos provedores](../../models/providers-policy.md)
 - [Cobrança e limites](../../models/billing-and-limits.md)
 - [Segurança](security.md)

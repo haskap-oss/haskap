@@ -55,8 +55,18 @@
 - **Twoi własni agenci i workflowy.** Poproś Haskapa o agenta do zadania, które często wykonujesz,
   a potem @wspomnij go w dowolnej rozmowie albo użyj go jako kroku w workflowie
   ([Agenci](../../guides/agents.md), [Workflowy](../../guides/workflows.md)).
-- **Twoje modele.** Połącz plan Claude, ChatGPT, Kimi lub GLM, OpenRouter albo klucz API
-  w **Settings, Models** (Ustawienia, Modele) ([Dostawcy modeli](../../models/providers.md)).
+- **Twoje modele.** Połącz plan Claude, ChatGPT, Kimi lub GLM, GitHub Copilot (eksperymentalny), OpenRouter,
+  klucz API albo lokalny serwer modeli, taki jak Ollama lub llama.cpp, w **Settings, Models** (Ustawienia,
+  Modele) ([Dostawcy modeli](../../models/providers.md)).
+- **Miejsca uruchamiania.** Uruchom krok na tym komputerze, na działającej na nim maszynie wirtualnej z
+  Linuksem albo na innym komputerze lub serwerze dodanym w **Settings, Machines** (Ustawienia, Maszyny),
+  wszędzie z tymi samymi kontrolami ([Maszyny](../../guides/machines.md)).
+- **Ekipy.** Udostępnij rozmowę osobom, którym ufasz, każdej na jej własnym Haskapie; Haskap gospodarza
+  przechowuje plan i go wykonuje ([Ekipy](../../guides/crews.md)).
+- **Z innych urządzeń.** Otwórz Haskap na telefonie lub innym komputerze, w domu albo przez VPN, taki jak
+  Tailscale; praca nadal działa na tym komputerze ([Dostęp zdalny](../../install/remote.md)).
+- **Pomoc na każdej stronie.** Przycisk **?** odpowiada na pytania o Haskap na podstawie jego własnej
+  dokumentacji ([Asystent pomocy](../../guides/help-assistant.md)). Strony Haskapa są w 16 językach.
 
 ## Instalacja
 
@@ -106,6 +116,9 @@ instalację. `./setup.sh --required-only` pomija wpisy katalogu, a
 
 - [Pierwsze kroki](../../install/getting-started.md)
 - [Wpisy katalogu](../../guides/entries.md)
+- [Agenci](../../guides/agents.md) i [workflowy](../../guides/workflows.md)
+- [Maszyny](../../guides/machines.md) i [ekipy](../../guides/crews.md)
+- [Dostęp zdalny](../../install/remote.md)
 - [Dostawcy modeli](../../models/providers.md) i [zasady dostawców](../../models/providers-policy.md)
 - [Rozliczenia i limity](../../models/billing-and-limits.md)
 - [Bezpieczeństwo](security.md)

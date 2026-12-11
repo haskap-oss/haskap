@@ -55,8 +55,18 @@
 - **Kendi ajanlarınız ve iş akışlarınız.** Sık yaptığınız bir iş için Haskap'tan bir ajan yapmasını isteyin,
   sonra onu herhangi bir konuşmada @ ile anın veya bir iş akışında adım olarak kullanın
   ([Ajanlar](../../guides/agents.md), [İş akışları](../../guides/workflows.md)).
-- **Sizin modelleriniz.** Bir Claude, ChatGPT, Kimi veya GLM planını, OpenRouter'ı ya da bir API anahtarını
-  Ayarlar, Modeller'den bağlayın ([Model sağlayıcıları](../../models/providers.md)).
+- **Modelleriniz.** Bir Claude, ChatGPT, Kimi veya GLM planını, GitHub Copilot'ı (deneysel), OpenRouter'ı, bir
+  API anahtarını ya da Ollama veya llama.cpp gibi yerel bir model sunucusunu Ayarlar, Modeller'den bağlayın
+  ([Model sağlayıcıları](../../models/providers.md)).
+- **Çalıştırma yerleri.** Bir adımı bu bilgisayarda, üzerindeki bir Linux VM'de ya da Ayarlar, Makineler'den
+  eklediğiniz başka bir bilgisayarda veya sunucuda çalıştırın; hepsinde aynı denetimler geçerlidir
+  ([Makineler](../../guides/machines.md)).
+- **Ekipler.** Bir konuşmayı güvendiğiniz kişilerle paylaşın, herkes kendi Haskap'inde; ev sahibinin Haskap'i
+  planı tutar ve çalıştırır ([Ekipler](../../guides/crews.md)).
+- **Diğer cihazlarınızdan.** Haskap'i telefonunuzdan veya başka bir bilgisayardan, evde ya da Tailscale gibi
+  bir VPN üzerinden açın; iş bu bilgisayarda çalışmaya devam eder ([Uzaktan erişim](../../install/remote.md)).
+- **Her sayfada yardım.** **?** düğmesi, Haskap hakkındaki soruları Haskap'in kendi belgelerinden yanıtlar
+  ([Yardım asistanı](../../guides/help-assistant.md)). Haskap'in sayfaları 16 dildedir.
 
 ## Kurulum
 
@@ -106,6 +116,9 @@ Haskap'ı tarayıcınızda açar. Bir kurulumu sürdürmek veya onarmak için is
 
 - [Başlarken](../../install/getting-started.md)
 - [Katalog öğeleri](../../guides/entries.md)
+- [Ajanlar](../../guides/agents.md) ve [iş akışları](../../guides/workflows.md)
+- [Makineler](../../guides/machines.md) ve [ekipler](../../guides/crews.md)
+- [Uzaktan erişim](../../install/remote.md)
 - [Model sağlayıcıları](../../models/providers.md) ve [sağlayıcı kuralları](../../models/providers-policy.md)
 - [Faturalama ve sınırlar](../../models/billing-and-limits.md)
 - [Güvenlik](security.md)

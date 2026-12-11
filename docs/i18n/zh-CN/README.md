@@ -52,8 +52,11 @@
 - **你自己的智能体和工作流。** 让 Haskap 为你经常做的某项工作创建一个智能体，
   然后在任何对话中 @提及 它，或者把它用作工作流中的一个步骤
   （[智能体](../../guides/agents.md)、[工作流](../../guides/workflows.md)）。
-- **你的模型。** 在 Settings, Models 中连接 Claude、ChatGPT、Kimi 或 GLM 订阅套餐、OpenRouter，
-  或者一个 API 密钥（[模型提供商](../../models/providers.md)）。
+- **你的模型。** 在 Settings, Models 中连接 Claude、ChatGPT、Kimi 或 GLM 订阅套餐、GitHub Copilot（实验性）、OpenRouter、API 密钥，或者 Ollama、llama.cpp 这类本地模型服务器（[模型提供商](../../models/providers.md)）。
+- **运行的地方。** 可以在这台电脑上、其上的 Linux 虚拟机里，或在 Settings, Machines 中添加的另一台电脑或服务器上运行一个步骤，处处使用同样的管控（[机器](../../guides/machines.md)）。
+- **团队。** 与你信任的人共享一段对话，每个人使用各自的 Haskap；主持者的 Haskap 保存计划并执行它（[团队](../../guides/crews.md)）。
+- **从你的其他设备。** 在家里或通过 Tailscale 这样的 VPN，用手机或另一台电脑打开 Haskap；工作仍在这台电脑上继续运行（[远程访问](../../install/remote.md)）。
+- **每个页面都有帮助。** **?** 按钮根据 Haskap 自己的文档回答有关 Haskap 的问题（[帮助助手](../../guides/help-assistant.md)）。Haskap 的页面提供 16 种语言。
 
 ## 安装
 
@@ -101,6 +104,9 @@ cd haskap
 
 - [入门](../../install/getting-started.md)
 - [目录条目](../../guides/entries.md)
+- [智能体](../../guides/agents.md) 与 [工作流](../../guides/workflows.md)
+- [机器](../../guides/machines.md) 与 [团队](../../guides/crews.md)
+- [远程访问](../../install/remote.md)
 - [模型提供商](../../models/providers.md) 与 [提供商规则](../../models/providers-policy.md)
 - [计费与限额](../../models/billing-and-limits.md)
 - [安全](security.md)

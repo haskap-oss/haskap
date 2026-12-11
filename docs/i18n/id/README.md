@@ -55,8 +55,18 @@
 - **Agen dan alur kerja Anda sendiri.** Minta Haskap membuat agen untuk pekerjaan yang sering Anda lakukan,
   lalu @mention agen itu di percakapan mana pun atau gunakan sebagai langkah dalam alur kerja
   ([Agen](../../guides/agents.md), [Alur kerja](../../guides/workflows.md)).
-- **Model Anda.** Hubungkan paket Claude, ChatGPT, Kimi, atau GLM, OpenRouter, atau kunci API
-  di Settings, Models (Setelan, Model) ([Penyedia model](../../models/providers.md)).
+- **Model Anda.** Hubungkan paket Claude, ChatGPT, Kimi, atau GLM, GitHub Copilot (eksperimental), OpenRouter,
+  kunci API, atau server model lokal seperti Ollama atau llama.cpp di Settings, Models (Setelan, Model)
+  ([Penyedia model](../../models/providers.md)).
+- **Tempat menjalankan.** Jalankan satu langkah di komputer ini, di VM Linux di dalamnya, atau di komputer
+  atau server lain yang Anda tambahkan di Settings, Machines (Setelan, Mesin), semuanya dengan kontrol yang
+  sama ([Mesin](../../guides/machines.md)).
+- **Kru.** Bagikan percakapan dengan orang yang Anda percaya, masing-masing di Haskap miliknya; Haskap milik
+  tuan rumah menyimpan rencana dan menjalankannya ([Kru](../../guides/crews.md)).
+- **Dari perangkat Anda yang lain.** Buka Haskap dari ponsel atau komputer lain, di rumah atau melalui VPN
+  seperti Tailscale; pekerjaan tetap berjalan di komputer ini ([Akses jarak jauh](../../install/remote.md)).
+- **Bantuan di setiap halaman.** Tombol **?** menjawab pertanyaan tentang Haskap dari dokumentasinya sendiri
+  ([Asisten bantuan](../../guides/help-assistant.md)). Halaman Haskap tersedia dalam 16 bahasa.
 
 ## Instalasi
 
@@ -106,6 +116,9 @@ instalasi. `./setup.sh --required-only` melewati entri katalog, dan
 
 - [Memulai](../../install/getting-started.md)
 - [Entri katalog](../../guides/entries.md)
+- [Agen](../../guides/agents.md) dan [alur kerja](../../guides/workflows.md)
+- [Mesin](../../guides/machines.md) dan [kru](../../guides/crews.md)
+- [Akses jarak jauh](../../install/remote.md)
 - [Penyedia model](../../models/providers.md) dan [aturan penyedia](../../models/providers-policy.md)
 - [Penagihan dan batas](../../models/billing-and-limits.md)
 - [Keamanan](security.md)

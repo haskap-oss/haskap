@@ -55,8 +55,20 @@
 - **Vos propres agents et workflows.** Demandez à Haskap de créer un agent pour une tâche que vous faites souvent,
   puis @mentionnez-le dans n'importe quelle conversation ou utilisez-le comme étape d'un workflow
   ([Agents](../../guides/agents.md), [Workflows](../../guides/workflows.md)).
-- **Vos modèles.** Connectez un abonnement Claude, ChatGPT, Kimi ou GLM, OpenRouter, ou une clé d'API
-  dans Settings, Models ([Fournisseurs de modèles](../../models/providers.md)).
+- **Vos modèles.** Connectez un abonnement Claude, ChatGPT, Kimi ou GLM, GitHub Copilot (expérimental),
+  OpenRouter, une clé d'API, ou un serveur de modèles local comme Ollama ou llama.cpp dans Settings, Models
+  ([Fournisseurs de modèles](../../models/providers.md)).
+- **Où exécuter.** Exécutez une étape sur cet ordinateur, dans une VM Linux qu'il héberge, ou sur un autre
+  ordinateur ou serveur que vous ajoutez dans Settings, Machines, avec les mêmes contrôles partout
+  ([Machines](../../guides/machines.md)).
+- **Équipes.** Partagez une conversation avec des personnes de confiance, chacune sur son propre Haskap ; le
+  Haskap de l'hôte garde le plan et l'exécute ([Équipes](../../guides/crews.md)).
+- **Depuis vos autres appareils.** Ouvrez Haskap depuis votre téléphone ou un autre ordinateur, chez vous ou
+  via un VPN comme Tailscale ; le travail continue de s'exécuter sur cet ordinateur ([Accès à
+  distance](../../install/remote.md)).
+- **De l'aide sur chaque page.** Le bouton **?** répond aux questions sur Haskap à partir de sa propre
+  documentation ([Assistant d'aide](../../guides/help-assistant.md)). Les pages de Haskap existent en 16
+  langues.
 
 ## Installation
 
@@ -106,6 +118,9 @@ installation. `./setup.sh --required-only` ignore les entrées du catalogue, et
 
 - [Premiers pas](../../install/getting-started.md)
 - [Entrées du catalogue](../../guides/entries.md)
+- [Agents](../../guides/agents.md) et [workflows](../../guides/workflows.md)
+- [Machines](../../guides/machines.md) et [équipes](../../guides/crews.md)
+- [Accès à distance](../../install/remote.md)
 - [Fournisseurs de modèles](../../models/providers.md) et [règles des fournisseurs](../../models/providers-policy.md)
 - [Facturation et limites](../../models/billing-and-limits.md)
 - [Sécurité](security.md)
