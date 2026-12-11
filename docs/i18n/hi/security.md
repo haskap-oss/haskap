@@ -71,7 +71,7 @@ keep-alive न मिलने पर expire हो जाता है और e
 और request की सीमाएँ लागू होती हैं। उसके commands Haskap के जोखिम भरे command की जाँच
 (`harness/entries/risk_service.py`) से गुज़रते हैं, जो fail closed होती है; जिस entry में इसके
 लिए कोई hook नहीं है, उसे kernel पर जाँचा जाता है, हर उस program पर जो वह शुरू करती है
-(`harness/runtime/execve_guard.py`)। जिस entry को अपने hosts तक पहुँचना हो, उसे ठीक वही hosts
+(`harness/runtime/execve_guard.py`; Linux पर यह काम एक छोटा Rust प्रोग्राम, `native/exec_guard`, जेल की पैरेंट प्रोसेस के रूप में करता है, बीच में Python के बिना)। जिस entry को अपने hosts तक पहुँचना हो, उसे ठीक वही hosts
 मिलते हैं जो उसका manifest बताता है, एक allow-list वाले रास्ते से
 (`harness/entries/way_out.py`); बाक़ी सब अस्वीकार होता है और रिकॉर्ड किया जाता है। Entry का
 browser कोई login, payment या purchase करने वाला हो, तो entry तब तक रुकी रहती है जब तक आप जवाब
@@ -290,6 +290,7 @@ git configuration, model के commands, download किया गया packag
 |---|---|---|
 | रन (`harness host run`), उसका supervisor | entries और एजेंट शुरू करता है; उनका कोई output नहीं चलाता | आपका account, किसी भी sandbox के बाहर; model proxy, entry broker और जोखिम भरे command की जाँच इसी के पास हैं |
 | Catalog entry, host एजेंट का turn, saved एजेंट का turn, निकाला गया एजेंट, reviewer का turn | हाँ | उसकी अपनी jail, जिसे रन का entry broker शुरू करता है, जोखिम भरे command की जाँच और model proxy के साथ ([Jails](#jails)) |
+| प्रोग्राम-जाँच का सुपरवाइज़र (`haskap-exec-guard`, एक Rust प्रोग्राम; जहाँ यह प्रोग्राम बना नहीं है वहाँ इसका Python समकक्ष) | नहीं; यह किसी एंट्री द्वारा शुरू किए गए हर प्रोग्राम का पाथ और आर्ग्युमेंट पढ़ता है, और उनमें से कोई नहीं चलाता | आपका अकाउंट, जेल के बाहर, उसकी पैरेंट प्रोसेस के रूप में; यह रन की जोखिम-भरे कमांड की जाँच से पूछता है और किसी भी विफलता पर मना कर देता है |
 | Haskap के अपने एजेंट (planner, बातचीत के guests) | model का output | plan का client उसके अपने bubblewrap sandbox में (home छिपा हुआ), उसके अपने tools बंद, सिर्फ़ Haskap के tools |
 | बदलाव का test suite और उसके re-runs; project के घोषित packages के installs | हाँ | सिर्फ़ registries के साथ `confine.py` (Landlock, seccomp), `harness/runtime/untrusted.py` से |
 | Attachment reader, document tools, archive readers, workspace commands | जो फ़ाइलें वे पढ़ते हैं; workspace command | बिना नेटवर्क के `confine.py` |

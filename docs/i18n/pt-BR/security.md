@@ -80,7 +80,7 @@ termina, então os limites de gastos e de requisições se aplicam. Seus comando
 passam pela verificação de comandos arriscados do Haskap
 (`harness/entries/risk_service.py`), que falha em modo fechado (fail closed); uma
 entrada sem hook para ela é verificada no kernel, a cada programa que inicia
-(`harness/runtime/execve_guard.py`). Uma entrada que precisa alcançar hosts
+(`harness/runtime/execve_guard.py`; no Linux, um pequeno programa em Rust, `native/exec_guard`, faz isso como processo pai da jaula, sem Python no caminho). Uma entrada que precisa alcançar hosts
 próprios recebe exatamente os hosts que seu manifesto nomeia, por uma única saída
 com lista de permissões (`harness/entries/way_out.py`); todo o resto é recusado e
 registrado. Um login, pagamento ou compra que o navegador de uma entrada está
@@ -332,6 +332,7 @@ arquivos, sua configuração do git, os comandos de um modelo, um pacote baixado
 |---|---|---|
 | Uma execução (`harness host run`), seu supervisor | inicia entradas e agentes; não executa nada da saída deles | a sua conta, fora de qualquer sandbox; ela guarda o proxy de modelos, o broker de entradas e a verificação de comandos arriscados |
 | Uma entrada do catálogo, o turno de um agente host, o turno de um agente salvo, um agente extraído, o turno de um revisor | sim | seu próprio jail, iniciado pelo broker de entradas da execução, com a verificação de comandos arriscados e o proxy de modelos ([Jails](#jails)) |
+| O supervisor da verificação de programas (`haskap-exec-guard`, um programa em Rust; seu equivalente em Python onde o programa não foi compilado) | não; lê o caminho e os argumentos de cada programa que uma entrada inicia, e não executa nenhum deles | sua conta, fora da jaula, como processo pai dela; consulta a verificação de comandos arriscados da execução e recusa diante de qualquer falha |
 | Os agentes do próprio Haskap (o planejador, os convidados de uma conversa) | saída do modelo | o cliente do plano em seu próprio sandbox bubblewrap (home oculto), com as próprias ferramentas desligadas, só com as ferramentas do Haskap |
 | A suíte de testes de uma mudança e suas reexecuções; instalações dos pacotes declarados de um projeto | sim | `confine.py` (Landlock, seccomp) só com registros de pacotes, conforme `harness/runtime/untrusted.py` |
 | O leitor de anexos, as ferramentas de documentos, os leitores de arquivos compactados, os comandos do workspace | os arquivos que leem; um comando do workspace | `confine.py` sem rede |

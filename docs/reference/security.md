@@ -86,9 +86,10 @@ model proxy on a grant that expires unless kept alive and is revoked when the
 entry ends, so the spending and request limits apply. Its commands go through
 Haskap's risky-command check (`harness/entries/risk_service.py`), which fails
 closed; an entry with no hook for it is checked at the kernel, each program it
-starts (`harness/runtime/execve_guard.py`). An entry that must reach hosts of
-its own gets exactly the hosts its manifest names, through one allow-list way
-out (`harness/entries/way_out.py`); everything else is refused and recorded. A
+starts (`harness/runtime/execve_guard.py`; on Linux a small Rust program,
+`native/exec_guard`, does this as the jail's parent process, with no Python in
+its way). An entry that must reach hosts of its own gets exactly the hosts its
+manifest names, through one allow-list way out (`harness/entries/way_out.py`); everything else is refused and recorded. A
 login, payment or purchase that an entry's browser is about to make stops the
 entry until you answer it, whatever the approval mode
 (`harness/entries/browser_approval.py`). The request's body is read as its
@@ -320,6 +321,7 @@ git configuration, a model's commands, a downloaded package.
 |---|---|---|
 | A run (`harness host run`), its supervisor | starts entries and agents; runs none of their output | your account, outside any sandbox; it holds the model proxy, the entry broker and the risky-command check |
 | A catalog entry, a host agent's turn, a saved agent's turn, an extracted agent, a reviewer's turn | yes | its own jail, started by the run's entry broker, with the risky-command check and the model proxy ([Jails](#jails)) |
+| The exec check's supervisor (`haskap-exec-guard`, a Rust program; its Python equivalent where the program is not built) | no; it reads the path and arguments of each program an entry starts, and runs none of them | your account, outside the jail, as the jail's parent process; it asks the run's risky-command check and refuses on any failure |
 | Haskap's own agents (the planner, a conversation's guests) | model output | the plan's client in its own bubblewrap sandbox (home hidden), its own tools off, Haskap's tools only |
 | The test suite of a change and its re-runs; installs of a project's declared packages | yes | `confine.py` (Landlock, seccomp) with registries only, from `harness/runtime/untrusted.py` |
 | The attachment reader, the document tools, archive readers, workspace commands | the files they read; a workspace command | `confine.py` with no network |

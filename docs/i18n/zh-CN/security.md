@@ -59,7 +59,7 @@ Haskap 自己的智能体（规划者和对话的来宾）在各自的 bubblewra
 并在条目结束时被吊销的许可，因此消费上限和请求上限都会生效。它的命令要经过 Haskap 的
 高风险命令检查（`harness/entries/risk_service.py`），该检查在失败时关闭（fail closed）；
 没有为此提供钩子的条目会在内核层面接受检查，检查它启动的每个程序
-（`harness/runtime/execve_guard.py`）。必须访问自有主机的条目，通过唯一的一条允许列表出口
+（`harness/runtime/execve_guard.py`；在 Linux 上，由一个小型 Rust 程序 `native/exec_guard` 作为 jail 的父进程完成这项检查，其间不经过 Python）。必须访问自有主机的条目，通过唯一的一条允许列表出口
 （`harness/entries/way_out.py`）恰好获得其清单中列出的那些主机；其他一切都会被拒绝并记录。
 条目的浏览器即将进行的登录、付款或购买，会让条目暂停，直到你作出回应，无论审批模式是什么
 （`harness/entries/browser_approval.py`）。请求体按其 Content-Type 声明的方式读取，
@@ -238,6 +238,7 @@ Haskap 在任何隔离环境之外，用 Landlock 和一个 seccomp 过滤器（
 |---|---|---|
 | 一次运行（`harness host run`）及其监管进程 | 启动条目和智能体；不运行它们的任何输出 | 你的账户，在任何沙箱之外；它持有模型代理、条目 broker 和高风险命令检查 |
 | 目录条目、宿主智能体的轮次、已保存智能体的轮次、提取出的智能体、审查者的轮次 | 是 | 它自己的隔离环境，由运行的条目 broker 启动，带有高风险命令检查和模型代理（[隔离环境](#隔离环境)） |
+| 程序启动检查的监督进程（`haskap-exec-guard`，一个 Rust 程序；在未构建该程序的地方使用其 Python 等价实现） | 否；它读取条目启动的每个程序的路径和参数，但不运行其中任何一个 | 你的账户，在 jail 之外，作为它的父进程；它询问本次运行的危险命令检查，任何失败都会拒绝 |
 | Haskap 自己的智能体（规划者、对话的来宾） | 模型输出 | 套餐的客户端，位于它自己的 bubblewrap 沙箱中（主目录隐藏），它自己的工具关闭，只有 Haskap 的工具 |
 | 变更的测试套件及其重新运行；项目所声明软件包的安装 | 是 | `confine.py`（Landlock、seccomp），只能访问软件包仓库，依据 `harness/runtime/untrusted.py` |
 | 附件读取器、文档工具、归档读取器、工作区命令 | 它们读取的文件；工作区命令 | `confine.py`，无网络 |

@@ -88,7 +88,7 @@ model proxy của Haskap với một quyền được cấp sẽ hết hạn n�
 mục kết thúc, nên các giới hạn chi tiêu và yêu cầu được áp dụng. Lệnh của nó đi qua
 bước kiểm tra lệnh rủi ro của Haskap (`harness/entries/risk_service.py`), vốn chặn khi
 lỗi (fail closed); một mục không có hook cho việc đó được kiểm tra ở cấp kernel, với từng chương trình nó
-khởi động (`harness/runtime/execve_guard.py`). Một mục cần kết nối tới host
+khởi động (`harness/runtime/execve_guard.py`; trên Linux, một chương trình Rust nhỏ, `native/exec_guard`, làm việc này với vai trò tiến trình cha của jail, không có Python chen vào). Một mục cần kết nối tới host
 riêng sẽ nhận đúng những host mà manifest của nó nêu tên, qua một lối ra duy nhất có danh sách cho phép
 (`harness/entries/way_out.py`); mọi thứ khác bị từ chối và ghi lại. Một
 lần đăng nhập, thanh toán hay mua hàng mà trình duyệt của một mục sắp thực hiện sẽ dừng
@@ -322,6 +322,7 @@ cấu hình git của nó, lệnh của một model, một gói đã tải xuố
 |---|---|---|
 | Một lượt chạy (`harness host run`), supervisor của nó | khởi động các mục và agent; không chạy đầu ra nào của chúng | tài khoản của bạn, bên ngoài mọi sandbox; nó giữ model proxy, entry broker và bước kiểm tra lệnh rủi ro |
 | Một mục trong danh mục, lượt của host agent, lượt của agent đã lưu, agent được tách ra, lượt của reviewer | có | jail riêng, do entry broker của lượt chạy khởi động, với bước kiểm tra lệnh rủi ro và model proxy ([Jail](#jail)) |
+| Bộ giám sát kiểm tra chương trình (`haskap-exec-guard`, một chương trình Rust; bản tương đương bằng Python ở nơi chương trình chưa được build) | không; nó đọc đường dẫn và đối số của mỗi chương trình mà một mục khởi chạy, và không chạy chương trình nào | tài khoản của bạn, bên ngoài jail, với vai trò tiến trình cha của nó; nó hỏi bước kiểm tra lệnh rủi ro của lần chạy và từ chối khi có bất kỳ lỗi nào |
 | Các agent riêng của Haskap (planner, khách mời của cuộc trò chuyện) | đầu ra của model | client của gói trong sandbox bubblewrap riêng (home bị ẩn), công cụ riêng của nó tắt, chỉ có công cụ của Haskap |
 | Bộ test của một thay đổi và các lần chạy lại; việc cài các gói mà dự án khai báo | có | `confine.py` (Landlock, seccomp) chỉ với registries, từ `harness/runtime/untrusted.py` |
 | Trình đọc tệp đính kèm, các công cụ tài liệu, trình đọc tệp nén, lệnh trong không gian làm việc | các tệp chúng đọc; một lệnh trong không gian làm việc | `confine.py` không có mạng |

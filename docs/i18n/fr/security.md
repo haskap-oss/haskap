@@ -86,7 +86,7 @@ par la vérification des commandes risquées de Haskap
 (`harness/entries/risk_service.py`), qui échoue en position fermée (fail
 closed) ; une entrée qui n'a pas de hook pour cette vérification est vérifiée
 au niveau du noyau, pour chaque programme qu'elle lance
-(`harness/runtime/execve_guard.py`). Une entrée qui doit joindre ses propres
+(`harness/runtime/execve_guard.py`; sous Linux, un petit programme Rust, `native/exec_guard`, s'en charge en tant que processus parent de la prison, sans Python sur son chemin). Une entrée qui doit joindre ses propres
 hôtes reçoit exactement les hôtes que nomme son manifeste, par une unique
 sortie sur liste d'autorisation (`harness/entries/way_out.py`) ; tout le reste
 est refusé et enregistré. Une ouverture de session, un paiement ou un achat que
@@ -365,6 +365,7 @@ fichiers, sa configuration git, les commandes d'un modèle, un paquet téléchar
 |---|---|---|
 | Une exécution (`harness host run`), son superviseur | lance des entrées et des agents ; n'exécute aucune de leurs sorties | votre compte, hors de tout bac à sable ; il détient le proxy de modèles, le broker d'entrées et la vérification des commandes risquées |
 | Une entrée du catalogue, le tour d'un agent hôte, le tour d'un agent enregistré, un agent extrait, le tour d'un relecteur | oui | sa propre prison, lancée par le broker d'entrées de l'exécution, avec la vérification des commandes risquées et le proxy de modèles ([Prisons](#prisons)) |
+| Le superviseur du contrôle des programmes lancés (`haskap-exec-guard`, un programme Rust ; son équivalent Python là où le programme n'est pas compilé) | non ; il lit le chemin et les arguments de chaque programme qu'une entrée lance, et n'en exécute aucun | votre compte, hors de la prison, en tant que son processus parent ; il interroge le contrôle des commandes risquées de l'exécution et refuse à la moindre erreur |
 | Les propres agents de Haskap (le planificateur, les invités d'une conversation) | sortie du modèle | le client de l'abonnement dans son propre bac à sable bubblewrap (répertoire personnel caché), ses propres outils désactivés, uniquement les outils de Haskap |
 | La suite de tests d'une modification et ses ré-exécutions ; les installations des paquets déclarés d'un projet | oui | `confine.py` (Landlock, seccomp) limité aux registres, selon `harness/runtime/untrusted.py` |
 | Le lecteur de pièces jointes, les outils de documents, les lecteurs d'archives, les commandes de l'espace de travail | les fichiers qu'ils lisent ; une commande de l'espace de travail | `confine.py` sans réseau |
