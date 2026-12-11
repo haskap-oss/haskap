@@ -422,6 +422,7 @@ install:
           - [make, -j4]
           - [make, install, "prefix={install}/bcftools"]
           - [make, -C, htslib-1.24, install, "prefix={install}/bcftools"]
+          - [rm, -rf, "{install}/bcftools-src"]
         makes: [bcftools/bin/bcftools, bcftools/bin/bgzip, bcftools/bin/tabix]
       # relion's libraries, each static into {install}/relion-deps, then RELION's CPU programs
       # (no GUI, no CUDA, no model weights) statically linked into {install}/relion/bin, on the

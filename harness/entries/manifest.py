@@ -196,6 +196,11 @@ class Download(_Strict):
     #   before ``strip``), for a download of which an entry uses a small part (one
     #   platform's export templates of an engine's all-platform bundle); () unpacks all.
     only: tuple[str, ...] = ()
+    # Members of an archive that are left out (shell-style patterns on the member's path as the
+    #   archive names it, before ``strip``; "*" matches across folders), for a download whose
+    #   parts no feature of the entry uses (the Fortran and MLIR compilers in an LLVM release
+    #   an entry uses for its C and C++ tools). Applied after ``only``; () leaves out nothing.
+    skip: tuple[str, ...] = ()
     # A zip whose one member is the archive meant (a Python wheel carrying a build as a
     #   .tar.xz or .tar.gz, such as portable-ffmpeg-full's FFmpeg): that member is what is
     #   unpacked into ``to``, ``strip`` and ``only`` naming its own members ("": the zip
@@ -234,6 +239,8 @@ class Download(_Strict):
                 raise ValueError("only an archive's members can be chosen ('only')")
             for member in self.only:
                 _inside(member, "a download's 'only' member")
+        if self.skip and self.unpack in ("file", "gz"):
+            raise ValueError("only an archive's members can be left out ('skip')")
         if self.debs and self.unpack not in ("tar.gz", "tar.xz"):
             raise ValueError("a download of Debian packages ('debs') is a tar.gz or tar.xz")
         if self.member:

@@ -2223,7 +2223,6 @@
  "Install git (Ubuntu: sudo apt install git).": "התקינו את git (Ubuntu: sudo apt install git).",
  "Install Python 3.12 or later.": "התקינו Python 3.12 ומעלה.",
  "Install Google Chrome (google.com/chrome) on this host; Chromium does not do.": "התקינו את Google Chrome (google.com/chrome) במארח הזה; Chromium לא מתאים.",
- "In the Haskap checkout: ./setup.sh (Playwright is one of Haskap's Python packages; it uses the installed Chrome and downloads no browser).": "בעותק המקומי של Haskap: ./setup.sh (Playwright היא אחת מחבילות ה-Python של Haskap; היא משתמשת ב-Chrome המותקן ולא מורידה דפדפן).",
  "Install Docker Engine and add your user to the docker group.": "התקינו את Docker Engine והוסיפו את המשתמש שלך לקבוצה docker.",
  "In the Haskap checkout: ./setup.sh install node (Node from nodejs.org, checked against the sha256 in config/toolchains.yaml).": "בעותק המקומי של Haskap: ./setup.sh install node (Node מ-nodejs.org, נבדק מול ה-sha256 שב-config/toolchains.yaml).",
  "The document readers are missing from this installation: in the Haskap checkout, run ./setup.sh to repair it.": "קוראי המסמכים חסרים בהתקנה הזו: בעותק המקומי של Haskap, הריצו ./setup.sh כדי לתקן אותה.",

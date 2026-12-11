@@ -137,7 +137,9 @@ def require_confined(site: str) -> None:
 # Returns: argv unchanged when every check passes.
 # Errors: ConfinementRefused("runtime", ...) when argv[0] is not named bwrap, or it lacks
 #   --unshare-pid, --unshare-ipc, --die-with-parent, "--tmpfs $HOME" or a "--", or it
-#   binds "/" onto "/".
+#   binds "/" onto "/", or it binds writable (or as an --overlay's upper or work folder)
+#   anything under the toolchains' root but an entry's cache or staging folders, or a folder
+#   holding that root once files were shared (harness.entries.shared_files.writable_refusal).
 # A structural check of an argument list Haskap built: flags are looked for among bwrap's
 # options only (before the first "--"; the command's own arguments cannot satisfy a
 # check), and only $HOME is checked, not the account's own home (the runtime sandbox
@@ -181,6 +183,18 @@ def jailed(argv: list[str]) -> list[str]:
         if any(op in ("--bind", "--ro-bind", "--dev-bind") and src == "/" and dest == "/"
                for op, src, dest in pairs):
             found.append("its sandbox shows the host's whole root")
+        # Nothing under the toolchains' root is writable in a jail but an entry's cache and
+        # staging folders, nor a folder holding it once files were shared: an installation's
+        # files may be hard links shared with others (harness.entries.shared_files).
+        from harness.entries.shared_files import WRITABLE_BINDS, writable_refusal
+
+        for op, src, dest in pairs:
+            # (--overlay UPPER WORK DEST: its upper and work folders are written.)
+            for at in ((src,) if op in WRITABLE_BINDS else
+                       (src, dest) if op == "--overlay" else ()):
+                why = writable_refusal(at)
+                if why:
+                    found.append(why)
         home = str(Path(os.path.expanduser("~")))
         if not any(a == "--tmpfs" and b == home for a, b in itertools.pairwise(opts)):
             found.append(f"the home directory {home} is not hidden in it")

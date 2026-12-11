@@ -2223,7 +2223,6 @@
  "Install git (Ubuntu: sudo apt install git).": "git をインストールしてください (Ubuntu: sudo apt install git)。",
  "Install Python 3.12 or later.": "Python 3.12 以降をインストールしてください。",
  "Install Google Chrome (google.com/chrome) on this host; Chromium does not do.": "このホストに Google Chrome (google.com/chrome) をインストールしてください。Chromium では動きません。",
- "In the Haskap checkout: ./setup.sh (Playwright is one of Haskap's Python packages; it uses the installed Chrome and downloads no browser).": "Haskap のチェックアウトで: ./setup.sh (Playwright は Haskap の Python パッケージの 1 つで、インストール済みの Chrome を使い、ブラウザはダウンロードしません)。",
  "Install Docker Engine and add your user to the docker group.": "Docker Engine をインストールし、ユーザーを docker グループに追加してください。",
  "In the Haskap checkout: ./setup.sh install node (Node from nodejs.org, checked against the sha256 in config/toolchains.yaml).": "Haskap のチェックアウトで: ./setup.sh install node (nodejs.org の Node を config/toolchains.yaml の sha256 で検証します)。",
  "The document readers are missing from this installation: in the Haskap checkout, run ./setup.sh to repair it.": "このインストールには文書リーダーがありません。Haskap のチェックアウトで ./setup.sh を実行して修復してください。",

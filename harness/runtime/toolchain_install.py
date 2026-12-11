@@ -317,6 +317,21 @@ def install_pinned_tool(name: str) -> Path:
     return dest / decl["binary"]
 
 
+# Removes the folders of earlier versions of Node, Codex, the Kimi Code CLI, Claude Code and the
+# GitHub Copilot CLI (toolchains.superseded: Haskap's own, with its marker, no pin names them
+# any more, and the pinned version of the same toolchain is installed) so that a moved pin does
+# not leave the old copy (a few hundred MB each) behind.
+# Returns: A line saying what was removed, or "" when nothing was. A folder a running process
+#   started from is kept (toolchains.running_from; it goes at a later install), so is one that
+#   cannot be removed.
+# Side effects: Deletes those folders. Configuration and sign-in folders are elsewhere
+#   (harness.paths) and are never touched.
+def prune_superseded() -> str:
+    gone = toolchains.remove_idle(old["home"] for old in toolchains.superseded())
+    return ("removed the earlier version" + ("s" if len(gone) > 1 else "") + " "
+            + ", ".join(gone)) if gone else ""
+
+
 # Installs the pinned Codex package from its declared URL unless codex() already reports it.
 # Returns: A line for the person.
 # Errors: Through _install_package.

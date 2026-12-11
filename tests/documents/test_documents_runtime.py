@@ -112,3 +112,27 @@ def test_the_installer_refuses_a_tree_outside_the_policy_and_installs_a_clean_on
     assert next(c for c in setup.components() if c.id == "documents").state == "ready"
     notices = json.loads((found.home / "licences" / "notices.json").read_text())
     assert notices["policy"] == "config/licences.yaml" and notices["components"]
+
+
+# uv's cache for the readers' wheels is kept in the install's temporary folder (removed with it),
+# never in the person's ~/.cache/uv.
+def test_the_readers_install_keeps_uv_cache_in_its_own_folder(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    seen = {}
+
+    def run(argv, **kw):
+        seen.update(kw["env"])
+        return SimpleNamespace(returncode=1, stdout="", stderr="error: Hash mismatch")
+
+    monkeypatch.setattr(runtime, "declared", lambda: {"readers": "x.txt"})
+    monkeypatch.setattr(runtime, "find", lambda: None)
+    monkeypatch.setattr(runtime, "home_dir", lambda decl=None: tmp_path / "documents")
+    monkeypatch.setattr(runtime, "digest", lambda decl=None: "d")
+    monkeypatch.setattr(install.toolchains, "uv", lambda: Path("/uv"))
+    monkeypatch.setattr(install.subprocess, "run", run)
+    with pytest.raises(InstallError):
+        install.install_documents()
+    # The temporary folder the install makes beside the readers (.documents-*) holds the cache.
+    assert seen["UV_CACHE_DIR"].startswith(str(tmp_path / ".documents-"))
+    assert seen["UV_CACHE_DIR"].endswith("uv-cache")

@@ -8,7 +8,8 @@
 #
 # What each client reports about the plan (read live on 2026-11-18 with sign-in and status
 # reads only, no model request; never a credential):
-#   Claude Code 2.1.328  `claude auth status --json`: ``subscriptionType`` ("max") and
+#   Claude Code 2.1.328 (not re-read on 2.1.332)
+#                        `claude auth status --json`: ``subscriptionType`` ("max") and
 #                        ``planTier`` ("max_5x"; "max_20x" on Max 20x); its stream-json
 #                        ``initialize`` answer: ``account.subscriptionType`` ("Claude Max", no
 #                        multiplier). Kept in the sign-in record (claude_signin: ``subscription``,
@@ -96,7 +97,8 @@ def claude_tier(subscription: str, plan_tier: str = "") -> str:
     base = re.sub(r"(?i)^claude\s+", "", str(subscription or "").strip())
     pt = str(plan_tier or "").strip()
     # Max 20x is sold as Ultra now ("Max 20x is now called Ultra",
-    # support.claude.com/en/articles/17728952); Claude Code 2.1.328 still reports max_20x.
+    # support.claude.com/en/articles/17728952); Claude Code 2.1.328 still reported max_20x
+    # (not re-read on 2.1.332).
     if re.search(r"(?i)(?:^|_)max_20x$", pt) and base.lower() in ("", "max", "ultra"):
         return "Ultra"
     # Claude Code's planTier placeholders "other" and "max_other" name no tier of their own.

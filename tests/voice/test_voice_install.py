@@ -167,6 +167,30 @@ def test_an_installation_of_earlier_pins_keeps_its_model(fresh, which):
     assert runtime.lightest(raw) == "lighter" and runtime.default_id(raw) == which
 
 
+# A folder of earlier pins goes once the same model is installed as pinned now; one of a model with
+# no current installation stays (the person's choice), and so does one something runs from.
+def test_earlier_pins_of_an_installed_model_are_removed_and_others_kept(fresh, monkeypatch):
+    raw = runtime.section()
+    base = runtime.with_default(raw, "whisper-base")
+    tiny = runtime.with_default(raw, "whisper-tiny")
+    old_base = _installed(base, stale=True)
+    assert runtime.superseded() == []           # base is not installed as pinned: it is all there is
+    old_tiny = old_base.with_name(runtime.PREFIX + "1" * 12)
+    (old_tiny / runtime.ENGINE).mkdir(parents=True)
+    (old_tiny / runtime.INFO).write_text(json.dumps({"model": {"source": tiny["model"]["source"]}}))
+    (old_tiny / toolchains.MARKER).write_text("1" * 64 + "\n")
+    now = _installed(base)
+    other = fresh / "toolchains" / "voice-speech-0123456789ab"
+    other.mkdir()
+    (other / toolchains.MARKER).write_text("x\n")
+    assert runtime.superseded() == [old_base]
+    with monkeypatch.context() as m:
+        m.setattr(toolchains, "running_from", lambda home: [1] if home == old_base else [])
+        assert install._pruned() == "" and old_base.is_dir()
+    assert "removed the earlier folder " + old_base.name in install._pruned()
+    assert not old_base.exists() and now.is_dir() and old_tiny.is_dir() and other.is_dir()
+
+
 # A person who chose a model before keeps the pins' own default, also while nothing is installed;
 # their choice is never changed, and it falls back to the default this installation has.
 def test_a_chosen_model_is_kept(fresh):
@@ -302,3 +326,20 @@ def test_not_installed_says_how_to_install_where_it_runs(monkeypatch, env, platf
         assert "setup.sh" not in pre["detail"] + runtime.install_clause()
     with pytest.raises(InstallError, match=re.escape(runtime.install_clause())):
         choices.install_choice(next(c for c in choices.catalogue() if not c.default).id)
+
+
+# uv's cache for the engine's wheels is kept in the install's own temporary folder (removed with
+# it), never in the person's ~/.cache/uv.
+def test_the_engine_install_keeps_uv_cache_in_its_own_folder(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    seen = {}
+
+    def run(argv, **kw):
+        seen.update(kw["env"])
+        return SimpleNamespace(returncode=1, stdout="", stderr="error: Hash mismatch")
+
+    monkeypatch.setattr(install.subprocess, "run", run)
+    with pytest.raises(InstallError):
+        install._engine(tmp_path / "uv", tmp_path / "home", tmp_path / "r.txt", tmp_path)
+    assert seen["UV_CACHE_DIR"] == str(tmp_path / "uv-cache")
