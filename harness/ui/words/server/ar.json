@@ -2392,5 +2392,11 @@
  "Help is still answering your last question.": "لا يزال المساعد يجيب عن سؤالك الأخير.",
  "No model is connected, so here are the parts of Haskap’s documentation that match your question.": "لا يوجد نموذج متصل، لذا إليك أجزاء وثائق Haskap التي تطابق سؤالك.",
  "No model is connected, and no part of Haskap’s documentation matches your question.": "لا يوجد نموذج متصل، ولا يطابق أي جزء من وثائق Haskap سؤالك.",
- "Connect a model": "اربط نموذجًا"
+ "Connect a model": "اربط نموذجًا",
+ "This account has no server certificate to trust.": "لا توجد لهذا الحساب شهادة خادم للوثوق بها.",
+ "Enter its server's host first.": "أدخل مضيف خادمه أولًا.",
+ "That is not a SHA-256 fingerprint.": "هذه ليست بصمة SHA-256.",
+ "Its server changed since its certificate was looked up: look it up again.": "تغيّر خادمه منذ عرض شهادته: اعرضها مرة أخرى.",
+ "{where} does not take TLS: it has no certificate to trust.": "{where} لا يقبل TLS: لا توجد له شهادة للوثوق بها.",
+ "Could not reach {where}: {error}": "تعذّر الوصول إلى {where}: {error}"
 }

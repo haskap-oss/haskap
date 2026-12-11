@@ -5117,5 +5117,17 @@
  "Update checks are turned off.": "التحقق من التحديثات متوقف.",
  "Could not check for updates.": "تعذّر التحقق من وجود تحديثات.",
  "Haskap is up to date.": "Haskap محدَّث.",
- "Installed: {version}": "المثبّت: {version}"
+ "Installed: {version}": "المثبّت: {version}",
+ "Server certificate": "شهادة الخادم",
+ "You trust this certificate for {where} (SHA-256):": "أنت تثق بهذه الشهادة لـ {where} (SHA-256):",
+ "Forgotten.": "تم النسيان.",
+ "When your server’s certificate cannot be checked for its name (a self-signed one), a run on a machine logs in to it only in ways that never send your password itself, and a server that asks for it is refused. You can trust that one certificate by its fingerprint.": "عندما يتعذّر التحقق من شهادة خادمك لاسمه (شهادة موقّعة ذاتيًا)، لا يسجّل التشغيل على جهاز الدخول إليه إلا بطرق لا ترسل كلمة مرورك نفسها أبدًا، ويُرفض الخادم الذي يطلبها. يمكنك الوثوق بتلك الشهادة الواحدة من خلال بصمتها.",
+ "Look up its certificate": "اعرض شهادته",
+ "{where} shows this certificate (SHA-256):": "{where} يعرض هذه الشهادة (SHA-256):",
+ "Issued to {subject} by {issuer}, until {date}.": "صادرة لـ {subject} من {issuer}، حتى {date}.",
+ "It is checked for its name already: there is nothing to trust.": "يتم التحقق منها لاسمها بالفعل: لا يوجد ما يُوثق به.",
+ "Compare it with your server’s own (on the server: openssl x509 -noout -fingerprint -sha256 -in its certificate file). Trust it only if they are the same: a different one means someone else may be answering.": "قارنها ببصمة خادمك (على الخادم: openssl x509 -noout -fingerprint -sha256 -in ملف شهادته). لا تثق بها إلا إذا كانتا متطابقتين: الاختلاف يعني أن شخصًا آخر قد يكون هو من يجيب.",
+ "Trust this certificate": "ثق بهذه الشهادة",
+ "Trusted.": "تم الوثوق.",
+ "Could not look it up. {error}": "تعذّر عرضها. {error}"
 }

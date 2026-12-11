@@ -5117,5 +5117,17 @@
  "Update checks are turned off.": "Tính năng kiểm tra cập nhật đang tắt.",
  "Could not check for updates.": "Không thể kiểm tra bản cập nhật.",
  "Haskap is up to date.": "Haskap đã là bản mới nhất.",
- "Installed: {version}": "Đã cài đặt: {version}"
+ "Installed: {version}": "Đã cài đặt: {version}",
+ "Server certificate": "Chứng chỉ của máy chủ",
+ "You trust this certificate for {where} (SHA-256):": "Bạn tin cậy chứng chỉ này cho {where} (SHA-256):",
+ "Forgotten.": "Đã quên.",
+ "When your server’s certificate cannot be checked for its name (a self-signed one), a run on a machine logs in to it only in ways that never send your password itself, and a server that asks for it is refused. You can trust that one certificate by its fingerprint.": "Khi chứng chỉ của máy chủ của bạn không thể được kiểm tra theo tên của nó (chứng chỉ tự ký), một lần chạy trên máy chỉ đăng nhập vào đó theo những cách không bao giờ gửi chính mật khẩu của bạn, và máy chủ nào yêu cầu mật khẩu sẽ bị từ chối. Bạn có thể tin cậy đúng chứng chỉ đó theo dấu vân tay của nó.",
+ "Look up its certificate": "Tra chứng chỉ của nó",
+ "{where} shows this certificate (SHA-256):": "{where} đưa ra chứng chỉ này (SHA-256):",
+ "Issued to {subject} by {issuer}, until {date}.": "Cấp cho {subject} bởi {issuer}, có hiệu lực đến {date}.",
+ "It is checked for its name already: there is nothing to trust.": "Nó đã được kiểm tra theo tên của nó: không có gì cần tin cậy.",
+ "Compare it with your server’s own (on the server: openssl x509 -noout -fingerprint -sha256 -in its certificate file). Trust it only if they are the same: a different one means someone else may be answering.": "Hãy so sánh với dấu vân tay của máy chủ của bạn (trên máy chủ: openssl x509 -noout -fingerprint -sha256 -in tệp chứng chỉ của nó). Chỉ tin cậy nếu chúng giống nhau: khác nhau nghĩa là có thể ai đó khác đang trả lời.",
+ "Trust this certificate": "Tin cậy chứng chỉ này",
+ "Trusted.": "Đã tin cậy.",
+ "Could not look it up. {error}": "Không tra được. {error}"
 }

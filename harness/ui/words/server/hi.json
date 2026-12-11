@@ -2392,5 +2392,11 @@
  "Help is still answering your last question.": "सहायता अभी भी आपके पिछले सवाल का जवाब दे रही है।",
  "No model is connected, so here are the parts of Haskap’s documentation that match your question.": "कोई मॉडल कनेक्ट नहीं है, इसलिए यहाँ Haskap के दस्तावेज़ के वे हिस्से हैं जो आपके सवाल से मेल खाते हैं।",
  "No model is connected, and no part of Haskap’s documentation matches your question.": "कोई मॉडल कनेक्ट नहीं है, और Haskap के दस्तावेज़ का कोई हिस्सा आपके सवाल से मेल नहीं खाता।",
- "Connect a model": "मॉडल कनेक्ट करें"
+ "Connect a model": "मॉडल कनेक्ट करें",
+ "This account has no server certificate to trust.": "इस खाते में भरोसा करने के लिए कोई सर्वर प्रमाणपत्र नहीं है।",
+ "Enter its server's host first.": "पहले उसके सर्वर का होस्ट दर्ज करें।",
+ "That is not a SHA-256 fingerprint.": "यह SHA-256 फ़िंगरप्रिंट नहीं है।",
+ "Its server changed since its certificate was looked up: look it up again.": "उसका प्रमाणपत्र देखे जाने के बाद उसका सर्वर बदल गया: उसे फिर से देखें।",
+ "{where} does not take TLS: it has no certificate to trust.": "{where} TLS नहीं लेता: भरोसा करने के लिए उसका कोई प्रमाणपत्र नहीं है।",
+ "Could not reach {where}: {error}": "{where} तक नहीं पहुँचा जा सका: {error}"
 }

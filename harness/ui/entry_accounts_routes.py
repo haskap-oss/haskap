@@ -4,13 +4,27 @@
 #   value: a masked tail for a secret), the person's paste to connect one, and Disconnect.
 # Used by: harness.ui.agents_routes (hands these paths here, after the owner's session and the
 #   same-site rule were checked); harness/ui/page/entry_setup.js and page/catalog.js (the
-#   Connect pop-up, Sign in and Sign out); tests/entries/test_entry_accounts.py,
-#   tests/entries/test_vendor_signin_session.py.
+#   Connect pop-up, Sign in and Sign out, a database account's Server certificate);
+#   tests/entries/test_entry_accounts.py, tests/entries/test_vendor_signin_session.py,
+#   tests/ui/test_entry_certificate_ui.py.
 #
 # GET  /api/entry-accounts[?entry=<id>]   {"accounts": accounts.status()}: every account, or
 #                                          only those entry <id> declares
 # POST /api/entry-accounts/<id> {values: {env: value}}   saves what is given; answers its status
 # POST /api/entry-accounts/<id>/disconnect               removes it; answers its status
+# POST /api/entry-accounts/<id>/certificate              a database server's certificate as
+#                                                         it shows it now, at the host:port its
+#                                                         settings name (harness.entries.key_wire
+#                                                         server_certificate): {where, sha256
+#                                                         (AB:CD:...), checked, subject, issuer,
+#                                                         not_after}; nothing is trusted yet
+# POST /api/entry-accounts/<id>/trust {where, sha256}    trusts that certificate for the server
+#                                                         at ``where`` (it must still be the one
+#                                                         its settings name); answers its status
+# POST /api/entry-accounts/<id>/forget                   forgets the certificate trusted;
+#                                                         answers its status
+#   (Only the owner, from the page: these paths come here, as every other, only after the owner
+#   session and the same-site rule were checked; a run never reaches them.)
 # POST /api/entry-accounts/<id>/oauth                    starts its OAuth sign-in
 #                                                         (harness.entries.mcp_oauth): {url}
 #                                                         of the service's sign-in page
@@ -30,10 +44,12 @@
 from __future__ import annotations
 
 import re
+import struct
 
 from harness.ui.words import tr
 
-_ONE = re.compile(r"^/api/entry-accounts/([a-z0-9][a-z0-9-]{0,40})(/disconnect|/oauth)?$")
+_ONE = re.compile(r"^/api/entry-accounts/([a-z0-9][a-z0-9-]{0,40})"
+                  r"(/disconnect|/oauth|/certificate|/trust|/forget)?$")
 CALLBACK = "/api/entry-accounts/oauth/callback"
 
 
@@ -141,6 +157,9 @@ def post(handler, path: str, body: dict) -> bool:
             return True
         handler._json(200, {"url": url})
         return True
+    if m.group(2) in ("/certificate", "/trust", "/forget"):
+        _certificate(handler, account_id, m.group(2), body)
+        return True
     if m.group(2):
         accounts.disconnect(account_id)
         handler._json(200, {"account": _one(account_id)})
@@ -156,6 +175,57 @@ def post(handler, path: str, body: dict) -> bool:
         return True
     handler._json(200, {"account": _one(account_id)})
     return True
+
+
+# Answers a database account's server certificate paths (``what``: /certificate, /trust,
+# /forget): looks it up, trusts it by its fingerprint, or forgets it.
+def _certificate(handler, account_id: str, what: str, body) -> None:
+    from harness.entries import accounts, key_wire
+    from harness.entries.intercept import SERVICES, KeyGate
+
+    if not accounts.pinnable(account_id):
+        handler._json(404, {"error": tr("This account has no server certificate to trust.")})
+        return
+    if what == "/forget":
+        accounts.forget_certificate(account_id)
+        handler._json(200, {"account": _one(account_id)})
+        return
+    where = accounts.pin_where(account_id)
+    if not where:
+        handler._json(409, {"error": tr("Enter its server's host first.")})
+        return
+    if what == "/trust":
+        body = body if isinstance(body, dict) else {}
+        try:
+            accounts.pin_digits(str(body.get("sha256") or ""))
+        except ValueError:
+            handler._json(400, {"error": tr("That is not a SHA-256 fingerprint.")})
+            return
+        if str(body.get("where") or "") != where:
+            handler._json(409, {"error": tr("Its server changed since its certificate was "
+                                            "looked up: look it up again.")})
+            return
+        try:
+            accounts.trust_certificate(account_id, where, str(body["sha256"]))
+        except ValueError as exc:
+            handler._json(409, {"error": str(exc)})
+            return
+        handler._json(200, {"account": _one(account_id)})
+        return
+    host, _, port = where.rpartition(":")
+    protocol = next(w[1] for w in SERVICES[account_id].wire)
+    try:
+        got = key_wire.server_certificate(protocol, host, int(port),
+                                          cafile=KeyGate.UPSTREAM_CAFILE)
+    except key_wire.NoTLS:
+        handler._json(409, {"error": tr("{where} does not take TLS: it has no certificate to "
+                                        "trust.", where=where)})
+        return
+    except (OSError, ValueError, EOFError, struct.error) as exc:
+        handler._json(502, {"error": tr("Could not reach {where}: {error}", where=where,
+                                        error=exc)})
+        return
+    handler._json(200, {**got, "where": where, "sha256": accounts.pin_shown(got["sha256"])})
 
 
 # Finishes an OAuth sign-in the service sent the person back from, and answers a short page.

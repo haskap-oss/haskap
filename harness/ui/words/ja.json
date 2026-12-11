@@ -5117,5 +5117,17 @@
  "Update checks are turned off.": "アップデートの確認はオフになっています。",
  "Could not check for updates.": "アップデートを確認できませんでした。",
  "Haskap is up to date.": "Haskap は最新です。",
- "Installed: {version}": "インストール済み: {version}"
+ "Installed: {version}": "インストール済み: {version}",
+ "Server certificate": "サーバーの証明書",
+ "You trust this certificate for {where} (SHA-256):": "{where} のこの証明書を信頼しています (SHA-256):",
+ "Forgotten.": "削除しました。",
+ "When your server’s certificate cannot be checked for its name (a self-signed one), a run on a machine logs in to it only in ways that never send your password itself, and a server that asks for it is refused. You can trust that one certificate by its fingerprint.": "サーバーの証明書がその名前で検証できない場合 (自己署名の証明書など)、マシン上の実行はパスワードそのものを決して送らない方法でのみログインし、パスワードを求めるサーバーは拒否されます。その証明書ひとつだけを、フィンガープリントで信頼できます。",
+ "Look up its certificate": "証明書を確認",
+ "{where} shows this certificate (SHA-256):": "{where} が示す証明書 (SHA-256):",
+ "Issued to {subject} by {issuer}, until {date}.": "発行先 {subject}、発行者 {issuer}、有効期限 {date}。",
+ "It is checked for its name already: there is nothing to trust.": "すでに名前で検証されています。信頼するものはありません。",
+ "Compare it with your server’s own (on the server: openssl x509 -noout -fingerprint -sha256 -in its certificate file). Trust it only if they are the same: a different one means someone else may be answering.": "サーバー自身のフィンガープリントと比べてください (サーバー上で: openssl x509 -noout -fingerprint -sha256 -in 証明書ファイル)。同じ場合にだけ信頼してください。違う場合は、別の誰かが応答している可能性があります。",
+ "Trust this certificate": "この証明書を信頼",
+ "Trusted.": "信頼しました。",
+ "Could not look it up. {error}": "確認できませんでした。{error}"
 }

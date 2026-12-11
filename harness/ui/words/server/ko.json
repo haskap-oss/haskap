@@ -2392,5 +2392,11 @@
  "Help is still answering your last question.": "도움말이 아직 마지막 질문에 답하고 있습니다.",
  "No model is connected, so here are the parts of Haskap’s documentation that match your question.": "연결된 모델이 없어서 질문과 맞는 Haskap 문서 부분을 보여 드립니다.",
  "No model is connected, and no part of Haskap’s documentation matches your question.": "연결된 모델이 없고, 질문과 맞는 Haskap 문서 부분도 없습니다.",
- "Connect a model": "모델 연결"
+ "Connect a model": "모델 연결",
+ "This account has no server certificate to trust.": "이 계정에는 신뢰할 서버 인증서가 없습니다.",
+ "Enter its server's host first.": "먼저 서버의 호스트를 입력하세요.",
+ "That is not a SHA-256 fingerprint.": "SHA-256 지문이 아닙니다.",
+ "Its server changed since its certificate was looked up: look it up again.": "인증서를 확인한 뒤 서버가 바뀌었습니다. 다시 확인하세요.",
+ "{where} does not take TLS: it has no certificate to trust.": "{where}은(는) TLS를 받지 않습니다. 신뢰할 인증서가 없습니다.",
+ "Could not reach {where}: {error}": "{where}에 연결할 수 없습니다: {error}"
 }

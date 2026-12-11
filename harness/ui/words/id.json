@@ -5117,5 +5117,17 @@
  "Update checks are turned off.": "Pemeriksaan pembaruan dimatikan.",
  "Could not check for updates.": "Tidak dapat memeriksa pembaruan.",
  "Haskap is up to date.": "Haskap sudah versi terbaru.",
- "Installed: {version}": "Terpasang: {version}"
+ "Installed: {version}": "Terpasang: {version}",
+ "Server certificate": "Sertifikat server",
+ "You trust this certificate for {where} (SHA-256):": "Anda memercayai sertifikat ini untuk {where} (SHA-256):",
+ "Forgotten.": "Dilupakan.",
+ "When your server’s certificate cannot be checked for its name (a self-signed one), a run on a machine logs in to it only in ways that never send your password itself, and a server that asks for it is refused. You can trust that one certificate by its fingerprint.": "Jika sertifikat server Anda tidak dapat diperiksa untuk namanya (sertifikat yang ditandatangani sendiri), proses di mesin hanya masuk ke sana dengan cara yang tidak pernah mengirim kata sandi Anda itu sendiri, dan server yang memintanya ditolak. Anda dapat memercayai satu sertifikat itu berdasarkan sidik jarinya.",
+ "Look up its certificate": "Lihat sertifikatnya",
+ "{where} shows this certificate (SHA-256):": "{where} menunjukkan sertifikat ini (SHA-256):",
+ "Issued to {subject} by {issuer}, until {date}.": "Diterbitkan untuk {subject} oleh {issuer}, hingga {date}.",
+ "It is checked for its name already: there is nothing to trust.": "Sertifikat ini sudah diperiksa untuk namanya: tidak ada yang perlu dipercayai.",
+ "Compare it with your server’s own (on the server: openssl x509 -noout -fingerprint -sha256 -in its certificate file). Trust it only if they are the same: a different one means someone else may be answering.": "Bandingkan dengan milik server Anda (di server: openssl x509 -noout -fingerprint -sha256 -in berkas sertifikatnya). Percayai hanya jika keduanya sama: jika berbeda, mungkin orang lain yang menjawab.",
+ "Trust this certificate": "Percayai sertifikat ini",
+ "Trusted.": "Dipercayai.",
+ "Could not look it up. {error}": "Tidak dapat melihatnya. {error}"
 }

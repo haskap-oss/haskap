@@ -74,7 +74,7 @@
 //   /api/entry-signin/<id> and POSTs /api/entry-signin/<id>[/signout|/answer|/cancel]; reads GET /api/entries/<id>/setup,
 //   /api/entries/<id>/kept-item, /api/entries/<id>/extras/<job>,
 //   /api/entry-setup, /api/entry-memory
-//   and POSTs /api/entry-accounts/<id>[/disconnect],
+//   and POSTs /api/entry-accounts/<id>[/disconnect|/certificate|/trust|/forget],
 //   /api/entries/<id>/services/<point>, /api/entries/<id>/jobs/<job>,
 //   /api/entries/<id>/schedule-limit, /api/entries/<id>/kept/forget,
 //   /api/entries/<id>/home/delete, /api/entries/<id>/cache/clear,
@@ -102,6 +102,7 @@ const ENTRY_SETUP_CSS = `
 .es-limit input{width:84px;min-height:32px;height:32px;font-size:13px;padding:0 8px;box-sizing:border-box}
 .es-acc{display:grid;gap:4px;padding:8px 0;border-top:1px solid var(--line-soft);min-width:0}
 .es-acc:first-of-type{border-top:0}
+.es-cert{display:grid;gap:8px;min-width:0}
 .es-who{font-size:12.5px;color:var(--dim);display:flex;gap:6px 10px;align-items:center;flex-wrap:wrap}
 .es-job{display:grid;gap:3px;padding:8px 0;border-top:1px solid var(--line-soft);min-width:0}
 .es-job:first-of-type{border-top:0}
@@ -297,6 +298,7 @@ function entryAccountPop(a, done){
   let disc = null;
   if (a.connected || a.needs_who) { disc = el('button', 'danger', T('Disconnect')); disc.type = 'button'; disc.dataset.part = 'entry-account-disconnect'; row.append(disc); }
   form.append(row, msg); s.body.append(form);
+  if (a.certificate && a.certificate.where) s.body.append(entryAccountCertificate(a, done));
   form.onsubmit = async ev => {
     ev.preventDefault();
     const values = {};
@@ -320,6 +322,75 @@ function entryAccountPop(a, done){
     catch (err) { msg.textContent = T('Could not disconnect. {error}', {error: err}); disc.disabled = false; }
   };
   setTimeout(() => { const f = form.querySelector('input'); if (f) f.focus(); }, 0);
+}
+
+// Returns: database account a's Server certificate part of its Connect pop-up. A server whose
+// certificate cannot be checked for its name (a self-signed one) is given its password only by a
+// scramble, or not at all (harness.entries.key_wire); its certificate can be trusted here by its
+// fingerprint, never on its own: Look up its certificate asks the server at the host:port the
+// account names (POST /api/entry-accounts/<id>/certificate), shows its whole SHA-256 fingerprint,
+// who it was issued to and by and until when, and only then offers Trust this certificate (POST
+// .../trust with that fingerprint and host:port). One trusted shows its fingerprint in full with
+// Forget it (POST .../forget). done(account) is told each change.
+function entryAccountCertificate(a, done){
+  const box = el('div', 'es-box'); box.dataset.part = 'entry-account-certificate';
+  box.append(el('h5', null, T('Server certificate')));
+  const where = a.certificate.where;
+  const msg = setStatus(); msg.dataset.part = 'entry-account-certificate-msg';
+  const body = el('div', 'es-cert');
+  const fp = text => { const d = el('div', 'es-mono', text); d.dataset.part = 'entry-account-certificate-sha256'; return d; };
+  const draw = cert => {
+    body.replaceChildren();
+    if (cert.trusted) {
+      body.append(el('p', 'es-sub', T('You trust this certificate for {where} (SHA-256):', {where})), fp(cert.trusted));
+      const forget = esButton(T('Forget it'), 'small', 'entry-account-certificate-forget');
+      forget.onclick = async () => {
+        forget.disabled = true; msg.textContent = '';
+        try { const out = await post('/api/entry-accounts/' + a.id + '/forget', {});
+          if (out.error) { msg.textContent = out.error; return; }
+          if (done) done(out.account); draw(out.account.certificate); msg.textContent = T('Forgotten.'); }
+        catch (err) { msg.textContent = T('Could not save. {error}', {error: err}); }
+        finally { forget.disabled = false; }
+      };
+      const acts = el('div', 'es-acts'); acts.append(forget); body.append(acts);
+      return;
+    }
+    body.append(el('p', 'es-sub', T('When your server’s certificate cannot be checked for its name (a self-signed one), a run on a machine logs in to it only in ways that never send your password itself, and a server that asks for it is refused. You can trust that one certificate by its fingerprint.')));
+    const look = esButton(T('Look up its certificate'), 'small', 'entry-account-certificate-look');
+    look.onclick = async () => {
+      look.disabled = true; msg.textContent = '';
+      try {
+        const got = await post('/api/entry-accounts/' + a.id + '/certificate', {});
+        if (got.error) { msg.textContent = got.error; return; }
+        const shown = el('div', 'es-cert'); shown.dataset.part = 'entry-account-certificate-shown';
+        shown.append(el('p', 'es-sub', T('{where} shows this certificate (SHA-256):', {where: got.where})), fp(got.sha256),
+          el('p', 'es-sub', T('Issued to {subject} by {issuer}, until {date}.', {subject: got.subject, issuer: got.issuer, date: got.not_after})));
+        if (got.checked) {
+          shown.append(el('p', 'es-sub', T('It is checked for its name already: there is nothing to trust.')));
+        } else {
+          shown.append(el('p', 'es-sub', T('Compare it with your server’s own (on the server: openssl x509 -noout -fingerprint -sha256 -in its certificate file). Trust it only if they are the same: a different one means someone else may be answering.')));
+          const trust = esButton(T('Trust this certificate'), 'small primary', 'entry-account-certificate-trust');
+          trust.onclick = async () => {
+            trust.disabled = true; msg.textContent = '';
+            try {
+              const out = await post('/api/entry-accounts/' + a.id + '/trust', {where: got.where, sha256: got.sha256});
+              if (out.error) { msg.textContent = out.error; return; }
+              if (done) done(out.account); draw(out.account.certificate); msg.textContent = T('Trusted.');
+            } catch (err) { msg.textContent = T('Could not save. {error}', {error: err}); }
+            finally { trust.disabled = false; }
+          };
+          const acts = el('div', 'es-acts'); acts.append(trust); shown.append(acts);
+        }
+        body.querySelector('[data-part=entry-account-certificate-shown]')?.remove();
+        body.append(shown);
+      } catch (err) { msg.textContent = T('Could not look it up. {error}', {error: err}); }
+      finally { look.disabled = false; }
+    };
+    const acts = el('div', 'es-acts'); acts.append(look); body.append(acts);
+  };
+  draw(a.certificate);
+  box.append(body, msg);
+  return box;
 }
 
 // Returns: account a's row in a Setup: its name and what it is for, its tag, Connect or Change,

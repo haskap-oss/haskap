@@ -5117,5 +5117,17 @@
  "Update checks are turned off.": "La búsqueda de actualizaciones está desactivada.",
  "Could not check for updates.": "No se pudo buscar actualizaciones.",
  "Haskap is up to date.": "Haskap está actualizado.",
- "Installed: {version}": "Instalada: {version}"
+ "Installed: {version}": "Instalada: {version}",
+ "Server certificate": "Certificado del servidor",
+ "You trust this certificate for {where} (SHA-256):": "Confías en este certificado para {where} (SHA-256):",
+ "Forgotten.": "Olvidado.",
+ "When your server’s certificate cannot be checked for its name (a self-signed one), a run on a machine logs in to it only in ways that never send your password itself, and a server that asks for it is refused. You can trust that one certificate by its fingerprint.": "Cuando el certificado de tu servidor no se puede comprobar para su nombre (uno autofirmado), una ejecución en una máquina inicia sesión en él solo de formas que nunca envían tu contraseña en sí, y se rechaza un servidor que la pida. Puedes confiar en ese único certificado por su huella.",
+ "Look up its certificate": "Consultar su certificado",
+ "{where} shows this certificate (SHA-256):": "{where} muestra este certificado (SHA-256):",
+ "Issued to {subject} by {issuer}, until {date}.": "Emitido para {subject} por {issuer}, hasta el {date}.",
+ "It is checked for its name already: there is nothing to trust.": "Ya se comprueba para su nombre: no hay nada en qué confiar.",
+ "Compare it with your server’s own (on the server: openssl x509 -noout -fingerprint -sha256 -in its certificate file). Trust it only if they are the same: a different one means someone else may be answering.": "Compárala con la de tu servidor (en el servidor: openssl x509 -noout -fingerprint -sha256 -in su archivo de certificado). Confía en él solo si son iguales: una distinta significa que otra persona podría estar respondiendo.",
+ "Trust this certificate": "Confiar en este certificado",
+ "Trusted.": "De confianza.",
+ "Could not look it up. {error}": "No se pudo consultar. {error}"
 }

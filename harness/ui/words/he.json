@@ -5117,5 +5117,17 @@
  "Update checks are turned off.": "בדיקת העדכונים כבויה.",
  "Could not check for updates.": "לא ניתן היה לבדוק עדכונים.",
  "Haskap is up to date.": "Haskap מעודכן.",
- "Installed: {version}": "מותקן: {version}"
+ "Installed: {version}": "מותקן: {version}",
+ "Server certificate": "תעודת השרת",
+ "You trust this certificate for {where} (SHA-256):": "אתה סומך על התעודה הזו עבור {where} (SHA-256):",
+ "Forgotten.": "נשכח.",
+ "When your server’s certificate cannot be checked for its name (a self-signed one), a run on a machine logs in to it only in ways that never send your password itself, and a server that asks for it is refused. You can trust that one certificate by its fingerprint.": "כשאי אפשר לבדוק את תעודת השרת שלך לפי שמו (תעודה בחתימה עצמית), הרצה על מכונה מתחברת אליו רק בדרכים שלעולם לא שולחות את הסיסמה עצמה, ושרת שמבקש אותה נדחה. אפשר לסמוך על התעודה האחת הזו לפי טביעת האצבע שלה.",
+ "Look up its certificate": "הצג את התעודה שלו",
+ "{where} shows this certificate (SHA-256):": "{where} מציג את התעודה הזו (SHA-256):",
+ "Issued to {subject} by {issuer}, until {date}.": "הונפקה ל-{subject} על ידי {issuer}, עד {date}.",
+ "It is checked for its name already: there is nothing to trust.": "היא כבר נבדקת לפי שמה: אין על מה לסמוך.",
+ "Compare it with your server’s own (on the server: openssl x509 -noout -fingerprint -sha256 -in its certificate file). Trust it only if they are the same: a different one means someone else may be answering.": "השווה אותה לזו של השרת שלך (בשרת: openssl x509 -noout -fingerprint -sha256 -in קובץ התעודה שלו). סמוך עליה רק אם הן זהות: טביעה אחרת אומרת שמישהו אחר עשוי לענות.",
+ "Trust this certificate": "סמוך על התעודה הזו",
+ "Trusted.": "סומכים עליה.",
+ "Could not look it up. {error}": "לא ניתן היה להציג אותה. {error}"
 }

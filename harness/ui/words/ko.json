@@ -5117,5 +5117,17 @@
  "Update checks are turned off.": "업데이트 확인이 꺼져 있습니다.",
  "Could not check for updates.": "업데이트를 확인하지 못했습니다.",
  "Haskap is up to date.": "Haskap이 최신 상태입니다.",
- "Installed: {version}": "설치됨: {version}"
+ "Installed: {version}": "설치됨: {version}",
+ "Server certificate": "서버 인증서",
+ "You trust this certificate for {where} (SHA-256):": "{where}에 대해 이 인증서를 신뢰하고 있습니다 (SHA-256):",
+ "Forgotten.": "잊었습니다.",
+ "When your server’s certificate cannot be checked for its name (a self-signed one), a run on a machine logs in to it only in ways that never send your password itself, and a server that asks for it is refused. You can trust that one certificate by its fingerprint.": "서버의 인증서를 이름으로 확인할 수 없으면(자체 서명 인증서), 머신에서의 실행은 비밀번호 자체를 절대 보내지 않는 방식으로만 로그인하고, 비밀번호를 요구하는 서버는 거부됩니다. 그 인증서 하나를 지문으로 신뢰할 수 있습니다.",
+ "Look up its certificate": "인증서 확인",
+ "{where} shows this certificate (SHA-256):": "{where}이(가) 보여 주는 인증서 (SHA-256):",
+ "Issued to {subject} by {issuer}, until {date}.": "{issuer}이(가) {subject}에 발급, {date}까지 유효.",
+ "It is checked for its name already: there is nothing to trust.": "이미 이름으로 확인됩니다. 신뢰할 것이 없습니다.",
+ "Compare it with your server’s own (on the server: openssl x509 -noout -fingerprint -sha256 -in its certificate file). Trust it only if they are the same: a different one means someone else may be answering.": "서버 자체의 지문과 비교하세요(서버에서: openssl x509 -noout -fingerprint -sha256 -in 인증서 파일). 같을 때만 신뢰하세요. 다르면 다른 누군가가 응답하고 있을 수 있습니다.",
+ "Trust this certificate": "이 인증서 신뢰",
+ "Trusted.": "신뢰했습니다.",
+ "Could not look it up. {error}": "확인할 수 없습니다. {error}"
 }

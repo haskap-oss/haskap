@@ -6107,5 +6107,17 @@
  "Update checks are turned off.": "Проверка обновлений отключена.",
  "Could not check for updates.": "Не удалось проверить обновления.",
  "Haskap is up to date.": "У вас последняя версия Haskap.",
- "Installed: {version}": "Установлена: {version}"
+ "Installed: {version}": "Установлена: {version}",
+ "Server certificate": "Сертификат сервера",
+ "You trust this certificate for {where} (SHA-256):": "Вы доверяете этому сертификату для {where} (SHA-256):",
+ "Forgotten.": "Забыто.",
+ "When your server’s certificate cannot be checked for its name (a self-signed one), a run on a machine logs in to it only in ways that never send your password itself, and a server that asks for it is refused. You can trust that one certificate by its fingerprint.": "Когда сертификат вашего сервера нельзя проверить по его имени (самоподписанный), запуск на машине входит на него только способами, которые никогда не отправляют сам пароль, а сервер, который его просит, получает отказ. Вы можете доверять этому одному сертификату по его отпечатку.",
+ "Look up its certificate": "Узнать его сертификат",
+ "{where} shows this certificate (SHA-256):": "{where} показывает этот сертификат (SHA-256):",
+ "Issued to {subject} by {issuer}, until {date}.": "Выдан {subject} издателем {issuer}, действует до {date}.",
+ "It is checked for its name already: there is nothing to trust.": "Он уже проверяется по своему имени: доверять нечему.",
+ "Compare it with your server’s own (on the server: openssl x509 -noout -fingerprint -sha256 -in its certificate file). Trust it only if they are the same: a different one means someone else may be answering.": "Сравните его с отпечатком вашего сервера (на сервере: openssl x509 -noout -fingerprint -sha256 -in файл его сертификата). Доверяйте ему, только если они совпадают: другой означает, что отвечать может кто-то другой.",
+ "Trust this certificate": "Доверять этому сертификату",
+ "Trusted.": "Доверено.",
+ "Could not look it up. {error}": "Не удалось узнать. {error}"
 }

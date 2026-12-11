@@ -5117,5 +5117,17 @@
  "Update checks are turned off.": "La recherche de mises à jour est désactivée.",
  "Could not check for updates.": "Impossible de rechercher des mises à jour.",
  "Haskap is up to date.": "Haskap est à jour.",
- "Installed: {version}": "Installé : {version}"
+ "Installed: {version}": "Installé : {version}",
+ "Server certificate": "Certificat du serveur",
+ "You trust this certificate for {where} (SHA-256):": "Vous faites confiance à ce certificat pour {where} (SHA-256) :",
+ "Forgotten.": "Oublié.",
+ "When your server’s certificate cannot be checked for its name (a self-signed one), a run on a machine logs in to it only in ways that never send your password itself, and a server that asks for it is refused. You can trust that one certificate by its fingerprint.": "Quand le certificat de votre serveur ne peut pas être vérifié pour son nom (un certificat auto-signé), une exécution sur une machine ne s’y connecte que de façons qui n’envoient jamais votre mot de passe lui-même, et un serveur qui le demande est refusé. Vous pouvez faire confiance à ce seul certificat par son empreinte.",
+ "Look up its certificate": "Consulter son certificat",
+ "{where} shows this certificate (SHA-256):": "{where} présente ce certificat (SHA-256) :",
+ "Issued to {subject} by {issuer}, until {date}.": "Délivré à {subject} par {issuer}, jusqu’au {date}.",
+ "It is checked for its name already: there is nothing to trust.": "Il est déjà vérifié pour son nom : il n’y a rien à approuver.",
+ "Compare it with your server’s own (on the server: openssl x509 -noout -fingerprint -sha256 -in its certificate file). Trust it only if they are the same: a different one means someone else may be answering.": "Comparez-la avec celle de votre serveur (sur le serveur : openssl x509 -noout -fingerprint -sha256 -in son fichier de certificat). Ne lui faites confiance que si elles sont identiques : une autre signifie que quelqu’un d’autre pourrait répondre.",
+ "Trust this certificate": "Faire confiance à ce certificat",
+ "Trusted.": "Approuvé.",
+ "Could not look it up. {error}": "Impossible de le consulter. {error}"
 }

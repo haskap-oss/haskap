@@ -2443,5 +2443,11 @@
  "Help is still answering your last question.": "Yardım hâlâ son sorunuzu yanıtlıyor.",
  "No model is connected, so here are the parts of Haskap’s documentation that match your question.": "Bağlı bir model yok, bu yüzden sorunuzla eşleşen Haskap belgelerinin bölümleri burada.",
  "No model is connected, and no part of Haskap’s documentation matches your question.": "Bağlı bir model yok ve Haskap belgelerinin hiçbir bölümü sorunuzla eşleşmiyor.",
- "Connect a model": "Model bağla"
+ "Connect a model": "Model bağla",
+ "This account has no server certificate to trust.": "Bu hesabın güvenilecek bir sunucu sertifikası yok.",
+ "Enter its server's host first.": "Önce sunucusunun ana makine adını girin.",
+ "That is not a SHA-256 fingerprint.": "Bu bir SHA-256 parmak izi değil.",
+ "Its server changed since its certificate was looked up: look it up again.": "Sertifikasına bakıldığından beri sunucusu değişti: yeniden bakın.",
+ "{where} does not take TLS: it has no certificate to trust.": "{where} TLS kabul etmiyor: güvenilecek bir sertifikası yok.",
+ "Could not reach {where}: {error}": "{where} adresine ulaşılamadı: {error}"
 }

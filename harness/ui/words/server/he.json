@@ -2392,5 +2392,11 @@
  "Help is still answering your last question.": "העזרה עדיין עונה על השאלה האחרונה שלכם.",
  "No model is connected, so here are the parts of Haskap’s documentation that match your question.": "אין מודל מחובר, ולכן הנה החלקים בתיעוד של Haskap שתואמים לשאלה שלכם.",
  "No model is connected, and no part of Haskap’s documentation matches your question.": "אין מודל מחובר, ואף חלק בתיעוד של Haskap אינו תואם לשאלה שלכם.",
- "Connect a model": "חיבור מודל"
+ "Connect a model": "חיבור מודל",
+ "This account has no server certificate to trust.": "לחשבון הזה אין תעודת שרת לסמוך עליה.",
+ "Enter its server's host first.": "הזן קודם את המארח של השרת שלו.",
+ "That is not a SHA-256 fingerprint.": "זו לא טביעת אצבע SHA-256.",
+ "Its server changed since its certificate was looked up: look it up again.": "השרת שלו השתנה מאז שהתעודה שלו הוצגה: הצג אותה שוב.",
+ "{where} does not take TLS: it has no certificate to trust.": "{where} לא מקבל TLS: אין לו תעודה לסמוך עליה.",
+ "Could not reach {where}: {error}": "לא ניתן היה להגיע אל {where}: {error}"
 }

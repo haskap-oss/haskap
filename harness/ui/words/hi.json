@@ -5117,5 +5117,17 @@
  "Update checks are turned off.": "अपडेट की जाँच बंद है।",
  "Could not check for updates.": "अपडेट की जाँच नहीं हो सकी।",
  "Haskap is up to date.": "Haskap अप-टू-डेट है।",
- "Installed: {version}": "इंस्टॉल किया गया: {version}"
+ "Installed: {version}": "इंस्टॉल किया गया: {version}",
+ "Server certificate": "सर्वर का प्रमाणपत्र",
+ "You trust this certificate for {where} (SHA-256):": "आप {where} के लिए इस प्रमाणपत्र पर भरोसा करते हैं (SHA-256):",
+ "Forgotten.": "भुला दिया गया।",
+ "When your server’s certificate cannot be checked for its name (a self-signed one), a run on a machine logs in to it only in ways that never send your password itself, and a server that asks for it is refused. You can trust that one certificate by its fingerprint.": "जब आपके सर्वर का प्रमाणपत्र उसके नाम के लिए जाँचा नहीं जा सकता (स्वयं-हस्ताक्षरित), तो किसी मशीन पर चलने वाला रन उसमें केवल उन तरीकों से लॉग इन करता है जो आपका पासवर्ड खुद कभी नहीं भेजते, और जो सर्वर उसे माँगता है उसे मना कर दिया जाता है। आप उसी एक प्रमाणपत्र पर उसके फ़िंगरप्रिंट से भरोसा कर सकते हैं।",
+ "Look up its certificate": "उसका प्रमाणपत्र देखें",
+ "{where} shows this certificate (SHA-256):": "{where} यह प्रमाणपत्र दिखाता है (SHA-256):",
+ "Issued to {subject} by {issuer}, until {date}.": "{issuer} द्वारा {subject} को जारी, {date} तक।",
+ "It is checked for its name already: there is nothing to trust.": "यह पहले से उसके नाम के लिए जाँचा जाता है: भरोसा करने को कुछ नहीं है।",
+ "Compare it with your server’s own (on the server: openssl x509 -noout -fingerprint -sha256 -in its certificate file). Trust it only if they are the same: a different one means someone else may be answering.": "इसे अपने सर्वर के फ़िंगरप्रिंट से मिलाएँ (सर्वर पर: openssl x509 -noout -fingerprint -sha256 -in उसकी प्रमाणपत्र फ़ाइल)। भरोसा केवल तभी करें जब दोनों एक जैसे हों: अलग होने का मतलब है कि कोई और जवाब दे रहा हो सकता है।",
+ "Trust this certificate": "इस प्रमाणपत्र पर भरोसा करें",
+ "Trusted.": "भरोसा किया गया।",
+ "Could not look it up. {error}": "देखा नहीं जा सका। {error}"
 }

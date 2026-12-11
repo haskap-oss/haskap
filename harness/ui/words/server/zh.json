@@ -2392,5 +2392,11 @@
  "Help is still answering your last question.": "帮助仍在回答你的上一个问题。",
  "No model is connected, so here are the parts of Haskap’s documentation that match your question.": "没有连接任何模型，所以这里列出 Haskap 文档中与你的问题相符的部分。",
  "No model is connected, and no part of Haskap’s documentation matches your question.": "没有连接任何模型，Haskap 文档中也没有与你的问题相符的部分。",
- "Connect a model": "连接模型"
+ "Connect a model": "连接模型",
+ "This account has no server certificate to trust.": "这个账户没有可信任的服务器证书。",
+ "Enter its server's host first.": "请先填写它的服务器主机。",
+ "That is not a SHA-256 fingerprint.": "这不是 SHA-256 指纹。",
+ "Its server changed since its certificate was looked up: look it up again.": "查看证书之后服务器已更改：请重新查看。",
+ "{where} does not take TLS: it has no certificate to trust.": "{where} 不接受 TLS：没有可信任的证书。",
+ "Could not reach {where}: {error}": "无法连接 {where}：{error}"
 }

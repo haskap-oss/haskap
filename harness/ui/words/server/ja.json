@@ -2392,5 +2392,11 @@
  "Help is still answering your last question.": "ヘルプはまだ前の質問に回答中です。",
  "No model is connected, so here are the parts of Haskap’s documentation that match your question.": "モデルが接続されていないため、質問に合う Haskap のドキュメントの箇所を示します。",
  "No model is connected, and no part of Haskap’s documentation matches your question.": "モデルが接続されておらず、質問に合う Haskap のドキュメントの箇所もありません。",
- "Connect a model": "モデルを接続"
+ "Connect a model": "モデルを接続",
+ "This account has no server certificate to trust.": "このアカウントには信頼するサーバー証明書がありません。",
+ "Enter its server's host first.": "先にサーバーのホストを入力してください。",
+ "That is not a SHA-256 fingerprint.": "SHA-256 のフィンガープリントではありません。",
+ "Its server changed since its certificate was looked up: look it up again.": "証明書を確認したあとでサーバーが変わりました。もう一度確認してください。",
+ "{where} does not take TLS: it has no certificate to trust.": "{where} は TLS を受け付けません。信頼する証明書がありません。",
+ "Could not reach {where}: {error}": "{where} に接続できませんでした: {error}"
 }
