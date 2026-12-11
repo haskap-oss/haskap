@@ -1,6 +1,6 @@
 # harness/machines/capabilities.py
 # Purpose: What this PC can give the agents' profiles and the measurement runs (bubblewrap,
-#   git, python3, Chrome, Playwright, Docker, Node, the document readers), and what to do for
+#   git, python3, Chrome, Docker, Node, the document readers), and what to do for
 #   one it lacks.
 # Used by: harness.compute.resources, harness.ui.server (Settings, Machines), tests.
 
@@ -17,10 +17,8 @@ CAPABILITIES = {
     "bubblewrap": ["bwrap"],
     "git": ["git"],
     "python3": ["python3"],
-    # The browser roles launch Google Chrome itself (Playwright's "chrome"
-    # channel); Chromium does not do.
+    # The browser roles launch Google Chrome itself; Chromium does not do.
     "chrome": ["google-chrome", "google-chrome-stable"],
-    "playwright": [],     # a Python package: checked by import
     "docker": ["docker"],
     "node": ["node"],     # here: the version config/toolchains.yaml declares
     "documents": [],      # here: Haskap's document readers, by their preflight
@@ -30,8 +28,6 @@ SETUP = {
     "git": N_("Install git (Ubuntu: sudo apt install git)."),
     "python3": N_("Install Python 3.12 or later."),
     "chrome": N_("Install Google Chrome (google.com/chrome) on this host; Chromium does not do."),
-    "playwright": N_("In the Haskap checkout: ./setup.sh (Playwright is one of Haskap's "
-                     "Python packages; it uses the installed Chrome and downloads no browser)."),
     "docker": N_("Install Docker Engine and add your user to the docker group."),
     "node": N_("In the Haskap checkout: ./setup.sh install node (Node from nodejs.org, "
                "checked against the sha256 in config/toolchains.yaml)."),
@@ -43,11 +39,9 @@ SETUP = {
 # Returns the CAPABILITIES this computer has: bubblewrap when the sandbox is available,
 # git, python3 and docker on PATH, Google Chrome on PATH or at /opt/google/chrome/chrome
 # (on a Mac: only the signature-verified Chrome, toolchain_install.resolve_chrome_app),
-# the playwright package importable, Node from Haskap's toolchains, and the document readers
+# Node from Haskap's toolchains, and the document readers
 # when their preflight (harness.documents.runtime, without starting them) says they are ready.
 def local_capabilities() -> set[str]:
-    import importlib.util
-
     from harness.runtime import sandbox
 
     caps = set()
@@ -68,8 +62,6 @@ def local_capabilities() -> set[str]:
     elif any(shutil.which(p) or Path("/opt/google/chrome/chrome").exists()
              for p in CAPABILITIES["chrome"]):
         caps.add("chrome")
-    if importlib.util.find_spec("playwright") is not None:
-        caps.add("playwright")
     if toolchains.node():
         caps.add("node")
     from harness.documents import runtime as doc_runtime

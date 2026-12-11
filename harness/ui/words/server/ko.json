@@ -2223,7 +2223,6 @@
  "Install git (Ubuntu: sudo apt install git).": "git을 설치하세요(Ubuntu: sudo apt install git).",
  "Install Python 3.12 or later.": "Python 3.12 이상을 설치하세요.",
  "Install Google Chrome (google.com/chrome) on this host; Chromium does not do.": "이 호스트에 Google Chrome(google.com/chrome)을 설치하세요. Chromium으로는 안 됩니다.",
- "In the Haskap checkout: ./setup.sh (Playwright is one of Haskap's Python packages; it uses the installed Chrome and downloads no browser).": "Haskap 체크아웃에서: ./setup.sh(Playwright는 Haskap의 Python 패키지 중 하나로, 설치된 Chrome을 사용하며 브라우저를 다운로드하지 않습니다).",
  "Install Docker Engine and add your user to the docker group.": "Docker Engine을 설치하고 사용자를 docker 그룹에 추가하세요.",
  "In the Haskap checkout: ./setup.sh install node (Node from nodejs.org, checked against the sha256 in config/toolchains.yaml).": "Haskap 체크아웃에서: ./setup.sh install node(nodejs.org의 Node를 config/toolchains.yaml의 sha256으로 검사).",
  "The document readers are missing from this installation: in the Haskap checkout, run ./setup.sh to repair it.": "이 설치에 문서 리더가 없습니다. Haskap 체크아웃에서 ./setup.sh를 실행해 복구하세요.",
