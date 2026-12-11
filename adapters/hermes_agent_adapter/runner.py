@@ -217,8 +217,9 @@ def _context(ctx) -> int | None:
 # Returns: The command line of its pre_tool_call hook (split by it with shlex, run without a
 #   shell): the shared PreToolUse hook with the system Python.
 def hook_command() -> str:
-    return shlex.join(["/usr/bin/python3", "-I", str(SHARED / "pretooluse_hook.py"),
-                       str(SHARED)])
+    from adapters._shared.injail import helper_bin
+
+    return shlex.join(helper_bin.argv(SHARED / "pretooluse_hook.py", SHARED))
 
 
 # Returns: {name: its MCP server entry} for Haskap's web tools on a run that holds a grant

@@ -70,6 +70,11 @@ def pytest_configure(config):
 
     realhome.protect()
     config.pluginmanager.register(_RealHomeCheck(), "haskap-real-home")
+    # Which form of the in-jail helpers the session runs (HASKAP_HELPERS: python, native;
+    # tests/support/helper_backend.py).
+    from tests.support import helper_backend
+
+    helper_backend.install()
     live = os.environ.get("HASKAP_LIVE_PROVIDER_TESTS") == "1"
     for name in credentials.credential_names():
         if not live:

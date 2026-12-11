@@ -84,11 +84,11 @@ from __future__ import annotations
 import json
 import os
 import re
-import shlex
 import shutil
 from pathlib import Path
 
 from adapters._shared import host_agents
+from adapters._shared.injail import helper_bin
 from harness.entries.contract import LaunchPlan, Outcome, request_bound
 from harness.runtime import request_limit
 
@@ -152,7 +152,7 @@ def hooks(source: Path, gc: Path, meter: Path) -> dict:
                                               "hooks": kept})
     own = [{"matcher": "", "hooks": [{
         "type": "command", "timeout": 30,
-        "command": f"/usr/bin/python3 -I {shlex.quote(str(METER))} {shlex.quote(str(meter))}"}]}]
+        "command": helper_bin.command(METER, meter)}]}]
     for event in ("PostToolUse", "Stop"):
         out[event] = [*out.get(event, []), *own]
     return out

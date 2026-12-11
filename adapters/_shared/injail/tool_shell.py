@@ -21,6 +21,10 @@
 # Used by: adapters/claude_code_adapter/runner.py (CLAUDE_CODE_SHELL_PREFIX),
 #   adapters/goose_adapter/runner.py (GOOSE_SHELL). Standard library only, run with the system
 #   python and -I.
+#   Its native form, haskap-helper (native/helpers/src/tool_shell.rs), does exactly what this does and is started in
+#   its place where it is built (injail/helper_bin.py): this script is the reference, and a
+#   change here is a change there too (tests/entries/test_native_helpers.py compares them;
+#   the binary runs this script instead while they differ).
 
 import os
 import sys

@@ -92,10 +92,10 @@
 from __future__ import annotations
 
 import json
-import shlex
 from pathlib import Path
 
 from adapters._shared import model_env, skills
+from adapters._shared.injail import helper_bin
 from harness.entries.contract import LaunchPlan, Outcome, OutputFile, request_bound
 from harness.runtime import request_limit
 
@@ -144,6 +144,9 @@ RELAY_KEY = "CLAUDE_CODE_OAUTH_TOKEN"
 CLIENT_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN")
 # Haskap's command prefix for its shell (CLAUDE_CODE_SHELL_PREFIX), in the injail folder.
 TOOL_SHELL = "tool_shell.py"
+# Where in its scratch the one program starting the tool shell's native form is written, sealed
+# (injail/helper_bin.program: Claude Code takes the prefix as one path for its MCP servers).
+TOOL_SHELL_DIR = "tool-shell"
 # A person's saved agent doing this turn (ctx.capabilities, harness.host.saved_agents): its
 # built-in tools are only those its capabilities name (harness.catalog.enforcement
 # CAPABILITIES_SELECTABLE), every other one of TOOLS refused by name too. Reading files is Read,
@@ -241,7 +244,7 @@ class _Runner:
                 raise ValueError("Claude Code is not signed in with a Claude account (run its "
                                  "own sign-in from Settings, Model providers)")
         shared = HERE.parent / "_shared" / "injail"
-        hook = f"/usr/bin/python3 -I {shlex.quote(str(shared / 'pretooluse_hook.py'))} {shlex.quote(str(shared))}"
+        hook = helper_bin.command(shared / "pretooluse_hook.py", shared)
         settings = {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [
             {"type": "command", "command": hook, "timeout": HOOK_TIMEOUT}]}],
             **_meter_hooks(shared)},
@@ -343,7 +346,8 @@ class _Runner:
                "ENABLE_TOOL_SEARCH": "false",
                # Each command its shell runs starts through Haskap's tool shell: a pack's own
                # routes given to it, its own grant (ANTHROPIC_AUTH_TOKEN) not.
-               "CLAUDE_CODE_SHELL_PREFIX": str(shared / TOOL_SHELL),
+               "CLAUDE_CODE_SHELL_PREFIX": helper_bin.program(shared / TOOL_SHELL,
+                                                              ctx.scratch / TOOL_SHELL_DIR),
                "HASKAP_CLIENT_ONLY": OWN_KEY,
                **({"CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1"} if ctx.skills else {}),
                **({"HASKAP_CODE_TOOLS": json.dumps(code_tools), "MCP_TIMEOUT": "90000"}
@@ -419,7 +423,9 @@ class _Runner:
                           ro=(ctx.install_dir, shared, *own, *pack_ro), rw=tuple(rw),
                           sealed=((ctx.scratch / PACK_PLUGIN,
                                    *((ctx.scratch / PACK_PLUGINS,) if made is not None else ()))
-                                  if ctx.skills else ()) + own_project["sealed"],
+                                  if ctx.skills else ()) + own_project["sealed"]
+                                 + ((ctx.scratch / TOOL_SHELL_DIR,)
+                                    if (ctx.scratch / TOOL_SHELL_DIR).is_dir() else ()),
                           meter_bound=request_bound(ctx) or request_limit.NO_LIMIT,
                           exec_check_marked=own_project["marked"],
                           # Its project's own MCP servers' hosts (_project_hosts).
@@ -456,8 +462,7 @@ def _meter_hooks(shared: Path) -> dict:
     from harness.entries import meter_service
 
     run = [{"type": "command", "timeout": HOOK_TIMEOUT, "command":
-            f"/usr/bin/python3 -I {shlex.quote(str(shared / METER_HOOK))} "
-            f"{shlex.quote(str(meter_service.SOCKET_INSIDE))}"}]
+            helper_bin.command(shared / METER_HOOK, meter_service.SOCKET_INSIDE)}]
     return {"PostToolUse": [{"matcher": "*", "hooks": run}],
             "PostToolUseFailure": [{"matcher": "*", "hooks": run}],
             "Stop": [{"hooks": run}], "SubagentStop": [{"hooks": run}],

@@ -86,7 +86,7 @@ import shutil
 from pathlib import Path
 
 from adapters._shared import model_env
-from adapters._shared.injail import claude_settings
+from adapters._shared.injail import claude_settings, helper_bin
 from harness.entries.contract import LaunchPlan, Outcome
 
 HERE = Path(__file__).resolve().parent
@@ -406,8 +406,7 @@ def write_git(folder: Path, shared: Path) -> Path | None:
         "#!/bin/sh",
         "# Written by Haskap (adapters/roo_cli_adapter/runner.py): the git Roo Code runs, in a",
         "# Landlock domain of its own and without the grant (injail/tool_shell.py).",
-        (f"exec /usr/bin/python3 -I {shlex.quote(str(shared / 'tool_shell.py'))} "
-         f'{shlex.quote(git)} "$@"')]) + "\n")
+        f'exec {helper_bin.command(shared / "tool_shell.py", git)} "$@"']) + "\n")
 
 
 # Returns: Its command line's controls for the run: its provider, its model and its shell.

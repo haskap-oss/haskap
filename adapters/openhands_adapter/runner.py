@@ -16,10 +16,10 @@
 
 from __future__ import annotations
 
-import shlex
 from pathlib import Path
 
 from adapters._shared import model_env
+from adapters._shared.injail import helper_bin
 from harness.entries.contract import LaunchPlan, Outcome, request_bound
 from harness.runtime import request_limit
 
@@ -92,8 +92,7 @@ class _Runner:
         shared = HERE.parent / "_shared" / "injail"
         src = ctx.entry.source_dir
         hook = (f"HASKAP_SHELL_TOOLS='[\"terminal\"]' HASKAP_RISK_SOCKET={ctx.risk_socket} "
-                f"/usr/bin/python3 -I {shlex.quote(str(shared / 'pretooluse_hook.py'))} "
-                f"{shlex.quote(str(shared))}")
+                + helper_bin.command(shared / "pretooluse_hook.py", shared))
         s = ctx.scratch
         env = {
             "HOME": str(s), "TMPDIR": str(s), "LANG": "C.UTF-8", "TERM": "dumb",

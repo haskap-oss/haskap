@@ -65,7 +65,6 @@ import dataclasses
 import json
 import os
 import re
-import shlex
 import signal
 import socket
 import stat
@@ -985,6 +984,14 @@ class Broker:
         # path the run named, so links inside the entry's installation still lead to it.
         ro_named = [(Path(str(p)), _real(str(p))) for p in plan.get("ro") or []]
         rw_named = [(Path(str(p)), _real(str(p))) for p in plan.get("rw") or []]
+        # Wherever the run binds Haskap's in-jail helpers, their native form too, read-only at
+        # its own path (the commands adapters/_shared/injail/helper_bin.py builds start it).
+        from adapters._shared.injail import helper_bin
+
+        native = helper_bin.binary(shared / "pretooluse_hook.py")
+        if native and any(r == shared.resolve() for _n, r in ro_named):
+            readable.append(_real(native))
+            ro_named.append((Path(native), _real(native)))
         ro, rw = [r for _n, r in ro_named], [r for _n, r in rw_named]
         for p in ro:
             if not _within(p, readable):
@@ -3180,8 +3187,9 @@ def _codex_client_mounts(pack, base: Path | None, env: dict,
     route = next(r for r in pack.manifest.pack.tool_routes if r.provider == "openai")
     wrapper = (base or harness_root()) / "adapters" / "_shared" / "injail" / "nested_codex.py"
     shared = wrapper.parent.resolve()
-    hook = (f"/usr/bin/python3 -I {shlex.quote(str(shared / 'pretooluse_hook.py'))} "
-            f"{shlex.quote(str(shared))}")
+    from adapters._shared.injail import helper_bin
+
+    hook = helper_bin.command(shared / "pretooluse_hook.py", shared)
     account = "chatgpt" if env.get("HASKAP_NESTED_CODEX_ACCOUNT") == "chatgpt" else "apikey"
     try:
         home.mkdir(mode=0o700)

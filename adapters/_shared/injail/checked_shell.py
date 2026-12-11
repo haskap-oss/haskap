@@ -24,6 +24,10 @@
 #   hook and then here; that is accepted (the escape has no hook).
 # Used by: the "bash" script host_agents.write_checked_shell writes, inside an entry's jail.
 #   Standard library only; imports nothing from Haskap but risk_client beside it.
+#   Its native form, haskap-helper (native/helpers/src/checked_shell.rs), does exactly what this does and is started in
+#   its place where it is built (injail/helper_bin.py): this script is the reference, and a
+#   change here is a change there too (tests/entries/test_native_helpers.py compares them;
+#   the binary runs this script instead while they differ).
 
 from __future__ import annotations
 

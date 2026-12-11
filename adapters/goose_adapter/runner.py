@@ -33,6 +33,8 @@ from harness.runtime import request_limit
 # Haskap's in-jail helpers, and the shell it is given (adapters/_shared/injail/tool_shell.py).
 SHARED = Path(__file__).resolve().parent.parent / "_shared" / "injail"
 TOOL_SHELL = "tool_shell.py"
+# Where, in its scratch, the program starting the tool shell's native form is written (sealed).
+CONFINED_SHELL = "confined-shell"
 # The variables its providers read the run's grant token from: never a command's.
 GRANT_ENV = ("OPENAI_API_KEY", "ANTHROPIC_API_KEY")
 # Its platform extensions it turns on by default (crates/goose/src/agents/platform_extensions:
@@ -64,6 +66,27 @@ def on_windows() -> bool:
     from harness.entries import install
 
     return install.platform_key().startswith("windows")
+
+
+# Returns: Its GOOSE_SHELL: Haskap's tool shell. Where its native form is built
+#   (injail/helper_bin.py), a program in its scratch that starts it (goose takes a shell as one
+#   path), sealed (``sealed``) so no command can change what the next one starts in; else the
+#   script itself, started by its own #! line.
+def tool_shell(ctx) -> str:
+    from adapters._shared.injail import helper_bin
+
+    if on_windows() or not helper_bin.binary(SHARED / TOOL_SHELL):
+        return str(SHARED / TOOL_SHELL)
+    from adapters._shared import host_agents
+
+    return str(host_agents.write_confined_shell(ctx.scratch / CONFINED_SHELL))
+
+
+# Returns: The folders of its scratch bound read-only over themselves (its tool shell's, when
+#   tool_shell wrote one).
+def sealed(ctx) -> tuple[Path, ...]:
+    folder = ctx.scratch / CONFINED_SHELL
+    return (folder,) if folder.is_dir() else ()
 
 
 # Returns: The folder of its home goose's data is kept in, and the run is given to write: its
@@ -326,6 +349,7 @@ class _Runner:
                               *((model_file,) if model_file is not None else ())),
                           rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch,
                               data_root(ctx)),
+                          sealed=sealed(ctx),
                           hosts=tuple(dict.fromkeys(hosts)))
 
     # Returns: Its environment: its folders in the run's scratch, its provider at Haskap's
@@ -361,7 +385,7 @@ class _Runner:
             # Its shell (GOOSE_SHELL, documented) is Haskap's tool shell, which starts bash as
             # goose asks with the grant's variables left out: the token is its provider's
             # alone, never a command's.
-            "GOOSE_SHELL": str(SHARED / TOOL_SHELL),
+            "GOOSE_SHELL": tool_shell(ctx),
             "HASKAP_CLIENT_ONLY": ",".join(GRANT_ENV),
         }
         return env
@@ -390,7 +414,8 @@ class _Runner:
         env = {**plan, "HASKAP_REVIEW": str(ctx.outputs_dir / "review.md")}
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
                           ro=(ctx.install_dir, SHARED, ctx.workspace),
-                          rw=(ctx.outputs_dir, ctx.scratch, data_root(ctx)))
+                          rw=(ctx.outputs_dir, ctx.scratch, data_root(ctx)),
+                          sealed=sealed(ctx))
 
     def interpret(self, ctx, returncode, outputs, problems):
         said = ""

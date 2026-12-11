@@ -1315,12 +1315,12 @@ def meter_bound(ctx, agents) -> int:
 def metered(host: str, bound: int) -> dict:
     if not bound or host != "claude-code":
         return {}
+    from adapters._shared.injail import helper_bin
     from harness.entries import meter_service
 
     hook = Path(__file__).resolve().parent / "injail" / "meter_hook.py"
     run = [{"type": "command", "timeout": 60,
-            "command": f"/usr/bin/python3 -I {shlex.quote(str(hook))} "
-                       f"{shlex.quote(str(meter_service.SOCKET_INSIDE))}"}]
+            "command": helper_bin.command(hook, meter_service.SOCKET_INSIDE)}]
     return {"keep_sessions": True, "hooks": {
         "PostToolUse": [{"matcher": "*", "hooks": run}], "Stop": [{"hooks": run}],
         "SubagentStop": [{"hooks": run}], "SessionEnd": [{"hooks": run}]}}
@@ -1792,7 +1792,7 @@ def copilot_terminal_shell(folder: Path, confined: Path, hooks: tuple[str, ...])
                   f'      exec {shlex.quote(str(confined))} "$@";;',
                   "  esac",
                   "fi"]
-    lines.append(f'exec /usr/bin/python3 -I {shlex.quote(str(checked))} "$@"')
+    lines.append(f'exec {_helper(checked)} "$@"')
     return safe_write_program(Path(folder) / "bash", "\n".join(lines) + "\n")
 
 
@@ -2913,6 +2913,15 @@ CHECKED_SHELL_MARK = "# Haskap's checked shell"
 PROJECT_MCP_MARK = "--haskap-project-mcp"
 
 
+# Returns: The shell words that start Haskap's in-jail helper ``script`` (a path): its native
+#   form, haskap-helper, where it is built for this checkout, else the system Python running it
+#   (injail/helper_bin.py).
+def _helper(script: Path) -> str:
+    from adapters._shared.injail import helper_bin
+
+    return helper_bin.command(script)
+
+
 # Returns: The text of Haskap's checked shell program: it runs injail/checked_shell.py (in
 #   ``shared``, Haskap's in-jail helpers; this checkout's by default), which checks the
 #   command line it is given and runs it only when allowed. The broker binds a passwd naming
@@ -2925,7 +2934,7 @@ def checked_shell_text(shared: Path | None = None, in_folder: Path | None = None
         f"{CHECKED_SHELL_MARK} (adapters/_shared/host_agents.py): each command line is",
         "# checked by Haskap's safety check before it runs (injail/checked_shell.py).",
         *_in_folder_lines(in_folder),
-        f'exec /usr/bin/python3 -I {shlex.quote(str(shared / "checked_shell.py"))} "$@"']) + "\n"
+        f'exec {_helper(shared / "checked_shell.py")} "$@"']) + "\n"
 
 
 # Returns: The lines that start a program of Haskap's in ``folder`` (none for None), with
@@ -2955,7 +2964,7 @@ def gemini_terminal_shell(folder: Path, confined: Path) -> Path:
         'if [ -n "${GEMINI_PLANS_DIR:-}" ] && [ -n "${CLAUDE_PROJECT_DIR:-}" ]; then',
         f'  exec {shlex.quote(str(confined))} "$@"',
         "fi",
-        f'exec /usr/bin/python3 -I {shlex.quote(str(checked))} "$@"']) + "\n")
+        f'exec {_helper(checked)} "$@"']) + "\n")
 
 
 # Returns: Haskap's checked shell written as ``folder``/bash (named so the pinned Codex takes
@@ -2998,7 +3007,7 @@ def confined_shell_text(shared: Path | None = None) -> str:
         "#!/bin/sh",
         f"{CONFINED_SHELL_MARK} (adapters/_shared/host_agents.py): each command runs in a",
         "# Landlock domain of its own, without the agent's grant (injail/tool_shell.py).",
-        f'exec /usr/bin/python3 -I {shlex.quote(str(shared / "tool_shell.py"))} "$@"']) + "\n"
+        f'exec {_helper(shared / "tool_shell.py")} "$@"']) + "\n"
 
 
 # Returns: Haskap's confined shell written as ``folder``/bash (named so the pinned Codex takes

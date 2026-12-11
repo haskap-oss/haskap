@@ -766,8 +766,9 @@ def checked_hooks_of(hooks: Path, shared: Path, doc: dict | None = None) -> dict
 
     doc = (copy.deepcopy(doc) if doc is not None
            else json.loads((hooks / "hooks.json").read_text(encoding="utf-8")))
-    check = (f"/usr/bin/python3 -I {shlex.quote(str(shared / 'hook_check.py'))} "
-             f"{shlex.quote(str(shared))} --")
+    from adapters._shared.injail import helper_bin
+
+    check = helper_bin.command(shared / "hook_check.py", shared, "--")
     for groups in doc.get("hooks", {}).values():
         for group in groups if isinstance(groups, list) else []:
             for h in group.get("hooks", []) if isinstance(group, dict) else []:

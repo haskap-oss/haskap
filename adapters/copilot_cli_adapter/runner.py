@@ -104,7 +104,6 @@
 from __future__ import annotations
 
 import json
-import shlex
 from pathlib import Path
 
 from adapters._shared import model_env
@@ -439,7 +438,9 @@ class _Runner:
 
         shell = host_agents.write_confined_shell(ctx.scratch / "confined-shell")
         shared = HERE.parent / "_shared" / "injail"
-        hook = f"/usr/bin/python3 -I {shlex.quote(str(shared / 'pretooluse_hook.py'))} {shlex.quote(str(shared))}"
+        from adapters._shared.injail import helper_bin
+
+        hook = helper_bin.command(shared / "pretooluse_hook.py", shared)
         # Its extensions, given with the task's --experimental line (they are experimental),
         # each file of their code checked as it loads; hosted, as the orchestrator's task gives
         # them (host_agents reads its lines: this one's task is a placeholder).
