@@ -1113,3 +1113,36 @@ Can't be done on this PC (each needs a machine, an account or a person):
 - [ ] **A crew across two languages, live** (S): with **Two computers on different networks**
       above, two people each in their own language: the crew's lines, refusals and step reasons
       in each one's language on each side.
+
+## 11. Opening Haskap from other devices (new)
+
+The HTTPS gateway, device certificates and From anywhere ([docs/install/remote.md](docs/install/remote.md)),
+merged 2026-12-10. Tested on this computer only: the files with OpenSSL and Python's
+`cryptography`, the gateway with curl against Caddy 2, and other devices played by stand-ins.
+
+- [ ] **Device certificates on real devices** (M): make each device's file in **Add a device**,
+      follow the pop-up's steps exactly as written, and sign in through the gateway. Fix any
+      step that is wrong or missing. For each device, check that:
+      - the file opens with its password;
+      - the browser offers the certificate and the page loads with no certificate warning;
+      - a revoked certificate is refused.
+      The devices:
+      - iPhone or iPad: the `.mobileconfig`, then **Certificate Trust Settings**, in Safari;
+      - Android: the "VPN & app user certificate", in Chrome;
+      - Windows: the Certificate Import Wizard with **Automatically select the certificate
+        store**. Confirm that "Haskap gateway" lands in Trusted Root Certification Authorities
+        (sources agree it does, but Microsoft does not say so). If it does not, give Windows the
+        `haskap-gateway.crt` file and a step of its own. Check in Edge, Chrome and Firefox;
+      - Mac: Keychain Access, then **Always Trust**, on macOS 14 (the older encryption) and
+        macOS 15 or later, in Safari, Chrome and Firefox;
+      - Linux: Chrome's and Firefox's certificate managers, the `.p12` file plus
+        `haskap-gateway.crt`.
+      Needs: each device.
+- [ ] **From anywhere through a real Tailscale** (S):
+      - Tailscale on this computer and on a phone, signed in to one account;
+      - the **From anywhere** row finds `tailscale0`, and **Turn on** serves the 100.x address;
+      - the phone on mobile data opens it with its device certificate and signs in;
+      - **Use it** works after the 100.x address changes;
+      - **Download Tailscale** opens the right page.
+      Then the same with Headscale as the coordination server.
+      Needs: a Tailscale account and a phone.
