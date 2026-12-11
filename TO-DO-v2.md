@@ -259,6 +259,9 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       plugin packages are given on a machine (what comes back leaves out the places bound
       read-only over a written one: `remote._map_mounts` "covered"), tested in pieces (the
       mounts, the fetch, the mirror) but never in one real run on a machine.
+      Still not run (2026-12-10): Gas City's polecat, the OpenCode orchestrator the real tests
+      drive, needs an 8 GB scope that does not fit the 8 GB VM this PC's runs are capped at; see
+      section 4, "Real runs still to do on this PC", step 3.
 - [ ] **Copilot CLI plugin copies read-only** (S), kept on purpose: upstream still re-reads
       plugins during a session (`/lsp reload`; reload on trust, `/cd`, `/restart`, resume, and
       since 1.0.69 without a restart), with no load-once option. Revisit when one exists.
@@ -327,7 +330,9 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
         machine's detail says it.
       - Not run yet on a real machine: the measurement's scope readings (the tests run the real
         jail and the real agent here with the scope's limit stood in for, and the readings
-        through fakes) and a first boot from the snippet.
+        through fakes) and a first boot from the snippet. Both run 2026-12-10 (a step's scope,
+        the measurement code having been deleted on 2026-12-06): see "Real runs still to do on
+        this PC" below.
 - [x] **A scanner step that scans an empty folder** (S): done 2026-12-04. A host workflow is
       now refused at load (`harness.host.workflow.parse`) when an entry node runs a scanner's
       entry point (working-copy mode ro, scan-findings output or a declared check, no files
@@ -403,6 +408,42 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
          on a machine (section 3).
       Then the hosted Copilot CLI session's home and plugins on a machine (below), which is
       code first.
+      Done 2026-12-10, 1 and 2, on this PC (one VM at a time, each removed after):
+      1. `harness/compute/ssh_remote.py` no longer exists (the measured-command code went with
+         the old system on 2026-12-06), so what was run is its successor: catalog entries placed
+         as steps on This PC's Linux VM (`HASKAP_REAL_VM=1 tests/machines/test_real_ssh_steps.py`,
+         VM 4 GB / 2 cores, through placement.run -> kvm_vm.use -> ssh_machine.run). 5 passed:
+         peak read 308 MB for 300 MB held 2 s in a 512 MB scope, 308 MB for one that ended at
+         once; 700 MB asked in 256 MB: the kernel's OOM kill read (`exceeded`, peak 256 MB, the
+         run failed "used more than its memory limit of 256 MB"); a 15 s time limit stopped it
+         ("stopped at its time limit (15 s)"); no scope, failed unit or process left there.
+         There is no CPU-seconds limit for a step anywhere now (exit 152 was the deleted
+         measurement's `ulimit -t`); the wall limit is the step's time limit. Three bugs found
+         and fixed, each with a test:
+         - a step with no limit of its own was fitted on a machine reached by SSH alone against
+           an instance's default 4 GB, not its manifest's memory: every such step was refused on
+           This PC's Linux VM of 4 GB (guest 3.8 GB), the default on a 16 GB PC
+           (`Launch.need_mb`, `placement.misfit`; test_machine_fit.py);
+         - an OOM kill there was recorded as not exceeded with peak 0 (systemd stops the scope
+           at once, before the agent's next sample), and its failed unit stayed on the machine:
+           the agent now reads the scope's result and MemoryPeak from systemd, then resets it
+           (test_ssh_machine.py, test_remote_entry.py);
+         - the peak of a step that ended between two samples read 0: a holder (a shell waiting
+           on a pipe from the agent, outside the jail) keeps the scope until it has been read.
+      2. `harness machines new --without-incus` (throwaway HOME and SSH agent), its snippet as
+         the user-data of a Debian 13 VM's first boot (50 s), its host key checked against the
+         console's fingerprints, `harness machines add haskap-steps@127.0.0.1 --port P
+         --without-incus --prepared`: ready; `machines check`: ready; a step on it completed
+         (peak 108 MB in its 256 MB scope); `machines remove`
+         (`HASKAP_REAL_VM=1 tests/machines/test_real_snippet_machine.py`, 1 passed). No bug.
+      3. Not run. Gas City's manifest asks a scope of 8 GB, so its instance (8.25 GB with the
+         overhead) does not fit the 8 GB VM this PC's runs are capped at (placement.misfit
+         refuses it; a VM of about 10 GB is needed, as test_real_vm.py uses). OpenCode in an
+         orchestrator on a machine is Gas City's polecat in the real tests (the same limit);
+         Bernstein or Ralph (4 GB) would fit, but there is no run of a hosted session's plugins
+         and packages on a machine to drive yet. ZAP's proxy through the tunnel with a real
+         browser needs the Incus machine set up again and ZAP's image pulled there; left for a
+         run of its own.
 - [ ] **GPU machines** (M): code done offline: `prepare_incus.sh` installs NVIDIA's container
       toolkit (pinned version and signing-key fingerprint, `config/toolchains.yaml` `incus:
       nvidia_toolkit:`) only on a host with an NVIDIA GPU and driver; an instance that asks for

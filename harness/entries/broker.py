@@ -2657,6 +2657,7 @@ class Broker:
                     _pack_manifest(req, self.base)),
                 display_pinned=_pinned_display(),
                 memory_mb=got.memory_mb, tasks_max=got.tasks_max,
+                need_mb=int(got.entry.manifest.compute.memory_mb),
                 login_shell=got.login_shell, daemon=got.daemon, engine=got.machine_engine,
                 stack=got.machine_stack, keys=got.machine_keys,
                 own_programs=list(got.machine_own),

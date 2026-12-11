@@ -124,6 +124,14 @@ A step is placed on a machine by the run's `--machine`, a workflow node's `machi
 "Machine for a step" modifier. "This PC" with Incus installed here (and you in the `incus`
 group) is a machine too.
 
+On a machine reached by SSH alone (no Incus; This PC's Linux VM is one) there is no instance. A
+step whose entry has a limit of its own (its pinned image, or a process limit such as an
+orchestrator's `compute.max_tasks`) runs in a systemd user scope there held to its manifest's
+`compute.memory_mb`, as on this PC; the run records the most the scope used and, when the kernel
+ended it for going over, says so (`memory_used`, "used more than its memory limit"). A step with
+no limit of its own runs unscoped there, as here, and is fitted against its manifest's
+`compute.memory_mb` (not an instance's default 4 GB). Its time limit stops it there as here.
+
 ## This Mac's Linux VM
 
 The Mac app runs catalog entries natively, in a macOS sandbox. What macOS cannot hold natively

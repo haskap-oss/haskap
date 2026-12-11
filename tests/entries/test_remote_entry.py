@@ -711,6 +711,37 @@ def test_a_memory_and_process_limit_is_set_on_the_machine(tmp_path, monkeypatch)
     assert used and used[0]["limit_mb"] == 512 and not used[0]["exceeded"], events
 
 
+OVER_LIMIT = r'''
+data = b"\x01" * (600 << 20)
+'''
+
+
+# A jail that goes over its memory on the machine: the kernel ends it, and the run says so even
+# though the scope was gone before the next sample (systemd stops a scope on an OOM kill): its
+# result "oom-kill" and memory peak are read from systemd, and the failed scope is cleared, so
+# none is left there (found on a real machine without Incus, 2026-12-10: "exceeded" was False,
+# the peak 0, and a failed unit stayed behind).
+@pytest.mark.skipif(not _scope_here(), reason="no systemd user scope can be made here")
+def test_a_jail_over_its_memory_on_the_machine_is_said_to_be(tmp_path, monkeypatch):
+    w, close = _world(tmp_path, monkeypatch, script=OVER_LIMIT,
+                      compute={"local": True, "machine": True, "max_tasks": 64,
+                               "memory_mb": 256})
+    events = []
+    try:
+        outcome = _run(w, on_event=events.append)
+    finally:
+        close()
+    used = [e for e in events if e.get("control") == "memory_used"]
+    assert used and used[0]["exceeded"] and used[0]["limit_mb"] == 256, events
+    assert used[0]["peak_mb"] >= 200, used
+    assert outcome.status == "failed"
+    assert "more than its memory limit of 256 MB" in outcome.detail, outcome
+    left = subprocess.run(["systemctl", "--user", "list-units", "--failed", "--plain",
+                           "--no-legend", "haskap-entry-remote-*"], capture_output=True,
+                          text=True, timeout=30, check=False).stdout
+    assert left.strip() == "", left
+
+
 def test_a_machine_that_cannot_set_a_limit_is_refused_for_an_entry_that_needs_one(
         tmp_path, monkeypatch):
     w, close = _world(tmp_path, monkeypatch, compute={"local": True, "machine": True,

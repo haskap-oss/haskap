@@ -508,3 +508,32 @@ def test_a_paused_step_says_why_it_has_no_snapshot_there(monkeypatch):
     # Not paused, or not resumable: nothing said (no snapshot was ever asked for).
     assert "snapshot" not in _run_step(monkeypatch, ["stop"], resumable=True)[-1]
     assert "snapshot" not in _run_step(monkeypatch, ["pause"], resumable=False)[-1]
+
+
+# The machine's agent reads a step's scope as it ends: the cgroup is often gone by then (an OOM
+# kill makes systemd stop the scope at once), so systemd's own record of a scope that did not end
+# well is read (its result "oom-kill" and memory peak) and then cleared (reset-failed); a scope
+# that ended well is gone from systemd and only the samples count. Found on a real machine
+# without Incus (2026-12-10): an OOM kill was recorded as not exceeded, its peak as 0, and a
+# failed unit stayed there. tests/machines/test_real_ssh_steps.py runs it for real.
+@pytest.mark.parametrize("show, oom, peak_mb, reset", [
+    ("Result=oom-kill\nMemoryPeak=268435456\n", True, 256, True),
+    ("Result=signal\nMemoryPeak=104857600\n", False, 100, True),
+    ("Result=success\nMemoryPeak=[not set]\n", False, 0, False),
+    ("", False, 0, False),
+])
+def test_the_agent_reads_what_systemd_kept_of_a_scope_that_ended(monkeypatch, show, oom,
+                                                                  peak_mb, reset):
+    from harness.entries import remote_agent
+
+    calls = []
+
+    def ctl(self, *args):
+        calls.append(args)
+        return show if args[0] == "show" and "Result" in args else ""
+
+    monkeypatch.setattr(remote_agent._Watch, "_ctl", ctl)
+    got = remote_agent._Watch("haskap-entry-remote-1-2", 256).ended()
+    assert got == {"limit_mb": 256, "peak_mb": peak_mb, "oom": oom,
+                   "unit": "haskap-entry-remote-1-2"}
+    assert (("reset-failed", "haskap-entry-remote-1-2.scope") in calls) is reset

@@ -593,12 +593,17 @@ def run(name: str, launch, send, ops, on_start=None, *, resumable: bool = False,
 
 # Returns: Why ``launch``'s instance does not fit on target ``t`` now (its memory with the
 #   instance's overhead, its GPU), with where else it could run; "" when it fits or what it
-#   would need is not known yet.
+#   would need is not known yet. On a machine reached by SSH alone no instance is made: a step
+#   with no memory limit of its own is fitted against what its manifest declares (need_mb), as
+#   the plan's fit check does, not against an instance's default size.
 def misfit(t: Target, launch) -> str:
     from harness.machines import fit as fitting
 
+    own = int(getattr(launch, "memory_mb", 0) or 0)
+    if not own and t.ssh_only:
+        own = int(getattr(launch, "need_mb", 0) or 0)
     needs = {"entry": getattr(launch, "entry_name", "") or "the step",
-             "memory_mb": int(getattr(launch, "memory_mb", 0) or DEFAULT_MEMORY_MB),
+             "memory_mb": own or DEFAULT_MEMORY_MB,
              "gpu": str(getattr(launch, "gpu", "none") or "none"), "platforms": ()}
     got = fit(needs, t.machine if t.machine is not None else fitting.this_pc())
     if got.ok:

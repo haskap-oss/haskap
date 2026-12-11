@@ -48,6 +48,7 @@
 #                           its name in the tar (the fingerprints home checks after the pull)
 #   clean PATH              removes a run's folder
 
+import contextlib
 import hashlib
 import json
 import os
@@ -604,22 +605,56 @@ def _start_display(spec: dict):
 
 # Watches one scope while its jail runs: the most it used and whether the kernel ended a
 # process in it for going over its limit (as harness.runtime.memory_limit.Watch at home).
+# The scope's cgroup goes as soon as its last process ends, which can be before any sample
+# reads it (a step that used its memory and ended at once), so a holder is started in the scope
+# beside the jail (``holding``: a shell that waits on a pipe from this agent, outside the jail,
+# using next to no memory) and keeps it until ``ended`` has read it. A kernel OOM kill makes
+# systemd stop the whole scope, holder included; such a scope stays as a failed unit, its result
+# ("oom-kill") and memory peak kept by systemd, which ``ended`` reads, then clears
+# (reset-failed), so no failed unit is left on the machine.
 class _Watch:
+    # How often the scope is read while it runs (s).
+    INTERVAL = 0.1
 
     def __init__(self, unit: str, limit_mb: int) -> None:
         self.unit, self.limit_mb = unit, limit_mb
         self.peak, self.oom, self._cg = 0, False, ""
+        # The holder's pipe: it reads ``hold_r`` (passed to it) until this agent closes
+        # ``hold_w`` (or ends).
+        self.hold_r, self.hold_w = os.pipe()
 
+    # Returns: The command that goes between the scope's prefix and the jail's: the holder
+    #   started in the background on the pipe, then the jail exec'd in place (same pid), the
+    #   pipe not passed on to it.
+    def holding(self) -> list:
+        fd = self.hold_r
+        return ["/bin/sh", "-c", f'/bin/sh -c "read x" <&{fd} & exec "$@" {fd}<&-', "sh"]
+
+    # Closes this agent's copy of the holder's end, once the jail has started with it.
+    def started(self) -> None:
+        with contextlib.suppress(OSError):
+            os.close(self.hold_r)
+
+    # Lets the holder go (its pipe closed): the scope ends once the jail has too.
+    def release(self) -> None:
+        for fd in (self.hold_r, self.hold_w):
+            with contextlib.suppress(OSError):
+                os.close(fd)
+
+    # Returns: systemctl's output for ``args`` on this user's manager ("" when it failed).
+    def _ctl(self, *args: str) -> str:
+        try:
+            return subprocess.run(["systemctl", "--user", *args], capture_output=True,
+                                  text=True, timeout=10, check=False,
+                                  env={"PATH": "/usr/bin:/bin", **_bus_env()}).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            return ""
+
+    # Reads the scope's figures now (nothing when it is gone or not yet made).
     def sample(self) -> None:
         if not self._cg:
-            try:
-                p = subprocess.run(["systemctl", "--user", "show", f"{self.unit}.scope", "-p",
-                                    "ControlGroup", "--value"], capture_output=True, text=True,
-                                   timeout=10, check=False,
-                                   env={"PATH": "/usr/bin:/bin", **_bus_env()})
-                self._cg = p.stdout.strip()
-            except (OSError, subprocess.TimeoutExpired):
-                return
+            self._cg = self._ctl("show", f"{self.unit}.scope", "-p", "ControlGroup",
+                                 "--value").strip()
         if not self._cg:
             return
         base = "/sys/fs/cgroup/" + self._cg.lstrip("/")
@@ -641,7 +676,22 @@ class _Watch:
         except (OSError, ValueError):
             pass
 
+    # Returns: After the jail ended, what to record: {"limit_mb", "peak_mb", "oom", "unit"}: the
+    #   samples and a last one while the holder keeps the scope, with what systemd kept of a
+    #   scope that did not end well (its result "oom-kill", its MemoryPeak), which is then
+    #   cleared (reset-failed). The holder is let go.
     def ended(self) -> dict:
+        self.sample()
+        self.release()
+        said = dict(line.partition("=")[::2] for line in self._ctl(
+            "show", f"{self.unit}.scope", "-p", "Result", "-p", "MemoryPeak").splitlines())
+        result = said.get("Result", "")
+        if result == "oom-kill":
+            self.oom = True
+        if said.get("MemoryPeak", "").isdigit():
+            self.peak = max(self.peak, int(said["MemoryPeak"]))
+        if result and result != "success":
+            self._ctl("reset-failed", f"{self.unit}.scope")
         return {"limit_mb": self.limit_mb, "peak_mb": self.peak // (1 << 20), "oom": self.oom,
                 "unit": self.unit}
 
@@ -1002,7 +1052,7 @@ def run() -> int:
         _say({"event": "refused", "reason": str(exc)})
         return 0
     told = len(stack.records) if stack is not None else 0
-    guard = None
+    guard = watch = None
     spec = req.get("guard")
     try:
         if spec:
@@ -1028,22 +1078,26 @@ def run() -> int:
                 os.close(r)
             _write_env(w, {str(k): str(v) for k, v in (req.get("program_env") or {}).items()})
             passed = (*passed, env_fd)
-        watch = None
         if limit:
             # Its whole jail in a scope of its own, held to its limits; systemd-run runs it in
             # place, so its pid, signals and descriptors are unchanged.
             unit = f"haskap-entry-remote-{os.getpid()}-{int(time.time() * 1000) % 100000}"
-            cmd = [*_scope_argv(int(limit["memory_mb"]), unit, int(limit.get("tasks_max") or 0)),
-                   *cmd]
-            env = {**env, **_bus_env()}
             watch = _Watch(unit, int(limit["memory_mb"]))
+            cmd = [*_scope_argv(int(limit["memory_mb"]), unit, int(limit.get("tasks_max") or 0)),
+                   *watch.holding(), *cmd]
+            passed = (*passed, watch.hold_r)
+            env = {**env, **_bus_env()}
         proc = subprocess.Popen(cmd, env=env,
                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, start_new_session=True,
                                 pass_fds=passed)
         if env_fd is not None:
             os.close(env_fd)
+        if watch is not None:
+            watch.started()
     except Exception as exc:  # noqa: BLE001
+        if watch is not None:
+            watch.release()
         _down(screen, daemon, engine, stack, gate)
         _say({"event": "refused", "reason": f"the jail could not start: {exc}"})
         return 0
@@ -1094,7 +1148,7 @@ def run() -> int:
     if watch is not None:
         while proc.poll() is None:
             watch.sample()
-            time.sleep(0.5)
+            time.sleep(watch.INTERVAL)
     code = proc.wait()
     reader.join(timeout=5)
     if guard is not None:

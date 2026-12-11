@@ -264,6 +264,10 @@ class Launch:
     # Its memory limit (MB, 0 for none) and process limit (0 for none), set there as here.
     memory_mb: int = 0
     tasks_max: int = 0
+    # The memory its manifest declares (compute.memory_mb, 0 when not known): what a step with no
+    # limit of its own is fitted against on a machine reached by SSH alone, where no instance
+    # is made for it (harness.machines.placement.misfit), as the plan's fit check does.
+    need_mb: int = 0
     # Sockets of services that stay on this computer (its browser's relay:
     # harness.runtime.browser_relay), each bound into the jail there through a tunnel home.
     tunnels: tuple[Path, ...] = ()

@@ -453,3 +453,31 @@ def test_resuming_elsewhere_moves_a_step_the_plan_placed(tmp_path):
 
     run = SimpleNamespace(machine="", modifiers=[here])
     assert graph.machine_of(run, SimpleNamespace(id="s1", machine=None)) == ""
+
+
+# On a machine reached by SSH alone no instance is made: a step with no memory limit of its own
+# is fitted against what its manifest declares (Launch.need_mb), as the plan's fit check does,
+# not an instance's default 4 GB (which refused every such step on This PC's Linux VM of 4 GB,
+# whose guest has 3.8 GB: found on the real VM, 2026-12-10). With a limit, the limit counts.
+def test_a_step_without_its_own_limit_fits_a_small_machine_reached_by_ssh_alone():
+    small = {"id": "m-ssh", "kind": "ssh", "label": "small-vm", "state": "ready",
+             "ssh": {"user": "haskap-steps", "host": "127.0.0.1", "port": 2222},
+             "facts": {"cpus": 2, "memory_mb": 3900, "platform": "linux-x64", "arch": "x64"}}
+    t = placement.Target(remote="", project=None, machine=small)
+
+    def launch(**kw):
+        return remote.Launch(entry_name="Echo agent", spec=None, argv=[], env={}, writable=[],
+                             **kw)
+
+    assert placement.misfit(t, launch(need_mb=2048)) == ""
+    assert placement.misfit(t, launch(need_mb=8192)).startswith(
+        "Echo agent was not started on small-vm: needs 8 GB of memory; small-vm has 3.8 GB.")
+    assert "needs 6 GB of memory; small-vm has 3.8 GB" in placement.misfit(
+        t, launch(memory_mb=6144, need_mb=2048))
+    # Not known: the instance's default, as before.
+    assert "needs 4 GB of memory" in placement.misfit(t, launch())
+    # An Incus machine's instance is still made at the default size for such a step.
+    inc = placement.Target(remote="m-inc", project="haskap",
+                           machine={**small, "kind": "incus", "label": "small-inc"})
+    assert "needs 4 GB of memory (4.2 GB with its instance)" in placement.misfit(
+        inc, launch(need_mb=2048))
