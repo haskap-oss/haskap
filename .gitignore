@@ -5,6 +5,11 @@ __pycache__/
 *.pyc
 .directory
 
+# Native programs' Cargo builds (cargo build --release in native/<project>), and their
+# binaries as desktop/electron/build.cjs stages them.
+/native/*/target/
+/native/bin/
+
 # Credentials and secrets: never committed
 .env.*
 *.pem

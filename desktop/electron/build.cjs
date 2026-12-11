@@ -50,6 +50,60 @@ function brandPython(root=path.resolve(__dirname,'..','..'),platform=process.pla
   if(!fs.existsSync(python))throw Error('The desktop icons are made from harness/ui/assets/haskap-oss.svg by Haskap\'s Python environment, and '+python+' is missing. Run ./setup.sh in '+root+' first (it makes .venv with the logo renderer), then build again.');
   return python;
 }
+// Haskap's native programs: every Cargo project directly under native/ (a folder with its own
+// Cargo.toml) is built in release mode (cargo build --release --locked) and its binaries are
+// staged at staged/Haskap/native/bin/, where Haskap looks for them before a checkout's
+// native/*/target/release (harness.runtime.execve_guard.binary). A project whose Cargo.toml
+// names its systems ([package.metadata.haskap] platforms = ["linux", "macos", "windows"]) is
+// built only on those: native/exec_guard, the exec check's supervisor, is Linux's alone (the
+// Mac app refuses an entry that needs the exec check, and Windows runs Haskap's Linux backend in
+// its Docker engine from the staged source, where the Python supervisor checks execs).
+const PLATFORM_NAMES={linux:'linux',darwin:'macos',win32:'windows'};
+// Returns: {name, platforms (null: every system), bins} read from a Cargo.toml's text.
+function cargoProject(text,folder){
+  let section='',name='',platforms=null;const bins=[];
+  for(const raw of text.split(/\r?\n/)){
+    const line=raw.replace(/#.*$/,'').trim();if(!line)continue;
+    const head=/^\[\[?\s*([^\]]+?)\s*\]\]?$/.exec(line);
+    if(head){section=head[1];if(line.startsWith('[[')&&section==='bin')bins.push(null);continue;}
+    const pair=/^([A-Za-z0-9_-]+)\s*=\s*(.+)$/.exec(line);if(!pair)continue;
+    const [,key,value]=pair;const str=/^"([^"]*)"$/.exec(value);
+    if(section==='package'&&key==='name'&&str)name=str[1];
+    if(section==='bin'&&key==='name'&&str&&bins.length)bins[bins.length-1]=str[1];
+    if(section==='package.metadata.haskap'&&key==='platforms')platforms=[...value.matchAll(/"([^"]*)"/g)].map(m=>m[1]);
+  }
+  const named=bins.filter(Boolean);
+  return{name:name||folder,platforms,bins:named.length?named:[name||folder]};
+}
+// Returns: The Cargo projects under ``native`` to build on ``platform`` ({folder, manifest, bins}).
+function nativeProjects(native,platform=process.platform){
+  if(!fs.existsSync(native))return[];
+  const out=[];
+  for(const folder of fs.readdirSync(native).sort()){
+    const manifest=path.join(native,folder,'Cargo.toml');
+    if(!fs.existsSync(manifest))continue;
+    const project=cargoProject(fs.readFileSync(manifest,'utf8'),folder);
+    if(project.platforms&&!project.platforms.includes(PLATFORM_NAMES[platform]))continue;
+    out.push({folder,manifest,bins:project.bins});
+  }
+  return out;
+}
+// Builds every native project for this system and stages its binaries into ``staged``.
+// Returns: the staged binaries' paths. Errors: a project that does not build (or no cargo).
+function buildNative(staged,root=path.resolve(__dirname,'..','..'),platform=process.platform,runner=spawnSync){
+  const bin=path.join(staged,'native','bin'),done=[];
+  for(const project of nativeProjects(path.join(root,'native'),platform)){
+    const result=runner('cargo',['build','--release','--locked','--manifest-path',project.manifest],{cwd:root,stdio:'inherit',shell:false});
+    if(result.error)throw Error('native/'+project.folder+' is built with Rust\'s cargo, which did not run ('+result.error.message+'). Install Rust (rustup.rs), then build again.');
+    if(result.status!==0)throw Error('cargo build failed for native/'+project.folder+' (above).');
+    fs.mkdirSync(bin,{recursive:true});
+    for(const name of project.bins){
+      const file=name+(platform==='win32'?'.exe':''),from=path.join(root,'native',project.folder,'target','release',file),to=path.join(bin,file);
+      fs.copyFileSync(from,to);fs.chmodSync(to,0o755);done.push(to);
+    }
+  }
+  return done;
+}
 function brandIcons(){const root=path.resolve(__dirname,'..','..');const result=spawnSync(brandPython(root),['-m','harness.desktop_icons','desktop'],{cwd:root,stdio:'inherit',shell:false});if(result.error)throw result.error;if(result.status!==0)throw Error('Making the desktop icons from harness/ui/assets/haskap-oss.svg failed (above). Run ./setup.sh again, then build again.');}
 function main(){
  if(process.argv[2]==='brand'){brandIcons();return;}
@@ -58,8 +112,9 @@ function main(){
  const py=findPython();const staged=path.join(__dirname,'staged');if(fs.existsSync(staged))fs.rmSync(staged,{recursive:true,force:true});
  const tag=['stage','pack','macos'].includes(target)?macRuntimeTag():null;
  run(py.command,[...py.prefix,'-I',path.join(__dirname,'stage_runtime.py'),...(tag?['--runtime',tag]:[]),...windowsRuntimeFlags(target,arch)]);
+ for(const binPath of buildNative(path.join(staged,'Haskap')))console.log('  native: '+path.relative(staged,binPath));
  if(target!=='stage'){const packageFile=require.resolve('electron-builder/package.json');const metadata=JSON.parse(fs.readFileSync(packageFile,'utf8'));const binary=path.resolve(path.dirname(packageFile),typeof metadata.bin==='string'?metadata.bin:metadata.bin['electron-builder']);const output=process.env.HASKAP_ELECTRON_OUTPUT?['--config.directories.output='+path.resolve(process.env.HASKAP_ELECTRON_OUTPUT)]:[];const config=[];if(target==='windows'){fs.writeFileSync(path.join(__dirname,'windows-builder.json'),JSON.stringify(windowsBuildConfig(),null,1)+'\n');config.push('--config','windows-builder.json');}config.push(...releaseFlags(target));run(process.execPath,[binary,...builderFlags(target,process.platform,arch),...config,...output,'--publish','never']);}
 }
 // A refusal (a foreign OS, a missing .venv for the icons) is said plainly, without a stack.
 if(require.main===module){try{main();}catch(error){console.error(error.message);process.exit(1);}}
-module.exports={brandPython,brandIcons,options,macRuntimeTag,builderFlags,windowsBuildConfig,releaseFlags,windowsRuntimeFlags};
+module.exports={brandPython,brandIcons,options,macRuntimeTag,builderFlags,windowsBuildConfig,releaseFlags,windowsRuntimeFlags,cargoProject,nativeProjects,buildNative};

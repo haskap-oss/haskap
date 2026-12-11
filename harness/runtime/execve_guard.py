@@ -6,21 +6,39 @@
 #   exec is written to a JSONL audit record. The "execve-audit" delivery of the
 #   risky_commands control (harness.entries.manifest.DELIVERY).
 # Used by: harness.entries.broker (an ExecGuard per entry launch, started beside the
-#   jailed process); this file is also the launch helper, run by path with ``python -I``
-#   (``--fd N -- COMMAND``), so its top level imports the standard library only.
-#   tests/entries/test_execve_guard.py.
+#   jailed process), harness.entries.remote_agent; this file is also the launch helper, run
+#   by path with ``python -I`` (``--fd N -- COMMAND``), so its top level imports the
+#   standard library only. tests/entries/test_execve_guard.py,
+#   tests/entries/test_exec_guard_rust.py.
+#
+# Two supervisors, one behaviour. Where its binary is (staged with the desktop app at
+# native/bin/, or built in a checkout at native/exec_guard/target/release/), the supervisor
+# is native/exec_guard (Rust): a small process of its own, so checking an exec costs no
+# Python and never waits on the broker's GIL (as a thread of the broker it added 0.6 ms per
+# exec on an idle computer and over a second when other threads of the broker were busy).
+# Elsewhere (a machine's kit, a checkout without cargo) it is the Python below, which the
+# Rust port follows line for line and is tested against (HASKAP_EXEC_GUARD=python or rust
+# chooses; unset, Rust when its binary is there and not older than its source).
 #
 # How it works:
-# - ExecGuard.wrap puts this file in front of the jail command (bwrap ...). The helper sets
-#   no_new_privs, installs the filter (_program) with a user-notification listener, hands
-#   the listener to the supervisor over an inherited socketpair, waits for its answer and
-#   then execs the command. bwrap and everything in the jail inherit the filter; nothing in
-#   the jail holds the listener. (bwrap's own --seccomp/--add-seccomp-fd load filters with
-#   PR_SET_SECCOMP, which cannot return a listener, so they cannot be used for this.)
+# - ExecGuard.wrap puts the launch helper in front of the jail command (bwrap ...). The
+#   helper sets no_new_privs, installs the filter (_program) with a user-notification
+#   listener, hands the listener to the supervisor over an inherited socketpair, waits for
+#   its answer and then execs the command. bwrap and everything in the jail inherit the
+#   filter; nothing in the jail holds the listener. (bwrap's own --seccomp/--add-seccomp-fd
+#   load filters with PR_SET_SECCOMP, which cannot return a listener, so they cannot be used
+#   for this.) With the Rust supervisor its binary is started instead: it forks, the child is
+#   the helper (behind a memory scope's systemd-run when there is one: ExecGuard.under, so
+#   the scope holds the jail alone), and the parent stays the supervisor and the jail's
+#   parent. It exits as its child exits (the same code, or killed by the same signal),
+#   passes on to the child the signals its own parent sends it, and ends when ExecGuard's
+#   process ends; the broker's pause, resume and stop of the tree leave it out, its kill does
+#   not (supervisor).
 # - The filter: execve and execveat of the native ABI notify the supervisor; execve and
 #   execveat of the x32 and 32-bit compat ABIs fail with EPERM (they would not be seen);
 #   every other syscall is allowed.
-# - The supervisor (a thread in the broker, outside the jail and its pid namespace) reads
+# - The supervisor (a thread in the broker, or the Rust process above the jail; outside the
+#   jail and its pid namespace either way) reads
 #   the path and argv from /proc/TID/mem, checks the notification is still valid (the
 #   memory read was the asker's), opens the program as the jail sees it (openat2
 #   RESOLVE_IN_ROOT on /proc/TID/root), and decides on the command a hook would have seen:
@@ -67,8 +85,10 @@
 # killed. A program that has neither stopped nor changed after VERIFY_LIMIT seconds is ended
 # ("unverified" row), never let go unchecked.
 # The tree must stay below the supervisor's process: Yama (ptrace_scope 1) lets it read
-# only its descendants' memory. In the jail (its own pid namespace) orphans stay under
-# bwrap; outside one, an orphan's execs are refused (EPERM).
+# only its descendants' memory (the broker is the jail's ancestor; the Rust supervisor its
+# parent, never a subreaper). In the jail (its own pid namespace) orphans stay under bwrap;
+# outside one, an orphan's execs are refused (EPERM). The Rust supervisor gives the checks
+# still running when its child ends two seconds, then ends them (a held one is killed).
 # Not covered: a filter of the entry's own that wants a listener (the kernel allows one per
 # filter tree: EBUSY); a shell fed a script on standard input (each program it starts is
 # still checked); a script's contents (as with hooks: a script is checked by its name and
@@ -85,11 +105,13 @@ import json
 import os
 import select
 import shlex
+import shutil
 import signal
 import socket
 import stat
 import struct
 import sys
+import tempfile
 import threading
 import time
 
@@ -136,6 +158,14 @@ _INSTALLERS = ("pip", "uv", "python", "pipx", "npm", "npx", "pnpm", "yarn", "car
                "gem", "go", "conda", "mamba", "poetry")
 RECORD_NAME = "execve-audit.jsonl"
 HELPER = os.path.abspath(__file__)
+# The Rust supervisor's binary, and where it is found: staged with the desktop app
+# (desktop/electron/build.cjs), or built in this checkout (cargo build --release).
+BINARY = "haskap-exec-guard"
+_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HELPER)))
+STAGED = os.path.join(_ROOT, "native", "bin", BINARY)
+BUILT = os.path.join(_ROOT, "native", "exec_guard", "target", "release", BINARY)
+# Chooses the supervisor: "python", "rust", or unset (Rust when its binary is there).
+BACKEND_ENV = "HASKAP_EXEC_GUARD"
 
 _libc = ctypes.CDLL(None, use_errno=True)
 
@@ -523,7 +553,113 @@ def service(path: str, timeout: float = 90.0):
     def decide(command: str, cwd: str) -> tuple[bool, str]:
         return risk_client.ask(command, cwd, path=path, timeout=timeout)
 
+    # Its socket and timeout, for the Rust supervisor to ask the service itself.
+    decide.socket, decide.timeout = path, timeout
     return decide
+
+
+# Returns: The newest modification time of the Rust supervisor's source files (0.0 when
+#   this checkout has none).
+def _source_time() -> float:
+    newest = 0.0
+    base = os.path.join(_ROOT, "native", "exec_guard")
+    for folder, names in ((base, ["Cargo.toml", "Cargo.lock"]), (os.path.join(base, "src"), None)):
+        try:
+            listed = names if names is not None else os.listdir(folder)
+        except OSError:
+            continue
+        for name in listed:
+            with contextlib.suppress(OSError):
+                newest = max(newest, os.stat(os.path.join(folder, name)).st_mtime)
+    return newest
+
+
+# Returns: The Rust supervisor's binary, or None when there is none to use (a checkout's
+#   build older than its source is not used).
+def binary() -> str | None:
+    if os.path.isfile(STAGED) and os.access(STAGED, os.X_OK):
+        return STAGED
+    try:
+        built = os.stat(BUILT).st_mtime
+    except OSError:
+        return None
+    if os.access(BUILT, os.X_OK) and built >= _source_time():
+        return BUILT
+    return None
+
+
+# Returns: "rust" or "python": the supervisor a new ExecGuard uses (BACKEND_ENV).
+# Errors: Unavailable when Rust is asked for and its binary is not there.
+def backend() -> str:
+    want = os.environ.get(BACKEND_ENV, "").strip().lower()
+    if want == "python":
+        return "python"
+    found = binary()
+    if want == "rust" and found is None:
+        raise Unavailable(f"{BACKEND_ENV}=rust, but no current {BINARY} is built "
+                          "(cargo build --release in native/exec_guard)")
+    return "rust" if found is not None else "python"
+
+
+# Returns: Whether process ``pid`` is the Rust supervisor (the root of a launch it wraps,
+#   which the broker's pause, resume and stop of a tree leave out: it passes on what its
+#   parent sends it, and keeps checking while the tree is paused).
+def supervisor(pid: int) -> bool:
+    try:
+        return os.path.basename(os.readlink(f"/proc/{pid}/exe")).startswith(BINARY)
+    except OSError:
+        return False
+
+
+# A decide function the Rust supervisor asks over a Unix socket in risk_client's protocol: one
+# connection per question, answered {"allowed", "reason"} as _decide reads its result, or
+# {"error": the name of the exception it raised} (the "error" row). Used for every decide but
+# service(path)'s, whose socket the supervisor asks itself.
+class _Bridge:
+
+    def __init__(self, decide) -> None:
+        self._decide = decide
+        self._dir = tempfile.mkdtemp(prefix="haskap-guard-")
+        self.path = os.path.join(self._dir, "decide.sock")
+        self._srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self._srv.bind(self.path)
+        self._srv.listen(64)
+        threading.Thread(target=self._accept, daemon=True, name="execve-guard-bridge").start()
+
+    # Takes connections until closed, each answered in a thread of its own.
+    def _accept(self) -> None:
+        while True:
+            try:
+                conn, _addr = self._srv.accept()
+            except OSError:
+                return
+            threading.Thread(target=self._serve, args=(conn,), daemon=True).start()
+
+    # Answers one question.
+    def _serve(self, conn: socket.socket) -> None:
+        with conn:
+            data = b""
+            while b"\n" not in data:
+                chunk = conn.recv(65536)
+                if not chunk:
+                    return
+                data += chunk
+            req = json.loads(data.split(b"\n", 1)[0])
+            try:
+                allowed, reason = self._decide(req["command"], req["cwd"])
+                out = {"allowed": bool(allowed), "reason": str(reason or "")}
+            except Exception as exc:  # noqa: BLE001 - its name is the supervisor's "error" row
+                out = {"error": type(exc).__name__}
+            with contextlib.suppress(OSError):
+                conn.sendall(json.dumps(out).encode() + b"\n")
+
+    # Stops answering (its accept returns) and removes the socket.
+    def close(self) -> None:
+        with contextlib.suppress(OSError):
+            self._srv.shutdown(socket.SHUT_RDWR)
+        with contextlib.suppress(OSError):
+            self._srv.close()
+        shutil.rmtree(self._dir, ignore_errors=True)
 
 
 # The verification of one allowed exec (see the module comment). ``before`` is the
@@ -776,8 +912,18 @@ class ExecGuard:
         self.record = None if record is None else os.fspath(record)
         self.agent = agent
         self.enforce = enforce
+        self.marked = marked
+        # "rust" (native/exec_guard supervises in a process of its own) or "python" (this
+        # file's _loop, in this process).
+        self.backend = backend()
+        # The Rust supervisor's decide-function bridge (_Bridge) and its channel's lock.
+        self._bridge: _Bridge | None = None
+        self._chan_lock = threading.Lock()
+        self._started = False
         # The filters a process of the tree has unmarked: this process's own and the launch
-        # helper's (None: the kernel does not count them, so none is taken as marked).
+        # helper's (None: the kernel does not count them, so none is taken as marked). The
+        # Rust supervisor counts its own the same way: it has this process's filters, its
+        # child the helper's one more.
         own = filters() if marked else None
         self._unmarked = None if own is None else own + 1
         self._trusted: dict[tuple[str, ...], tuple[int, int] | None] = {}
@@ -828,6 +974,10 @@ class ExecGuard:
         except OSError:
             ident = None
         self._trusted[argv] = ident
+        if self.backend == "rust" and self._started:
+            # The Rust supervisor is already checking: it takes it before this returns.
+            self._tell_rust({"op": "trust", "argv": list(argv),
+                             "ident": list(ident) if ident else None}, 1)
         return self
 
     # Returns: ``argv`` started behind the launch helper (trusted); pass_fds must then be
@@ -842,8 +992,39 @@ class ExecGuard:
         self._chan, self._theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
         self._theirs.set_inheritable(True)
         self.trust(argv)
+        if self.backend == "rust":
+            return [binary() or BUILT, "--fd", str(self._theirs.fileno()), "--", *argv]
         return [python or sys.executable, "-I", HELPER, "--fd", str(self._theirs.fileno()),
                 "--", *argv]
+
+    # Returns: ``cmd`` (what wrap returned) run behind ``prefix``, a wrapper that runs its
+    #   command in place (a memory scope's systemd-run): prefix + cmd with the Python helper;
+    #   with the Rust supervisor, the supervisor starts the helper behind the prefix and stays
+    #   outside it, so the scope holds the jail alone, as it does with the Python helper.
+    def under(self, prefix, cmd) -> list[str]:
+        prefix = [str(a) for a in prefix]
+        cmd = [str(a) for a in cmd]
+        if self.backend != "rust" or not prefix:
+            return [*prefix, *cmd]
+        return [*cmd[:3], "--via", str(len(prefix)), "--", *prefix, *cmd[4:]]
+
+    # Sends one message to the Rust supervisor and reads ``answer`` bytes back (b"" when it
+    #   is not there any more).
+    def _tell_rust(self, msg: dict, answer: int) -> bytes:
+        with self._chan_lock:
+            if self._chan is None:
+                return b""
+            try:
+                self._chan.sendall(json.dumps(msg).encode() + b"\n")
+                out = b""
+                while len(out) < answer:
+                    chunk = self._chan.recv(answer - len(out))
+                    if not chunk:
+                        break
+                    out += chunk
+                return out
+            except OSError:
+                return b""
 
     # Returns: The descriptors the wrapped command must inherit.
     @property
@@ -856,6 +1037,8 @@ class ExecGuard:
     def start(self, timeout: float = 30.0) -> ExecGuard:
         if self._chan is None:
             raise Unavailable("wrap was not called")
+        if self.backend == "rust":
+            return self._start_rust(timeout)
         # The deterministic step's classifier, loaded before the first exec waits on it.
         from harness.runtime import risk_checker  # noqa: F401
         if self._theirs is not None:
@@ -880,9 +1063,80 @@ class ExecGuard:
         self._chan = None
         return self
 
+    # start() for the Rust supervisor: it says the listener came (and whether the wait is
+    #   killable), takes its configuration (and the record, opened here as for the Python
+    #   supervisor) and answers once it supervises; the helper runs the command then.
+    def _start_rust(self, timeout: float) -> ExecGuard:
+        if self._theirs is not None:
+            self._theirs.close()
+            self._theirs = None
+        if self.record is not None:
+            self._out = os.open(self.record, os.O_WRONLY | os.O_APPEND | os.O_CREAT
+                                | os.O_CLOEXEC, 0o600)
+        self._chan.settimeout(timeout)
+        try:
+            msg = self._chan.recv(1)
+        except OSError as exc:
+            raise Unavailable(f"the exec check did not start: {exc}") from exc
+        if not msg:
+            raise Unavailable("the exec check did not start: no listener")
+        self.killable = msg == b"L"
+        sock = getattr(self.decide, "socket", None)
+        if self.decide is None:
+            decide = None
+        elif sock is not None:
+            from adapters._shared.injail import risk_client
+
+            decide = {"path": str(sock or os.environ.get(risk_client.ENV, "")),
+                      "timeout": getattr(self.decide, "timeout", None), "bridge": False}
+        else:
+            self._bridge = _Bridge(self.decide)
+            decide = {"path": self._bridge.path, "timeout": None, "bridge": True}
+        config = {"agent": self.agent, "enforce": self.enforce, "marked": self.marked,
+                  "decide": decide,
+                  "trusted": [[list(k), list(v) if v else None] for k, v in self._trusted.items()]}
+        data = json.dumps(config).encode() + b"\n"
+        try:
+            if self._out is not None:
+                socket.send_fds(self._chan, [data], [self._out])
+            else:
+                self._chan.sendall(data)
+            ack = self._chan.recv(1)
+        except OSError as exc:
+            raise Unavailable(f"the exec check did not start: {exc}") from exc
+        finally:
+            if self._out is not None:
+                os.close(self._out)              # the supervisor writes the record now
+                self._out = None
+        if ack != b"K":
+            raise Unavailable("the exec check did not start: no answer")
+        self._chan.settimeout(5)
+        self._started = True
+        return self
+
     # Stops supervising: execs still to come in the tree fail (ENOSYS). Closes the record.
     def close(self) -> None:
         self._closed.set()
+        if self.backend == "rust" and self._started:
+            # The Rust supervisor stops taking execs and closes the record before this
+            # returns; it ends itself when its child ends.
+            got = self._tell_rust({"op": "close"}, 0)
+            with self._chan_lock:
+                if self._chan is not None:
+                    with contextlib.suppress(OSError, ValueError):
+                        self._chan.settimeout(2)
+                        data = b""
+                        while b"\n" not in data:
+                            chunk = self._chan.recv(4096)
+                            if not chunk:
+                                break
+                            data += chunk
+                        got = data.split(b"\n", 1)[0]
+                        self.counts.update(json.loads(got or b"{}").get("counts") or {})
+            self._started = False
+        if self._bridge is not None:
+            self._bridge.close()
+            self._bridge = None
         if self._thread is not None:
             self._thread.join(timeout=2)
         for s in (self._chan, self._theirs):

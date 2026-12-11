@@ -1,0 +1,32 @@
+# native/exec_guard/Cargo.toml
+# Purpose: The exec check's supervisor (harness.runtime.execve_guard), in Rust: a process of
+#   its own above the jailed tree, so checking a program costs no Python and no GIL.
+# Used by: desktop/electron/build.cjs (cargo build --release; the binary is staged into the
+#   app), harness.runtime.execve_guard (finds and starts it).
+
+[package]
+name = "haskap-exec-guard"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+
+# Seccomp user notification is Linux's alone: build.cjs builds this project only there.
+[package.metadata.haskap]
+platforms = ["linux"]
+
+[[bin]]
+name = "haskap-exec-guard"
+path = "src/main.rs"
+
+[dependencies]
+libc = "0.2"
+regex = { version = "1", default-features = false, features = ["std", "perf"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = false
+strip = true

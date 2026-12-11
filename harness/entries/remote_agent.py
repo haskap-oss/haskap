@@ -380,7 +380,18 @@ def _tree(root: int) -> list:
 
 
 def _signal_tree(root: int, sig: int) -> None:
+    # The exec check's Rust supervisor, when it is the root, is left out (but of a kill), as
+    # at home (harness.entries.broker._signal_tree); a kit has only the Python one today.
+    keep = 0
+    if sig != signal.SIGKILL:
+        try:
+            if os.path.basename(os.readlink(f"/proc/{root}/exe")).startswith("haskap-exec-guard"):
+                keep = root
+        except OSError:
+            pass
     for pid in _tree(root):
+        if pid == keep:
+            continue
         try:
             os.kill(pid, sig)
         except (ProcessLookupError, PermissionError):
@@ -1083,8 +1094,10 @@ def run() -> int:
             # place, so its pid, signals and descriptors are unchanged.
             unit = f"haskap-entry-remote-{os.getpid()}-{int(time.time() * 1000) % 100000}"
             watch = _Watch(unit, int(limit["memory_mb"]))
-            cmd = [*_scope_argv(int(limit["memory_mb"]), unit, int(limit.get("tasks_max") or 0)),
-                   *watch.holding(), *cmd]
+            scope = [*_scope_argv(int(limit["memory_mb"]), unit, int(limit.get("tasks_max") or 0)),
+                     *watch.holding()]
+            # Behind the exec check's helper, as at home (ExecGuard.under).
+            cmd = guard.under(scope, cmd) if guard is not None else [*scope, *cmd]
             passed = (*passed, watch.hold_r)
             env = {**env, **_bus_env()}
         proc = subprocess.Popen(cmd, env=env,
