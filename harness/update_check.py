@@ -45,7 +45,9 @@ _NUM = r"(0|[1-9][0-9]{0,8})"
 _SEMVER = re.compile(
     rf"v?{_NUM}\.{_NUM}\.{_NUM}(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?", re.ASCII)
 # A release's own page: .../releases/tag/<tag>, nothing else (no ".." segment, query or fragment).
-_NOTES = re.compile(r"https://github\.com/haskap-oss/Haskap/releases/tag/(?!\.+$)[A-Za-z0-9._+-]+")
+# GitHub's own link uses the repository's name, haskap; Haskap is the same page.
+_NOTES = re.compile(
+    r"https://github\.com/haskap-oss/[Hh]askap/releases/tag/(?!\.+$)[A-Za-z0-9._+-]+")
 
 
 # Returns: A sortable key for a version like v0.7.0-alpha.1 (semver precedence: a prerelease is

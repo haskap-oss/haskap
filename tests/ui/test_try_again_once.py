@@ -59,8 +59,14 @@ def test_a_failure_carries_known_causes():
     from harness.ui import fix_hints
 
     osv = {"reason": "", "detail": "tls: failed to verify certificate: x509: OSStatus -26276"}
-    assert any("certificate" in h for h in fix_hints.hints(osv))
+    hints = fix_hints.hints(osv)
+    assert any("certificate" in h and "update Haskap" in h for h in hints)
     assert fix_hints.hints({"reason": "fine", "detail": ""}) == []
+    school = {"reason": "",
+              "detail": "SSL: CERTIFICATE_VERIFY_FAILED certificate verify failed"}
+    got = fix_hints.hints(school)
+    assert any("another network" in h for h in got)
+    assert not any("update Haskap" in h for h in got)
 
 
 def test_no_test_command_is_named():

@@ -80,6 +80,12 @@ def test_no_checkout_points_to_releases(monkeypatch):
     assert a["available"] and a["command"] == "" and uc.RELEASES_PAGE in a["message"]
 
 
+def test_githubs_lowercase_release_link_is_kept(monkeypatch):
+    url = "https://github.com/haskap-oss/haskap/releases/tag/v0.8.0"
+    serve(monkeypatch, [rel("v0.8.0", url=url)])
+    assert uc.check()["notes"] == url
+
+
 def test_bad_notes_url_dropped(monkeypatch):
     serve(monkeypatch, [rel("v0.8.0", url="https://evil.example/releases/")])
     a = uc.check()

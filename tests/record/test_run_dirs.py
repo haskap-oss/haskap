@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 
 from harness.record import library, run_dirs
 
@@ -37,6 +38,24 @@ def test_only_folders_with_an_audit_log_are_runs_and_a_symlink_is_never_followed
                                                                                   live / "run-a")
     assert run_dirs.find_run([("live", live)], "run-c") is None
     assert run_dirs.find_run([("live", live)], "run-zzz") is None
+
+
+def test_a_log_that_vanishes_while_listing_is_left_out(tmp_path, monkeypatch):
+    live = tmp_path / "runs"
+    _run(live / "run-a", "run_start")
+    _run(live / "run-b", "run_start")
+    real = Path.stat
+    seen = {"n": 0}
+
+    def flaky(self, *args, **kwargs):
+        if self.name == "audit.jsonl" and self.parent.name == "run-b":
+            seen["n"] += 1
+            if seen["n"] > 1:
+                raise OSError("gone")
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", flaky)
+    assert [d.name for _, d in run_dirs.run_dirs([("live", live)])] == ["run-a"]
 
 
 # A host run is going while a process drives it, it waits for the person or it is paused; not

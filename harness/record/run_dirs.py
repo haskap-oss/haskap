@@ -17,8 +17,8 @@ from pathlib import Path
 # Lists (source, path) for every directory under roots that holds an audit.jsonl, newest
 # audit log first. A root that cannot be listed is skipped, symlinked directories are
 # ignored (they could lead anywhere the user can read), and a run present both live and
-# archived is returned once, as live.
-# Errors: OSError through stat() when an audit log disappears during the sort.
+# archived is returned once, as live. A log that disappears while the list is
+# sorted is left out, so one folder removed mid-read does not fail the page.
 def run_dirs(roots: Sequence[tuple[str, Path]]) -> list[tuple[str, Path]]:
     seen: dict[str, tuple[str, Path]] = {}
     for source, root in roots:
@@ -35,11 +35,14 @@ def run_dirs(roots: Sequence[tuple[str, Path]]) -> list[tuple[str, Path]]:
             # being appended to.
             if d.name not in seen or source == "live":
                 seen[d.name] = (source, d)
-    return sorted(
-        seen.values(),
-        key=lambda sp: (sp[1] / "audit.jsonl").stat().st_mtime,
-        reverse=True,
-    )
+    dated: list[tuple[float, tuple[str, Path]]] = []
+    for sp in seen.values():
+        try:
+            dated.append(((sp[1] / "audit.jsonl").stat().st_mtime, sp))
+        except OSError:
+            continue
+    dated.sort(key=lambda item: item[0], reverse=True)
+    return [sp for _, sp in dated]
 
 
 # Returns run_dirs' entry for run_id, or None.

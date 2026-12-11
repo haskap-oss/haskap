@@ -10,7 +10,7 @@
 // command}); a source installation (./setup.sh) asks the backend once, GET /api/update
 // (harness.update_check), and shows an available release as state "manual". Every field is
 // untrusted text: it is drawn with textContent only, the release link is kept only as
-// https://github.com/haskap-oss/Haskap/releases/tag/<tag> and the progress is clamped to 0..1. The page
+// https://github.com/haskap-oss/haskap/releases/tag/<tag> (Haskap is the same page) and the progress is clamped to 0..1. The page
 // never runs a command: the button asks the desktop host (haskap://app/update) or shows the
 // command to copy.
 
@@ -29,7 +29,7 @@ const UPDATES_CSS = `
 (() => { const s = document.createElement('style'); s.id = 'updates-css'; s.textContent = UPDATES_CSS; document.head.append(s); })();
 
 const UPDATE_STATES = ['none', 'available', 'downloading', 'verifying', 'installing', 'manual', 'failed'];
-const UPDATE_NOTES = /^https:\/\/github\.com\/haskap-oss\/Haskap\/releases\/tag\/(?!\.+$)[A-Za-z0-9._+-]+$/;
+const UPDATE_NOTES = /^https:\/\/github\.com\/haskap-oss\/[Hh]askap\/releases\/tag\/(?!\.+$)[A-Za-z0-9._+-]+$/;
 // The state in force (cleaned), and what repaints when it changes (the sidebar button, the Settings row).
 let updState = {state: 'none', version: '', current: '', notes: '', progress: null, message: '', command: ''};
 const updWatchers = new Set();
