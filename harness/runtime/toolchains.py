@@ -492,6 +492,24 @@ def running_from(home: Path) -> list[int]:
             if pid != os.getpid() and (any(prefix in a for a in args) or runs_from(pid))]
 
 
+# Removes the toolchain folders ``homes`` that no process runs from (running_from); one that
+# cannot be removed stays too.
+# Returns: The names of the folders removed.
+def remove_idle(homes) -> list[str]:
+    import shutil
+
+    gone = []
+    for home in homes:
+        if running_from(home):
+            continue
+        try:
+            shutil.rmtree(home)
+        except OSError:
+            continue
+        gone.append(home.name)
+    return gone
+
+
 # Lists the processes this user can see as (pid, arguments): from /proc on Linux; where there
 # is no /proc (macOS) from `/bin/ps -axww -o pid=,command=`, whose command line is one string
 # (the arguments joined by spaces), given as a one-item list. [] when neither can be read.

@@ -192,7 +192,7 @@ def install_voice(progress=None) -> str:
     files = wanted(decl)
     found = runtime.find()
     if found is not None:
-        return f"Voice input is installed at {found.home}"
+        return f"Voice input is installed at {found.home}" + _pruned()
     why = runtime.cannot_run()
     if why:
         raise CannotRun(f"Voice input is not installed: {why}")
@@ -246,7 +246,15 @@ def install_voice(progress=None) -> str:
         home.rename(dest)
     return (f"Voice input installed at {dest} (sherpa-onnx {versions.get('sherpa_onnx')}, "
             f"{model.get('name')}; wheels and model files checked against their sha256; the "
-            f"check clip was heard as: {said!r})")
+            f"check clip was heard as: {said!r})" + _pruned())
+
+
+# Removes the folders of earlier pins of a model that is installed as pinned now
+# (runtime.superseded; each its own engine and model), except one a process runs from.
+# Returns: "; removed the earlier ..." naming them, or "".
+def _pruned() -> str:
+    gone = toolchains.remove_idle(runtime.superseded())
+    return f"; removed the earlier folder{'s' if len(gone) > 1 else ''} {', '.join(gone)}" if gone else ""
 
 
 # Transcribes the pinned check clip with the folder being installed, confined, on the pinned

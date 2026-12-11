@@ -327,15 +327,7 @@ def install_pinned_tool(name: str) -> Path:
 # Side effects: Deletes those folders. Configuration and sign-in folders are elsewhere
 #   (harness.paths) and are never touched.
 def prune_superseded() -> str:
-    gone = []
-    for old in toolchains.superseded():
-        if toolchains.running_from(old["home"]):
-            continue
-        try:
-            shutil.rmtree(old["home"])
-        except OSError:
-            continue
-        gone.append(old["home"].name)
+    gone = toolchains.remove_idle(old["home"] for old in toolchains.superseded())
     return ("removed the earlier version" + ("s" if len(gone) > 1 else "") + " "
             + ", ".join(gone)) if gone else ""
 

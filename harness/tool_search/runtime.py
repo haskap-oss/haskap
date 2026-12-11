@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -68,6 +69,18 @@ def digest(decl: dict | None = None) -> str:
 # Returns: The folder the declared tool search is installed in: install_root()/tool-search-<12>.
 def home_dir(decl: dict | None = None) -> Path:
     return toolchains.install_root() / f"{PREFIX}{digest(decl)[:12]}"
+
+
+# Returns: The folders of earlier pins of tool search (tool-search-<12 hex> other than
+#   home_dir()) that Haskap installed (they carry its marker), while the declared one is
+#   installed: each holds its own PyTorch and model, about 2 GB, and nothing reads it any more.
+def superseded() -> list[Path]:
+    if find() is None:
+        return []
+    root, now = toolchains.install_root(), home_dir()
+    return [h for h in sorted(root.glob(PREFIX + "*"))
+            if re.fullmatch(re.escape(PREFIX) + r"[0-9a-f]{12}", h.name) and h != now
+            and h.is_dir() and not h.is_symlink() and _marker(h)]
 
 
 # Returns: The download URL of path in Hugging Face repository source at revision.

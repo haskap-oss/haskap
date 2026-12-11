@@ -71,6 +71,34 @@ def test_the_runtime_lock_pins_every_wheel_by_hash():
     assert not names & {"transformers", "huggingface-hub", "nvidia-cublas-cu12"}
 
 
+# Earlier pins' folders (each its own PyTorch and model) go once the declared one is installed;
+# until then they stay, and so does anything Haskap did not install (no marker) or a process runs
+# from.
+def test_earlier_tool_search_folders_are_removed_once_the_declared_one_is_installed(
+        tmp_path, monkeypatch):
+    from harness.runtime import toolchains
+
+    monkeypatch.setenv("HASKAP_TOOLCHAINS", str(tmp_path))
+    old = tmp_path / (runtime.PREFIX + "0" * 12)
+    (old / runtime.ENGINE).mkdir(parents=True)
+    (old / toolchains.MARKER).write_text("0" * 64 + "\n")
+    unmarked = tmp_path / (runtime.PREFIX + "1" * 12)
+    unmarked.mkdir()
+    named = tmp_path / (runtime.PREFIX + "backup")
+    named.mkdir()
+    (named / toolchains.MARKER).write_text("x\n")
+    assert runtime.superseded() == [] and install._pruned() == "" and old.is_dir()
+    now = runtime.home_dir()
+    (now / runtime.ENGINE).mkdir(parents=True)
+    (now / toolchains.MARKER).write_text(runtime.digest() + "\n")
+    assert runtime.superseded() == [old]
+    with monkeypatch.context() as m:
+        m.setattr(toolchains, "running_from", lambda home: [7])
+        assert install._pruned() == "" and old.is_dir()
+    assert install._pruned() == f"; removed the earlier folder {old.name}"
+    assert not old.exists() and now.is_dir() and unmarked.is_dir() and named.is_dir()
+
+
 # A section missing a file's digest, or the licence file, is refused before anything is
 # downloaded.
 def test_an_incomplete_pin_is_refused():
