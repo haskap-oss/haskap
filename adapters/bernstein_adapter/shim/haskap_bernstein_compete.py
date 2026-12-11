@@ -64,7 +64,11 @@ def confined(argv: list[str]) -> list[str]:
     shared = os.environ.get("HASKAP_INJAIL", "")
     if not shared:
         return list(argv)
-    return ["/usr/bin/python3", "-I", os.path.join(shared, "tool_shell.py"), *argv]
+    # (Its native form, haskap-helper, where the run has it: injail/helper_bin.py.)
+    sys.path.insert(0, shared)
+    import helper_bin
+
+    return helper_bin.argv(os.path.join(shared, "tool_shell.py"), *argv)
 
 
 def _git(*args: str, cwd: Path, check: bool = True) -> str:

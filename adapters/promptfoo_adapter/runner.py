@@ -157,7 +157,16 @@ def optional_env(ctx, home: Path) -> dict[str, str]:
             "NODE_USE_ENV_PROXY": "1",
             "DISABLE_AUTOUPDATER": "1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
             "HASKAP_CODEX_BIN": str(ctx.install_dir / CODEX),
-            "HASKAP_INJAIL": str(INJAIL)}
+            "HASKAP_INJAIL": str(INJAIL),
+            # Its hook's native form, where it is built (injail/helper_bin.py): "" for none.
+            "HASKAP_HELPER_BIN": _helper_bin()}
+
+
+# Returns: The PreToolUse hook's native form for its preload (haskap-helper), or "".
+def _helper_bin() -> str:
+    from adapters._shared.injail import helper_bin
+
+    return helper_bin.binary(INJAIL / "pretooluse_hook.py") or ""
 
 
 # The keys its providers on other services read, by its own names (its replicate:, fal:,

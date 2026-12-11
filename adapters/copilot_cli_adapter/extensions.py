@@ -186,7 +186,9 @@ def write_run(scratch: Path, package: Path, shared: Path, risk_socket: str,
         (folder / "upstream" / name).write_bytes(data)
     for name in (BOOTSTRAP, HOOKS, JOIN):
         shutil.copyfile(SHIM / name, folder / name)
-    spec = {"launcher": ["/usr/bin/python3", "-I", str(Path(shared) / "tool_shell.py")],
+    from adapters._shared.injail import helper_bin
+
+    spec = {"launcher": helper_bin.argv(Path(shared) / "tool_shell.py"),
             "check": str(Path(shared) / "code_check.py"), "risk_socket": risk_socket,
             "hooks": str(folder / HOOKS), "upstream": str(folder / "upstream" / PRELOADS[0]),
             # Its pinned package and Haskap's own folder: the code not checked as it loads.

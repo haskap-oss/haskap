@@ -5,6 +5,9 @@
 #   command does not run.
 # Used by: entry shims inside their jails (e.g. adapters/mini_swe_agent_adapter/shim/),
 #   under the entry's own Python. Standard library only; imports nothing from Haskap.
+#   haskap-helper, the native form of the hooks and shells that use it, does what ask() and
+#   ask_with_note() do (native/helpers/src/risk.rs): a change here is a change there too
+#   (tests/entries/test_native_helpers.py).
 
 from __future__ import annotations
 

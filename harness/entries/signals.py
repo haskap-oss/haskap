@@ -294,16 +294,20 @@ _OWN_HELPERS = str(Path(__file__).resolve().parents[2] / "adapters" / "_shared" 
 
 
 # Returns: Whether argv started one of Haskap's own helpers (_OWN_HELPERS), directly, through
-#   Python (python3 -I <helper> ...) or as a shell's whole command (sh -c "python3 -I <helper> ..."
-#   with no other command in it).
+#   Python (python3 -I <helper> ...) or their native form (haskap-helper <helper> ...: one of the
+#   places injail/helper_bin.py finds it, exactly), or as a shell's whole command (sh -c
+#   "python3 -I <helper> ..." with no other command in it).
 def _own_helper(argv) -> bool:
+    from adapters._shared.injail import helper_bin
+
     words = [str(a) for a in argv or []] if isinstance(argv, list) else str(argv or "").split()
     if len(words) == 3 and os.path.basename(words[0]) in ("sh", "bash", "dash") \
             and words[1] == "-c":
         if any(c in words[2] for c in ";&|`$<>()\n"):
             return False
         words = words[2].split()
-    if words and os.path.basename(words[0]).startswith("python"):
+    if words and (os.path.basename(words[0]).startswith("python")
+                  or words[0] in helper_bin.candidates()):
         words = [w for w in words[1:] if not w.startswith("-")][:1]
     return bool(words) and words[0].startswith(_OWN_HELPERS) and "/../" not in words[0]
 

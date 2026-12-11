@@ -20,6 +20,9 @@
 #   grant_guard.py; harness.host.extracted_injail and harness.extract.responses_agent (the
 #   extracted agents' commands); harness.entries.broker (the ABI, for the run's record).
 #   Standard library only (ctypes); safe to import from any Python in a jail.
+#   haskap-helper, the native form of tool_shell.py and checked_shell.py, does what restrict(),
+#   without_client_only() and the loader variables do (native/helpers/src/confine.rs): a change
+#   here is a change there too (tests/entries/test_native_helpers.py).
 
 from __future__ import annotations
 

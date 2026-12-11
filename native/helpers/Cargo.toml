@@ -1,0 +1,27 @@
+# native/helpers/Cargo.toml
+# Purpose: haskap-helper, the native form of Haskap's per-tool-call helpers in an entry's jail
+#   (src/main.rs). A project of its own (no workspace); libc its one dependency. Built static on
+#   Linux (.cargo/config.toml), so it runs on whatever C library a jail's root has.
+# Used by: desktop/electron/build.cjs (each Cargo project under native/), a developer's
+#   `cargo build --release` here (adapters/_shared/injail/helper_bin.py finds either).
+
+[package]
+name = "haskap-helpers"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+
+[[bin]]
+name = "haskap-helper"
+path = "src/main.rs"
+
+[dependencies]
+libc = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

@@ -62,7 +62,6 @@ from __future__ import annotations
 
 import json
 import re
-import shlex
 from pathlib import Path
 
 from adapters._shared import model_env
@@ -233,7 +232,9 @@ class _Runner:
             d.mkdir(parents=True, exist_ok=True)
         shell = host_agents.write_confined_shell(ctx.scratch / "confined-shell")
         shared = HERE.parent / "_shared" / "injail"
-        hook = f"/usr/bin/python3 -I {shlex.quote(str(shared / 'pretooluse_hook.py'))} {shlex.quote(str(shared))}"
+        from adapters._shared.injail import helper_bin
+
+        hook = helper_bin.command(shared / "pretooluse_hook.py", shared)
         settings_file = gemini_dir / "settings.json"
         # Hosted for an orchestrator, its agent may work in other folders than the run's working
         # copy: each session is given its own folder's settings by Haskap's session-start step

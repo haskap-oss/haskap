@@ -390,7 +390,12 @@ class _Runner:
         if task is None:
             raise ValueError("Codex needs a task")
         shared = HERE.parent / "_shared" / "injail"
-        hook = f"{helper_python()} -I {shared / 'pretooluse_hook.py'} {shared}"
+        from adapters._shared.injail import helper_bin
+
+        # (haskap-helper where it is built: the hook's native form.)
+        hook = (helper_bin.command(shared / "pretooluse_hook.py", shared)
+                if helper_bin.binary(shared / "pretooluse_hook.py")
+                else f"{helper_python()} -I {shared / 'pretooluse_hook.py'} {shared}")
         p = f"model_providers.{PROVIDER}"
         # A pack's MCP servers (MCP for Blender's), only their named tools, each that runs
         # code checked by the same hook first.

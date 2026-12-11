@@ -35,9 +35,12 @@ const WRAPPED = [
   ['claude', '/node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs'],
   ['codex', '/node_modules/@openai/codex-sdk/dist/index.js'],
 ];
-// Haskap's hook: the shared PreToolUse hook program, run with the system Python.
+// Haskap's hook: the shared PreToolUse hook program, run by its native form where the run
+// names it (HASKAP_HELPER_BIN: adapters/_shared/injail/helper_bin.py), else the system Python.
 const INJAIL = process.env.HASKAP_INJAIL || '';
-const HOOK = INJAIL ? `/usr/bin/python3 -I ${INJAIL}/pretooluse_hook.py ${INJAIL}` : '';
+const HELPER = process.env.HASKAP_HELPER_BIN || '';
+const HOOK = !INJAIL ? '' : HELPER ? `${HELPER} ${INJAIL}/pretooluse_hook.py ${INJAIL}`
+  : `/usr/bin/python3 -I ${INJAIL}/pretooluse_hook.py ${INJAIL}`;
 // Seconds Haskap's check may take before a command (Claude Code's adapter gives the same).
 const HOOK_TIMEOUT = 600;
 
@@ -93,7 +96,8 @@ export function haskapPreToolUse(input) {
       deny("Haskap's safety check is not reachable in this run.");
       return;
     }
-    const child = spawn('/usr/bin/python3', ['-I', `${INJAIL}/pretooluse_hook.py`, INJAIL],
+    const child = spawn(HELPER || '/usr/bin/python3',
+                        [...(HELPER ? [] : ['-I']), `${INJAIL}/pretooluse_hook.py`, INJAIL],
                         { stdio: ['pipe', 'pipe', 'pipe'], env: process.env });
     let out = '';
     let err = '';
