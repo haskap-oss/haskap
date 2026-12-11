@@ -26,14 +26,9 @@ from unittest import mock
 
 from seatbelt_check import sandbox_denies
 
-from harness.runtime import confine, confine_check, macos_seatbelt, toolchains
+from harness.runtime import confine, macos_seatbelt
 
 MAC = sys.platform == "darwin" and os.path.isfile(macos_seatbelt.SANDBOX_EXEC)
-# Chrome crashes under the policy on an Intel Mac (macos_seatbelt.INTEL_CHROME_PROBLEM), so
-# a browser tool is refused there; these tests are expected to fail on one, and an unexpected
-# pass says the refusal can go.
-INTEL_MAC = MAC and toolchains.platform_tag() == "darwin-x64"
-fails_on_intel = unittest.expectedFailure if INTEL_MAC else (lambda test: test)
 
 
 def _chrome():
@@ -110,16 +105,6 @@ class RuleShape(unittest.TestCase):
         policy = lambda argv: argv[argv.index("--") - 1]
         self.assertNotIn("launchservicesd", policy(plain))
         self.assertIn("launchservicesd", policy(chrome))
-
-    def test_a_browser_tool_is_refused_on_an_intel_mac(self):
-        with mock.patch.object(confine_check.sys, "platform", "darwin"), \
-                mock.patch.object(toolchains, "platform_tag", return_value="darwin-x64"), \
-                mock.patch.object(macos_seatbelt, "chrome_probe") as probe:
-            self.assertEqual(confine_check.chrome_problems(),
-                             [macos_seatbelt.INTEL_CHROME_PROBLEM])
-            self.assertEqual(confine_check.chrome_problems(webgl=True),
-                             [macos_seatbelt.INTEL_CHROME_PROBLEM])
-        probe.assert_not_called()
 
     @unittest.skipUnless(sys.platform == "darwin", "the macOS confine path")
     def test_confine_passes_chrome_to_the_seatbelt_policy(self):
@@ -245,7 +230,6 @@ class RealChrome(unittest.TestCase):
     def policy(self, chrome=True):
         return macos_seatbelt.profile([self.root], readable=[self.app], chrome=chrome)
 
-    @fails_on_intel
     def test_a_local_page_renders_under_the_chrome_policy(self):
         html, shot, _ = drive(self.policy(), self.exe, self.root,
                               (self.root / "page.html").as_uri())
@@ -253,7 +237,6 @@ class RealChrome(unittest.TestCase):
         self.assertEqual(shot[:8], b"\x89PNG\r\n\x1a\n")
         self.assertGreater(len(shot), 2000)       # drawn text, not an empty frame
 
-    @fails_on_intel
     def test_webgl_through_swiftshader(self):
         # Draws red with WebGL and reads the pixel back, then takes a screenshot, with
         # SwiftShader's flags (Chrome's --no-sandbox is added by drive).
