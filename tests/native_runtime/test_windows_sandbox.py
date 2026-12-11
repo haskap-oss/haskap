@@ -35,7 +35,7 @@ def test_imports_and_refuses_off_windows(monkeypatch):
     assert issubclass(ws.WindowsSandboxError, OSError)
 
 
-def test_ace_plan_read_write_deny():
+def test_ace_plan_read_write_use():
     read = ws.ace_plan("read", True)
     assert read.mode == ws.GRANT_ACCESS and read.ace_type == ws.ACCESS_ALLOWED_ACE_TYPE
     assert read.mask == 0x1200A9                      # FILE_GENERIC_READ | FILE_GENERIC_EXECUTE
@@ -44,23 +44,54 @@ def test_ace_plan_read_write_deny():
     assert write.mask & read.mask == read.mask
     assert write.mask & ws.FILE_GENERIC_WRITE == ws.FILE_GENERIC_WRITE
     assert write.mask & ws.DELETE and not write.mask & ws.FILE_DELETE_CHILD
-    seal = ws.ace_plan("seal", True)
-    assert seal.mode == ws.DENY_ACCESS and seal.mask & ws.DELETE and seal.mask & 0x2
-    assert not seal.mask & 0x1                        # reading stays allowed
     use = ws.ace_plan("use", False)
     assert use.mode == ws.GRANT_ACCESS and use.inheritance == ws.NO_INHERITANCE
     assert use.mask & ws.FILE_GENERIC_WRITE == ws.FILE_GENERIC_WRITE
     assert not use.mask & (ws.DELETE | ws.FILE_DELETE_CHILD)
-    pin = ws.ace_plan("pin", True)
-    assert pin.mask == ws.DELETE and pin.inheritance == ws.NO_INHERITANCE
-    deny = ws.ace_plan("deny", True)
-    assert deny.mode == ws.DENY_ACCESS and deny.ace_type == ws.ACCESS_DENIED_ACE_TYPE
-    assert deny.mask == ws.FILE_ALL_ACCESS and deny.inheritance == 0x3
     assert ws.ace_plan("read", False).inheritance == ws.NO_INHERITANCE
-    for plan in (read, write, deny):                  # never unmapped GENERIC_* bits
+    for plan in (read, write, use):                   # never unmapped GENERIC_* bits
         assert plan.mask & 0xF0000000 == 0
+    # Taking access away is never a deny entry: Windows does not apply one naming an
+    # AppContainer (seen on a real Windows 11 PC), so those accesses have no single ACE.
+    for access in ("execute", *ws.PROTECTING):
+        with pytest.raises(ValueError):
+            ws.ace_plan(access, True)
+
+
+# What the container held on a folder inside a writable grant: the write ACE, inherited.
+WRITE_HELD = [(ws.ace_plan("write", True).mask, 0x3 | ws.INHERITED_ACE)]
+READ = ws.FILE_GENERIC_READ | ws.FILE_GENERIC_EXECUTE
+
+
+def test_protected_aces_hide_seal_and_pin():
+    assert ws.protected_aces("deny", WRITE_HELD) == []
+    # Sealed: reading only, still inherited below, as its own entry.
+    assert ws.protected_aces("seal", WRITE_HELD) == [(READ, 0x3)]
+    # Pinned: this folder keeps writing but not DELETE; what is inside keeps all of it.
+    here, inside = ws.protected_aces("pin", WRITE_HELD)
+    assert here[1] == ws.NO_INHERITANCE
+    assert not here[0] & (ws.DELETE | ws.FILE_DELETE_CHILD)
+    assert here[0] & ws.FILE_GENERIC_WRITE == ws.FILE_GENERIC_WRITE
+    assert inside == (WRITE_HELD[0][0], 0x3 | ws.INHERIT_ONLY_ACE)
+    # Nothing held, nothing given; an inherit-only entry does not reach the folder itself.
+    for access in ws.PROTECTING:
+        assert ws.protected_aces(access, []) == []
+    only_below = [(WRITE_HELD[0][0], 0x3 | ws.INHERIT_ONLY_ACE)]
+    assert ws.protected_aces("pin", only_below) == only_below
     with pytest.raises(ValueError):
-        ws.ace_plan("execute", True)
+        ws.protected_aces("read", WRITE_HELD)
+    for access in ws.PROTECTING:                       # only ever allow entries, all mapped
+        for mask, flags in ws.protected_aces(access, WRITE_HELD):
+            assert mask & 0xF0000000 == 0 and not flags & ws.INHERITED_ACE
+
+
+def test_a_protecting_grant_needs_what_it_restores(tmp_path):
+    g = ws.Grant(path=str(tmp_path), sid="S-1-15-2-1", access="seal")
+    with pytest.raises(ValueError, match="restore"):
+        g.revoke()
+    ws.Grant(path=str(tmp_path / "gone"), sid="S-1-15-2-1", access="deny").revoke()
+    assert ws.restore_point(str(tmp_path), "read") == ""
+    assert ws.restore_point(str(tmp_path / "gone"), "deny") == ""
 
 
 def test_a_batch_file_is_never_started():
@@ -148,7 +179,7 @@ def _all_pass():
 
 def test_verdict_names_the_first_failure():
     assert ws.verdict(_all_pass()) == (True, "")
-    assert len(ws.CONTROLS) == 10
+    assert len(ws.CONTROLS) == 11
     results = _all_pass()
     results["internet"] = {"ok": False, "detail": "connected to 1.1.1.1:443"}
     results["unix_socket"] = {"ok": False, "detail": "connect failed"}
@@ -199,6 +230,23 @@ def test_probe_script_compiles_and_reports_every_control():
     compile(ws.PROBE_SCRIPT, "probe.py", "exec")
     for key, _ in ws.CONTROLS:
         assert f'run("{key}"' in ws.PROBE_SCRIPT
+
+
+def test_ledger_undo_restores_what_a_protecting_grant_replaced(tmp_path, monkeypatch):
+    # A launcher killed mid-run leaves its ledger; undoing it must put back the access list a
+    # "deny", "seal" or "pin" replaced, which the ledger recorded before the change was made.
+    from harness.runtime import windows_launch
+    ledger = windows_launch.Ledger(tmp_path / "ledger.json")
+    ledger.container("haskap.jail.00")
+    ledger.grant(r"C:\work", "S-1-15-2-1", "write")
+    ledger.grant(r"C:\work\hooks", "S-1-15-2-1", "seal", "D:AI(A;OICIID;FA;;;SY)")
+    undone = []
+    monkeypatch.setattr(ws.Grant, "revoke", lambda self: undone.append(self))
+    monkeypatch.setattr(ws.Container, "delete", lambda self: None)
+    assert windows_launch.undo_ledger(tmp_path / "ledger.json")
+    assert [(g.path, g.access, g.before) for g in undone] == [
+        (r"C:\work\hooks", "seal", "D:AI(A;OICIID;FA;;;SY)"), (r"C:\work", "write", "")]
+    assert not (tmp_path / "ledger.json").exists()
 
 
 def test_rebuilt_records_need_only_their_fields():
