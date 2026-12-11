@@ -5129,5 +5129,13 @@
  "Compare it with your server’s own (on the server: openssl x509 -noout -fingerprint -sha256 -in its certificate file). Trust it only if they are the same: a different one means someone else may be answering.": "Bandingkan dengan milik server Anda (di server: openssl x509 -noout -fingerprint -sha256 -in berkas sertifikatnya). Percayai hanya jika keduanya sama: jika berbeda, mungkin orang lain yang menjawab.",
  "Trust this certificate": "Percayai sertifikat ini",
  "Trusted.": "Dipercayai.",
- "Could not look it up. {error}": "Tidak dapat melihatnya. {error}"
+ "Could not look it up. {error}": "Tidak dapat melihatnya. {error}",
+ "Open the terminal again": "Buka terminal lagi",
+ "A terminal opened on Claude Code’s sign-in. Sign in on Anthropic’s page, and if it shows a code, paste it in the terminal. This card connects by itself when you are done.": "Terminal terbuka di proses masuk Claude Code. Masuk di halaman Anthropic, dan jika halaman itu menampilkan kode, tempel kodenya di terminal. Kartu ini terhubung dengan sendirinya setelah Anda selesai.",
+ "Run it in a terminal of your own": "Jalankan di terminal Anda sendiri",
+ "Choose Sign in with Claude. A terminal opens on Claude Code’s own sign-in.": "Pilih Masuk dengan Claude. Terminal terbuka di proses masuk Claude Code sendiri.",
+ "Sign in on Anthropic’s page. If it shows a code, paste it in the terminal.": "Masuk di halaman Anthropic. Jika halaman itu menampilkan kode, tempel kodenya di terminal.",
+ "Choose Sign in with Claude. Haskap shows a command for this computer.": "Pilih Masuk dengan Claude. Haskap menampilkan perintah untuk komputer ini.",
+ "Run it in a terminal and sign in on Anthropic’s page. If it shows a code, paste it in the terminal.": "Jalankan di terminal dan masuk di halaman Anthropic. Jika halaman itu menampilkan kode, tempel kodenya di terminal.",
+ "Choose Check sign-in. Your plan and its models appear in Connected.": "Pilih Periksa status masuk. Paket Anda dan modelnya muncul di Terhubung."
 }

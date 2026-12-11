@@ -5129,5 +5129,13 @@
  "Compare it with your server’s own (on the server: openssl x509 -noout -fingerprint -sha256 -in its certificate file). Trust it only if they are the same: a different one means someone else may be answering.": "Compare-a com a do seu servidor (no servidor: openssl x509 -noout -fingerprint -sha256 -in o arquivo do certificado dele). Confie nele só se forem iguais: uma diferente significa que outra pessoa pode estar respondendo.",
  "Trust this certificate": "Confiar neste certificado",
  "Trusted.": "Confiável.",
- "Could not look it up. {error}": "Não foi possível consultá-lo. {error}"
+ "Could not look it up. {error}": "Não foi possível consultá-lo. {error}",
+ "Open the terminal again": "Abrir o terminal de novo",
+ "A terminal opened on Claude Code’s sign-in. Sign in on Anthropic’s page, and if it shows a code, paste it in the terminal. This card connects by itself when you are done.": "Um terminal abriu no login do Claude Code. Faça login na página da Anthropic e, se ela mostrar um código, cole-o no terminal. Este cartão se conecta sozinho quando você terminar.",
+ "Run it in a terminal of your own": "Executar em um terminal seu",
+ "Choose Sign in with Claude. A terminal opens on Claude Code’s own sign-in.": "Escolha Entrar com o Claude. Um terminal abre no login do próprio Claude Code.",
+ "Sign in on Anthropic’s page. If it shows a code, paste it in the terminal.": "Faça login na página da Anthropic. Se ela mostrar um código, cole-o no terminal.",
+ "Choose Sign in with Claude. Haskap shows a command for this computer.": "Escolha Entrar com o Claude. O Haskap mostra um comando para este computador.",
+ "Run it in a terminal and sign in on Anthropic’s page. If it shows a code, paste it in the terminal.": "Execute-o em um terminal e faça login na página da Anthropic. Se ela mostrar um código, cole-o no terminal.",
+ "Choose Check sign-in. Your plan and its models appear in Connected.": "Escolha Verificar login. Seu plano e os modelos dele aparecem em Conectado."
 }

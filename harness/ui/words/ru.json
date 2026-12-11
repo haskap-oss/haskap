@@ -6119,5 +6119,13 @@
  "Compare it with your server’s own (on the server: openssl x509 -noout -fingerprint -sha256 -in its certificate file). Trust it only if they are the same: a different one means someone else may be answering.": "Сравните его с отпечатком вашего сервера (на сервере: openssl x509 -noout -fingerprint -sha256 -in файл его сертификата). Доверяйте ему, только если они совпадают: другой означает, что отвечать может кто-то другой.",
  "Trust this certificate": "Доверять этому сертификату",
  "Trusted.": "Доверено.",
- "Could not look it up. {error}": "Не удалось узнать. {error}"
+ "Could not look it up. {error}": "Не удалось узнать. {error}",
+ "Open the terminal again": "Открыть терминал снова",
+ "A terminal opened on Claude Code’s sign-in. Sign in on Anthropic’s page, and if it shows a code, paste it in the terminal. This card connects by itself when you are done.": "Открылся терминал со входом Claude Code. Войдите на странице Anthropic и, если она покажет код, вставьте его в терминал. Когда закончите, эта карточка подключится сама.",
+ "Run it in a terminal of your own": "Выполнить в своём терминале",
+ "Choose Sign in with Claude. A terminal opens on Claude Code’s own sign-in.": "Нажмите «Войти через Claude». Откроется терминал со входом самого Claude Code.",
+ "Sign in on Anthropic’s page. If it shows a code, paste it in the terminal.": "Войдите на странице Anthropic. Если она покажет код, вставьте его в терминал.",
+ "Choose Sign in with Claude. Haskap shows a command for this computer.": "Нажмите «Войти через Claude». Haskap покажет команду для этого компьютера.",
+ "Run it in a terminal and sign in on Anthropic’s page. If it shows a code, paste it in the terminal.": "Выполните её в терминале и войдите на странице Anthropic. Если она покажет код, вставьте его в терминал.",
+ "Choose Check sign-in. Your plan and its models appear in Connected.": "Нажмите «Проверить вход». Ваш тариф и его модели появятся в разделе «Подключено»."
 }

@@ -5129,5 +5129,13 @@
  "Compare it with your server’s own (on the server: openssl x509 -noout -fingerprint -sha256 -in its certificate file). Trust it only if they are the same: a different one means someone else may be answering.": "Vergleiche ihn mit dem deines Servers (auf dem Server: openssl x509 -noout -fingerprint -sha256 -in seine Zertifikatsdatei). Vertraue ihm nur, wenn beide gleich sind: Ein anderer bedeutet, dass jemand anderes antworten könnte.",
  "Trust this certificate": "Diesem Zertifikat vertrauen",
  "Trusted.": "Vertraut.",
- "Could not look it up. {error}": "Konnte nicht abgerufen werden. {error}"
+ "Could not look it up. {error}": "Konnte nicht abgerufen werden. {error}",
+ "Open the terminal again": "Terminal erneut öffnen",
+ "A terminal opened on Claude Code’s sign-in. Sign in on Anthropic’s page, and if it shows a code, paste it in the terminal. This card connects by itself when you are done.": "Ein Terminal mit der Anmeldung von Claude Code hat sich geöffnet. Melde dich auf der Seite von Anthropic an und füge, falls sie einen Code zeigt, ihn im Terminal ein. Diese Karte verbindet sich von selbst, sobald du fertig bist.",
+ "Run it in a terminal of your own": "In einem eigenen Terminal ausführen",
+ "Choose Sign in with Claude. A terminal opens on Claude Code’s own sign-in.": "Wähle Mit Claude anmelden. Ein Terminal mit der Anmeldung von Claude Code öffnet sich.",
+ "Sign in on Anthropic’s page. If it shows a code, paste it in the terminal.": "Melde dich auf der Seite von Anthropic an. Zeigt sie einen Code, füge ihn im Terminal ein.",
+ "Choose Sign in with Claude. Haskap shows a command for this computer.": "Wähle Mit Claude anmelden. Haskap zeigt einen Befehl für diesen Computer.",
+ "Run it in a terminal and sign in on Anthropic’s page. If it shows a code, paste it in the terminal.": "Führe ihn in einem Terminal aus und melde dich auf der Seite von Anthropic an. Zeigt sie einen Code, füge ihn im Terminal ein.",
+ "Choose Check sign-in. Your plan and its models appear in Connected.": "Wähle Anmeldung prüfen. Dein Abo und seine Modelle erscheinen unter Verbunden."
 }

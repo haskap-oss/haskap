@@ -5129,5 +5129,13 @@
  "Compare it with your server’s own (on the server: openssl x509 -noout -fingerprint -sha256 -in its certificate file). Trust it only if they are the same: a different one means someone else may be answering.": "Bunu sunucunuzunkiyle karşılaştırın (sunucuda: openssl x509 -noout -fingerprint -sha256 -in sertifika dosyası). Yalnızca aynıysa güvenin: farklı olması, başka birinin yanıt veriyor olabileceği anlamına gelir.",
  "Trust this certificate": "Bu sertifikaya güven",
  "Trusted.": "Güvenildi.",
- "Could not look it up. {error}": "Bakılamadı. {error}"
+ "Could not look it up. {error}": "Bakılamadı. {error}",
+ "Open the terminal again": "Terminali yeniden aç",
+ "A terminal opened on Claude Code’s sign-in. Sign in on Anthropic’s page, and if it shows a code, paste it in the terminal. This card connects by itself when you are done.": "Claude Code oturum açma ekranıyla bir terminal açıldı. Anthropic sayfasında oturum açın; bir kod gösterirse onu terminale yapıştırın. İşiniz bitince bu kart kendiliğinden bağlanır.",
+ "Run it in a terminal of your own": "Kendi terminalinizde çalıştırın",
+ "Choose Sign in with Claude. A terminal opens on Claude Code’s own sign-in.": "Claude ile oturum aç'ı seçin. Claude Code'un kendi oturum açma ekranıyla bir terminal açılır.",
+ "Sign in on Anthropic’s page. If it shows a code, paste it in the terminal.": "Anthropic sayfasında oturum açın. Bir kod gösterirse onu terminale yapıştırın.",
+ "Choose Sign in with Claude. Haskap shows a command for this computer.": "Claude ile oturum aç'ı seçin. Haskap bu bilgisayar için bir komut gösterir.",
+ "Run it in a terminal and sign in on Anthropic’s page. If it shows a code, paste it in the terminal.": "Bunu bir terminalde çalıştırın ve Anthropic sayfasında oturum açın. Bir kod gösterirse onu terminale yapıştırın.",
+ "Choose Check sign-in. Your plan and its models appear in Connected.": "Oturumu kontrol et'i seçin. Planınız ve modelleri Bağlı altında görünür."
 }

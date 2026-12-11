@@ -5129,5 +5129,13 @@
  "Compare it with your server’s own (on the server: openssl x509 -noout -fingerprint -sha256 -in its certificate file). Trust it only if they are the same: a different one means someone else may be answering.": "इसे अपने सर्वर के फ़िंगरप्रिंट से मिलाएँ (सर्वर पर: openssl x509 -noout -fingerprint -sha256 -in उसकी प्रमाणपत्र फ़ाइल)। भरोसा केवल तभी करें जब दोनों एक जैसे हों: अलग होने का मतलब है कि कोई और जवाब दे रहा हो सकता है।",
  "Trust this certificate": "इस प्रमाणपत्र पर भरोसा करें",
  "Trusted.": "भरोसा किया गया।",
- "Could not look it up. {error}": "देखा नहीं जा सका। {error}"
+ "Could not look it up. {error}": "देखा नहीं जा सका। {error}",
+ "Open the terminal again": "टर्मिनल फिर से खोलें",
+ "A terminal opened on Claude Code’s sign-in. Sign in on Anthropic’s page, and if it shows a code, paste it in the terminal. This card connects by itself when you are done.": "Claude Code के साइन-इन पर एक टर्मिनल खुल गया है। Anthropic के पेज पर साइन इन करें, और अगर वह कोई कोड दिखाए, तो उसे टर्मिनल में पेस्ट करें। आपका काम पूरा होते ही यह कार्ड अपने-आप कनेक्ट हो जाएगा।",
+ "Run it in a terminal of your own": "इसे अपने टर्मिनल में चलाएँ",
+ "Choose Sign in with Claude. A terminal opens on Claude Code’s own sign-in.": "Claude से साइन इन करें चुनें। Claude Code के अपने साइन-इन पर एक टर्मिनल खुलता है।",
+ "Sign in on Anthropic’s page. If it shows a code, paste it in the terminal.": "Anthropic के पेज पर साइन इन करें। अगर वह कोई कोड दिखाए, तो उसे टर्मिनल में पेस्ट करें।",
+ "Choose Sign in with Claude. Haskap shows a command for this computer.": "Claude से साइन इन करें चुनें। Haskap इस कंप्यूटर के लिए एक कमांड दिखाता है।",
+ "Run it in a terminal and sign in on Anthropic’s page. If it shows a code, paste it in the terminal.": "इसे टर्मिनल में चलाएँ और Anthropic के पेज पर साइन इन करें। अगर वह कोई कोड दिखाए, तो उसे टर्मिनल में पेस्ट करें।",
+ "Choose Check sign-in. Your plan and its models appear in Connected.": "साइन-इन जाँचें चुनें। आपका प्लान और उसके मॉडल कनेक्टेड में दिखते हैं।"
 }

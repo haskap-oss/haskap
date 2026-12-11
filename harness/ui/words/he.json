@@ -5129,5 +5129,13 @@
  "Compare it with your server’s own (on the server: openssl x509 -noout -fingerprint -sha256 -in its certificate file). Trust it only if they are the same: a different one means someone else may be answering.": "השווה אותה לזו של השרת שלך (בשרת: openssl x509 -noout -fingerprint -sha256 -in קובץ התעודה שלו). סמוך עליה רק אם הן זהות: טביעה אחרת אומרת שמישהו אחר עשוי לענות.",
  "Trust this certificate": "סמוך על התעודה הזו",
  "Trusted.": "סומכים עליה.",
- "Could not look it up. {error}": "לא ניתן היה להציג אותה. {error}"
+ "Could not look it up. {error}": "לא ניתן היה להציג אותה. {error}",
+ "Open the terminal again": "פתיחת הטרמינל שוב",
+ "A terminal opened on Claude Code’s sign-in. Sign in on Anthropic’s page, and if it shows a code, paste it in the terminal. This card connects by itself when you are done.": "נפתח טרמינל עם ההתחברות של Claude Code. התחברו בדף של Anthropic, ואם מוצג בו קוד, הדביקו אותו בטרמינל. הכרטיס הזה יתחבר מעצמו כשתסיימו.",
+ "Run it in a terminal of your own": "הרצה בטרמינל משלכם",
+ "Choose Sign in with Claude. A terminal opens on Claude Code’s own sign-in.": "בחרו “התחברות עם Claude”. נפתח טרמינל עם ההתחברות של Claude Code.",
+ "Sign in on Anthropic’s page. If it shows a code, paste it in the terminal.": "התחברו בדף של Anthropic. אם מוצג בו קוד, הדביקו אותו בטרמינל.",
+ "Choose Sign in with Claude. Haskap shows a command for this computer.": "בחרו “התחברות עם Claude”. ‏Haskap מציג פקודה למחשב הזה.",
+ "Run it in a terminal and sign in on Anthropic’s page. If it shows a code, paste it in the terminal.": "הריצו אותה בטרמינל והתחברו בדף של Anthropic. אם מוצג בו קוד, הדביקו אותו בטרמינל.",
+ "Choose Check sign-in. Your plan and its models appear in Connected.": "בחרו “בדיקת התחברות”. התוכנית שלך והמודלים שלה מופיעים תחת “מחובר”."
 }

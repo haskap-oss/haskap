@@ -5129,5 +5129,13 @@
  "Compare it with your server’s own (on the server: openssl x509 -noout -fingerprint -sha256 -in its certificate file). Trust it only if they are the same: a different one means someone else may be answering.": "请与服务器自己的指纹比较（在服务器上：openssl x509 -noout -fingerprint -sha256 -in 它的证书文件）。只有两者相同时才信任：不同意味着可能是别人在应答。",
  "Trust this certificate": "信任这个证书",
  "Trusted.": "已信任。",
- "Could not look it up. {error}": "无法查看。{error}"
+ "Could not look it up. {error}": "无法查看。{error}",
+ "Open the terminal again": "再次打开终端",
+ "A terminal opened on Claude Code’s sign-in. Sign in on Anthropic’s page, and if it shows a code, paste it in the terminal. This card connects by itself when you are done.": "已打开一个终端，进入 Claude Code 的登录。请在 Anthropic 的页面上登录；如果页面显示代码，把它粘贴到终端里。完成后，这张卡片会自动连接。",
+ "Run it in a terminal of your own": "在你自己的终端中运行",
+ "Choose Sign in with Claude. A terminal opens on Claude Code’s own sign-in.": "选择“使用 Claude 登录”。会打开一个终端，进入 Claude Code 自己的登录。",
+ "Sign in on Anthropic’s page. If it shows a code, paste it in the terminal.": "在 Anthropic 的页面上登录。如果页面显示代码，把它粘贴到终端里。",
+ "Choose Sign in with Claude. Haskap shows a command for this computer.": "选择“使用 Claude 登录”。Haskap 会显示适用于这台电脑的命令。",
+ "Run it in a terminal and sign in on Anthropic’s page. If it shows a code, paste it in the terminal.": "在终端中运行它，并在 Anthropic 的页面上登录。如果页面显示代码，把它粘贴到终端里。",
+ "Choose Check sign-in. Your plan and its models appear in Connected.": "选择“检查登录”。你的套餐及其模型会出现在“已连接”中。"
 }

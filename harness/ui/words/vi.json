@@ -5129,5 +5129,13 @@
  "Compare it with your server’s own (on the server: openssl x509 -noout -fingerprint -sha256 -in its certificate file). Trust it only if they are the same: a different one means someone else may be answering.": "Hãy so sánh với dấu vân tay của máy chủ của bạn (trên máy chủ: openssl x509 -noout -fingerprint -sha256 -in tệp chứng chỉ của nó). Chỉ tin cậy nếu chúng giống nhau: khác nhau nghĩa là có thể ai đó khác đang trả lời.",
  "Trust this certificate": "Tin cậy chứng chỉ này",
  "Trusted.": "Đã tin cậy.",
- "Could not look it up. {error}": "Không tra được. {error}"
+ "Could not look it up. {error}": "Không tra được. {error}",
+ "Open the terminal again": "Mở lại terminal",
+ "A terminal opened on Claude Code’s sign-in. Sign in on Anthropic’s page, and if it shows a code, paste it in the terminal. This card connects by itself when you are done.": "Một terminal đã mở với bước đăng nhập của Claude Code. Đăng nhập trên trang của Anthropic, và nếu trang hiển thị mã, hãy dán mã đó vào terminal. Thẻ này tự kết nối khi bạn xong.",
+ "Run it in a terminal of your own": "Chạy trong terminal của riêng bạn",
+ "Choose Sign in with Claude. A terminal opens on Claude Code’s own sign-in.": "Chọn Đăng nhập bằng Claude. Một terminal mở ra với bước đăng nhập riêng của Claude Code.",
+ "Sign in on Anthropic’s page. If it shows a code, paste it in the terminal.": "Đăng nhập trên trang của Anthropic. Nếu trang hiển thị mã, hãy dán mã đó vào terminal.",
+ "Choose Sign in with Claude. Haskap shows a command for this computer.": "Chọn Đăng nhập bằng Claude. Haskap hiển thị một lệnh cho máy tính này.",
+ "Run it in a terminal and sign in on Anthropic’s page. If it shows a code, paste it in the terminal.": "Chạy lệnh đó trong terminal và đăng nhập trên trang của Anthropic. Nếu trang hiển thị mã, hãy dán mã đó vào terminal.",
+ "Choose Check sign-in. Your plan and its models appear in Connected.": "Chọn Kiểm tra đăng nhập. Gói của bạn và các model của gói sẽ hiện trong Đã kết nối."
 }

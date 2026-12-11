@@ -135,6 +135,7 @@ async function runAppAction(action,from){
     if(action.name==='update')return await installUpdate();
     if(action.name==='update-check')return await checkForUpdates({manual:true});
     if(action.name==='remove')return void await beginRemoval(action.mode);
+    if(action.name==='claude-signin')return signin.available(process.platform,backend)?void await claudeSignInInTerminal():false;
   }catch(error){await dialog.showMessageBox(workspace&&!workspace.isDestroyed()?workspace:startup,{type:'error',message:t('Haskap could not perform this action'),detail:said(error),buttons:[t('OK')]});}
 }
 // The app's updates (updater.cjs): looked for a little after start and every 6 hours while the app

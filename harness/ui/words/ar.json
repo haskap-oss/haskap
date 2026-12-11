@@ -5129,5 +5129,13 @@
  "Compare it with your server’s own (on the server: openssl x509 -noout -fingerprint -sha256 -in its certificate file). Trust it only if they are the same: a different one means someone else may be answering.": "قارنها ببصمة خادمك (على الخادم: openssl x509 -noout -fingerprint -sha256 -in ملف شهادته). لا تثق بها إلا إذا كانتا متطابقتين: الاختلاف يعني أن شخصًا آخر قد يكون هو من يجيب.",
  "Trust this certificate": "ثق بهذه الشهادة",
  "Trusted.": "تم الوثوق.",
- "Could not look it up. {error}": "تعذّر عرضها. {error}"
+ "Could not look it up. {error}": "تعذّر عرضها. {error}",
+ "Open the terminal again": "افتح الطرفية مرة أخرى",
+ "A terminal opened on Claude Code’s sign-in. Sign in on Anthropic’s page, and if it shows a code, paste it in the terminal. This card connects by itself when you are done.": "فُتحت طرفية على تسجيل الدخول في Claude Code. سجّل الدخول في صفحة Anthropic، وإذا عرضت رمزًا فالصقه في الطرفية. تتصل هذه البطاقة من تلقاء نفسها عند الانتهاء.",
+ "Run it in a terminal of your own": "شغّله في طرفية خاصة بك",
+ "Choose Sign in with Claude. A terminal opens on Claude Code’s own sign-in.": "اختر «تسجيل الدخول باستخدام Claude». تُفتح طرفية على تسجيل الدخول الخاص بـ Claude Code.",
+ "Sign in on Anthropic’s page. If it shows a code, paste it in the terminal.": "سجّل الدخول في صفحة Anthropic. إذا عرضت رمزًا، فالصقه في الطرفية.",
+ "Choose Sign in with Claude. Haskap shows a command for this computer.": "اختر «تسجيل الدخول باستخدام Claude». يعرض Haskap أمرًا لهذا الكمبيوتر.",
+ "Run it in a terminal and sign in on Anthropic’s page. If it shows a code, paste it in the terminal.": "شغّله في الطرفية وسجّل الدخول في صفحة Anthropic. إذا عرضت رمزًا، فالصقه في الطرفية.",
+ "Choose Check sign-in. Your plan and its models appear in Connected.": "اختر «التحقق من تسجيل الدخول». تظهر خطتك ونماذجها في «متصل»."
 }

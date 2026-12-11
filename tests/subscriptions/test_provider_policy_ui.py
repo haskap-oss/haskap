@@ -113,6 +113,42 @@ def test_claude_sign_in_is_claude_codes_own_in_a_terminal(claude, journey, tmp_p
         page.close()
 
 
+# In the desktop app (Electron's user agent, a Linux desktop host): Sign in with Claude asks the
+# app to open its terminal (haskap://app/claude-signin, again on each click), says so, keeps the
+# command under Run it in a terminal of your own, says nothing while Claude Code is not signed in
+# and connects by itself, with no click, once it is.
+@pytest.mark.toolchain
+@needs_claude()
+def test_the_desktop_app_opens_the_sign_in_terminal_and_connects_by_itself(claude, journey, tmp_path):
+    page = _open(journey, tmp_path, "desktop", "/#settings/providers/claude-code", "claude-connect")
+    try:
+        page.js("""Object.defineProperty(navigator, 'userAgent', {get: () => 'Mozilla/5.0 (X11; Linux x86_64) Haskap Electron/40.0.0'});
+            claudeDeskKind = 'native-linux'; window.__asked = [];
+            requestDesktopAction = a => window.__asked.push(a); return 1""")
+        page.click("#claude-connect")
+        box = page.js("""const b = await until(() => document.getElementById('claude-terminal'), 15000);
+            await new Promise(r => setTimeout(r, 1500));
+            return {text: b.innerText, asked: window.__asked.slice(), own: !!b.querySelector('details#claude-terminal-own #claude-terminal-cmd'),
+                    shut: !b.querySelector('details#claude-terminal-own').open, msg: document.getElementById('msg-claude-code').textContent}""")
+        assert box["asked"] == ["haskap://app/claude-signin"], box
+        assert "A terminal opened on Claude Code’s sign-in" in box["text"] and box["own"] and box["shut"], box
+        assert "not signed in" not in box["msg"], box
+        page.click("#claude-terminal-again")
+        page.click("#claude-connect")
+        assert page.js("return window.__asked.length") == 3
+        assert page.js("return !!document.getElementById('claude-terminal')"), "a second click keeps the box"
+        _fits(page, "route-claude-code")
+        _shot(page, "desktop-app-claude-terminal.png", "provider-anthropic")
+
+        from tests.support.claude_fixture import sign_in
+
+        sign_in(claude.world)
+        page.js("await until(() => document.getElementById('who-claude-code'), 30000); return 1")
+        assert page.js("return document.getElementById('state-claude-code').innerText") == "Available"
+    finally:
+        page.close()
+
+
 # Checks that a saved Kimi membership key alone leaves the card Unavailable with the
 # rule's reason, the key kept and said unused, no field for another key, Continue with
 # Kimi offered, and Help's providers section reachable.

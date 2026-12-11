@@ -5129,5 +5129,13 @@
  "Compare it with your server’s own (on the server: openssl x509 -noout -fingerprint -sha256 -in its certificate file). Trust it only if they are the same: a different one means someone else may be answering.": "Compárala con la de tu servidor (en el servidor: openssl x509 -noout -fingerprint -sha256 -in su archivo de certificado). Confía en él solo si son iguales: una distinta significa que otra persona podría estar respondiendo.",
  "Trust this certificate": "Confiar en este certificado",
  "Trusted.": "De confianza.",
- "Could not look it up. {error}": "No se pudo consultar. {error}"
+ "Could not look it up. {error}": "No se pudo consultar. {error}",
+ "Open the terminal again": "Abrir la terminal de nuevo",
+ "A terminal opened on Claude Code’s sign-in. Sign in on Anthropic’s page, and if it shows a code, paste it in the terminal. This card connects by itself when you are done.": "Se abrió una terminal con el inicio de sesión de Claude Code. Inicia sesión en la página de Anthropic y, si muestra un código, pégalo en la terminal. Esta tarjeta se conecta sola cuando termines.",
+ "Run it in a terminal of your own": "Ejecútalo en tu propia terminal",
+ "Choose Sign in with Claude. A terminal opens on Claude Code’s own sign-in.": "Elige Iniciar sesión con Claude. Se abre una terminal con el inicio de sesión de Claude Code.",
+ "Sign in on Anthropic’s page. If it shows a code, paste it in the terminal.": "Inicia sesión en la página de Anthropic. Si muestra un código, pégalo en la terminal.",
+ "Choose Sign in with Claude. Haskap shows a command for this computer.": "Elige Iniciar sesión con Claude. Haskap muestra un comando para este ordenador.",
+ "Run it in a terminal and sign in on Anthropic’s page. If it shows a code, paste it in the terminal.": "Ejecútalo en una terminal e inicia sesión en la página de Anthropic. Si muestra un código, pégalo en la terminal.",
+ "Choose Check sign-in. Your plan and its models appear in Connected.": "Elige Comprobar inicio de sesión. Tu plan y sus modelos aparecen en Conectados."
 }

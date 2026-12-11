@@ -903,6 +903,8 @@ button.switch[aria-checked=true] .switch-thumb{inset-inline-start:18px;backgroun
 .pmsg{font-size:13.5px;color:var(--dim);min-height:1em}
 .claude-attempt{border:1px solid var(--line);border-radius:var(--r-box,8px);padding:12px;display:flex;flex-direction:column;gap:10px;min-width:0}
 .claude-attempt > a.button{align-self:flex-start;max-width:100%}
+.claude-own summary{cursor:pointer;color:var(--dim);width:fit-content}
+.claude-own > :not(summary){margin:10px 0 0}
 .claude-attempt form{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end}
 .claude-attempt form .field{flex:1 1 240px}
 .specialists{display:flex;flex-direction:column;gap:10px}
@@ -4484,7 +4486,9 @@ function claudeActions(r, row, msg, redraw){
     }
     // Relay refused (Anthropic's rules): the sign-in is Claude Code's own, in a
     // terminal on the execution computer, and this page shows the command.
-    go.onclick = () => s.relay === false ? claudeTerminal(s, go, msg, redraw) : connectClaude(go, msg, redraw);
+    // In the desktop app the terminal opens itself (claudeDeskTerminal).
+    go.onclick = async () => s.relay !== false ? connectClaude(go, msg, redraw)
+      : claudeTerminal(s, go, msg, redraw, await claudeDeskTerminal());
     go.setAttribute('aria-expanded', 'false');
     row.append(go);
   } else if (!other && r.manage_url) row.append(manageLink(r));
@@ -4495,12 +4499,27 @@ function claudeActions(r, row, msg, redraw){
   };
   return {after};
 }
+// Whether this page is the desktop app's on a host whose app opens Claude Code's sign-in in a
+// terminal itself (desktop/electron/signin.cjs available(): the Linux and Mac apps' own backends,
+// Windows' Docker one), asked for with the fixed haskap://app/claude-signin (policy.appAction).
+// False in a browser, which shows the command instead.
+let claudeDeskKind;
+async function claudeDeskTerminal(){
+  const ua = navigator.userAgent || '';
+  if (!/\bElectron\//.test(ua)) return false;
+  if (claudeDeskKind === undefined) { try { claudeDeskKind = (await api('/api/meta')).desktop_host || null; } catch (e) { return false; } }
+  return claudeDeskKind === 'native-linux' || claudeDeskKind === 'native-macos' || (claudeDeskKind === 'container' && /Windows/.test(ua));
+}
 // Sign in to Claude Code itself: shows (or hides again) the command for a terminal on the execution
 // computer, and Check sign-in, which asks POST /api/providers/claude-code/signin/status what Claude
-// Code then reports (no model request) and redraws the card when it is signed in.
-function claudeTerminal(s, btn, msg, redraw){
+// Code then reports (no model request) and redraws the card when it is signed in. desk (the desktop
+// app, claudeDeskTerminal): the app opens that terminal now (again on each click), the command is
+// kept under Run it in a terminal of your own, and the card asks Claude Code every 4 s for 15
+// minutes, so it connects by itself once the sign-in is done; nothing is said while it waits.
+function claudeTerminal(s, btn, msg, redraw, desk){
   const old = document.getElementById('claude-terminal');
-  if (old) { old.remove(); btn.setAttribute('aria-expanded', 'false'); return; }
+  if (desk) requestDesktopAction('haskap://app/claude-signin');
+  if (old) { if (!desk) { old.remove(); btn.setAttribute('aria-expanded', 'false'); } return; }
   const box = el('div', 'claude-attempt'); box.id = 'claude-terminal';
   const why = el('p', 'pline'); why.id = 'claude-terminal-why';
   why.append(s.relay_reason || '', ' ', helpLink('providers', T('Why')));
@@ -4512,10 +4531,30 @@ function claudeTerminal(s, btn, msg, redraw){
     check.disabled = false;
     if (r.ok && r.connected) { await redraw(T('Signed in.')); announce(T('Signed in to Claude.')); return; }
     msg.textContent = sentence(r.error || T('Claude Code on {host} is not signed in yet.', {host: hostName()})); };
-  const foot = el('div', 'row pactions'); foot.append(copyBtn(s.terminal || '', T('Copy command')), check);
-  if (s.terminal) box.append(why, el('p', 'pline', T('{where}, run this in a terminal, sign in on Anthropic’s page, then choose Check sign-in:', {where: s.terminal_where || T('On {host}', {host: hostName()})})), cmd, foot);
-  else box.append(why, el('div', 'row pactions', check));  // No command here (the native Mac app: relay_reason says where Claude connects).
+  const foot = el('div', 'row pactions'); foot.append(copyBtn(s.terminal || '', T('Copy command')));
+  const own = [el('p', 'pline', T('{where}, run this in a terminal, sign in on Anthropic’s page, then choose Check sign-in:', {where: s.terminal_where || T('On {host}', {host: hostName()})})), cmd, foot];
+  if (desk) {
+    const again = el('button', null, T('Open the terminal again')); again.type = 'button'; again.id = 'claude-terminal-again';
+    again.onclick = () => requestDesktopAction('haskap://app/claude-signin');
+    const acts = el('div', 'row pactions'); acts.append(again, check);
+    box.append(el('p', 'pline', T('A terminal opened on Claude Code’s sign-in. Sign in on Anthropic’s page, and if it shows a code, paste it in the terminal. This card connects by itself when you are done.')), acts);
+    if (s.terminal) { const more = el('details', 'claude-own'); more.id = 'claude-terminal-own';
+      more.append(el('summary', null, T('Run it in a terminal of your own')), why, ...own); box.append(more); }
+  } else if (s.terminal) { foot.append(check); box.append(why, ...own); }
+  else { const row = el('div', 'row pactions'); row.append(check); box.append(why, row); }  // No command here (the native Mac app: relay_reason says where Claude connects).
   msg.before(box); btn.setAttribute('aria-expanded', 'true');
+  if (desk) {
+    // Asked quietly until signed in, the box is gone or 15 minutes have passed.
+    const until = Date.now() + 15 * 60000;
+    const ask = async () => {
+      if (!box.isConnected || Date.now() > until) return;
+      const r = await post('/api/providers/claude-code/signin/status', {connect: true}).catch(() => null);
+      if (!box.isConnected) return;
+      if (r && r.ok && r.connected) { await redraw(T('Signed in.')); announce(T('Signed in to Claude.')); return; }
+      setTimeout(ask, 4000);
+    };
+    ask(); return;
+  }
   // Claude Code may already be signed in (on a Mac its sign-in is shared with the official CLI's):
   // ask once now, so Sign in with Claude connects straight away and the command is only for a new sign-in.
   check.click();
@@ -4897,7 +4936,11 @@ async function openConnect(id){
   let d; try { d = await api('/api/providers'); } catch (e) { d = {providers: []}; }
   const r = (d.providers || []).find(x => x.id === id); if (!r) return;
   if (routeConnected(r)) { providerLists(d); return; }
-  const info = r.connect || CONNECT_INFO[r.id] || {what: '', steps: []};
+  let info = r.connect || CONNECT_INFO[r.id] || {what: '', steps: []};
+  // Claude's sign-in is in a terminal where Anthropic's rules refuse the relay: its steps say so.
+  if (r.id === 'claude-code' && (r.signin || {}).relay === false) info = {...info, steps: await claudeDeskTerminal()
+    ? [T('Choose Sign in with Claude. A terminal opens on Claude Code’s own sign-in.'), T('Sign in on Anthropic’s page. If it shows a code, paste it in the terminal.'), T('Your plan and its models appear in Connected.')]
+    : [T('Choose Sign in with Claude. Haskap shows a command for this computer.'), T('Run it in a terminal and sign in on Anthropic’s page. If it shows a code, paste it in the terminal.'), T('Choose Check sign-in. Your plan and its models appear in Connected.')]};
   const s = setPop(T('Connect {name}', {name: routeRowName(r)}), {part: 'connect-pop'});
   s.wrap.dataset.route = r.id; s.wrap.closeSettingsPop = s.close;
   if (info.what) s.body.append(el('p', null, info.what));
