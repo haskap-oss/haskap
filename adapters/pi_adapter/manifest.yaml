@@ -3,6 +3,14 @@
 # run as itself from its npm release at the version AI-Scientist-v3's agent image pins, installed
 # by npm ci from its own shrinkwrapped tree (package-lock.json: every package by its registry
 # integrity, no install script), on the pinned Node.
+#
+# Known vulnerabilities in its dependencies: the lock records newer releases of the nested
+# packages pi's release depends on (ws, protobufjs, brace-expansion: inside pi's own ranges), and
+# package.json's `overrides` force two that pi's release pins to one exact version: cross-spawn
+# 7.0.6 -> 7.1.2 (critical, command injection on Windows) and undici 8.9.0 -> 8.14.1 (high,
+# TLS validation and cache bugs), each a patch/minor release of the same line. Not moved: minimatch
+# (needs 11.x, a major bump of a pinned dependency) and fast-xml-parser (moderate; its fix
+# needs several more packages moved), left for pi's next release.
 schema: 1
 id: pi
 name: pi

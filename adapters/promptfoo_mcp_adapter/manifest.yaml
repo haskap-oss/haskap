@@ -59,9 +59,17 @@ source:
   path: catalog_upstream/promptfoo-mcp
 install:
   # promptfoo 0.125.1 from the npm registry with its whole dependency tree, exactly as the
-  # promptfoo entry's package-lock.json pins it (copied here unchanged, with its package.json:
+  # promptfoo entry's package-lock.json pins it (copied here unchanged, with its package.json and its overrides:
   # its optional packages for its providers and natives named so they are installed): npm ci
   # checks each package against its sha512 integrity and runs no install script.
+  # Known vulnerabilities in its dependencies: the lock records newer releases inside the
+  # ranges its dependencies accept (engine.io, mongoose with its mongodb driver, ws), and
+  # package.json's `overrides` force one same-major release of three packages that promptfoo or
+  # its dependencies pin exactly or too narrowly: cross-spawn 7.1.2 (critical, command injection
+  # on Windows; @opencode-ai/sdk pins 7.0.6), @hono/node-server 2.1.11 (promptfoo pins 2.1.5) and
+  # ws 8.23.2 (high, memory exhaustion; socket.io's packages ask ~8.21). Not moved: basic-ftp 6
+  # (a major bump, only for ftp: proxy-script URLs), minimatch 11 and glob 14 (majors), and
+  # promptfoo's own newer releases (0.127.0): a new pin.
   method: npm-ci
   lockfile: package-lock.json
   node: "24.21.0"

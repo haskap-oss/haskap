@@ -4,5 +4,11 @@
   "description": "pi (earendil-works/pi's coding agent) at the release AI-Scientist-v3 pins, installed by npm ci from package-lock.json.",
   "dependencies": {
     "@earendil-works/pi-coding-agent": "0.85.1"
+  },
+  "overrides": {
+    "@earendil-works/pi-coding-agent": {
+      "cross-spawn": "7.1.2",
+      "undici": "8.14.1"
+    }
   }
 }

@@ -40,6 +40,14 @@ install:
   # (its devDependencies' pin; anthropic:claude-agent-sdk, with the Claude Code build it ships
   # as its platform package), the OpenAI Agents SDK 0.14.3 (^0.14.1; openai:agents) and the
   # Codex SDK 0.156.1 (^0.156.1; openai:codex-sdk, with the Codex it ships).
+  # Known vulnerabilities in its dependencies: the lock records newer releases inside the
+  # ranges its dependencies accept (engine.io, mongoose with its mongodb driver, ws), and
+  # package.json's `overrides` force one same-major release of three packages that promptfoo or
+  # its dependencies pin exactly or too narrowly: cross-spawn 7.1.2 (critical, command injection
+  # on Windows; @opencode-ai/sdk pins 7.0.6), @hono/node-server 2.1.11 (promptfoo pins 2.1.5) and
+  # ws 8.23.2 (high, memory exhaustion; socket.io's packages ask ~8.21). Not moved: basic-ftp 6
+  # (a major bump, only for ftp: proxy-script URLs), minimatch 11 and glob 14 (majors), and
+  # promptfoo's own newer releases (0.127.0): a new pin.
   method: npm-ci
   lockfile: package-lock.json
   node: "24.21.0"

@@ -43,6 +43,15 @@ upstream:
 source:
   path: catalog_upstream/rea
 install:
+  # package.json and package-lock.json are upstream's with known vulnerabilities in dependencies
+  # fixed (upstream's newest release, 7.0.0, is a major bump of the project, so the pin stays):
+  # isomorphic-git 1.38.8 (high, symlink file write on clone), cross-spawn 7.1.2 (critical) and
+  # ws 8.23.2 (high), which upstream pins exactly in its own dependencies, and minimatch 11.0.12
+  # under glob (high), inside glob's range. Each is a later release of the same line; the
+  # lockfile was edited by hand (version, address, integrity, dependency list) so that npm keeps
+  # its `libc` fields. What is left is moderate and in development tooling (release-please,
+  # Stryker, Electron's asar) that is not run.
+install:
   method: npm-ci
   lockfile: package-lock.json
   node: "22.23.4"

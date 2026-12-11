@@ -5,5 +5,12 @@
     "@lhci/cli": "0.16.1",
     "@lhci/server": "0.16.1",
     "sqlite3": "6.0.1"
+  },
+  "overrides": {
+    "basic-ftp": "6.2.6",
+    "sequelize": {
+      "uuid": "11.1.1"
+    },
+    "tar": "8.1.7"
   }
 }
