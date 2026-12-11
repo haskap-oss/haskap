@@ -68,6 +68,8 @@ Each folder below is one part of the documentation:
 - [Run records](reference/artifacts.md): what a run writes, and the Library.
 - [Support status](reference/capabilities.md): what is supported, experimental or not
   supported, and how far each part is verified.
+- [Updates](reference/updates.md): how Haskap updates itself, what is verified, and how a
+  release is signed.
 - [Glossary](reference/glossary.md): the terms used in these pages.
 
 ## Testing

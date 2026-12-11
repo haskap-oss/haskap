@@ -5100,5 +5100,22 @@
  "The Certificate Import Wizard opens: choose Next on each page, keeping “Automatically select the certificate store”, then Finish. When Windows asks whether to install a certificate from “Haskap gateway”, choose Yes. Edge, Chrome and Firefox then use it.": "“证书导入向导”会打开：每一页都选“下一步”，保留“根据证书类型，自动选择证书存储”，然后选“完成”。Windows 询问是否安装来自“Haskap gateway”的证书时，选“是”。之后 Edge、Chrome 和 Firefox 都会使用它。",
  "Keychain Access opens and adds it. There, double-click “Haskap gateway”, open Trust and set “When using this certificate” to Always Trust. Safari, Chrome and Firefox then use it.": "“钥匙串访问”会打开并添加它。在那里双击“Haskap gateway”，打开“信任”，把“使用此证书时”设为“始终信任”。之后 Safari、Chrome 和 Firefox 都会使用它。",
  "Opening the file does nothing on Linux: add both files in the browser. In Chrome: Settings > Privacy and security > Security > Manage certificates; import the .p12 file as your certificate and haskap-gateway.crt as a trusted certificate. In Firefox: Settings > Privacy & Security > View Certificates; import the .p12 file under Your Certificates and haskap-gateway.crt under Authorities, ticking “Trust this CA to identify websites”.": "在 Linux 上打开文件不会有任何作用：请在浏览器中添加这两个文件。在 Chrome 中：设置 > 隐私和安全 > 安全 > 管理证书；把 .p12 文件导入为你的证书，把 haskap-gateway.crt 导入为受信任的证书。在 Firefox 中：设置 > 隐私与安全 > 查看证书；在“您的证书”下导入 .p12 文件，在“证书颁发机构”下导入 haskap-gateway.crt，并勾选“信任由此证书颁发机构来标识网站”。",
- "Download these files to the device:": "把这些文件下载到设备上："
+ "Download these files to the device:": "把这些文件下载到设备上：",
+ "Update to {version}": "更新到 {version}",
+ "Downloading update… {percent}%": "正在下载更新… {percent}%",
+ "Downloading update…": "正在下载更新…",
+ "Checking the update…": "正在检查更新…",
+ "Installing… Haskap restarts": "正在安装… Haskap 将重新启动",
+ "Update failed — retry": "更新失败 – 重试",
+ "Update ready": "更新已就绪",
+ "What's new": "新增内容",
+ "Haskap {version} is available. To update, run this command in the folder Haskap is installed in, then start Haskap again.": "Haskap {version} 已可用。要更新，请在安装 Haskap 的文件夹中运行此命令，然后重新启动 Haskap。",
+ "Haskap {version} is available.": "Haskap {version} 已可用。",
+ "Software update": "软件更新",
+ "Check for updates": "检查更新",
+ "Version {version} is available.": "版本 {version} 已可用。",
+ "Update checks are turned off.": "更新检查已关闭。",
+ "Could not check for updates.": "无法检查更新。",
+ "Haskap is up to date.": "Haskap 已是最新版本。",
+ "Installed: {version}": "已安装：{version}"
 }

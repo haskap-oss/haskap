@@ -247,5 +247,20 @@
  "Language": "Язык",
  "You can change it later in Settings, System, Language.": "Позже его можно сменить в Настройках: Система, Язык.",
  "Automatic (this computer’s language)": "Автоматически (язык этого компьютера)",
- "Choose your language": "Выберите язык"
+ "Choose your language": "Выберите язык",
+ "Could not check for updates": "Не удалось проверить обновления",
+ "Finish the current backend action, then choose Update again.": "Дождитесь окончания текущего действия бэкенда, затем снова выберите «Обновить».",
+ "Haskap downloads the update and checks its signature, then opens it in your software installer, which asks for your password.": "Haskap загружает обновление, проверяет его подпись и открывает в установщике программ, который запросит ваш пароль.",
+ "Haskap downloads the update, checks its signature, then restarts. Running agents stop; your data is kept.": "Haskap загружает обновление, проверяет его подпись и перезапускается. Работающие агенты будут остановлены; ваши данные сохранятся.",
+ "Haskap is up to date": "Haskap обновлён до последней версии",
+ "The update is downloaded and verified. Install it in your software installer, or run the command below.": "Обновление загружено и проверено. Установите его через установщик программ или выполните команду ниже.",
+ "This copy runs from source or has update checks turned off (HASKAP_UPDATE_CHECK=0). Run git pull and ./setup.sh to update a checkout.": "Эта копия запускается из исходного кода или проверка обновлений отключена (HASKAP_UPDATE_CHECK=0). Чтобы обновить копию из репозитория, выполните git pull и ./setup.sh.",
+ "Update Haskap to {version}?": "Обновить Haskap до версии {version}?",
+ "Update": "Обновить",
+ "Updates are not checked in this copy of Haskap": "В этой копии Haskap обновления не проверяются",
+ "You have version {version}, the newest release.": "У вас версия {version} — последний выпуск.",
+ "Update to {version}…": "Обновить до {version}…",
+ "Check for updates…": "Проверить обновления…",
+ "Download the new version from its release page.": "Скачайте новую версию на странице релиза.",
+ "This release has no package Haskap can install itself. Download it from its release page.": "Для этого выпуска нет пакета, который Haskap может установить сам. Скачайте его на странице релиза."
 }

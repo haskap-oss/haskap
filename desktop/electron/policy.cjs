@@ -21,6 +21,10 @@ function appAction(raw){
     const url=new URL(raw);
     if(url.protocol!=='haskap:'||url.hostname!=='app'||url.username||url.password||url.hash)return null;
     if(url.pathname==='/open-browser'&&!url.search)return{name:'open-browser'};
+    // The app's own update (updater.cjs): install the update the host itself found, or look again now.
+    // The page names no version, file or address: the host acts only on what it verified.
+    if(url.pathname==='/update'&&!url.search)return{name:'update'};
+    if(url.pathname==='/update-check'&&!url.search)return{name:'update-check'};
     // A notification for the desktop to show (validated by notificationPayload), and the tray choice.
     if(url.pathname==='/notify'){
       const params=[...url.searchParams],keys=params.map(p=>p[0]);

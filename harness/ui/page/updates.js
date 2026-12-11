@@ -1,0 +1,165 @@
+// harness/ui/page/updates.js
+// Purpose: In-app updates: the accent "Update to <version>" button above the sidebar's foot, its
+//   progress and failure wording, the "Update ready" dialog (the command to run, with Copy), and
+//   Settings > System's "Software update" row (the installed version and Check for updates).
+// Used by: the desktop app's host (window.HaskapUpdates.set, desktop/electron), startApp in
+//   index.html (updatesStart), drawSystemSettings (page/system_settings.js).
+//
+// Two sources of one state: the desktop app (GET /api/meta carries desktop_host) pushes it
+// through window.HaskapUpdates.set({state, version, current, notes, progress, message,
+// command}); a source installation (./setup.sh) asks the backend once, GET /api/update
+// (harness.update_check), and shows an available release as state "manual". Every field is
+// untrusted text: it is drawn with textContent only, the release link is kept only under
+// https://github.com/haskap-oss/Haskap/releases/ and the progress is clamped to 0..1. The page
+// never runs a command: the button asks the desktop host (haskap://app/update) or shows the
+// command to copy.
+
+const UPDATES_CSS = `
+.upd-box{margin:0 10px 6px;display:grid;gap:2px}
+.upd-box[hidden]{display:none}
+.upd-btn{width:100%;min-height:34px;font-weight:600;overflow-wrap:anywhere;background:var(--accent-fill);color:var(--on-accent);border:1px solid var(--accent-fill);
+  border-radius:min(999px,var(--r-cap));cursor:pointer;font:inherit;font-weight:600;padding:4px 12px}
+.upd-btn:hover:not(:disabled){background:var(--accent-hover);border-color:var(--accent-hover)}
+.upd-btn:disabled{opacity:.7;cursor:default}
+.upd-btn.bad{background:var(--st-failed);border-color:var(--st-failed);color:var(--st-on,#fff)}
+.upd-new{font-size:12px;text-align:center;color:var(--dim);background:none;border:0;cursor:pointer;text-decoration:underline;padding:2px;font-family:inherit}
+.upd-cmd{display:flex;gap:8px;align-items:center}
+.upd-cmd code{flex:1;min-width:0;padding:8px 10px;background:var(--panel);border:1px solid var(--line);border-radius:6px;overflow-wrap:anywhere;user-select:all}
+`;
+(() => { const s = document.createElement('style'); s.id = 'updates-css'; s.textContent = UPDATES_CSS; document.head.append(s); })();
+
+const UPDATE_STATES = ['none', 'available', 'downloading', 'verifying', 'installing', 'manual', 'failed'];
+const UPDATE_NOTES = 'https://github.com/haskap-oss/Haskap/releases/';
+// The state in force (cleaned), and what repaints when it changes (the sidebar button, the Settings row).
+let updState = {state: 'none', version: '', current: '', notes: '', progress: null, message: '', command: ''};
+const updWatchers = new Set();
+
+// Returns: raw as a text of at most max characters ('' for anything but a string).
+const updText = (raw, max) => typeof raw === 'string' ? raw.slice(0, max) : '';
+
+// Returns: the state a host or the backend sent, cleaned: a known state word, short texts, a
+//   release link only under Haskap's releases, progress in 0..1 or null.
+function updClean(raw){
+  const r = raw && typeof raw === 'object' ? raw : {};
+  const state = UPDATE_STATES.includes(r.state) ? r.state : 'none';
+  const notes = updText(r.notes, 300);
+  const p = typeof r.progress === 'number' && isFinite(r.progress) ? Math.min(1, Math.max(0, r.progress)) : null;
+  return {state, version: updText(r.version, 64), current: updText(r.current, 64),
+    notes: notes.startsWith(UPDATE_NOTES) ? notes : '', progress: p,
+    message: updText(r.message, 1000), command: updText(r.command, 500)};
+}
+
+// Opens the release notes in the browser (the desktop host asks before opening an outside page).
+function updOpenNotes(url){ if (url) window.nativeOpen(url, '_blank', 'noopener'); }
+
+// The "Update ready" dialog: the words the host or backend gave, the command with Copy, the notes link.
+function updDialog(s){
+  const {body, foot, close} = sheet(T('Update ready'));
+  // The host's or backend's own words first (a .deb's "install it in your software installer");
+  // else the checkout's command wording.
+  const text = s.message || (s.command
+    ? T('Haskap {version} is available. To update, run this command in the folder Haskap is installed in, then start Haskap again.', {version: s.version})
+    : T('Haskap {version} is available.', {version: s.version}));
+  body.append(el('p', null, text));
+  if (s.command) {
+    const row = el('div', 'upd-cmd'); row.append(el('code', null, s.command));
+    const copy = el('button', 'ghost small', T('Copy')); copy.type = 'button';
+    copy.onclick = async () => { try { await navigator.clipboard.writeText(s.command); copy.textContent = T('Copied'); }
+      catch (e) { copy.textContent = T('Select and copy'); } setTimeout(() => { copy.textContent = T('Copy'); }, 1500); };
+    row.append(copy); body.append(row);
+  }
+  if (s.notes) { const n = el('button', 'ghost small', T("What's new")); n.type = 'button'; n.onclick = () => updOpenNotes(s.notes); foot.append(n); }
+  const ok = el('button', 'primary', T('Close')); ok.type = 'button'; ok.onclick = close; foot.append(ok);
+}
+
+// The button's words for a state, and whether it can be pressed.
+function updWords(s){
+  const pct = s.progress === null ? '' : Math.round(s.progress * 100);
+  switch (s.state) {
+    case 'available': return [T('Update to {version}', {version: s.version}), false];
+    case 'downloading': return [pct === '' ? T('Downloading update…') : T('Downloading update… {percent}%', {percent: pct}), true];
+    case 'verifying': return [T('Checking the update…'), true];
+    case 'installing': return [T('Installing… Haskap restarts'), true];
+    case 'failed': return [T('Update failed — retry'), false];
+    default: return [T('Update ready'), false];
+  }
+}
+
+// Draws (or hides) the sidebar's update button above its foot.
+function updPaint(){
+  let box = $('#upd-box');
+  if (!box) {
+    const foot = $('.side .foot');
+    if (!foot) return;
+    box = el('div', 'upd-box'); box.id = 'upd-box'; box.dataset.part = 'update-box'; box.hidden = true;
+    foot.parentNode.insertBefore(box, foot);
+  }
+  const s = updState;
+  box.replaceChildren(); box.hidden = s.state === 'none';
+  if (s.state === 'none') return;
+  const [words, busy] = updWords(s);
+  const b = el('button', 'upd-btn' + (s.state === 'failed' ? ' bad' : ''), words); b.type = 'button'; b.id = 'upd-btn';
+  b.disabled = busy; if (s.state === 'failed' && s.message) b.title = s.message;
+  b.onclick = () => { if (s.state === 'manual') updDialog(s); else requestDesktopAction('haskap://app/update'); };
+  box.append(b);
+  if (s.notes && !busy) { const n = el('button', 'upd-new', T("What's new")); n.type = 'button'; n.onclick = () => updOpenNotes(s.notes); box.append(n); }
+}
+
+window.HaskapUpdates = {
+  // Called by the desktop host with the update's state; repaints the button and the Settings row.
+  set(raw){ updState = updClean(raw); updPaint(); updWatchers.forEach(f => { try { f(updState); } catch (e) { /* a closed page */ } }); },
+};
+
+// Whether the backend sits behind a desktop app (GET /api/meta's desktop_host); null until known.
+let updDesktop = null;
+async function updHost(){
+  if (updDesktop === null) { try { updDesktop = Boolean((await api('/api/meta')).desktop_host); } catch (e) { return false; } }
+  return updDesktop;
+}
+
+// Returns: the backend's answer (GET /api/update) as the page's state: "manual" when a newer
+//   release exists; {enabled:false} and errors as state "none" with the answer kept apart.
+async function updAsk(force){
+  const a = await api('/api/update' + (force ? '?force=1' : ''));
+  if (a && a.available) HaskapUpdates.set({state: 'manual', version: a.latest, current: a.current, notes: a.notes, command: a.command, message: a.message});
+  return a;
+}
+
+// Once, when the page starts: a source installation asks the backend whether a newer release exists.
+async function updatesStart(){
+  if (await updHost()) return;
+  try { await updAsk(false); } catch (e) { /* offline: no button */ }
+}
+
+// Settings > System: the installed version and Check for updates. In the desktop app the check
+// is the host's (the answer comes back through HaskapUpdates.set); otherwise the backend's.
+async function drawUpdateSettings(page){
+  let version = '';
+  try { version = (await api('/api/meta')).version || ''; } catch (e) { /* shown without */ }
+  const card = setCard(T('Software update'), null, 'update-card');
+  const btn = el('button', null, T('Check for updates')); btn.type = 'button'; btn.id = 'update-check';
+  const status = setStatus('update-status');
+  const say = s => {
+    const w = {none: '', available: T('Version {version} is available.', {version: s.version}),
+      downloading: T('Downloading update…'), verifying: T('Checking the update…'), installing: T('Installing… Haskap restarts'),
+      manual: T('Version {version} is available.', {version: s.version}), failed: T('Update failed — retry')};
+    status.textContent = w[s.state] || '';
+  };
+  // Forgotten at the first state after the card left the page (no observer kept running).
+  const watch = s => { if (!document.contains(card)) { updWatchers.delete(watch); return; } say(s); };
+  updWatchers.add(watch);
+  btn.onclick = async () => {
+    status.textContent = T('Checking…');
+    if (await updHost()) { requestDesktopAction('haskap://app/update-check'); status.textContent = ''; return; }
+    btn.disabled = true;
+    try {
+      const a = await updAsk(true);
+      status.textContent = !a.enabled ? T('Update checks are turned off.') : a.error ? T('Could not check for updates.')
+        : a.available ? T('Version {version} is available.', {version: a.latest}) : T('Haskap is up to date.');
+    } catch (e) { status.textContent = T('Could not check for updates.'); }
+    btn.disabled = false;
+  };
+  card.append(setRow(T('Installed: {version}', {version: version || '?'}), null, btn), setRow(null, null, status));
+  page.append(card);
+  if (updState.state !== 'none') say(updState);
+}

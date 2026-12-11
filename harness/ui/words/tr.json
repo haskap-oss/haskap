@@ -5100,5 +5100,22 @@
  "The Certificate Import Wizard opens: choose Next on each page, keeping “Automatically select the certificate store”, then Finish. When Windows asks whether to install a certificate from “Haskap gateway”, choose Yes. Edge, Chrome and Firefox then use it.": "Sertifika Alma Sihirbazı açılır: her sayfada İleri’yi seçin, “Sertifika deposunu otomatik olarak seç” seçili kalsın, sonra Son’u seçin. Windows “Haskap gateway” sertifikasının yüklenip yüklenmeyeceğini sorduğunda Evet’i seçin. Edge, Chrome ve Firefox artık onu kullanır.",
  "Keychain Access opens and adds it. There, double-click “Haskap gateway”, open Trust and set “When using this certificate” to Always Trust. Safari, Chrome and Firefox then use it.": "Anahtar Zinciri Erişimi açılır ve onu ekler. Orada “Haskap gateway”e çift tıklayın, Güven bölümünü açın ve “Bu sertifikayı kullanırken” ayarını Her Zaman Güven yapın. Safari, Chrome ve Firefox artık onu kullanır.",
  "Opening the file does nothing on Linux: add both files in the browser. In Chrome: Settings > Privacy and security > Security > Manage certificates; import the .p12 file as your certificate and haskap-gateway.crt as a trusted certificate. In Firefox: Settings > Privacy & Security > View Certificates; import the .p12 file under Your Certificates and haskap-gateway.crt under Authorities, ticking “Trust this CA to identify websites”.": "Linux’ta dosyayı açmak bir şey yapmaz: iki dosyayı da tarayıcıya ekleyin. Chrome’da: Ayarlar > Gizlilik ve güvenlik > Güvenlik > Sertifikaları yönet; .p12 dosyasını sertifikanız olarak, haskap-gateway.crt dosyasını güvenilir sertifika olarak içe aktarın. Firefox’ta: Ayarlar > Gizlilik ve Güvenlik > Sertifikaları göster; .p12 dosyasını Sertifikalarınız altında, haskap-gateway.crt dosyasını Makamlar altında “Web sitelerini tanımlamak için bu CA’ya güven” işaretleyerek içe aktarın.",
- "Download these files to the device:": "Bu dosyaları cihaza indirin:"
+ "Download these files to the device:": "Bu dosyaları cihaza indirin:",
+ "Update to {version}": "{version} sürümüne güncelle",
+ "Downloading update… {percent}%": "Güncelleme indiriliyor… %{percent}",
+ "Downloading update…": "Güncelleme indiriliyor…",
+ "Checking the update…": "Güncelleme denetleniyor…",
+ "Installing… Haskap restarts": "Yükleniyor… Haskap yeniden başlayacak",
+ "Update failed — retry": "Güncelleme başarısız – yeniden dene",
+ "Update ready": "Güncelleme hazır",
+ "What's new": "Yenilikler",
+ "Haskap {version} is available. To update, run this command in the folder Haskap is installed in, then start Haskap again.": "Haskap {version} kullanılabilir. Güncellemek için bu komutu Haskap'ın kurulu olduğu klasörde çalıştırın, sonra Haskap'ı yeniden başlatın.",
+ "Haskap {version} is available.": "Haskap {version} kullanılabilir.",
+ "Software update": "Yazılım güncellemesi",
+ "Check for updates": "Güncellemeleri denetle",
+ "Version {version} is available.": "{version} sürümü kullanılabilir.",
+ "Update checks are turned off.": "Güncelleme denetimi kapalı.",
+ "Could not check for updates.": "Güncellemeler denetlenemedi.",
+ "Haskap is up to date.": "Haskap güncel.",
+ "Installed: {version}": "Kurulu: {version}"
 }

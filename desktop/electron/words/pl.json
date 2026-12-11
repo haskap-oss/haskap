@@ -247,5 +247,20 @@
  "Language": "Język",
  "You can change it later in Settings, System, Language.": "Możesz go później zmienić w Ustawienia, System, Język.",
  "Automatic (this computer’s language)": "Automatycznie (język tego komputera)",
- "Choose your language": "Wybierz swój język"
+ "Choose your language": "Wybierz swój język",
+ "Could not check for updates": "Nie można sprawdzić aktualizacji",
+ "Finish the current backend action, then choose Update again.": "Dokończ bieżącą czynność backendu, a potem wybierz ponownie Aktualizuj.",
+ "Haskap downloads the update and checks its signature, then opens it in your software installer, which asks for your password.": "Haskap pobiera aktualizację i sprawdza jej podpis, a następnie otwiera ją w instalatorze oprogramowania, który poprosi o hasło.",
+ "Haskap downloads the update, checks its signature, then restarts. Running agents stop; your data is kept.": "Haskap pobiera aktualizację, sprawdza jej podpis, a potem uruchamia się ponownie. Działający agenci zostaną zatrzymani; twoje dane zostaną zachowane.",
+ "Haskap is up to date": "Haskap jest aktualny",
+ "The update is downloaded and verified. Install it in your software installer, or run the command below.": "Aktualizacja została pobrana i zweryfikowana. Zainstaluj ją w instalatorze oprogramowania albo uruchom poniższe polecenie.",
+ "This copy runs from source or has update checks turned off (HASKAP_UPDATE_CHECK=0). Run git pull and ./setup.sh to update a checkout.": "Ta kopia działa ze źródeł lub ma wyłączone sprawdzanie aktualizacji (HASKAP_UPDATE_CHECK=0). Aby zaktualizować kopię roboczą, uruchom git pull i ./setup.sh.",
+ "Update Haskap to {version}?": "Zaktualizować Haskapa do wersji {version}?",
+ "Update": "Aktualizuj",
+ "Updates are not checked in this copy of Haskap": "W tej kopii Haskapa aktualizacje nie są sprawdzane",
+ "You have version {version}, the newest release.": "Masz wersję {version}, najnowsze wydanie.",
+ "Update to {version}…": "Aktualizuj do wersji {version}…",
+ "Check for updates…": "Sprawdź aktualizacje…",
+ "Download the new version from its release page.": "Pobierz nową wersję ze strony wydania.",
+ "This release has no package Haskap can install itself. Download it from its release page.": "Ta wersja nie ma pakietu, który Haskap może zainstalować sam. Pobierz ją ze strony wydania."
 }
