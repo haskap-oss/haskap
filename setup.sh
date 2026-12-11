@@ -784,7 +784,8 @@ for manifest in native/*/Cargo.toml; do
 		say "Native programs: Rust's cargo is not installed; their Python equivalents are used"
 		break
 	fi
-	if cargo build --quiet --release --locked --manifest-path "$manifest" >/dev/null 2>&1; then
+	# (In the project's own folder, so its .cargo/config.toml applies: native/helpers is static.)
+	if (cd "${manifest%/Cargo.toml}" && cargo build --quiet --release --locked) >/dev/null 2>&1; then
 		say "Native program ${manifest%/Cargo.toml}: built"
 	else
 		say "Native program ${manifest%/Cargo.toml}: did not build; its Python equivalent is used"

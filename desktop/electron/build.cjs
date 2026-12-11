@@ -88,12 +88,14 @@ function nativeProjects(native,platform=process.platform){
   }
   return out;
 }
-// Builds every native project for this system and stages its binaries into ``staged``.
+// Builds every native project for this system and stages its binaries into ``staged``. Cargo runs
+// in the project's own folder, so its .cargo/config.toml applies (native/helpers: a static binary,
+// which the helpers need; one built elsewhere is dynamic and Haskap would not use it).
 // Returns: the staged binaries' paths. Errors: a project that does not build (or no cargo).
 function buildNative(staged,root=path.resolve(__dirname,'..','..'),platform=process.platform,runner=spawnSync){
   const bin=path.join(staged,'native','bin'),done=[];
   for(const project of nativeProjects(path.join(root,'native'),platform)){
-    const result=runner('cargo',['build','--release','--locked','--manifest-path',project.manifest],{cwd:root,stdio:'inherit',shell:false});
+    const result=runner('cargo',['build','--release','--locked','--manifest-path',project.manifest],{cwd:path.dirname(project.manifest),stdio:'inherit',shell:false});
     if(result.error)throw Error('native/'+project.folder+' is built with Rust\'s cargo, which did not run ('+result.error.message+'). Install Rust (rustup.rs), then build again.');
     if(result.status!==0)throw Error('cargo build failed for native/'+project.folder+' (above).');
     fs.mkdirSync(bin,{recursive:true});

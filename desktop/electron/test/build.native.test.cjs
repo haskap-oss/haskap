@@ -32,8 +32,9 @@ test('every project is built in release mode and its binaries staged',()=>{
     }
     const calls=[];
     const staged=path.join(root,'staged','Haskap');
-    const done=buildNative(staged,root,'linux',(cmd,args)=>{calls.push([cmd,...args]);return{status:0};});
-    assert.deepEqual(calls,[['cargo','build','--release','--locked','--manifest-path',path.join(root,'native','one','Cargo.toml')]]);
+    const done=buildNative(staged,root,'linux',(cmd,args,opts)=>{calls.push([cmd,...args,opts.cwd]);return{status:0};});
+    // (In the project's own folder, so its .cargo/config.toml applies: the helpers' static build.)
+    assert.deepEqual(calls,[['cargo','build','--release','--locked','--manifest-path',path.join(root,'native','one','Cargo.toml'),path.join(root,'native','one')]]);
     assert.deepEqual(done,[path.join(staged,'native','bin','one')]);
     assert.equal(fs.readFileSync(done[0],'utf8'),'binary of one');
     assert.equal(fs.statSync(done[0]).mode&0o777,0o755);
