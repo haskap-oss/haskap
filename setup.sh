@@ -183,7 +183,6 @@ interrupted() {
 }
 trap interrupted INT TERM
 
-export OPENHANDS_SUPPRESS_BANNER=1
 PY="$ROOT/.venv/bin/python"
 
 # True when .venv's Python exists and can import harness.cli.
@@ -744,46 +743,27 @@ else
 	"$UV" venv --quiet --python "$PY_VERSION" --allow-existing .venv
 fi
 write_progress active
-# The OpenHands SDK is installed from its pinned upstream copy,
-# system_upstream/openhands-sdk (the repository keeps only its record): fetched
-# at the recorded commit and used only when its tree hash is the record's. A
-# copy already unchanged is left alone.
-SDK=system_upstream/openhands-sdk
-sdk_line="$("$PY" -I scripts/upstream_restore.py --system openhands-sdk)" ||
-	fail "The OpenHands SDK could not be put in $SDK at its pinned commit (above). A copy that is missing or changed is fetched from GitHub: check the connection and run ./setup.sh again. If it says GitHub served a different tree, nothing was installed from it: report it."
-say "OpenHands SDK: ${sdk_line#openhands-sdk: }"
 # What is installed is recorded by the digest of what it was installed from,
 # so a rerun after a change (a pull, an upgrade) installs again, and an
-# unchanged one does not.
-LOCAL_PACKAGES=("$SDK/openhands-sdk" "$SDK/openhands-tools" "$SDK/openhands-workspace"
-	"$SDK/openhands-agent-server")
-# The checkout's own path too: Haskap's editable install names it, so a checkout
-# that was moved or copied elsewhere installs it again for where it is now.
-want="$({ cat requirements.lock config/lock-excludes.txt pyproject.toml "$SDK/.haskap-upstream.json" "${LOCAL_PACKAGES[@]/%//pyproject.toml}"; printf '%s\n' "$ROOT"; } | sha256sum | cut -d' ' -f1)"
+# unchanged one does not. The checkout's own path too: Haskap's editable install
+# names it, so a checkout that was moved or copied elsewhere installs it again
+# for where it is now.
+want="$({ cat requirements.lock pyproject.toml; printf '%s\n' "$ROOT"; } | sha256sum | cut -d' ' -f1)"
 if [ "$(cat .venv/.haskap-installed 2>/dev/null)" = "$want" ] && installed; then
 	say "Python packages: installed"
 else
 	say "Python packages: installing from requirements.lock, each checked against its hash"
-	# config/lock-excludes.txt: packages a dependency asks for that are not
-	# installed (they are not in the lock), and are removed if an earlier
-	# install put them in .venv.
 	# The lock is the whole resolved set (make lock resolves it, with the versions
-	# config/lock-overrides.txt holds), so it is installed as it is, with --no-deps, as the
-	# desktop app's runtime is (desktop/electron/stage_runtime.py).
-	"$UV" pip install --quiet --python "$PY" --require-hashes -r requirements.lock --no-deps \
-		--excludes config/lock-excludes.txt ||
+	# config/lock-overrides.txt holds), so .venv is made exactly that set, as the
+	# desktop app's runtimes are (desktop/electron/stage_runtime.py,
+	# desktop/native-macos/runtime/bootstrap.py): sync installs it as it is, without
+	# resolving again, and removes what an earlier install left that the lock no
+	# longer holds.
+	"$UV" pip sync --quiet --python "$PY" --require-hashes requirements.lock ||
 		fail "Installing the Python packages failed (above). Run ./setup.sh again: what was downloaded is kept."
-	"$UV" pip uninstall --quiet --python "$PY" -r config/lock-excludes.txt ||
-		fail "Removing the packages in config/lock-excludes.txt from .venv failed (above)."
-	# The SDK's packages are built from a copy of the pinned tree, not in it (a
-	# build, or Python's bytecode, would write into it), and installed into .venv
-	# like any other package; Haskap itself is installed editable.
-	sdk_build="$(mktemp -d "${TMPDIR:-/tmp}/haskap-sdk.XXXXXX")"
-	for p in "${LOCAL_PACKAGES[@]}"; do cp -R "$p" "$sdk_build/"; done
-	"$UV" pip install --quiet --python "$PY" --no-deps --no-build-isolation \
-		"${LOCAL_PACKAGES[@]/#$SDK/$sdk_build}" -e . ||
-		{ rm -rf "$sdk_build"; fail "Installing Haskap into .venv failed (above). Run ./setup.sh again."; }
-	rm -rf "$sdk_build"
+	# Haskap itself, editable, built offline by the build tools the lock holds.
+	"$UV" pip install --quiet --python "$PY" --no-deps --no-build-isolation -e . ||
+		fail "Installing Haskap into .venv failed (above). Run ./setup.sh again."
 	printf '%s\n' "$want" >.venv/.haskap-installed
 	say "  installed"
 fi

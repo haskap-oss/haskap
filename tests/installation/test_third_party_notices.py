@@ -10,10 +10,10 @@
 # An id counts only as a whole token, case and all ("rea" in "already" or "Rea" does not,
 # nor "aide" in "aide_adapter"), so generic words in prose never stand in for an entry. Where
 # several entries or sources share one repository (the knowledge-work plugins, pm-claude-skills'
-# Plan Critique and Explain Simply, Scientific Skills and What-If Oracle, the two OpenHands
-# copies), the repository names none of them: each must appear by its id. A record's commit
-# must appear (its first 8 characters, as the notices abbreviate some); a vendor terms record,
-# which has no commit, must appear by the sha256 of the terms it pins.
+# Plan Critique and Explain Simply, Scientific Skills and What-If Oracle), the repository names
+# none of them: each must appear by its id. A record's commit must appear (its first 8
+# characters, as the notices abbreviate some); a vendor terms record, which has no commit, must
+# appear by the sha256 of the terms it pins.
 
 from __future__ import annotations
 

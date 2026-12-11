@@ -1,7 +1,7 @@
 [project]
 name = "haskap"
 version = "0.7.0a1"
-description = "Haskap: reviewed, single-ticket code changes by agents, built on the OpenHands SDK"
+description = "Haskap OSS: a curated catalog of open-source AI projects, each run unmodified, put together into workflows"
 requires-python = ">=3.12"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
@@ -10,17 +10,10 @@ license-files = ["LICENSE"]
 # fail.
 classifiers = ["Development Status :: 3 - Alpha", "Private :: Do Not Upload"]
 dependencies = [
-    "openhands-sdk",
-    "openhands-tools",
-    "openhands-workspace",
-    # Pulled in transitively by openhands-workspace anyway; declared so the
-    # uv source mapping applies and the lockfile stays machine-independent.
-    "openhands-agent-server",
-    # Pinned to upstream's tested matrix. Installing the SDK packages
-    # individually otherwise resolves a newer litellm than upstream tests
-    # against (see system_upstream/openhands-sdk/pyproject.toml constraint-dependencies,
-    # litellm==1.108.3; the SDK itself takes >=1.108.3,<1.109: 1.109 changed how a reply
-    # without usage is costed).
+    # The model price and context tables Haskap reads (harness.config, harness.record.prices)
+    # and the client of a re-hosted workflow's model calls (harness.host.extracted_injail).
+    # Pinned to the version in requirements.lock, the tested matrix: 1.109 changed how a reply
+    # without usage is costed.
     "litellm==1.108.3",
     # Pinned to the exact versions in requirements.lock: the proven, tested
     # matrix. `make lock` stays on these until a pin is deliberately bumped.
@@ -30,11 +23,9 @@ dependencies = [
     # uses the system's `pdftoppm` and `tesseract` when they are installed.
     "pypdf==7.1.1",
     # Sign in with ChatGPT: the ID token is checked against OpenAI's keys.
-    # Arrives with the SDK today; declared because the sign-in imports it.
     "pyjwt[crypto]==2.15.1",
     # Attached and inspected images: their size, orientation and conversion
-    # (harness.documents.attach_worker, harness.specialists.inspection). Arrives
-    # with the SDK today; declared because Haskap imports it.
+    # (harness.documents.attach_worker, harness.specialists.inspection).
     "pillow==13.0.0",
     # The logo: harness/ui/assets/haskap-oss.svg is the only logo art, and every raster of it
     # (favicons, app icons, the desktop app's icon) is rendered from it in memory
@@ -55,11 +46,10 @@ dependencies = [
     # calls go through the conversation's own connection; it is given no provider of its own.
     "langmem==0.0.30",
     # The way out's MX look-ups for an entry's mail checks (harness.entries.way_out
-    # mx_records: lychee's --include-mail). Already in the lock through the SDK; declared
-    # because Haskap imports it.
+    # mx_records: lychee's --include-mail).
     "dnspython==2.9.2",
     # HTTP/2 through the KeyGate for a machine's run (harness.entries.key_h2: gRPC clients' keys
-    # put in their metadata here). Already in the lock through httpx; declared because Haskap
+    # put in their metadata here). Also in the lock through httpx; declared because Haskap
     # imports it.
     "h2==4.4.1",
     # Crews (harness.crews): Iroh (MIT OR Apache-2.0, n0), its Python binding to the Rust
@@ -73,27 +63,19 @@ dependencies = [
 [project.optional-dependencies]
 # websockets: the browser tests drive headless Chrome over the DevTools protocol.
 # Pinned to the versions in requirements.lock (the proven, tested matrix).
-dev = ["pytest==9.2.0", "ruff==0.17.6", "websockets==16.1.1"]
+dev = ["pytest==9.2.0", "ruff==0.17.6", "websockets==16.1.1",
+       # The KeyGate tests drive a real Google service-account sign-in and a real gRPC call
+       # through it (tests/entries/test_machine_keys.py).
+       "google-auth==2.63.1", "grpcio==1.85.3"]
 # The browser roles (browser acceptance, visual inspector, simulated user)
 # drive the installed Google Chrome through Playwright; no browser download.
 browser = ["playwright==1.65.2"]
-# What builds Haskap and the pinned OpenHands packages in place (their
-# build-system requires), so ./setup.sh installs them from the hashed lock and
-# builds without fetching anything unchecked (--no-build-isolation).
-build = ["editables==0.6", "hatchling==1.33.0", "setuptools==84.2.1", "wheel==0.48.0"]
+# What builds Haskap in place (its build-system requires), so ./setup.sh installs them from
+# the hashed lock and builds without fetching anything unchecked (--no-build-isolation).
+build = ["editables==0.6", "hatchling==1.33.0"]
 
 [project.scripts]
 harness = "harness.cli:main"
-
-# The OpenHands SDK's packages, from its pinned upstream copy (system_upstream/openhands-sdk,
-# which ./setup.sh puts in place from its record).
-[tool.uv.sources]
-openhands-sdk = { path = "system_upstream/openhands-sdk/openhands-sdk", editable = true }
-openhands-tools = { path = "system_upstream/openhands-sdk/openhands-tools", editable = true }
-openhands-workspace = { path = "system_upstream/openhands-sdk/openhands-workspace", editable = true }
-# Transitive (openhands-workspace depends on it). Declared so the lockfile
-# records a relative path instead of this machine's absolute one.
-openhands-agent-server = { path = "system_upstream/openhands-sdk/openhands-agent-server", editable = true }
 
 [build-system]
 requires = ["hatchling"]

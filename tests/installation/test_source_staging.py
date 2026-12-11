@@ -134,24 +134,19 @@ def test_snapshot_preserves_canonical_source_and_stages_the_backend(tmp_path):
     assert f'LABEL org.haskap.desktop.source="{digest}"' in (destination / "desktop/Dockerfile").read_text()
 
 
-# The pinned OpenHands SDK copy, which git ignores but for its record, is staged whole; one
-# changed since it was imported (a bytecode cache written into it) is refused.
-def test_the_pinned_sdk_copy_is_staged_only_unchanged(tmp_path):
+# A pinned upstream copy, which git ignores but for its record, is staged as its record only:
+# the desktop packages carry no ignored source.
+def test_a_pinned_copy_is_staged_as_its_record_only(tmp_path):
     repository(tmp_path, ["setup.sh"])
-    sdk = tmp_path / "system_upstream/openhands-sdk"
-    (sdk / "pkg").mkdir(parents=True)
-    (sdk / "pkg/a.py").write_text("print('a')\n")
-    upstream = stage_runtime._upstream()
-    upstream.write_record(sdk, repo="https://example.invalid/sdk", commit="a" * 40, tag="",
-                          licence="MIT", imported="2026-11-19")
+    pinned = tmp_path / "system_upstream/langmem"
+    (pinned / "pkg").mkdir(parents=True)
+    (pinned / "pkg/a.py").write_text("print('a')\n")
+    (pinned / ".haskap-upstream.json").write_text("{}\n")
     (tmp_path / ".gitignore").write_text("/system_upstream/*/\n")
+    subprocess.run(["git", "-C", str(tmp_path), "add", "-f",
+                    "system_upstream/langmem/.haskap-upstream.json"], check=True)
     assert set(stage_runtime.source_files(tmp_path)) == {
-        Path(".gitignore"), Path("setup.sh"), Path("system_upstream/openhands-sdk/pkg/a.py"),
-        Path("system_upstream/openhands-sdk/.haskap-upstream.json")}
-    (sdk / "pkg/__pycache__").mkdir()
-    (sdk / "pkg/__pycache__/a.cpython-312.pyc").write_bytes(b"\0")
-    with pytest.raises(ValueError, match="changed since it was imported"):
-        stage_runtime.source_files(tmp_path)
+        Path(".gitignore"), Path("setup.sh"), Path("system_upstream/langmem/.haskap-upstream.json")}
 
 
 # The installed app says which commit it was built from (and whether the checkout had

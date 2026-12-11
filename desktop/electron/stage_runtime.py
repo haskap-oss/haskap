@@ -4,11 +4,9 @@
 With --runtime TAG (darwin-arm64 or darwin-x64) it also stages the Mac app's own Python:
 python-build-standalone's relocatable CPython pinned in config/toolchains.yaml
 (python_runtime), checked against its pinned sha256, with Haskap's requirements.lock
-installed by the pinned uv (also checked by sha256) with --require-hashes, the OpenHands
-SDK packages built offline from this checkout's pinned copy (system_upstream/openhands-sdk,
-unchanged at its record's tree hash), and a RUNTIME-MANIFEST.json that
-records the sha256 of every file. --verify DIR re-checks a staged or packaged runtime
-against its manifest and the current pins. Only the Python standard library is used, so
+installed by the pinned uv (also checked by sha256) with --require-hashes, and a
+RUNTIME-MANIFEST.json that records the sha256 of every file. --verify DIR re-checks a staged
+or packaged runtime against its manifest and the current pins. Only the Python standard library is used, so
 any Python 3.10+ can run it; downloads go through macOS's curl (system trust store).
 """
 from __future__ import annotations
@@ -44,23 +42,9 @@ def source_bytes(path: Path) -> bytes:
     if path.suffix in TEXT_SUFFIXES or path.name in TEXT_NAMES:
         return data.replace(b'\r\n', b'\n')
     return data
-VENDORED = ('openhands-sdk', 'openhands-tools', 'openhands-workspace', 'openhands-agent-server')
-# The pinned OpenHands SDK copy those packages are in (the repository keeps only its record).
-SDK = 'system_upstream/openhands-sdk'
-
-
-def _upstream():
-    """harness/entries/upstream.py, loaded by its path (standard library only, no harness
-    package import), for the pinned copies' tree hash."""
-    import importlib.util
-    spec = importlib.util.spec_from_file_location('haskap_upstream', ROOT / 'harness/entries/upstream.py')
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 # What the bundled Python must import before the runtime is accepted (the launcher's check
 # runs too, with this checkout as its source).
-IMPORTS = ('ssl', 'sqlite3', 'lzma', 'yaml', 'pydantic', 'litellm', 'openhands.sdk', 'certifi',
-           'resvg_py')
+IMPORTS = ('ssl', 'sqlite3', 'lzma', 'yaml', 'pydantic', 'litellm', 'certifi', 'resvg_py')
 
 
 def verify_frontend(destination: Path, source: Path = ROOT) -> dict:
@@ -79,9 +63,7 @@ def verify_frontend(destination: Path, source: Path = ROOT) -> dict:
     return {'files': len(files), 'sha256': digest.hexdigest(), 'canonicalLinuxBytes': True}
 
 
-# Source staging for every desktop package: tracked, nonignored files only, and the
-# pinned upstream copies a release carries though git ignores them (the OpenHands SDK:
-# harness.entries.upstream.BUNDLED), each only unchanged at its record's tree hash;
+# Source staging for every desktop package: tracked, nonignored files only;
 # credential-like files are refused, generated trees and the separately shipped
 # developer implementations are excluded. (Previously scripts/build_macos_app.py,
 # the retired Swift bundle builder.)
@@ -97,11 +79,6 @@ def source_files(root: Path = ROOT) -> list[Path]:
     """Collect tracked and nonignored source only; refuse credential-like files."""
     names = subprocess.check_output(['git', '-C', str(root), 'ls-files', '-z', '--cached',
                                      '--others', '--exclude-standard']).decode().split('\0')
-    # Not on Windows, whose file modes have no executable bit for the tree hash to check: a
-    # Windows package's backend container fetches the copy at its first start (setup.sh),
-    # which downloads its toolchains then anyway.
-    if os.name != 'nt':
-        names += _upstream().bundled_files(root)
     result = []
     for name in sorted(set(names)):
         if not name:
@@ -368,38 +345,23 @@ def stage_python(destination: Path = RUNTIME_DEFAULT, tag: str | None = None, so
                 raise ValueError('Refused: the pinned archives do not hold the declared Python and uv.')
             bin_before = {p.name for p in (destination / 'python' / 'bin').iterdir()}
             env = _build_env(work)
-            # As setup.sh does on Linux: every package against its hash in requirements.lock,
-            # then the OpenHands SDK from this checkout's pinned copy, offline. --no-deps installs exactly the
-            # locked set (the lock is resolved for Linux; a dependency's macOS-only extras, such
-            # as screeninfo's Cython and PyObjC, are not in it and are not fetched unpinned),
+            # As setup.sh does on Linux: every package against its hash in requirements.lock.
+            # --no-deps installs exactly the locked set (the lock is resolved for Linux; a
+            # dependency's macOS-only requirements are not in it and are not fetched unpinned),
             # as desktop/native-macos/runtime/bootstrap.py's `uv pip sync` does.
             common = ['--python', str(python), '--link-mode', 'copy', '--no-config',
                       '--break-system-packages']
-            # uv reads these by name from the work folder (a checkout path with spaces, such
+            # uv reads the lock by name from the work folder (a checkout path with spaces, such
             # as one under "Application Support", is not split anywhere).
             shutil.copyfile(lock, work / 'requirements.lock')
-            shutil.copyfile(source / 'config/lock-excludes.txt', work / 'lock-excludes.txt')
-            sdk = _upstream()
-            why = sdk.refusal(source / SDK, sdk.read_record(source / SDK)['commit'])
-            if why:
-                raise ValueError(f'Refused: {why} (scripts/upstream_restore.py --system openhands-sdk).')
-            for name in VENDORED:
-                shutil.copytree(source / SDK / name, work / 'vendored' / name,
-                                ignore=shutil.ignore_patterns('__pycache__', '*.pyc', 'build',
-                                                              '*.egg-info'))
             subprocess.run([str(uv), 'pip', 'install', '--quiet', *common, '--require-hashes',
-                            '--no-deps', '-r', 'requirements.lock', '--excludes', 'lock-excludes.txt'],
+                            '--no-deps', '-r', 'requirements.lock'],
                            check=True, env=env, cwd=work, timeout=3600)
-            subprocess.run([str(uv), 'pip', 'install', '--quiet', *common, '--no-deps',
-                            '--no-build-isolation', '--offline',
-                            *(f'./vendored/{name}' for name in VENDORED)],
-                           check=True, env=env, cwd=work, timeout=1800)
             # Console scripts uv wrote carry this build's absolute path; the app runs the
             # interpreter itself, so only the interpreter's own bin entries are kept.
             for item in (destination / 'python' / 'bin').iterdir():
                 if item.name not in bin_before:
                     item.unlink()
-            _prune_unused(destination / 'python' / 'lib')
             # The checks below run with -B so they leave no bytecode of their own behind.
             probe = subprocess.run([str(python), '-I', '-B', '-c',
                                     ('import importlib,json,sys\n'
@@ -429,7 +391,6 @@ def stage_python(destination: Path = RUNTIME_DEFAULT, tag: str | None = None, so
                        'binary': python_pin['binary']},
             'uv': {'version': uv_pin.get('version', ''), 'url': uv_pin['url'], 'sha256': uv_pin['sha256']},
             'requirements_lock_sha256': _sha256(lock),
-            'vendored': list(VENDORED),
             'files': files, 'symlinks': links, 'digest': _tree_digest(files, links),
         }
         (destination / MANIFEST).write_text(json.dumps(manifest, indent=1, sort_keys=True) + '\n')
@@ -438,22 +399,6 @@ def stage_python(destination: Path = RUNTIME_DEFAULT, tag: str | None = None, so
     except BaseException:
         shutil.rmtree(destination, ignore_errors=True)
         raise
-
-
-# Google API discovery documents for every Google service (~100 MB). Only browser-use's
-# Gmail integration builds a client from them, so only Gmail's documents are kept.
-DISCOVERY_KEEP = ('gmail.',)
-
-
-def _prune_unused(lib: Path) -> int:
-    """Remove package data the app never loads; returns the number of files removed."""
-    removed = 0
-    for documents in lib.glob('python3.*/site-packages/googleapiclient/discovery_cache/documents'):
-        for item in documents.iterdir():
-            if item.is_file() and item.suffix == '.json' and not item.name.startswith(DISCOVERY_KEEP):
-                item.unlink()
-                removed += 1
-    return removed
 
 
 SITECUSTOMIZE = (

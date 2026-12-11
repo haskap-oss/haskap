@@ -3,8 +3,8 @@
 # Used by: every harness module (as their package); the version: harness.cli, harness.ui.server,
 #   harness.providers.wire, harness.subscription.codex_runtime.
 #
-# Haskap: a multi-agent code maintenance pipeline built on the OpenHands SDK,
-# unmodified at its pinned commit in system_upstream/openhands-sdk.
+# Haskap OSS: a curated catalog of open-source AI projects, each run unmodified through its
+# adapter (adapters/), put together into workflows (goal.md).
 #
 # The version is written once, as [project] version in pyproject.toml (PEP 440,
 # for example 0.7.0a1). __version__ is that value and VERSION_LABEL its display
@@ -16,10 +16,6 @@ import re as _re
 import tomllib as _tomllib
 from pathlib import Path as _Path
 
-# The OpenHands SDK prints a banner on stderr when it is first imported: not
-# in any Haskap process (``harness --version`` prints the version alone), and
-# not in the processes they start. A value already set is kept.
-_os.environ.setdefault("OPENHANDS_SUPPRESS_BANNER", "1")
 # litellm, in its DEV mode (its default), loads the first .env file above its
 # install directory into os.environ when it is imported (for a .venv in the
 # checkout, a .env in the checkout). Provider keys come from Settings, Model

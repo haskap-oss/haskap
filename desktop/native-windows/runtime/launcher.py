@@ -19,8 +19,7 @@ import socket
 import sys
 from pathlib import Path
 
-PACKAGES = ("pydantic", "PyYAML", "litellm", "openhands-sdk", "openhands-tools",
-            "openhands-workspace", "openhands-agent-server", "pypdf", "PyJWT", "Pillow")
+PACKAGES = ("pydantic", "PyYAML", "litellm", "pypdf", "PyJWT", "Pillow")
 EXECUTION_REASON = ("Native Windows isolation is not verified on this PC. Agent commands "
                     "remain blocked; no Docker, VM or unconfined fallback will be started.")
 _START_ENV = dict(os.environ)
@@ -93,7 +92,6 @@ def native_environment(data: Path, base: dict[str, str]) -> dict[str, str]:
     result["HASKAP_NATIVE_DESKTOP"] = "1"
     result["HASKAP_UPSTREAM_ROOT"] = str(data / "upstream")
     result["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
-    result["OPENHANDS_SUPPRESS_BANNER"] = "1"
     return result
 
 

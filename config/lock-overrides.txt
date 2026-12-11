@@ -3,10 +3,8 @@
 # makes as it is (--no-deps), as the desktop app's runtime does. Each line says why; remove it
 # when the dependency's range allows it.
 #
-# pydantic 2.14: the pinned OpenHands SDK (system_upstream/openhands-sdk, v1.63.1) requires
-# pydantic>=2.14.3, and Open Agent Spec's newest release (pyagentspec 26.3.1) declares
-# pydantic<2.14. pyagentspec caps each release below the next pydantic minor (26.1.0 <2.13,
-# 26.1.2 and 26.3.1 <2.14) and uses only pydantic's public API; Haskap's Agent Spec import and
-# export (harness.host.agentspec, tests/host) run on 2.14. An override replaces each requirement
-# of pydantic whole, extras too, so it keeps the email extra fastmcp asks for (pydantic[email]).
-pydantic[email]==2.14.4
+# pydantic 2.14: pyproject.toml pins pydantic 2.14.4 (the tested matrix), and Open Agent Spec's
+# newest release (pyagentspec 26.3.1) declares pydantic<2.14. pyagentspec caps each release below
+# the next pydantic minor (26.1.0 <2.13, 26.1.2 and 26.3.1 <2.14) and uses only pydantic's public
+# API; Haskap's Agent Spec import and export (harness.host.agentspec, tests/host) run on 2.14.
+pydantic==2.14.4

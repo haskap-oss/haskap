@@ -123,7 +123,6 @@ def pytest_configure(config):
     # harness sets this itself (harness/__init__.py); here too, for every
     # test's child process.
     os.environ.setdefault("LITELLM_MODE", "PRODUCTION")
-    os.environ.setdefault("OPENHANDS_SUPPRESS_BANNER", "1")
     from tests.support import speedups
 
     speedups.install()

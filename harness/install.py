@@ -882,8 +882,8 @@ def start(port: int, *, extra_args: list[str] = ()) -> dict:
     proc = subprocess.Popen([sys.executable, "-m", "harness.cli", "ui", "--port", str(int(port)),
                              *extra_args], cwd=str(root), stdin=subprocess.DEVNULL, stdout=log,
                             stderr=subprocess.STDOUT, start_new_session=True,
-                            env=subprocess_env({**os.environ, "PYTHONUNBUFFERED": "1",
-                                                "OPENHANDS_SUPPRESS_BANNER": "1"}, cwd=root))
+                            env=subprocess_env({**os.environ, "PYTHONUNBUFFERED": "1"},
+                                               cwd=root))
     log.close()
     from harness.runtime import run_control
 

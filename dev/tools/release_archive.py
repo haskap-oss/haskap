@@ -16,10 +16,7 @@ the checkout's files as a tarball, ``haskap-<version>.tar.gz``, with one
 top folder ``haskap-<version>/``. It holds the files git tracks and the
 new files git does not ignore (``git ls-files --cached --others
 --exclude-standard``) that exist as regular files (symbolic links are left
-out), less ``EXCLUDE``, and the pinned upstream copies a release carries though
-git ignores them (harness.entries.upstream.BUNDLED: the OpenHands SDK, so a
-release installs with no connection), each only unchanged at its record's tree
-hash, otherwise the build stops. A file that matches
+out), less ``EXCLUDE``. A file that matches
 ``REFUSE`` (a credential, Haskap's data) stops the build. The version is
 ``[project] version`` in pyproject.toml.
 
@@ -59,7 +56,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from harness.entries import upstream
 from harness.runtime.run_env import subprocess_env
 
 # Left out of the archive: generated, local or editor files.
@@ -98,17 +94,11 @@ def _git_names(root: Path, *args: str) -> set[str]:
 
 # Returns: The paths, relative to root and sorted, of the files git tracks
 #   (with tracked_only) or tracks or does not ignore (otherwise) that exist as
-#   regular files (not symbolic links), and the files of the pinned upstream copies
-#   a release carries (upstream.bundled_files).
-# Errors: subprocess.CalledProcessError when git fails; SystemExit when a bundled
-#   copy is not fetched or not unchanged at its record.
+#   regular files (not symbolic links).
+# Errors: subprocess.CalledProcessError when git fails.
 def candidates(root: Path = ROOT, *, tracked_only: bool = False) -> list[str]:
     extra = () if tracked_only else ("--others", "--exclude-standard")
     names = _git_names(root, "ls-files", "-z", "--cached", *extra)
-    try:
-        names |= set(upstream.bundled_files(root))
-    except (OSError, ValueError) as exc:
-        raise SystemExit(f"not built: {exc}") from exc
     return [n for n in sorted(names) if (root / n).is_file() and not (root / n).is_symlink()]
 
 

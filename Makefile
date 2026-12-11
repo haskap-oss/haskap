@@ -60,20 +60,15 @@ help:
 setup:
 	./setup.sh --no-start
 
-# requirements.lock from pyproject.toml, with hashes. The OpenHands packages
-# are installed from their pinned copy in this checkout,
-# system_upstream/openhands-sdk (./setup.sh puts it in place), so they are left
-# out of it; their dependencies are in it. The packages in
-# config/lock-excludes.txt are left out of it and never installed; the versions in
+# requirements.lock from pyproject.toml, with hashes. uv keeps the versions the lock already
+# pins (the tested matrix) where the requirements allow them; the versions in
 # config/lock-overrides.txt are held although a dependency's declared range leaves them out.
 # Markers are kept (--no-strip-markers): the lock is resolved here but installed on every
 # platform, and a package with no wheel for one (iroh: none for Intel Macs or Windows on Arm)
 # is skipped there by its marker instead of failing the whole install.
 lock:
 	$$($(PYTHON) -c "from harness.runtime import toolchains; print(toolchains.uv() or 'uv')") pip compile pyproject.toml --extra dev --extra browser --extra build --generate-hashes \
-		--no-emit-package openhands-sdk --no-emit-package openhands-tools \
-		--no-emit-package openhands-workspace --no-emit-package openhands-agent-server \
-		--excludes config/lock-excludes.txt --overrides config/lock-overrides.txt \
+		--overrides config/lock-overrides.txt \
 		--python-version $(PY_VERSION) --no-strip-markers -o requirements.lock
 
 # --- running ---------------------------------------------------------------

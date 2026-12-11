@@ -69,14 +69,7 @@ jobs:
         run: |
           uv venv --python 3.12 .venv
           uv pip sync --python .venv/bin/python --require-hashes requirements.lock
-          # The OpenHands SDK's pinned copy (the repository keeps only its record),
-          # built from a copy of it so the pinned tree is not written to, as ./setup.sh does.
-          .venv/bin/python -I scripts/upstream_restore.py --system openhands-sdk
-          sdk="$RUNNER_TEMP/openhands-sdk"
-          cp -R system_upstream/openhands-sdk "$sdk"
-          uv pip install --python .venv/bin/python --no-deps --no-build-isolation \
-            $sdk/openhands-sdk $sdk/openhands-tools \
-            $sdk/openhands-workspace $sdk/openhands-agent-server -e .
+          uv pip install --python .venv/bin/python --no-deps --no-build-isolation -e .
       - name: Start demo backend
         id: demo
         if: steps.backend.outcome == 'success'
