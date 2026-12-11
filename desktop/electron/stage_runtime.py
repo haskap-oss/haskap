@@ -88,6 +88,7 @@ def verify_frontend(destination: Path, source: Path = ROOT) -> dict:
 SKIP_PARTS = {'.git', '.venv', 'venv', 'node_modules', '__pycache__', '.pytest_cache',
               '.ruff_cache', '.mypy_cache', '.DS_Store', 'dist', 'outputs', 'haskap-data',
               '.dev-state', '.demo', '.scratch', '.ssh', '.aws', '.azure', '.kube', '.gnupg'}
+SHIPPED_TESTS = {'tests/system/check_installation.py'}
 PRIVATE = ('.env', '.env.*', '*.key', '*.pem', '*.p12', '*.pfx', '*id_rsa*', '*id_ed25519*',
            '.netrc', '.npmrc', '.pypirc', '.git-credentials', 'credentials.json', 'secrets.yaml')
 
@@ -106,8 +107,12 @@ def source_files(root: Path = ROOT) -> list[Path]:
         if not name:
             continue
         relative = Path(name)
-        # Developer implementations ship separately; tests and their isolated runner stay.
+        # Developer implementations ship separately. Of the tests only the installation check
+        # ships (Settings' check of this installation runs it, harness.runtime.system_checks);
+        # the suite needs dev/tools, which never ships, so its files would only take space.
         if relative.parts and relative.parts[0] == 'dev':
+            continue
+        if relative.parts and relative.parts[0] == 'tests' and relative.as_posix() not in SHIPPED_TESTS:
             continue
         if relative.is_absolute() or '..' in relative.parts:
             raise ValueError('Source path leaves checkout: ' + name)

@@ -35,10 +35,12 @@ def test_generated_and_private_trees_are_excluded(tmp_path):
     repository(tmp_path, ["harness/ui/index.html", ".env.example", "node_modules/cache.js",
                           "haskap-data/private.json", "__pycache__/cache.pyc",
                           "dev/tools/ui_preview.py", "tests/core/test_example.py",
+                          "tests/system/check_installation.py",
                           "scripts/run_tests.py", "scripts/test_timings_seed.json"])
+    # (Of the tests only the installation check ships: the suite needs dev/tools.)
     assert set(stage_runtime.source_files(tmp_path)) == {
         Path(".env.example"), Path("harness/ui/index.html"),
-        Path("tests/core/test_example.py"), Path("scripts/run_tests.py"),
+        Path("tests/system/check_installation.py"), Path("scripts/run_tests.py"),
         Path("scripts/test_timings_seed.json")}
 
 
@@ -123,7 +125,8 @@ def test_snapshot_preserves_canonical_source_and_stages_the_backend(tmp_path):
     assert not (destination / "desktop/macos").exists()
     assert not (destination / ".git").exists()
     assert not (destination / "dev").exists()
-    assert (destination / "tests").is_dir()
+    assert [p.relative_to(destination).as_posix() for p in (destination / "tests").rglob("*")
+            if p.is_file()] == ["tests/system/check_installation.py"]
     assert (destination / "scripts/run_tests.py").is_file()
     # The revision digest is recorded for the stale-image check, and labelled into the image.
     digest = (destination / "desktop/package-revision.txt").read_text().strip()
