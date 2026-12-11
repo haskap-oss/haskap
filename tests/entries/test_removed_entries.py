@@ -161,3 +161,33 @@ def test_what_names_one_says_so_and_never_breaks(entry_id, tmp_path):
                             workspace=tmp_path, outputs_dir=tmp_path / "o",
                             scratch=tmp_path / "s", inputs={}, connection="api_key",
                             model="openai/gpt-5.5", checker=None, broker_path="", tmp=tmp_path)
+
+
+def test_the_queue_and_its_route_answer_for_one_that_left_nothing(left):
+    from harness.entries import install_queue
+
+    assert install_queue.remove_leftover("nothing-here")[0] == 404
+    assert install_queue.remove_leftover("burp-suite") == (200, {"entry": "burp-suite",
+                                                                 "removed": True})
+
+    class H:
+        state = None
+
+        def _json(self, status, body):
+            self.out = (status, body)
+
+    h = H()
+    assert entries_routes.post(h, "/api/catalog/leftovers/unity/remove", {})
+    assert h.out == (200, {"entry": "unity", "removed": True})
+    assert entries_routes.post(h, "/api/catalog/leftovers/unity/remove", {})
+    assert h.out[0] == 404 and "left nothing" in h.out[1]["error"]
+
+
+def test_the_command_line_says_so_when_there_is_nothing_to_remove(left, capsys):
+    from harness import cli
+
+    assert cli.main(["entries", "remove", "nothing-here"]) == 2
+    out = capsys.readouterr()
+    assert "left nothing" in out.err and "removed" not in out.out
+    assert cli.main(["entries", "remove", "burp-suite"]) == 0
+    assert "burp-suite" in capsys.readouterr().out

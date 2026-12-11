@@ -391,13 +391,17 @@ def cmd_entries(args: argparse.Namespace) -> int:
                 print(f"  {x['why']} Remove it: harness entries remove {x['id']}")
             return 0
         try:
-            print(f"removed {leftovers.remove(args.entry)}")
+            status, body = leftovers.remove(args.entry)
         except ValueError as exc:
             print(str(exc), file=sys.stderr)
             return 2
         except OSError as exc:
             print(f"it could not be removed: {exc}", file=sys.stderr)
             return 1
+        if status != 200:
+            print(body["error"], file=sys.stderr)
+            return 2 if status == 404 else 1
+        print(f"removed what {args.entry} left installed")
         return 0
     e = entries.get(args.entry)
     if e is None:

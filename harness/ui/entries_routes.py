@@ -32,7 +32,7 @@
 # POST /api/catalog/<entry id>/uninstall  removes its installation (200; 409 refused, said why)
 # POST /api/catalog/leftovers/<id>/remove  removes what is left installed of an entry the catalog
 #                                       no longer has (install_queue.remove_leftover,
-#                                       harness.entries.leftovers; 409 refused)
+#                                       harness.entries.leftovers; 404 it left nothing, 409 refused)
 # GET  /api/request-limit              Settings > Models: model requests per run, for every entry
 # POST /api/request-limit {entry, value, confirm}  saves it, or one entry's ("" for every entry)
 # GET  /api/approval-mode              Settings > Approval
