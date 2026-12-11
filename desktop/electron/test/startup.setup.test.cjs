@@ -199,21 +199,21 @@ test('the classic window is unchanged on other platforms and once installed',()=
 // ------------------------------------------------------------------ the host
 
 function host({profile,launch=async()=> 'http://127.0.0.1:8765/#setup=private',focused=false}={}){
-  const windows=[],handlers=new Map(),launches=[],notes=[];let menu;
+  const windows=[],handlers=new Map(),launches=[],notes=[],cleaned=[];let menu;
   class Window extends EventEmitter{constructor(options){super();this.options=options;this.webContents=new EventEmitter();this.webContents.mainFrame={url:'haskap://startup/index.html'};this.webContents.session={setPermissionRequestHandler(){},setPermissionCheckHandler(){},webRequest:{onBeforeRequest(){},onHeadersReceived(){}},on(){},removeListener(){}};this.sent=[];this.webContents.send=(channel,value)=>this.sent.push({channel,...value});this.webContents.getURL=()=>this.url||'';this.webContents.setWindowOpenHandler=()=>{};this.visible=true;this.focused=focused;this.destroyed=false;windows.push(this);}
     isDestroyed(){return this.destroyed;}loadURL(url){this.url=url;return Promise.resolve();}show(){this.visible=true;}hide(){this.visible=false;}focus(){this.focused=true;}isVisible(){return this.visible;}isFocused(){return this.focused;}isMinimized(){return false;}flashFrame(){}
     close(){const e={prevented:false,preventDefault(){this.prevented=true;}};this.emit('close',e);if(!e.prevented){this.destroyed=true;this.emit('closed');}return e;}}
   class Note extends EventEmitter{constructor(options){super();this.options=options;notes.push(this);}show(){this.shown=true;}static isSupported(){return true;}}
   const app=new EventEmitter();Object.assign(app,{isPackaged:false,setPath(){},getPath:()=>profile,requestSingleInstanceLock:()=>true,whenReady:()=>Promise.resolve(),quit(){}});
   const electron={app,BrowserWindow:Window,Notification:Note,Menu:{buildFromTemplate:x=>x,setApplicationMenu:value=>{menu=value;}},dialog:{showMessageBox:async()=>({response:0})},ipcMain:{handle:(name,fn)=>handlers.set(name,fn),on:(name,fn)=>handlers.set(name,fn)},protocol:{registerSchemesAsPrivileged(){},handle(){}},shell:{openExternal:async()=>{}}};
-  const stub={backendFor:()=>'native',stopLocal:async()=>{},prepareRoot:()=>ROOT,launch:async(root,action,options)=>{launches.push({action,size:options.size||null});return launch(root,action,options);}};
+  const stub={backendFor:()=>'native',stopLocal:async()=>{},removeOldCopies:async(data,keep)=>{cleaned.push(keep);return[];},prepareRoot:()=>ROOT,launch:async(root,action,options)=>{launches.push({action,size:options.size||null});return launch(root,action,options);}};
   const main=path.join(__dirname,'../main.cjs');
   const context={require:name=>name==='electron'?electron:name==='./runtime.cjs'?stub:name==='./policy.cjs'?require('../policy.cjs'):name==='./removal.cjs'?{}:name==='./legacy.cjs'?{offerRemoval:async()=>'skipped'}:name==='./words.cjs'?require('../words.cjs'):name==='./setup_flow.cjs'?flow:name==='./signin.cjs'?{...require('../signin.cjs'),openTerminal:async()=>({})}:require(name),__dirname:path.dirname(main),process:{platform:'linux',env:{HASKAP_SKIP_LEGACY_CHECK:'1'},resourcesPath:'',execPath:process.execPath,pid:1},setTimeout,URL,Response,console};
   vm.runInNewContext(fs.readFileSync(main,'utf8'),context,{filename:'main.cjs'});
   const event=()=>{const w=windows.filter(x=>!x.destroyed&&String(x.url).startsWith('haskap://startup/')).at(-1);return{sender:w.webContents,senderFrame:w.webContents.mainFrame};};
   // The startup page's last status (a page load replays the current one, as the window does).
   const last=()=>{if(!windows[0].sent.length)windows[0].webContents.emit('did-finish-load');return windows[0].sent.filter(m=>m.channel==='haskap:status').at(-1);};
-  return{windows,handlers,launches,notes,event,last,get menu(){return menu;}};
+  return{windows,handlers,launches,notes,cleaned,event,last,get menu(){return menu;}};
 }
 const findItem=(menu,id)=>{for(const item of menu){if(item.id===id)return item;const c=item.submenu&&findItem(item.submenu,id);if(c)return c;}return null;};
 
@@ -243,6 +243,7 @@ test('host: installing records the size first, so a closed or restarted app resu
   finish();await pending;
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(profile,'install-choice.json'),'utf8')),{size:'light',state:'installed',installed:'light'});
   assert.equal(h.windows.length,2,'the workspace opens on the owner setup link');assert.equal(h.windows[1].url,'http://127.0.0.1:8765/#setup=x');
+  assert.deepEqual(h.cleaned,[ROOT],'earlier versions\' copies are removed once it runs from this one');
   assert.equal(h.notes.length,1);assert.equal(h.notes[0].options.title,'Haskap is installed');assert.equal(h.notes[0].shown,true);
 });
 

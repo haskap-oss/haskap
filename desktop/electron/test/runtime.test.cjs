@@ -74,3 +74,19 @@ test('the packing hook compiles Haskap\'s source to hash-checked bytecode, stale
  fs.writeFileSync(path.join(pkg,'bad.py'),'def (');afterPack.compileSource(path.join(res,'runtime'));
  fs.unlinkSync(path.join(bin,'python3.12'));assert.throws(()=>afterPack.compileSource(path.join(res,'runtime')),/could not compile/);
 });
+
+test('once the backend runs from the new copy, earlier versions\' copies are removed, nothing else',async()=>{
+ const {removeOldCopies}=require('../runtime.cjs');
+ const data=fs.mkdtempSync(path.join(os.tmpdir(),'haskap-copies-test-'));
+ const make=rel=>{fs.mkdirSync(path.join(data,rel),{recursive:true});fs.writeFileSync(path.join(data,rel,'setup.sh'),'x');};
+ const keep=path.join(data,'native-1111111111111111');
+ make('native-1111111111111111');make('native-2222222222222222');make('native-3333333333333333.abcdefabcdef');
+ make('backend-data');make('native-notacopy');fs.writeFileSync(path.join(data,'native-4444444444444444'),'a file');
+ fs.symlinkSync(path.join(data,'backend-data'),path.join(data,'native-5555555555555555'));
+ const removed=await removeOldCopies(data,keep);
+ assert.deepEqual(removed.map(p=>path.basename(p)).sort(),['native-2222222222222222','native-3333333333333333.abcdefabcdef']);
+ assert.deepEqual(fs.readdirSync(data).sort(),['backend-data','native-1111111111111111','native-4444444444444444','native-5555555555555555','native-notacopy']);
+ assert.ok(fs.existsSync(path.join(data,'backend-data','setup.sh')));
+ assert.deepEqual(await removeOldCopies(path.join(data,'missing'),keep),[]);
+ fs.rmSync(data,{recursive:true,force:true});
+});
