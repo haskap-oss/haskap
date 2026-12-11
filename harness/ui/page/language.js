@@ -37,7 +37,7 @@ async function languageCard(){
     const redraw = r.current !== d.current;
     Object.assign(d, r); say(d);
     const now = (d.languages || []).find(l => l.code === d.current) || {name: 'English', own: 'English'};
-    status.textContent = T('Saved.');
+    setSaved(status, T('Saved: {name}.', {name: T('Language')}));
     await languageVoices(d.current);
     if (redraw) languageRestart(name(now));
   };

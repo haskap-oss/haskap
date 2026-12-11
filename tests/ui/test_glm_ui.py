@@ -218,14 +218,14 @@ def test_a_key_is_saved_masked_replaced_and_disconnected_without_ever_being_show
         page.click("#key-glm-coding")
         page.type(CODING_KEY)
         _key(page, "Enter", vk=13, text="\r")
-        # The card can be drawn once by the page's own listing refresh before the save's note is
-        # set on it: wait for the note, which is what this test reads.
+        # Saved is said in the Saved line above the message box, never on the card.
         page.js("await until(() => document.getElementById('who-glm-coding')"
-                " && (document.getElementById('msg-glm-coding')?.innerText || '').startsWith('Saved.')); return 1")
+                " && ((document.querySelector('.saved-line .saved-words') || {}).textContent || '').startsWith('Saved.')); return 1")
+        say = page.js("return ((document.querySelector('.saved-line .saved-words') || {}).textContent || '')")
+        card_says = _text(page, "#msg-glm-coding")
         typed = page.js("return document.getElementById('key-glm-coding').value")
         masked = _text(page, "#who-glm-coding")
         chip = _text(page, "#state-glm-coding")
-        say = _text(page, "#msg-glm-coding")
         models = page.js("""return [...document.querySelectorAll('#models-glm-coding li')].map(li =>
             [li.querySelector('[data-part=model-name]').innerText, li.querySelector('[data-part=model-state]').innerText])""")
         # No second connection appears on the card: the plan's key is the plan's only.
@@ -251,6 +251,7 @@ def test_a_key_is_saved_masked_replaced_and_disconnected_without_ever_being_show
     finally:
         page.close()
     assert chip == "Available" and "…0001" in masked and CODING_KEY not in masked and typed == "" and "Saved." in say
+    assert "Saved" not in card_says
     assert api_route == []
     assert usage in (True, None), "the plan's usage, where shown, is on its own route"
     assert [m[0] for m in models] == ["GLM-5.3 (Coding Plan)", "GLM-5.3-Flash (Coding Plan)"]

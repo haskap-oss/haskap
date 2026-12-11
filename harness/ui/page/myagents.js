@@ -923,7 +923,7 @@ function awRoster(a, sheetEl, onSaved){
     }
     const mine = ++saves;
     rows = r.roster || []; a.roster = rows; a.follows_default = !!r.follows_default; draw(focusAt);
-    said.textContent = T('Saved.');
+    setSaved(said, T('Saved.'));
     const lib = await api('/api/agents/library').catch(() => null);
     if (mine !== saves) return {ok: true};
     const x = ((lib && lib.agents) || []).find(y => y.id === a.id);

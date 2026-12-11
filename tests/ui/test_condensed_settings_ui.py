@@ -31,9 +31,9 @@ def test_every_card_has_its_place_and_its_controls_save(journey, tmp_path, width
             gone: !!document.querySelector('[data-part=request-ceiling], [data-part=token-limits], [data-part=run-help-settings], #voice-settings, #risk-checker-enabled, #web-search-settings')}""")
         assert models["hash"] == "#settings/models" and not models["gone"], models
         cap = page.js("""const i = document.getElementById('key-cap-usd'); i.value = '20'; i.dispatchEvent(new Event('change'));
-          await until(() => document.getElementById('key-cap-status').textContent.startsWith('Saved'));
+          await until(() => ((document.querySelector('.saved-line .saved-words') || {}).textContent || '').startsWith('Saved'));
           const on = await api('/api/key-spend-cap'); i.value = ''; i.dispatchEvent(new Event('change'));
-          await until(() => document.getElementById('key-cap-status').textContent.startsWith('No cap'));
+          await until(() => ((document.querySelector('.saved-line .saved-words') || {}).textContent || '').startsWith('No cap'));
           return {on: on.usd_per_day, off: (await api('/api/key-spend-cap')).usd_per_day}""")
         assert cap == {"on": 20, "off": None}
 
@@ -50,7 +50,7 @@ def test_every_card_has_its_place_and_its_controls_save(journey, tmp_path, width
           await until(() => document.getElementById('storage-settings') && document.getElementById('system-checks')
             && document.getElementById('system-removal'), 15000);
           const input = document.getElementById('storage-limit-gb'); input.value = '2'; input.dispatchEvent(new Event('change'));
-          await until(() => document.getElementById('storage-status').textContent === 'Storage limit saved.');
+          await until(() => ((document.querySelector('.saved-line .saved-words') || {}).textContent || '') === 'Storage limit saved.');
           const saved = await api('/api/library/storage'); input.value = ''; input.dispatchEvent(new Event('change'));
           await until(() => document.getElementById('storage-summary').textContent.includes('no limit'));
           return {limit: saved.limit_gb, used: Number.isFinite(saved.used), other: Number.isFinite(saved.other_haskap_data),

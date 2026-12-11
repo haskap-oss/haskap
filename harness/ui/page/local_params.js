@@ -143,8 +143,9 @@ function localParamsSection(box, adv, redraw, msg){
         .catch(e => ({ok: false, error: String(e)}));
       save.disabled = false;
       if (!res.ok) { err.hidden = false; err.textContent = sentence(res.error || T('Not saved.')); return; }
-      announce(T('Saved generation settings for {name}.', {name}));
-      await redraw(T('Saved {name}’s generation settings.', {name}) + ' ' + lpSummary(res.saved));
+      await redraw('');
+      notifySaved(T('Saved {name}’s generation settings.', {name}) + ' ' + lpSummary(res.saved),
+        {announce: T('Saved generation settings for {name}.', {name})});
     };
     const reset = setLink(T('Reset to Auto')); reset.id = 'lp-reset-' + name;
     reset.hidden = !Object.keys(vals).length;

@@ -349,7 +349,8 @@ function linuxVmCard(vm, redraw){
       if (!m.checkValidity() || !c.checkValidity()) { said.textContent = T('Memory is from {min} to {max} GB and cores from {cmin} to {cmax} on {where}.', {min: gb(mem.min), max: gb(mem.max), cmin: cpu.min, cmax: cpu.max, where}); return; }
       said.textContent = T('Saving…');
       const r = await machinePost(id, 'settings', {memory_mb: Math.round(Number(m.value) * 1024), cpus: Number(c.value)});
-      said.textContent = r.ok ? (vm.running ? T('Saved. The VM is running: this applies the next time it starts.') : T('Saved. It applies the next time the VM starts.')) : (r.error || T('Not saved.')); };
+      if (r.ok) setSaved(said, vm.running ? T('Saved. The VM is running: this applies the next time it starts.') : T('Saved. It applies the next time the VM starts.'));
+      else said.textContent = r.error || T('Not saved.'); };
     m.onchange = save; c.onchange = save;
     const reset = setLink(T('Use the defaults')); reset.id = 'linux-vm-defaults';
     reset.onclick = async () => { const r = await machinePost(id, 'settings', {memory_mb: null, cpus: null}); if (r.ok) redraw(); else said.textContent = r.error || T('Not saved.'); };

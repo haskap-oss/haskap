@@ -153,7 +153,7 @@ return {rows: [...s.querySelectorAll('[data-part=agent-roster-row]')].map(r => r
 
 def _wait_rows(page, n):
     page.js(f"await until(() => document.querySelectorAll('.modal.aw-doc [data-part=agent-roster-row]').length === {n}"
-            " && /Saved/.test((document.querySelector('[data-part=agent-roster-said]') || {}).innerText || '')"
+            " && /Saved/.test(((document.querySelector('.saved-line .saved-words') || {}).textContent || ''))"
             " && document.querySelector('.modal.aw-doc [data-part=agent-roster][data-state=saved]'), 15000); return 1")
 
 

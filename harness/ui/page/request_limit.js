@@ -13,8 +13,9 @@ const REQUEST_LIMIT_CSS = `
 .req-limit input[type=number]{width:84px}
 .req-limit [hidden]{display:none}
 .req-limit-note{margin:4px 0 0;font-size:12.5px;color:var(--dim);overflow-wrap:anywhere}
-/* What was saved, or why not, is said beside the control: in the room its row already leaves, so
-   nothing moves, and nothing is kept for it while it says nothing. */
+/* Why a value was not saved (and Saving…) is said beside the control: in the room its row already
+   leaves, so nothing moves, and nothing is kept for it while it says nothing. That it was saved is
+   said in the Saved line (setSaved). */
 .req-limit-ctl{display:flex;align-items:center;gap:8px;min-width:0;max-width:100%}
 .req-limit-ctl .set-status{flex:0 1 auto;min-width:0}
 #request-limit{align-items:center}
@@ -78,7 +79,7 @@ function requestLimitField(o){
     const r = await post('/api/request-limit', {entry: o.entry || '', value, confirm: !!confirm}).catch(e => ({ok: false, error: String(e.message || e)}));
     if (!r.ok) { status.textContent = r.error ? T('Not saved: {error}', {error: r.error}) : T('Not saved: try again.'); show(); return; }
     now = value; show();
-    status.textContent = T('Saved.');
+    setSaved(status, T('Saved: {name}.', {name: o.label}));
     if (o.saved) o.saved(value);
   };
   sel.onchange = () => {

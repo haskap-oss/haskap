@@ -34,7 +34,7 @@ async function keySpendCapRow(){
     const out = await post('/api/key-spend-cap', {usd_per_day: input.value === '' ? null : Number(input.value)}).catch(e => ({ok: false, error: String(e)}));
     input.disabled = false;
     if (out.ok) { keySpendCap = out.cap; paint();
-      status.textContent = out.cap.usd_per_day == null ? T('No cap: keys spend within each run’s own spending limit.') : T('Saved: keys stop before they spend more than {amount} a day.', {amount: money(out.cap.usd_per_day)}); return; }
+      setSaved(status, out.cap.usd_per_day == null ? T('No cap: keys spend within each run’s own spending limit.') : T('Saved: keys stop before they spend more than {amount} a day.', {amount: money(out.cap.usd_per_day)})); return; }
     input.value = keySpendCap.usd_per_day == null ? '' : String(keySpendCap.usd_per_day);
     status.textContent = out.error ? T('Not saved: {error}', {error: out.error}) : T('Not saved: try again.');
   };

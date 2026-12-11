@@ -370,5 +370,10 @@ function setCode(text){
   return out;
 }
 
+// A setting saved: said in the Saved line (notifySaved, page/notifications.js), never beside its
+// control, and its row's status line (setStatus) emptied, so only progress (Saving…) and what
+// went wrong are said there.
+function setSaved(status, text){ if (status) status.textContent = ''; notifySaved(text); }
+
 // Returns: a status line (role status) for a row or a pop-up.
 function setStatus(id){ const p = el('p', 'set-status'); p.setAttribute('role', 'status'); if (id) p.id = id; return p; }

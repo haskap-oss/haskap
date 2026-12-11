@@ -4255,9 +4255,9 @@ function keyForm(r, msg, redraw, configured, hidden){
     }
     body.key = '';
     if (!res.ok) { save.disabled = false; msg.textContent = res.error || T('Not saved.'); inp.focus(); return; }
-    const fresh = await redraw(provRunning ? T('Saved. It applies to the next conversation turn or run; runs in progress keep their key.')
-      : T('Saved. It applies to the next conversation turn or run.'));
-    announce(T('Saved the {name} key.', {name: r.name}));
+    const fresh = await redraw('');
+    notifySaved(provRunning ? T('Saved. It applies to the next conversation turn or run; runs in progress keep their key.')
+      : T('Saved. It applies to the next conversation turn or run.'), {announce: T('Saved the {name} key.', {name: r.name})});
     const nx = fresh && fresh.querySelector('#replace-' + r.id); if (nx) nx.focus(); };
   const keyExtras = keyOptionFields(r);
   form.append(...keyExtras.nodes, lab, inp, ...(hint ? [hint] : []), save);
@@ -4360,8 +4360,9 @@ function localActions(r, row, msg, redraw){
     save.disabled = false;
     if (!res.ok) { msg.textContent = sentence(res.error || T('Not saved.')); return; }
     const c = res.check || {};
-    await redraw(T('Saved.') + ' ' + (c.ok ? T('The server lists every model named.') : sentence(c.reason || T('The server could not be checked.'))));
-    announce(T('Saved the local model server.')); };
+    // Saved in the Saved line; a server that could not be checked is said on its card.
+    await redraw(c.ok ? '' : sentence(c.reason || T('The server could not be checked.')));
+    notifySaved(T('Saved.') + (c.ok ? ' ' + T('The server lists every model named.') : ''), {announce: T('Saved the local model server.')}); };
   if (r.connected) {
     const ch = el('button', null, T('Change')); ch.type = 'button'; ch.id = 'local-change';
     ch.setAttribute('aria-expanded', 'false'); ch.setAttribute('aria-controls', form.id);
