@@ -231,7 +231,7 @@ function entryAccountTag(a){
 function entryAccountPop(a, done){
   const s = setPop(a.connected ? a.name : T('Connect {name}', {name: a.name}), {part: 'entry-account-pop'});
   s.wrap.dataset.account = a.id;
-  s.body.append(el('p', null, a.what));
+  s.body.append(el('p', null, ...setCode(a.what || '')));
   if (a.billed) s.body.append(el('p', 'dim', T('Billed to your own {name} account, outside your spending limit.', {name: a.name})));
   if ((a.steps || []).length) s.body.append(setSteps(a.steps));
   if (a.url) { const p = el('p'), l = el('a', null, T('Where to get it')); l.href = a.url; l.target = '_blank'; l.rel = 'noopener noreferrer'; p.append(l); s.body.append(p); }
@@ -298,7 +298,7 @@ function entryAccountPop(a, done){
   let disc = null;
   if (a.connected || a.needs_who) { disc = el('button', 'danger', T('Disconnect')); disc.type = 'button'; disc.dataset.part = 'entry-account-disconnect'; row.append(disc); }
   form.append(row, msg); s.body.append(form);
-  if (a.certificate && a.certificate.where) s.body.append(entryAccountCertificate(a, done));
+  if (a.certificate && a.certificate.where && !a.certificate.where.startsWith(':')) s.body.append(entryAccountCertificate(a, done));
   form.onsubmit = async ev => {
     ev.preventDefault();
     const values = {};

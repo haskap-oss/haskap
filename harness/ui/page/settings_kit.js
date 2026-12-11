@@ -352,8 +352,22 @@ function setFacts(pairs){
 // Returns: a numbered list of steps (each text or nodes).
 function setSteps(items){
   const ol = el('ol', 'set-steps'); ol.dataset.part = 'steps';
-  for (const x of items) { const li = el('li'); li.append(...(Array.isArray(x) ? x : [x])); ol.append(li); }
+  for (const x of items) { const li = el('li'); li.append(...(Array.isArray(x) ? x : [typeof x === 'string' ? setCode(x) : x]).flat()); ol.append(li); }
   return ol;
+}
+
+// Returns: text as a list of nodes with each SQL snippet (ATTACH '...' AS x (TYPE y), SELECT * FROM
+// a.b;) in its own left-to-right <code dir="ltr">, so a right-to-left sentence cannot scramble it.
+function setCode(text){
+  const out = [];
+  let at = 0;
+  for (const m of String(text).matchAll(/ATTACH\s+'[^']*'(?:\s+AS\s+\w+(?:\s*\(TYPE\s+\w+\))?)?;?|SELECT\s+\*\s+FROM\s+[\w.]+(?:\.<table>)?;?/g)) {
+    if (m.index > at) out.push(text.slice(at, m.index));
+    const c = el('code', null, m[0]); c.dir = 'ltr'; out.push(c);
+    at = m.index + m[0].length;
+  }
+  if (at < text.length) out.push(text.slice(at));
+  return out;
 }
 
 // Returns: a status line (role status) for a row or a pop-up.

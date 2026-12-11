@@ -157,7 +157,9 @@ function newerReleases(list,current){
   return list.filter(r=>r&&!r.draft&&typeof r.tag_name==='string'&&parseVersion(r.tag_name)&&(pre||!r.prerelease&&!parseVersion(r.tag_name).pre.length)&&compareVersions(r.tag_name,current)>0)
     .sort((a,b)=>compareVersions(b.tag_name,a.tag_name));
 }
-function releasePage(release){const url=typeof release.html_url==='string'&&release.html_url.startsWith(RELEASE_PAGE)?release.html_url:RELEASE_PAGE+'tag/'+encodeURIComponent(release.tag_name);return url;}
+// A release's own page: .../releases/tag/<tag> and nothing else (no ".." segment, query or fragment).
+function isReleasePage(url){return typeof url==='string'&&/^https:\/\/github\.com\/haskap-oss\/Haskap\/releases\/tag\/(?!\.+$)[A-Za-z0-9._+-]+$/.test(url);}
+function releasePage(release){const url=isReleasePage(release.html_url)?release.html_url:RELEASE_PAGE+'tag/'+encodeURIComponent(release.tag_name);return url;}
 function assetURL(release,name){const a=Array.isArray(release.assets)&&release.assets.find(x=>x&&x.name===name);return a&&typeof a.browser_download_url==='string'?a.browser_download_url:null;}
 
 // Looks for an update. Returns one of:
@@ -296,12 +298,12 @@ function pageState(s){
   const text=(v,max)=>typeof v==='string'?v.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g,' ').slice(0,max):'';
   const states=['none','available','downloading','verifying','installing','manual','failed'];
   const state=s&&states.includes(s.state)?s.state:'none';
-  const notes=s&&typeof s.notes==='string'&&s.notes.startsWith(RELEASE_PAGE)?text(s.notes,300):'';
+  const notes=s&&isReleasePage(s.notes)?text(s.notes,300):'';
   const progress=s&&typeof s.progress==='number'&&Number.isFinite(s.progress)?Math.max(0,Math.min(1,s.progress)):null;
   return{state,version:s&&parseVersion(s.version)?s.version:'',current:s&&parseVersion(s.current)?s.current:'',notes,progress,message:text(s&&s.message,400),command:text(s&&s.command,600)};
 }
 // The fixed script that hands ``s`` to the page: a JSON literal, never other text.
 function pageScript(s){return'window.HaskapUpdates&&window.HaskapUpdates.set('+JSON.stringify(pageState(s))+')';}
 
-module.exports={REQUEST_TIMEOUT_MS,STALL_TIMEOUT_MS,REPO,RELEASES_API,RELEASE_PAGE,MANIFEST,SIGNATURE,PUBLIC_KEYS,HOSTS,LIMITS,KINDS,BUNDLE_ID,FIRST_CHECK_MS,CHECK_EVERY_MS,MANUAL_GAP_MS,
+module.exports={isReleasePage,REQUEST_TIMEOUT_MS,STALL_TIMEOUT_MS,REPO,RELEASES_API,RELEASE_PAGE,MANIFEST,SIGNATURE,PUBLIC_KEYS,HOSTS,LIMITS,KINDS,BUNDLE_ID,FIRST_CHECK_MS,CHECK_EVERY_MS,MANUAL_GAP_MS,
   parseVersion,compareVersions,enabled,installKind,macBundle,allowedURL,readLimited,verifyManifest,pickAsset,newerReleases,check,updatesFolder,download,confirmFile,apply,cleanMacLeftovers,shellQuote,pageState,pageScript};

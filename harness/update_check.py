@@ -24,8 +24,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 RELEASES_URL = "https://api.github.com/repos/haskap-oss/Haskap/releases?per_page=10"
-# A release page is shown only when it lives here (the answer is untrusted text).
-NOTES_PREFIX = "https://github.com/haskap-oss/Haskap/releases/"
 RELEASES_PAGE = "https://github.com/haskap-oss/Haskap/releases"
 COMMAND = "git pull --ff-only && ./setup.sh"
 OK_TTL = 12 * 3600
@@ -40,20 +38,27 @@ _LOCK = threading.Lock()
 _CACHE: list = []
 _LAST_FORCE = [0.0]
 
-_SEMVER = re.compile(r"v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?")
+# The same rules as the desktop app's updater (desktop/electron/updater.cjs parseVersion): ASCII
+# digits only, no leading zeros, at most 9 digits a number, a pre-release of dot-separated
+# [0-9A-Za-z-] parts and at most 64 characters, no build metadata.
+_NUM = r"(0|[1-9][0-9]{0,8})"
+_SEMVER = re.compile(
+    rf"v?{_NUM}\.{_NUM}\.{_NUM}(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?", re.ASCII)
+# A release's own page: .../releases/tag/<tag>, nothing else (no ".." segment, query or fragment).
+_NOTES = re.compile(r"https://github\.com/haskap-oss/Haskap/releases/tag/(?!\.+$)[A-Za-z0-9._+-]+")
 
 
 # Returns: A sortable key for a version like v0.7.0-alpha.1 (semver precedence: a prerelease is
 #   below its release, prerelease parts compare one by one, numbers below words, shorter
 #   below longer), or None when it is not a version.
 def version_key(text: str):
-    m = _SEMVER.fullmatch((text or "").strip())
-    if not m:
+    m = _SEMVER.fullmatch(text if isinstance(text, str) else "")
+    if not m or (m.group(4) and len(m.group(4)) > 64):
         return None
     core = tuple(int(m.group(i)) for i in (1, 2, 3))
     if m.group(4) is None:
         return core, (1,)
-    parts = tuple((0, int(p), "") if p.isdigit() else (1, 0, p) for p in m.group(4).split("."))
+    parts = tuple((0, int(p), "") if p.isascii() and p.isdigit() else (1, 0, p) for p in m.group(4).split("."))
     return core, (0, parts)
 
 
@@ -85,12 +90,15 @@ def _now() -> str:
 
 
 # Returns: The releases list from GitHub (a list of objects).
-# Errors: OSError/ValueError (network, a bad status, a bad body).
+# Errors: OSError/ValueError/TypeError (network, a bad status, a bad body).
 def _fetch() -> list:
     req = urllib.request.Request(RELEASES_URL, headers={
         "User-Agent": "Haskap-update-check", "Accept": "application/vnd.github+json"})
     with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
-        return json.loads(resp.read(MAX_BYTES).decode("utf-8"))
+        body = json.loads(resp.read(MAX_BYTES).decode("utf-8"))
+    if not isinstance(body, list):  # e.g. {"message": "API rate limit exceeded"}
+        raise TypeError("GitHub's answer is not a release list")
+    return body
 
 
 # Returns: {enabled, current, latest, available, notes, command, message, checked_at}, or
@@ -118,7 +126,7 @@ def check(force: bool = False) -> dict:
                 base["latest"] = latest
                 cur, new = version_key(VERSION_LABEL), version_key(latest)
                 base["available"] = bool(cur is not None and new is not None and new > cur)
-                base["notes"] = url if url.startswith(NOTES_PREFIX) else ""
+                base["notes"] = url if _NOTES.fullmatch(url) else ""
             if base["available"]:
                 if _is_checkout():
                     base["command"] = COMMAND

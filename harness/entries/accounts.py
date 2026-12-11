@@ -1295,7 +1295,7 @@ def pin_where(account_id: str, mine: dict | None = None) -> str:
     if mine is None:
         mine = _read().get(account_id, {})
     got = [f"{h}:{p}" for h, p, proto in _wires(SERVICES[account_id], mine)
-           if proto in ("postgres", "mysql")]
+           if h and proto in ("postgres", "mysql")]
     return got[0] if len(got) == 1 else ""
 
 

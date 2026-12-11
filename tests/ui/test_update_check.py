@@ -61,7 +61,7 @@ def test_available_with_command_and_request_shape(monkeypatch):
     calls = serve(monkeypatch, [rel("v0.8.0-alpha.1"), rel("v0.7.0-alpha.1")])
     a = uc.check()
     assert a["enabled"] and a["available"] and a["latest"] == "0.8.0-alpha.1" and a["current"] == "0.7.0-alpha.1"
-    assert a["notes"].startswith(uc.NOTES_PREFIX) and a["command"] == "git pull --ff-only && ./setup.sh"
+    assert a["notes"].startswith("https://github.com/haskap-oss/Haskap/releases/tag/") and a["command"] == "git pull --ff-only && ./setup.sh"
     req, timeout = calls[0]
     assert timeout == 10 and req.get_header("User-agent") == "Haskap-update-check"
     assert req.get_header("Accept") == "application/vnd.github+json" and "per_page=10" in req.full_url
@@ -126,3 +126,36 @@ def test_stable_skips_prereleases():
            {"tag_name": "v0.8.1", "prerelease": True, "html_url": "c"}]
     assert uc.latest_release(rel, prereleases=False) == ("0.8.0", "b")
     assert uc.latest_release(rel)[0] == "0.9.0-alpha.1"
+
+
+@pytest.mark.parametrize("tag", ["v٣.0.0", "v01.0.0", "v1.02.0", "v1234567890.0.0", "v1.0.0+build.5",
+                                 "v1.0.0-٣", " v1.0.0", "v1.0.0-" + "a" * 65, "v1.0.0\n"])
+def test_version_rules_match_the_desktop_updater(tag):
+    assert uc.version_key(tag) is None
+    assert uc.latest_release([rel(tag)]) is None
+
+
+def test_version_rules_accept_what_the_updater_accepts():
+    assert uc.version_key("v0.0.0") and uc.version_key("999999999.0.0-a-1.b.2")
+    assert uc.version_key("v1.0.0-" + "a" * 64)
+
+
+@pytest.mark.parametrize("body", [{"message": "API rate limit exceeded"}, "x", None, 3])
+def test_non_list_answer_is_an_error_not_up_to_date(monkeypatch, body):
+    calls = serve(monkeypatch, body)
+    a = uc.check()
+    assert a["available"] is False and "error" in a and a["latest"] == ""
+    uc.check()
+    assert len(calls) == 1  # remembered as a failure (an hour), not as a success
+
+
+@pytest.mark.parametrize("url", [
+    "https://github.com/haskap-oss/Haskap/releases/../../evil/x",
+    "https://github.com/haskap-oss/Haskap/releases/tag/..",
+    "https://github.com/haskap-oss/Haskap/releases/tag/%2e%2e/x",
+    "https://github.com/haskap-oss/Haskap/releases/tag/v1.0.0?x=1",
+    "https://github.com/haskap-oss/Haskap/releases/tag/v1.0.0#a",
+    "https://github.com.evil/haskap-oss/Haskap/releases/tag/v1.0.0"])
+def test_notes_link_must_be_a_release_page(monkeypatch, url):
+    serve(monkeypatch, [rel("v0.8.0", url=url)])
+    assert uc.check()["notes"] == ""

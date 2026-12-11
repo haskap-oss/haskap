@@ -9,8 +9,8 @@
 // through window.HaskapUpdates.set({state, version, current, notes, progress, message,
 // command}); a source installation (./setup.sh) asks the backend once, GET /api/update
 // (harness.update_check), and shows an available release as state "manual". Every field is
-// untrusted text: it is drawn with textContent only, the release link is kept only under
-// https://github.com/haskap-oss/Haskap/releases/ and the progress is clamped to 0..1. The page
+// untrusted text: it is drawn with textContent only, the release link is kept only as
+// https://github.com/haskap-oss/Haskap/releases/tag/<tag> and the progress is clamped to 0..1. The page
 // never runs a command: the button asks the desktop host (haskap://app/update) or shows the
 // command to copy.
 
@@ -29,7 +29,7 @@ const UPDATES_CSS = `
 (() => { const s = document.createElement('style'); s.id = 'updates-css'; s.textContent = UPDATES_CSS; document.head.append(s); })();
 
 const UPDATE_STATES = ['none', 'available', 'downloading', 'verifying', 'installing', 'manual', 'failed'];
-const UPDATE_NOTES = 'https://github.com/haskap-oss/Haskap/releases/';
+const UPDATE_NOTES = /^https:\/\/github\.com\/haskap-oss\/Haskap\/releases\/tag\/(?!\.+$)[A-Za-z0-9._+-]+$/;
 // The state in force (cleaned), and what repaints when it changes (the sidebar button, the Settings row).
 let updState = {state: 'none', version: '', current: '', notes: '', progress: null, message: '', command: ''};
 const updWatchers = new Set();
@@ -45,7 +45,7 @@ function updClean(raw){
   const notes = updText(r.notes, 300);
   const p = typeof r.progress === 'number' && isFinite(r.progress) ? Math.min(1, Math.max(0, r.progress)) : null;
   return {state, version: updText(r.version, 64), current: updText(r.current, 64),
-    notes: notes.startsWith(UPDATE_NOTES) ? notes : '', progress: p,
+    notes: UPDATE_NOTES.test(notes) ? notes : '', progress: p,
     message: updText(r.message, 1000), command: updText(r.command, 500)};
 }
 
@@ -102,7 +102,7 @@ function updPaint(){
   b.disabled = busy; if (s.state === 'failed' && s.message) b.title = s.message;
   b.onclick = () => { if (s.state === 'manual') updDialog(s); else requestDesktopAction('haskap://app/update'); };
   box.append(b);
-  if (s.notes && !busy) { const n = el('button', 'upd-new', T("What's new")); n.type = 'button'; n.onclick = () => updOpenNotes(s.notes); box.append(n); }
+  if (s.notes && !busy && s.state !== 'failed') { const n = el('button', 'upd-new', T("What's new")); n.type = 'button'; n.onclick = () => updOpenNotes(s.notes); box.append(n); }
 }
 
 window.HaskapUpdates = {
@@ -140,7 +140,7 @@ async function drawUpdateSettings(page){
   const btn = el('button', null, T('Check for updates')); btn.type = 'button'; btn.id = 'update-check';
   const status = setStatus('update-status');
   const say = s => {
-    const w = {none: '', available: T('Version {version} is available.', {version: s.version}),
+    const w = {none: T('Haskap is up to date.'), available: T('Version {version} is available.', {version: s.version}),
       downloading: T('Downloading update…'), verifying: T('Checking the update…'), installing: T('Installing… Haskap restarts'),
       manual: T('Version {version} is available.', {version: s.version}), failed: T('Update failed — retry')};
     status.textContent = w[s.state] || '';
@@ -150,6 +150,8 @@ async function drawUpdateSettings(page){
   updWatchers.add(watch);
   btn.onclick = async () => {
     status.textContent = T('Checking…');
+    // The desktop host answers with its own dialog (and set(), whose none says "up to date"); a
+    // check it skips or that fails pushes nothing, so "Checking…" is not left standing.
     if (await updHost()) { requestDesktopAction('haskap://app/update-check'); status.textContent = ''; return; }
     btn.disabled = true;
     try {
