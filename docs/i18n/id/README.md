@@ -58,7 +58,7 @@ dari sebuah percakapan.
   Researcher, atau agen yang Anda buat sendiri. Tidak ada yang dimulai sampai Anda memintanya
   ([Agen](../../guides/agents.md)).
 - **Rencana yang disusun dari katalog.** Jelaskan apa yang Anda inginkan. Haskap menanyakan apa yang
-  dibutuhkannya dan mengajukan alur kerja dari 117 entri katalog: agen coding (Claude Code, Codex,
+  dibutuhkannya dan mengajukan alur kerja dari 117 entri katalog: agen coding (OpenCode, Codex,
   OpenHands, Aider, dan lainnya), pemindai keamanan (Trivy, Gitleaks, OSV-Scanner, Opengrep), alat
   riset, dokumentasi, dan media, serta paket skill. Masing-masing ditetapkan ke satu versi dan
   dijalankan persis seperti yang dibuat penulisnya ([Entri katalog](../../guides/entries.md)).

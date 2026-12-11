@@ -56,7 +56,7 @@ chuyện.
   Researcher, hoặc các agent bạn tự tạo. Không có gì bắt đầu cho đến khi bạn lên tiếng
   ([Agent](../../guides/agents.md)).
 - **Kế hoạch dựng từ danh mục.** Mô tả điều bạn muốn. Haskap hỏi những gì nó cần và đề xuất một
-  workflow từ 117 mục trong danh mục: agent lập trình (Claude Code, Codex, OpenHands, Aider và nhiều
+  workflow từ 117 mục trong danh mục: agent lập trình (OpenCode, Codex, OpenHands, Aider và nhiều
   agent khác), trình quét bảo mật (Trivy, Gitleaks, OSV-Scanner, Opengrep), công cụ nghiên cứu, tài
   liệu và đa phương tiện, cùng các bộ skill. Mỗi mục được ghim vào một phiên bản và chạy đúng như
   tác giả đã làm ra ([Các mục trong danh mục](../../guides/entries.md)).

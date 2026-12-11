@@ -57,7 +57,7 @@ os encadeia em um único pipeline que você executa a partir de uma conversa.
   ([Agentes](../../guides/agents.md)).
 - **Um plano montado a partir do catálogo.** Descreva o que você quer. O Haskap pergunta o que
   precisa e propõe um fluxo de trabalho com base em 117 entradas do catálogo: agentes de programação
-  (Claude Code, Codex, OpenHands, Aider e outros), scanners de segurança (Trivy, Gitleaks,
+  (OpenCode, Codex, OpenHands, Aider e outros), scanners de segurança (Trivy, Gitleaks,
   OSV-Scanner, Opengrep), ferramentas de pesquisa, documentação e mídia, e pacotes de skills. Cada
   uma é fixada em uma versão e executada exatamente como seus autores a fizeram ([Entradas do
   catálogo](../../guides/entries.md)).

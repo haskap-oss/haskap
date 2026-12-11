@@ -56,7 +56,7 @@ i sprawdzonemu przez wiele osób, i łączy je w jeden pipeline, który uruchami
   albo twoi własni agenci. Nic nie rusza, dopóki tego nie powiesz
   ([Agenci](../../guides/agents.md)).
 - **Plan zbudowany z katalogu.** Opisz, czego chcesz. Haskap zapyta o to, czego potrzebuje, i
-  zaproponuje workflow ze 117 wpisów katalogu: agenci do kodowania (Claude Code, Codex, OpenHands,
+  zaproponuje workflow ze 117 wpisów katalogu: agenci do kodowania (OpenCode, Codex, OpenHands,
   Aider i inni), skanery bezpieczeństwa (Trivy, Gitleaks, OSV-Scanner, Opengrep), narzędzia do
   badań, dokumentacji i multimediów oraz pakiety umiejętności. Każdy jest przypięty do wersji i
   uruchamiany dokładnie tak, jak go stworzyli autorzy ([Wpisy katalogu](../../guides/entries.md)).

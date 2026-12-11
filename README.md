@@ -52,7 +52,7 @@ into one pipeline that you run from a conversation.
   and the Researcher, or agents you made yourself. Nothing starts until you say so
   ([Agents](docs/guides/agents.md)).
 - **A plan built from the catalog.** Describe what you want. Haskap asks what it needs and
-  proposes a workflow from 117 catalog entries: coding agents (Claude Code, Codex, OpenHands,
+  proposes a workflow from 117 catalog entries: coding agents (OpenCode, Codex, OpenHands,
   Aider and more), security scanners (Trivy, Gitleaks, OSV-Scanner, Opengrep), research,
   documentation and media tools, and skill packs. Each one is pinned to a version and run
   exactly as its authors made it ([Catalog entries](docs/guides/entries.md)).

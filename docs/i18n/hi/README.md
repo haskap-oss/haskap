@@ -56,7 +56,7 @@ project को सौंपता है जो ठीक उसी step के 
   या वे एजेंट जो आपने ख़ुद बनाए हैं। जब तक आप न कहें, कुछ भी शुरू नहीं होता
   ([एजेंट](../../guides/agents.md))।
 - **Catalog से बना plan।** बताइए कि आपको क्या चाहिए। Haskap जो जानना ज़रूरी है वह पूछता है और 117
-  catalog entries में से एक workflow प्रस्तावित करता है: coding एजेंट (Claude Code, Codex,
+  catalog entries में से एक workflow प्रस्तावित करता है: coding एजेंट (OpenCode, Codex,
   OpenHands, Aider और भी), security scanners (Trivy, Gitleaks, OSV-Scanner, Opengrep), research,
   documentation और media tools, और skill packs। हर एक किसी version पर pinned है और ठीक वैसे ही चलता
   है जैसा उसके लेखकों ने उसे बनाया ([Catalog entries](../../guides/entries.md))।
