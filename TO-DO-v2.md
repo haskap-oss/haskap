@@ -787,7 +787,8 @@ Settings and the page:
       voice, the model's answers). Today the only signal is the browser's `navigator.language`,
       for voice alone.
       Done (2026-12-05): Settings, System, Language (`runtime/language.py`, `ui/language_routes.py`, `page/language.js`): Automatic (the browser's language, sent as `X-Haskap-Language` with every request) or one of 34 languages, each shown by its own name, with a line saying what it covers (agents' answers and voice input; the page, Help and docs stay English until the translation layer). Help's Settings topic names it.
-- [ ] **A translation layer** (L): message catalogues for the page (`index.html`, `page/*.js`,
+- [x] **A translation layer** (L): done (closed 2026-12-10; the page, the server, the desktop app, the
+      sign-in emails and Crews, in 15 languages since 2026-12-09). Message catalogues for the page (`index.html`, `page/*.js`,
       about 2,600 phrases; `greetings.js` alone about 350) and for the Python text people see
       (word tables in `host_runs.py`, `entries_routes.py`, `model_picker.py`, notifications, fix
       hints, run help, crew chat lines, voice errors). `<html lang>` follows the setting.
@@ -1088,7 +1089,7 @@ Everything else:
 
 Can't be done on this PC (each needs a machine, an account or a person):
 
-- [ ] **A native speaker's read of each language** (M): the eight languages' catalogues (the
+- [ ] **A native speaker's read of each language** (M): the 15 languages' catalogues (the
       page's `harness/ui/words/<code>.json`, the server's `server/<code>.json`, the catalog's
       `catalog/<code>.json`, the desktop app's `desktop/electron/words/<code>.json`) and the
       voice call's yes/no and command word lists (`voice/call_actions.py`) are Claude's
