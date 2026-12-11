@@ -227,6 +227,19 @@ checked by `confine_check.jailed` before it starts:
 * **Your home directory is an empty folder.** Haskap's data and settings
   folders are not shown; only the paths the broker names are bound in: the
   entry's installation, its pinned source and adapter, and the run's own places.
+* **Installations are read-only, and never writable anywhere.** A file that
+  several installations hold byte for byte is kept once
+  ([entries.md](../guides/entries.md#installing-entries)): a copy-on-write clone,
+  which a write never reaches past, or on Linux without clones a hard link, one
+  file under several names. A link is made only between finished installations
+  and pinned toolchains and the store beside them, only for a regular file of
+  yours with no special mode bits or extended attributes, of the same mode, after
+  a byte-for-byte comparison (`harness/entries/shared_files.py`). Every jail
+  binds an installation read-only, so the kernel refuses a write or a chmod
+  through it, and a jail or confinement that would make an installation, the
+  store or any folder holding them writable is refused before it starts
+  (`confine_check.jailed`, `confine.command`). macOS gets clones only and Windows
+  neither: their sandboxes grant by path or by file.
 * **No network of its own.** Its only way out is one Unix socket behind a
   forwarder (see [Network by process](#network-by-process)). With no network,
   the host's resolver is hidden too.
