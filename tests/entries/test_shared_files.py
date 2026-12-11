@@ -4,9 +4,12 @@
 #   store's file; and the conditions that make that safe: only inside finished installations and
 #   pinned toolchain folders, never a file that differs, changed, is another user's, has a
 #   special mode or another mode, is already linked or is one Haskap writes; removing one
-#   installation leaves the other whole, and the store keeps nothing nothing else names; no jail
-#   (bubblewrap) or confinement (Landlock, Seatbelt) may make an installation, the store, or a
-#   folder holding them, writable; and a new installation is shared as it is installed.
+#   installation leaves the other whole, and the store keeps nothing nothing uses (a clone
+#   where clones work, never a link to an installation's file); no jail (bubblewrap), build
+#   sandbox or confinement (Landlock, Seatbelt) may make anything under the toolchains' root
+#   writable but an entry's cache and staging folders, nor a jail a folder holding it once files
+#   were shared; a machine's kit carries the check; and a new installation is shared as it is
+#   installed.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # Every installation here is a test's own (a test toolchains folder): nothing installed on this
@@ -260,17 +263,13 @@ def test_turned_off_it_shares_nothing(two, monkeypatch):
 def test_where_hard_links_are_not_allowed_nothing_is_linked(two, monkeypatch):
     monkeypatch.setattr(shared_files, "_links_allowed", lambda: False)
     report = shared_files.share_all()
-    assert report.linked == 0 and report.left.get("no clones here") == 2
+    # (Nor is any file kept in the store: each of the six files is left.)
+    assert report.linked == 0 and report.left.get("no clones here") == 6
     assert _ino(_site(two["echo"]) / "numpy.py") != _ino(_site(two["talk"]) / "numpy.py")
 
 
 def test_a_clone_is_a_file_of_its_own_with_its_own_mode_and_times(two, monkeypatch):
-    # A stand-in for a copy-on-write clone (FICLONE, clonefile): a new file with the same bytes.
-    def clone(src, dst):
-        shutil.copyfile(src, dst)
-        return True
-
-    monkeypatch.setattr(shared_files, "_clone", clone)
+    monkeypatch.setattr(shared_files, "_clone", lambda src, dst: _copy_clone(src, dst))
     b = _site(two["talk"]) / "numpy.py"
     os.utime(b, ns=(1_000_000_000, 2_000_000_000))
     shared_files.share(two["echo"])
@@ -280,6 +279,53 @@ def test_a_clone_is_a_file_of_its_own_with_its_own_mode_and_times(two, monkeypat
     assert _ino(a) != _ino(b) and b.read_bytes() == NUMPY
     assert os.lstat(b).st_mtime_ns == 2_000_000_000
     assert stat.S_IMODE(os.lstat(_site(two["talk"]) / "torch" / "_C.so").st_mode) == 0o755
+
+
+def _copy_clone(src, dst):
+    # A stand-in for a copy-on-write clone (FICLONE, clonefile): a new file with the same bytes.
+    shutil.copyfile(src, dst)
+    return True
+
+
+def test_where_clones_work_the_store_s_file_is_a_clone_not_a_link(two, monkeypatch):
+    monkeypatch.setattr(shared_files, "_clone", _copy_clone)
+    shared_files.share_all()
+    a, b = _site(two["echo"]) / "numpy.py", _site(two["talk"]) / "numpy.py"
+    objects = two["toolchains"] / shared_files.FOLDER / shared_files.OBJECTS
+    stored = {_ino(f) for f in objects.glob("*/*")}
+    # (torch, numpy and each installation's own.py.)
+    assert len(stored) == 4
+    # No installation's file shares an inode with the store's, or with another's.
+    for f in (a, b, _site(two["echo"]) / "torch" / "_C.so"):
+        assert os.lstat(f).st_nlink == 1 and _ino(f) not in stored
+    assert a.read_bytes() == b.read_bytes() == NUMPY
+    # The store keeps its clones while an installation that uses them is there.
+    assert shared_files.prune() == 0
+    # (Once one is removed, only its own.py, which nothing else uses, goes.)
+    shutil.rmtree(two["talk"])
+    assert shared_files.prune() == 1
+    assert a.read_bytes() == NUMPY and len(list(objects.glob("*/*"))) == 3
+    shutil.rmtree(two["echo"])
+    assert shared_files.prune() == 3
+    assert not list(objects.glob("*/*"))
+
+
+def test_on_macos_without_clones_nothing_is_kept_in_the_store(two, monkeypatch):
+    monkeypatch.setattr(shared_files, "_links_allowed", lambda: False)
+    report = shared_files.share(two["echo"])
+    assert report.left.get("no clones here") == 3
+    assert not list((two["toolchains"] / shared_files.FOLDER / shared_files.OBJECTS).glob("*/*"))
+
+
+def test_a_store_file_whose_mode_changed_is_dropped(two):
+    shared_files.share_all()
+    objects = two["toolchains"] / shared_files.FOLDER / shared_files.OBJECTS
+    torch = next(objects.glob("*/*-755"))
+    # A chmod through an installation's name (Landlock does not refuse one).
+    (_site(two["echo"]) / "torch" / "_C.so").chmod(0o644)
+    assert stat.S_IMODE(torch.lstat().st_mode) == 0o644
+    assert shared_files.prune() == 1
+    assert not torch.exists() and len(list(objects.glob("*/*"))) == 3
 
 
 def test_a_real_clone_where_the_file_system_has_them(tmp_path):
@@ -333,22 +379,73 @@ def test_the_file_is_replaced_only_when_unchanged_since_it_was_read(two, monkeyp
 
 def test_an_installation_or_a_folder_holding_one_is_never_writable(two, tmp_path):
     tc, entries = two["toolchains"], two["toolchains"] / "entries"
-    # Before files were ever shared here, no link of this module's is there to protect.
-    assert shared_files.writable_refusal(two["echo"]) == ""
-    shared_files.share_all()
     store = tc / shared_files.FOLDER
-    refused = [two["echo"], _site(two["echo"]), _site(two["echo"]) / "torch",
-               entries, entries / "echo-agent", tc, tmp_path, store, store / "objects"]
-    for p in refused:
+    node = toolchains.node_home(toolchains.declared()["node"])
+    inside = [two["echo"], _site(two["echo"]), _site(two["echo"]) / "torch", entries,
+              entries / "echo-agent", entries / ".data", tc, tc / "images", node,
+              node / "lib", store, store / "objects"]
+    # Whether or not anything was shared yet: nothing under the toolchains' root is writable.
+    for p in inside:
         assert shared_files.writable_refusal(p), p
-    # What an install or a run writes beside them: a staging folder, the entry's cache, the
-    # data root's own places.
-    (entries / "echo-agent" / "tmpabc").mkdir()
-    (entries / "echo-agent" / "cache").mkdir()
-    allowed = [entries / "echo-agent" / "tmpabc", entries / "echo-agent" / "cache",
+        assert shared_files.writable_refusal(p, ancestors=False), p
+    # A folder holding the root: a jail's bind of it is refused once files were shared (a
+    # link's other names would stay writable under the installations it binds read-only); a
+    # Landlock or Seatbelt grant of it makes all of it writable anyway (ancestors=False).
+    assert shared_files.writable_refusal(tmp_path) == ""
+    shared_files.share_all()
+    assert shared_files.writable_refusal(tmp_path)
+    assert shared_files.writable_refusal(tmp_path, ancestors=False) == ""
+    for p in inside:
+        assert shared_files.writable_refusal(p), p
+    # What an install or a run writes beside them: a staging folder (and the builds in it), a
+    # GPU environment's temporary folder, the entry's cache, the data root's own places.
+    for d in ("tmpabc/build-x", "haskap-gpu-echo-agent-1x2/build-y", "cache/files"):
+        (entries / "echo-agent" / d).mkdir(parents=True)
+    allowed = [entries / "echo-agent" / "tmpabc", entries / "echo-agent" / "tmpabc" / "build-x",
+               entries / "echo-agent" / "haskap-gpu-echo-agent-1x2" / "build-y",
+               entries / "echo-agent" / "cache", entries / "echo-agent" / "cache" / "files",
                tmp_path / "runs" / "r1", tmp_path / "entry-homes" / "echo-agent"]
     for p in allowed:
         assert shared_files.writable_refusal(p) == "", p
+
+
+def test_without_a_toolchains_module_nothing_is_refused(monkeypatch):
+    # A machine's copy of Haskap (harness.entries.remote's kit) has no harness.runtime.toolchains.
+    def gone():
+        raise ModuleNotFoundError("No module named 'harness.runtime.toolchains'")
+
+    monkeypatch.setattr(shared_files, "_root", gone)
+    assert shared_files.writable_refusal("/anything") == ""
+
+
+def test_a_machine_s_kit_holds_it_and_its_jails_are_checked(tmp_path):
+    import subprocess
+    import textwrap
+
+    from harness.entries import remote
+
+    assert ("harness/entries/shared_files.py", "harness/entries/shared_files.py") in remote._KIT
+    kit = remote.build_kit(tmp_path)
+    work = tmp_path / "work"
+    work.mkdir()
+    # Only the kit is importable (-I, the kit alone on the path), as on the machine.
+    code = textwrap.dedent(f"""
+        import os, sys
+        sys.path[:0] = [{str(kit)!r}]
+        from harness.runtime import confine_check
+        assert "harness.runtime.toolchains" not in sys.modules
+        home = os.path.expanduser("~")
+        argv = ["bwrap", "--unshare-pid", "--unshare-ipc", "--die-with-parent",
+                "--tmpfs", home, "--bind", {str(work)!r}, {str(work)!r}, "--", "true"]
+        assert confine_check.jailed(argv) == argv
+        try:
+            confine_check.jailed(argv[:4] + ["--", "true"])
+        except confine_check.ConfinementRefused:
+            print("OK")
+        """)
+    out = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True,
+                         cwd=str(tmp_path), timeout=60, check=False)
+    assert out.returncode == 0 and out.stdout.strip() == "OK", out.stderr
 
 
 def test_a_link_to_an_installation_is_refused_as_the_installation(two, tmp_path):
@@ -372,11 +469,60 @@ def test_a_jail_that_binds_an_installation_writable_is_refused(two):
 
 
 def test_a_confined_process_may_not_write_an_installation(two, tmp_path):
-    shared_files.share_all()
     ok = confine.command(["/bin/true"], [tmp_path / "work"])
     assert ok[-1] == "/bin/true"
+    for p in (_site(two["echo"]), two["toolchains"]):
+        with pytest.raises(ValueError, match="never writable"):
+            confine.command(["/bin/true"], [tmp_path / "work", p])
+    shared_files.share_all()
     with pytest.raises(ValueError, match="never writable"):
         confine.command(["/bin/true"], [tmp_path / "work", _site(two["echo"])])
+    # A folder holding the toolchains' root (a repository that holds Haskap's data, which a
+    # check or git is given): Landlock makes all of it writable whatever is shared, so it is
+    # not refused.
+    assert confine.command(["/bin/true"], [tmp_path])[-1] == "/bin/true"
+
+
+def test_a_jail_s_overlay_may_not_write_under_the_toolchains(two, tmp_path):
+    base = ["/usr/bin/bwrap", "--die-with-parent", "--unshare-pid", "--unshare-ipc",
+            "--tmpfs", os.path.expanduser("~")]
+    for upper, work in ((tmp_path / "u", tmp_path / "w"),
+                        (two["toolchains"] / "images" / "u", tmp_path / "w"),
+                        (tmp_path / "u", two["toolchains"] / "w")):
+        argv = [*base, "--overlay-src", str(tmp_path / "lower"), "--overlay", str(upper),
+                str(work), "/", "--", "/bin/true"]
+        if two["toolchains"] in (*upper.parents, *work.parents):
+            with pytest.raises(confine_check.ConfinementRefused, match="never writable"):
+                confine_check.jailed(argv)
+        else:
+            assert confine_check.jailed(argv) == argv
+
+
+def test_a_build_sandbox_may_not_write_an_installation(two, tmp_path):
+    from harness.runtime import sandbox
+
+    private = tmp_path / "jail-tmp"
+    private.mkdir()
+    binds = sandbox.Binds(read_only=[two["echo"]], writable=[tmp_path / "build"])
+    assert sandbox.bwrap_argv(["true"], binds, private_tmp=private, cwd=tmp_path,
+                              network=False)[-1] == "true"
+    for bad in (sandbox.Binds(writable=[_site(two["echo"])]),
+                sandbox.Binds(writable=[two["toolchains"] / "node-v1"])):
+        with pytest.raises(ValueError, match="never writable"):
+            sandbox.bwrap_argv(["true"], bad, private_tmp=private, cwd=tmp_path, network=False)
+    # An install's own build folder, in its staging folder, is the build's to write.
+    build = two["toolchains"] / "entries" / "echo-agent" / "tmpx" / "build-1"
+    build.mkdir(parents=True)
+    ok = sandbox.Binds(writable=[build])
+    assert sandbox.bwrap_argv(["true"], ok, private_tmp=private, cwd=tmp_path,
+                              network=False)[-1] == "true"
+
+
+def test_a_seatbelt_policy_may_not_write_an_installation(two, tmp_path):
+    from harness.runtime import macos_seatbelt
+
+    with pytest.raises(ValueError, match="never writable"):
+        macos_seatbelt.profile([tmp_path / "work", _site(two["echo"])])
 
 
 # ------------------------------------------------------------------ as installed

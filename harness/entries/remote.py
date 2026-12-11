@@ -118,7 +118,10 @@ _KIT = (("harness/runtime/host_view.py", "harness/runtime/host_view.py"),
                            "harness/runtime/run_env.py", "harness/runtime/served.py",
                            "harness/runtime/service_stack.py", "harness/runtime/stack_holder.py",
                            "harness/runtime/netjail_forward.py", "harness/runtime/sock_compat.py",
-                           "harness/entries/stack_gate.py")))
+                           "harness/entries/stack_gate.py",
+                           # (The jail's check refuses writable installations with it; with no
+                           # toolchains there, it refuses nothing: nothing is installed there.)
+                           "harness/entries/shared_files.py")))
 _KIT_PACKAGES = ("harness", "harness/runtime", "harness/entries", "adapters", "adapters/_shared",
                  "adapters/_shared/injail")
 # Where an archive shipped or brought back is spooled while it is made or read: Haskap's cache

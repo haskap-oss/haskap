@@ -290,7 +290,10 @@ def _web_client(a: Archive, target: Path, build: Path, node: Path, binds, privat
          "npm_config_yes": "false", "DO_NOT_TRACK": "1", "CI": "1"},
         harness_tools=False)
     cmd = [str(node_bin / "npm"), "exec", "--offline", "--no", "--", *a.npx]
-    argv = sandbox.bwrap_argv(cmd, binds, private_tmp=private, cwd=client, network=False)
+    try:
+        argv = sandbox.bwrap_argv(cmd, binds, private_tmp=private, cwd=client, network=False)
+    except ValueError as exc:
+        raise BuildError(str(exc)) from None
     argv[0] = shutil.which("bwrap") or argv[0]
     argv.insert(1, "--unshare-net")
     proc = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=BUILD_TIMEOUT,
@@ -381,7 +384,10 @@ def build_into(venv: Path, archives: list[Archive], sources: Path, *, uv: Path,
             harness_tools=False)
         cmd = [str(uv), "build", "--wheel", "--no-build-isolation", "--offline", "--quiet",
                "--python", str(py), "--out-dir", str(out), str(target)]
-        argv = sandbox.bwrap_argv(cmd, binds, private_tmp=private, cwd=build, network=False)
+        try:
+            argv = sandbox.bwrap_argv(cmd, binds, private_tmp=private, cwd=build, network=False)
+        except ValueError as exc:
+            raise BuildError(str(exc)) from None
         argv[0] = shutil.which("bwrap") or argv[0]
         # No network at all, not even the computer's loopback: a fresh one of its own.
         argv.insert(1, "--unshare-net")

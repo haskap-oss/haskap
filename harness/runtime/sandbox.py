@@ -276,10 +276,20 @@ def mount_plan(binds: Binds, *, home: Path, run_user: Path | None = None, view=N
 #   git identity, VIEW_ENV, TMPDIR=/tmp and MARKER=1 set.
 # Side effects: Writes the sandbox's passwd and group (host_view.identity_files) and,
 #   when a file is masked, a 0400 empty file, all beside private_tmp; runs git config.
+# Errors: ValueError when private_tmp or a writable bind is under the toolchains' root (but an
+#   entry's cache or staging folders) or holds it once files were shared
+#   (harness.entries.shared_files.writable_refusal).
 def bwrap_argv(argv: Sequence[str], binds: Binds, *, private_tmp: Path, cwd: Path,
                network: bool = True) -> list[str]:
+    from harness.entries.shared_files import writable_refusal
     from harness.runtime import host_view
 
+    # Nothing under the toolchains' root is writable but an entry's cache and staging folders,
+    # nor a folder holding that root once installations share files (writable_refusal).
+    for p in [private_tmp, *binds.writable]:
+        why = writable_refusal(p)
+        if why:
+            raise ValueError(f"refused: {why}")
     home = _home()
     uid = os.getuid()
     # The host's system places only (harness.runtime.host_view), with the
