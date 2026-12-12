@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import json
+import sys
 import time
 from pathlib import Path
 
@@ -101,6 +102,10 @@ class Copilot:
 @pytest.fixture
 def copilot(monkeypatch):
     from harness.subscription import copilot_cli, copilot_signin
+
+    if sys.platform == "win32":
+        # (config/toolchains.yaml: copilot is "unavailable" on Windows, so its runtime is too.)
+        pytest.skip("GitHub Copilot is not built for Windows in Haskap yet")
 
     monkeypatch.setenv("HASKAP_LOCAL_ONLY", "1")
     monkeypatch.setenv(copilot_cli.STANDIN_ENV, str(STANDIN))
