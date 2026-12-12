@@ -63,6 +63,10 @@ SKILLS = Path(__file__).resolve().parent / "skills"
 MAX_QUESTIONS = 5
 # How long one turn may take.
 TURN_SECONDS = 900.0
+# How many models one turn moves through when its model fails (its own first), and the stops that
+# are the person's or their limits, never a reason to move (_fall_back).
+MOST_TRIES = 4
+KEEP_STOPS = ("stopped", "planning_requests", "planning_spend")
 # How long a stopped turn's runtime has to end it before its session is ended.
 STOP_GRACE = 5.0
 # The transcript a new session is given: at most this many messages, and characters.
@@ -689,6 +693,59 @@ class Conversation:
         self.save()
         raise TurnStopped(stop["error"])
 
+    # Returns: Whether this turn did something already (a call recorded besides a move to another
+    #   model): then it is not run again on another model, which would do it twice.
+    def _acted(self) -> bool:
+        t = getattr(self, "_turn", None) or {}
+        return any(a.get("kind") != "model_switch" for a in t.get("actions") or [])
+
+    # Moves this turn to the next model on Haskap's list (spread.backup: its profile's models,
+    #   then the other connected plans; at most MOST_TRIES in all) after its model failed with
+    #   ``why``: said as a step of its turn ("Moved to another model: Opus 5.5 → GPT-6.2 · at
+    #   capacity"), never a message; the conversation stays on the model that answers.
+    # Returns: Whether it moved (``tried`` gains the new model).
+    def _fall_back(self, tried: list[str], why: str) -> bool:
+        from harness.haskap_agents import spread
+
+        if len(tried) >= MOST_TRIES:
+            return False
+        with self.mu:
+            nxt = spread.backup(self.doc, "haskap", tried)
+        if not nxt or hosting.refusal(nxt):
+            return False
+        with contextlib.suppress(Exception):
+            rec = activity.Recorder(self.id, self.root, "haskap",
+                                    AGENT_NAMES.get(self.AGENT, self.AGENT))
+            a = rec.start("model_switch", {
+                "from": spread.name_of(tried[-1]), "to": spread.name_of(nxt),
+                "why": " ".join(str(why).split())[:120]})
+            rec.finish(a, str(why), False)
+        self.close()
+        with self.mu:
+            self.doc["connection"] = nxt
+            self.doc["host"] = hosting.host_of(nxt)
+            self.doc["effort"] = None
+        tried.append(nxt)
+        return True
+
+    # Opens the turn's session (see _open), moving to the next model while one does not open.
+    # Returns: Whether the session is new.  Errors: as _open; TurnStopped when none opens.
+    def _open_or_fall_back(self, opener, tried: list[str], stop_ev, text: str, images) -> bool:
+        while True:
+            try:
+                return self._open(opener)
+            except hosting.HostUnavailable:
+                raise
+            except Exception as exc:  # noqa: BLE001 - a session that did not open is a stop too
+                fail = getattr(exc, "failure", None)
+                failure = (fail.view() if hasattr(fail, "view")
+                           else {"detail": f"{type(exc).__name__}: {exc}"})
+                why = str((failure or {}).get("detail") or exc)
+                if not stop_ev.is_set() and self._fall_back(tried, why):
+                    continue
+                self._stopped(self._stop_of({"status": "failed", "failure": failure}, False),
+                              text, images)
+
     # Ends the turn this conversation records now (activity), as ``state``; once.
     def _end_turn(self, state: str) -> None:
         t, self._turn = getattr(self, "_turn", None), None
@@ -714,71 +771,81 @@ class Conversation:
             self._turn = activity.begin_turn(self.id, self.root, "haskap",
                                              AGENT_NAMES.get(self.AGENT, self.AGENT))
         try:
-            held = self._held(stop_ev.is_set())
-            if held is not None:
-                self._stopped(held, text, images)
+            # The models it tried this turn: one that fails moves it to the next on its list
+            # (_fall_back), said only as a step of its turn.
+            tried = [str(self.doc["connection"])]
+            while True:
+                held = self._held(stop_ev.is_set())
+                if held is not None and held["kind"] == "plan_limit" \
+                        and self._fall_back(tried, "its plan is at its usage limit"):
+                    continue
+                if held is not None:
+                    self._stopped(held, text, images)
+                break
             waited = self.before_turn(stop_ev)
             if stop_ev.is_set():
                 # Stopped while it waited: nothing is sent.
                 self._stopped(self._stop("stopped", sent=False), text, images)
-            try:
-                fresh = self._open(opener)
-            except hosting.HostUnavailable:
-                raise
-            except Exception as exc:  # noqa: BLE001 - a session that did not open is a stop too
-                fail = getattr(exc, "failure", None)
-                self._stopped(self._stop_of({"status": "failed", "failure": (
-                    fail.view() if hasattr(fail, "view")
-                    else {"detail": f"{type(exc).__name__}: {exc}"})}, False), text, images)
-            spoken = [m for m in self.doc["messages"] if not m.get("stop")]
-            first = fresh and len(spoken) > 1
-            cards = self.unseen_cards()
-            if first:
-                cards = ""          # the transcript already holds every card, in order
-            from harness.crews import chat as crew_chat
-            from harness.crews import planning as crew_planning
+            while True:
+                fresh = self._open_or_fall_back(opener, tried, stop_ev, text, images)
+                spoken = [m for m in self.doc["messages"] if not m.get("stop")]
+                first = fresh and len(spoken) > 1
+                cards = self.unseen_cards()
+                if first:
+                    cards = ""          # the transcript already holds every card, in order
+                from harness.crews import chat as crew_chat
+                from harness.crews import planning as crew_planning
 
-            # (A teammate's message in a crew's conversation is given as theirs; in a crew this
-            # Haskap hosts, the crew note says who is in it and what each Haskap can run.)
-            try:
-                crew_note = crew_planning.note(self.doc)
-            except Exception:  # noqa: BLE001 - a note that cannot be made is left out
-                crew_note = ""
-            prompt = (self.memory_head(first, opener) + (self.transcript() if first else "")
-                      + (cards + "\n\n" if cards else "") + self.turn_note()
-                      + self.memory_note() + crew_note + crew_chat.prompt_text(text)
-                      + (f"\n\n{waited}" if waited else ""))
-            self._this_turn = {"asked": False}
-            left = None if self.on_plan() else max(self.request_allowance() - self.requests_used(), 1)
-            if stop_ev.is_set():
-                # Stopped while the session opened: nothing is sent.
-                self._stopped(self._stop("stopped", sent=False), text, images)
-            with self.mu:
-                self.doc["pending"] = {"prompt": text, "images": list(images or []),
-                                       "at": _now()}
-            self.save()
-            done = threading.Event()
-            threading.Thread(target=self._stop_watch, args=(stop_ev, done), daemon=True,
-                             name=f"stop-{self.id}").start()
-            try:
-                r = self.session.turn(text=prompt, images=list(images or []),
-                                      output_schema=None, effort=self.doc.get("effort") or None,
-                                      timeout=TURN_SECONDS, cancelled=stop_ev.is_set,
-                                      max_requests=left)
-            except Exception as exc:  # noqa: BLE001 - every failure is recorded and said
-                r = {"status": "failed", "failure": {"detail": f"{type(exc).__name__}: {exc}"}}
-            finally:
-                done.set()
-            with self.mu:
-                usage = self.doc["usage"]
-                usage["requests"] = self.requests_used() + int(
-                    (r.get("requests") if isinstance(r, dict) else 0) or 0)
-                if isinstance(r, dict) and isinstance(r.get("usd"), int | float):
-                    usage["usd"] = round(float(r["usd"]), 6)
-                self.doc["pending"] = None
-            if not (isinstance(r, dict) and r.get("status") == "completed"):
+                # (A teammate's message in a crew's conversation is given as theirs; in a crew
+                # this Haskap hosts, the crew note says who is in it and what each Haskap can
+                # run.)
+                try:
+                    crew_note = crew_planning.note(self.doc)
+                except Exception:  # noqa: BLE001 - a note that cannot be made is left out
+                    crew_note = ""
+                prompt = (self.memory_head(first, opener) + (self.transcript() if first else "")
+                          + (cards + "\n\n" if cards else "") + self.turn_note()
+                          + self.memory_note() + crew_note + crew_chat.prompt_text(text)
+                          + (f"\n\n{waited}" if waited else ""))
+                self._this_turn = {"asked": False}
+                left = None if self.on_plan() else max(self.request_allowance()
+                                                       - self.requests_used(), 1)
+                if stop_ev.is_set():
+                    # Stopped while the session opened: nothing is sent.
+                    self._stopped(self._stop("stopped", sent=False), text, images)
+                with self.mu:
+                    self.doc["pending"] = {"prompt": text, "images": list(images or []),
+                                           "at": _now()}
+                self.save()
+                done = threading.Event()
+                threading.Thread(target=self._stop_watch, args=(stop_ev, done), daemon=True,
+                                 name=f"stop-{self.id}").start()
+                try:
+                    r = self.session.turn(text=prompt, images=list(images or []),
+                                          output_schema=None,
+                                          effort=self.doc.get("effort") or None,
+                                          timeout=TURN_SECONDS, cancelled=stop_ev.is_set,
+                                          max_requests=left)
+                except Exception as exc:  # noqa: BLE001 - every failure is recorded and said
+                    r = {"status": "failed",
+                         "failure": {"detail": f"{type(exc).__name__}: {exc}"}}
+                finally:
+                    done.set()
+                with self.mu:
+                    usage = self.doc["usage"]
+                    usage["requests"] = self.requests_used() + int(
+                        (r.get("requests") if isinstance(r, dict) else 0) or 0)
+                    if isinstance(r, dict) and isinstance(r.get("usd"), int | float):
+                        usage["usd"] = round(float(r["usd"]), 6)
+                    self.doc["pending"] = None
+                if isinstance(r, dict) and r.get("status") == "completed":
+                    break
                 # (A turn that completed as Stop was pressed keeps its answer.)
-                self._stopped(self._stop_of(r, stop_ev.is_set()), text, images)
+                stop = self._stop_of(r, stop_ev.is_set())
+                if stop["kind"] not in KEEP_STOPS and not self._acted() \
+                        and self._fall_back(tried, stop.get("why") or stop["error"]):
+                    continue
+                self._stopped(stop, text, images)
             u = r.get("usage") or {}
             with self.mu:
                 usage["turns"] += 1

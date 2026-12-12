@@ -8,7 +8,9 @@
 
 from __future__ import annotations
 
-from harness.haskap_agents import activity, groupchat, hosting, spread
+import pytest
+
+from harness.haskap_agents import activity, conversation, groupchat, hosting, spread
 from tests.haskap_agents.test_haskap_agents import CHATGPT, CLAUDE, opener
 from tests.haskap_agents.test_spread import ROW, _conv, _hostable  # noqa: F401 - the fixture
 
@@ -82,3 +84,39 @@ def test_gpt_researchers_run_moves_to_the_next_model(tmp_path, monkeypatch):
     except researcher.ResearchError as exc:
         assert str(exc) == f"failed on {CLAUDE}"
     assert ran == [CHATGPT, CLAUDE]
+
+
+# Haskap's own turn: its model fails, so the turn runs on the next model of its list (a new
+# session given the conversation so far), said only as a step of its turn; a turn that already
+# did something is not run again (it would do it twice); a plan at its limit is passed before
+# anything is sent.
+def test_haskaps_own_turn_moves_to_the_next_model(tmp_path, monkeypatch):
+    from harness.haskap_agents import planner
+
+    monkeypatch.setattr(hosting, "connected_refs", lambda prefer="", paid=False: [CLAUDE, CHATGPT])
+    op, made = opener([[("fail", "Selected model is at capacity.")]],
+                      [[("text", "Hello.")],
+                       [("call", "list_entries", {"query": "x"}), ("fail", "overloaded")]])
+    v = planner.start("Fix my login bug", CLAUDE, root=tmp_path, opener=op)
+    assert [s.kw["provider"] for s in made] == ["claude-code", "openai"]
+    assert (v["messages"][-1]["who"], v["messages"][-1]["text"]) == ("planner", "Hello.")
+    assert not v.get("stop") and v["connection"] == CHATGPT
+    [moved] = [a for a in _steps(tmp_path, v["id"], "haskap") if a["kind"] == "model_switch"]
+    assert moved["state"] == "done" and "capacity" in moved["target"]
+    # It did something, then failed: said as before, not run again.
+    with pytest.raises(conversation.AgentError, match="overloaded"):
+        planner.say(v["id"], "again", root=tmp_path, opener=op)
+    assert len(made) == 2
+
+
+def test_haskap_passes_a_plan_at_its_limit_before_sending(tmp_path, monkeypatch):
+    from harness.haskap_agents import planner
+
+    monkeypatch.setattr(hosting, "connected_refs", lambda prefer="", paid=False: [CLAUDE, CHATGPT])
+    limited = {"route": "claude-code", "route_name": "Claude plan",
+               "limit": {"limited": True, "reset_at": 1_900_000_000.0, "unknown_reset": False}}
+    monkeypatch.setattr(hosting, "limit_now", lambda ref: limited if ref == CLAUDE else None)
+    op, made = opener([[("text", "Hi from the backup.")]])
+    v = planner.start("Fix my login bug", CLAUDE, root=tmp_path, opener=op)
+    assert [s.kw["provider"] for s in made] == ["openai"]
+    assert v["messages"][-1]["text"] == "Hi from the backup." and v["connection"] == CHATGPT
