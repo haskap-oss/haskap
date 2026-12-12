@@ -56,6 +56,13 @@ the Python installer offers to turn it on). If an install says a path is too lon
 administrator can turn it on once:
 `Set-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem LongPathsEnabled 1`.
 
+Git in Haskap's sandbox (an agent's change, a crew's copy) looks at every folder above the
+repository before it writes, and Windows lets no sandboxed program see `C:\Users` itself.
+`.\setup.ps1 check` says so under "Sandboxed git". An administrator can allow it once (the
+folder's name and dates only, nothing in it), in an administrator PowerShell:
+`icacls "C:\Users" /grant *S-1-15-2-1:(RA)`. A target's tests, Haskap's checks and the
+catalog entries do not need it.
+
 A checkout in OneDrive works. OneDrive and the virus scanner read new files before letting
 them be moved, so Haskap waits for them (up to a minute for a folder) rather than failing.
 

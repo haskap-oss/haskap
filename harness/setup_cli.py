@@ -387,8 +387,18 @@ def cmd_install(args: argparse.Namespace) -> int:
 # `harness setup check [--json]`: ./setup.sh's own checks of this computer (`./setup.sh check`,
 #   which needs nothing installed and is what the desktop app's first start runs), here for an
 #   installation that has Haskap's Python. Installs nothing; never runs sudo.
-# Returns: ./setup.sh check's exit status.
+# Returns: ./setup.sh check's exit status; on Windows 1 when a required component is not ready.
 def cmd_check(args: argparse.Namespace) -> int:
+    if sys.platform == "win32":
+        # setup.ps1 has nothing of this computer to check before Haskap's Python (it found or
+        # installed Python itself): the checks are Haskap's own, its components. Installs nothing.
+        found = install.components()
+        if args.json:
+            print(json.dumps({"components": [c.view() for c in found]}, indent=1, default=str))
+        else:
+            _say("This computer:")
+            _say(install.report(found))
+        return 1 if install.missing_required(found) else 0
     script = install.harness_root() / "setup.sh"
     from harness.runtime.run_env import subprocess_env
 

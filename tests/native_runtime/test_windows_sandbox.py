@@ -255,3 +255,19 @@ def test_rebuilt_records_need_only_their_fields():
     c = ws.Container(name="haskap.jail.00", sid="")
     assert (g.path, c.name) == (r"C:\x", "haskap.jail.00")
     assert ws.job_name_for(c) == "Local\\haskap.jail.00"
+
+
+# A folder above a place is one a jail cannot look at only when every container may not read its
+# attributes already and this user may not let one (its access list is not theirs to change);
+# folders not made yet and the drive's root are left out. The command names that folder alone.
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows' access lists")
+def test_only_the_folders_a_jail_cannot_be_let_look_at_are_named(tmp_path, monkeypatch):
+    from harness.runtime import windows_sandbox
+
+    deep = tmp_path / "a" / "b"
+    deep.mkdir(parents=True)
+    foreign = str(tmp_path)
+    monkeypatch.setattr(windows_sandbox, "_may_change", lambda p: p != foreign)
+    monkeypatch.setattr(windows_sandbox, "readable_by_every_container", lambda p, need=0: False)
+    assert windows_sandbox.unlookable_above(str(deep / "not-made" / "x")) == [foreign]
+    assert windows_sandbox.look_command(r"C:\Users") == r'icacls "C:\Users" /grant *S-1-15-2-1:(RA)'

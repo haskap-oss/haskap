@@ -245,6 +245,29 @@ def _windows_confinement() -> Component:
                      + ". Agent runs stay off until it is.")
 
 
+# Returns: Windows: whether git works in Haskap's sandbox on Haskap's data folder: ready when
+#   every folder above it may be looked at from the sandbox (host_git's check); else what an
+#   administrator runs once (C:\Users, whose list only they may extend). Not required:
+#   everything but a change's git (an agent's copy, a crew's) works without it.
+def _windows_git_view() -> Component:
+    from harness.paths import data_dir
+    from harness.runtime import windows_sandbox
+
+    feature = "Lets sandboxed git work in Haskap's folder"
+    try:
+        blocked = windows_sandbox.unlookable_above(str(data_dir()))
+    except Exception as exc:  # noqa: BLE001 - a failed probe is not readiness
+        return Component("windows-git-view", "Sandboxed git (Windows)", False, feature,
+                         "unavailable", f"it could not be checked ({type(exc).__name__})")
+    if not blocked:
+        return Component("windows-git-view", "Sandboxed git (Windows)", False, feature, "ready")
+    cmds = "; ".join(windows_sandbox.look_command(b) for b in blocked)
+    return Component("windows-git-view", "Sandboxed git (Windows)", False, feature, "unavailable",
+                     f"Windows does not let sandboxed programs see the folder {blocked[0]} (its "
+                     "name and dates), and git looks at every folder above a repository. An "
+                     f"administrator can allow it once, in an administrator PowerShell: {cmds}")
+
+
 # Returns: One pinned toolchain's component (an id in TOOLCHAINS): installed or
 #   not and its pinned version; for Claude Code also its binary checked against
 #   the pinned sha256 (_claude_code_detail()).
@@ -446,8 +469,10 @@ def _voice() -> Component:
 
 # Returns: Every component, required ones first.
 def components() -> list[Component]:
-    return [_platform(), _git(), _sandbox(), _landlock(), *(_toolchain(c) for c in TOOLCHAINS),
-            _chrome(), _documents(), _tool_search(), _voice()]
+    return [_platform(), _git(), _sandbox(), _landlock(),
+            *([_windows_git_view()] if sys.platform == "win32" else []),
+            *(_toolchain(c) for c in TOOLCHAINS), _chrome(), _documents(), _tool_search(),
+            _voice()]
 
 
 # Returns: The required components that are not ready (from found, or from a

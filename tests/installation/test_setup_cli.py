@@ -518,3 +518,22 @@ def test_setup_sh_help_needs_nothing_installed(tmp_path):
     assert out.returncode == 0
     for command in ("status", "stop", "link", "recover-owner", "install", "--no-browser"):
         assert command in out.stdout
+
+
+# On Windows `harness setup check` (what .\setup.ps1 check runs) reports Haskap's components
+# itself (there is no setup.sh to hand over to): 0 when every required one is ready, 1 when one
+# is not; an optional one not ready is said and fails nothing.
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows' setup check")
+def test_windows_setup_check_reports_the_components(monkeypatch, capsys):
+    import argparse
+
+    ok = install.Component("git", "git", True, "", "ready")
+    optional = install.Component("windows-git-view", "Sandboxed git (Windows)", False, "",
+                                 "unavailable", "An administrator can allow it once")
+    monkeypatch.setattr(install, "components", lambda: [ok, optional])
+    assert setup_cli.cmd_check(argparse.Namespace(json=False)) == 0
+    out = capsys.readouterr().out
+    assert "Sandboxed git (Windows)" in out and "allow it once" in out
+    missing = install.Component("bubblewrap", "Windows sandbox", True, "", "unavailable", "no")
+    monkeypatch.setattr(install, "components", lambda: [ok, missing])
+    assert setup_cli.cmd_check(argparse.Namespace(json=True)) == 1
