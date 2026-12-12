@@ -292,7 +292,7 @@ def _probe_one(mode: str, flags: list[str], root: Path) -> list[str]:
     from harness.runtime.run_env import subprocess_env
 
     try:
-        p = subprocess.run(argv, capture_output=True, text=True, timeout=PROBE_TIMEOUT,
+        p = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=PROBE_TIMEOUT,
                            check=False, stdin=subprocess.DEVNULL, cwd=str(mine),
                            env=subprocess_env())
     except (OSError, subprocess.SubprocessError) as exc:
@@ -406,7 +406,7 @@ def jail_probe(paths=None, sockets=None) -> JailFindings:
                              missing=ConfinementRefused("runtime", [
                                  ("no jail can be made here (on Linux: bubblewrap, bwrap, is "
                                   "not installed)")]))
-            p = subprocess.run(argv, capture_output=True, text=True, timeout=JAIL_PROBE_TIMEOUT,
+            p = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=JAIL_PROBE_TIMEOUT,
                                check=False, stdin=subprocess.DEVNULL,
                                env=subprocess_env(harness_tools=False))
         except ConfinementRefused as exc:
@@ -511,7 +511,7 @@ def host() -> dict:
         try:
             from harness.runtime.run_env import subprocess_env
 
-            bwrap = subprocess.run([found, "--version"], capture_output=True, text=True,
+            bwrap = subprocess.run([found, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace",
                                    timeout=10, check=False, env=subprocess_env()
                                    ).stdout.split()[-1]
         except (OSError, subprocess.SubprocessError, IndexError):

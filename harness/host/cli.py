@@ -280,7 +280,7 @@ def working_copy(repo: Path, dest: Path) -> list[str]:
 
         subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "clone", "--quiet",
                         "--no-hardlinks", "--", str(repo), str(dest)],
-                       check=True, capture_output=True, text=True,
+                       check=True, capture_output=True, text=True, encoding="utf-8", errors="replace",
                        env=subprocess_env(harness_tools=False))
         return []
     from harness import paths

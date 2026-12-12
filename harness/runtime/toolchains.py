@@ -554,7 +554,7 @@ def _processes() -> list[tuple[int, list[str]]]:
 
     try:
         listing = subprocess.run(["/bin/ps", "-axww", "-o", "pid=,command="],
-                                 capture_output=True, text=True, timeout=20, check=False,
+                                 capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20, check=False,
                                  env=subprocess_env()).stdout
     except (OSError, subprocess.SubprocessError):
         return []
@@ -569,7 +569,7 @@ def _processes() -> list[tuple[int, list[str]]]:
 # for the given or declared declaration.
 def uv_home_dir(decl: dict | None = None) -> Path:
     decl = decl if decl is not None else (declared().get("uv") or {})
-    kind = "darwin" if is_darwin() else "windows" if sys.platform == "win32" else "linux"
+    kind = "darwin" if is_darwin() else "windows" if system() == "Windows" else "linux"
     return _home(f"uv-{decl.get('version', '')}-{machine()}-{kind}",
                  _binary_ok(decl, str(decl.get("binary") or "uv")))
 

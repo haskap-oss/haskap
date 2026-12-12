@@ -581,7 +581,7 @@ def _rotate(found: dict, home: Path, workdir: Path) -> None:
     # No network: it only writes the token file.
     proc = subprocess.run(jail_argv(argv, ro=ro, home=home, workdir=workdir, network=False),
                           env=subprocess_env(_env(home), harness_tools=False),
-                          capture_output=True, text=True, timeout=60, check=False,
+                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, check=False,
                           stdin=subprocess.DEVNULL, cwd=workdir)
     # The token is printed; it is not read from here, and never logged.
     if proc.returncode != 0 or not (cli_home() / "server.token").is_file():

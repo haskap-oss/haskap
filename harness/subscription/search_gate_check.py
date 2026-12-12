@@ -62,7 +62,7 @@ def late(ask: Path, now: float | None = None) -> bool:
 def _ask(argv: list[str], here: Path, sid: str, call: str, *, tool_name: str, id_key: str,
          answer: str, timeout: float) -> tuple[bool, int | None, str]:
     proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
-                            stderr=subprocess.PIPE, text=True, start_new_session=True,
+                            stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", start_new_session=True,
                             env=subprocess_env({"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"},
                                                harness_tools=False))
     asked = False

@@ -589,7 +589,7 @@ def npm_ci(work: Path, node_bin: Path, scratch: Path, *, timeout: float = 900,
                            *(["--legacy-peer-deps"] if legacy_peer_deps else []),
                            "--no-audit", "--no-fund", f"--registry={REGISTRY}"],
                           cwd=work, env=subprocess_env(env, harness_tools=False),
-                          capture_output=True, text=True, timeout=timeout, check=False)
+                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, check=False)
 
 
 # Runs one of a project's own `npm run <script>` build steps in ``work`` on the pinned Node,
@@ -615,7 +615,7 @@ def npm_run(work: Path, node_bin: Path, scratch: Path, script: str, *,
     return subprocess.run([*toolchains.npm_argv(node_bin), "run", script, "--offline", "--no-audit",
                            "--no-fund"],
                           cwd=work, env=subprocess_env(env, harness_tools=False),
-                          capture_output=True, text=True, timeout=timeout, check=False)
+                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, check=False)
 
 
 # Installs the pinned Kimi Code CLI with the pinned Node's npm ci, unless kimi_code() reports it.
@@ -795,7 +795,7 @@ def _chrome_marker(decl: dict) -> str:
 
 # Runs a macOS tool, returning (exit status, stdout + stderr).
 def _mac_tool(argv: list[str], timeout: int = 600) -> tuple[int, str]:
-    done = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False)
+    done = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, check=False)
     return done.returncode, (done.stdout or "") + (done.stderr or "")
 
 
@@ -1008,7 +1008,7 @@ def download_chrome(dest_dir: Path) -> tuple[Path, str]:
     inrelease.write_bytes(_fetch(f"{repo}/dists/stable/InRelease", limit=1_000_000))
     release = dest_dir / "Release"
     check = subprocess.run([gpgv, "--status-fd", "1", "--keyring", str(keyring), "--output",
-                            str(release), str(inrelease)], capture_output=True, text=True,
+                            str(release), str(inrelease)], capture_output=True, text=True, encoding="utf-8", errors="replace",
                            timeout=60, check=False, env=subprocess_env())
     # VALIDSIG <signing subkey> ... <primary key>: the primary is the pinned one.
     signers = [line.split()[-1] for line in check.stdout.splitlines()

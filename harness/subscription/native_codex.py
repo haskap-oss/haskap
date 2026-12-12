@@ -511,7 +511,7 @@ def _run_tls_control(host: str, port: int) -> dict | None:
                                               "LANG": "C"}), harness_tools=False)
         try:
             proc = subprocess.run(argv, cwd=workdir, env=env, stdin=subprocess.DEVNULL,
-                                  capture_output=True, text=True, timeout=TLS_CONTROL_SECONDS,
+                                  capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=TLS_CONTROL_SECONDS,
                                   check=False)
         except (OSError, subprocess.SubprocessError):
             return None
@@ -677,7 +677,7 @@ def chat_catalog(binary: Path, directory: Path, env: dict[str, str]) -> Path:
     import subprocess
 
     proc = subprocess.run([str(binary), "debug", "models", "--bundled"], cwd=directory, env=env,
-                          stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                          stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace",
                           timeout=30, check=False, shell=False)
     catalog = json.loads(proc.stdout) if proc.returncode == 0 else None
     models = catalog.get("models") if isinstance(catalog, dict) else None

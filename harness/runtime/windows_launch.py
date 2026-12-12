@@ -166,6 +166,11 @@ def run(plan_path: Path) -> int:
                         and windows_sandbox.readable_by_every_container(path)):
                     raise
         limits = windows_sandbox.Limits(**(plan.get("limits") or {}))
+        # Windows names an AppContainer program's TMP and TEMP <LOCALAPPDATA>\Packages\<its
+        # container>\AC\Temp, from the LOCALAPPDATA it is given (its own, inside the jail's
+        # home), and makes no such folder there: a program writing a temporary file (SQLite,
+        # Rust's temp_dir) fails. It is made here, where the program may write.
+        _container_temp(env, container.name)
         job = "Local\\" + plan["name"]
         fwd = plan.get("forward")
         if fwd:
@@ -202,6 +207,15 @@ def run(plan_path: Path) -> int:
             with contextlib.suppress(Exception):
                 container.delete()
         ledger.remove()
+
+
+# Makes the folder Windows names as the TMP and TEMP of a program of container ``name`` given
+#   the environment ``env`` (its LOCALAPPDATA's Packages\<name>\AC\Temp), when that
+#   LOCALAPPDATA is there. Errors: OSError when it cannot be made.
+def _container_temp(env: dict[str, str], name: str) -> None:
+    local = next((v for k, v in env.items() if k.upper() == "LOCALAPPDATA"), "")
+    if local and os.path.isdir(local):
+        os.makedirs(os.path.join(local, "Packages", name, "AC", "Temp"), exist_ok=True)
 
 
 # Returns: ``base`` with ``over``'s variables in place of its own, names compared as Windows

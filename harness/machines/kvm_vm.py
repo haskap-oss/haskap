@@ -238,7 +238,7 @@ def _which(name: str) -> str:
 
 def _version_of(binary: str) -> tuple[int, ...]:
     try:
-        out = subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=20,
+        out = subprocess.run([binary, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20,
                              check=False, env=subprocess_env()).stdout
     except (OSError, subprocess.TimeoutExpired):
         return ()
@@ -358,7 +358,7 @@ def _keygen(path: Path, comment: str) -> None:
     if path.exists():
         return
     p = subprocess.run([_which("ssh-keygen") or "ssh-keygen", "-q", "-t", "ed25519", "-N", "",
-                        "-C", comment, "-f", str(path)], capture_output=True, text=True,
+                        "-C", comment, "-f", str(path)], capture_output=True, text=True, encoding="utf-8", errors="replace",
                        timeout=30, check=False, env=subprocess_env())
     if p.returncode != 0:
         raise MachineError("A key for the Linux VM could not be made: {why}",

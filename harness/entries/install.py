@@ -844,7 +844,7 @@ def _venv_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str = "") -> 
     def uv_run(*args: str) -> None:
         proc = subprocess.run([str(uv), *args],
                               env=subprocess_env(base, harness_tools=False),
-                              capture_output=True, text=True, timeout=1800, check=False)
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=1800, check=False)
         if proc.returncode != 0:
             _refuse(f"refused: installing {entry.manifest.name} failed: "
                     + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])
@@ -894,7 +894,7 @@ def _environments_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str =
     def uv_run(name: str, *args: str) -> None:
         proc = subprocess.run([str(uv), *args],
                               env=subprocess_env(base, harness_tools=False),
-                              capture_output=True, text=True, timeout=3600, check=False)
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=3600, check=False)
         if proc.returncode != 0:
             _refuse(f"refused: installing {entry.manifest.name}'s {name} environment failed: "
                     + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])
@@ -1329,7 +1329,7 @@ def _build_node_bin(entry: Entry, work: Path, tmp: Path, toolchain_bin: Path) ->
     if not pinned.is_file():
         return toolchain_bin
     want = f"v{entry.manifest.install.node}"
-    got = subprocess.run([str(pinned), "--version"], capture_output=True, text=True,
+    got = subprocess.run([str(pinned), "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace",
                          env=subprocess_env({"PATH": "/usr/bin:/bin"}, harness_tools=False),
                          timeout=60, check=False).stdout.strip()
     if got != want:
@@ -2577,7 +2577,7 @@ def _codesign_problem(prog: Path) -> str:
         return ""
     try:
         proc = subprocess.run(["/usr/bin/codesign", "--verify", str(prog)], capture_output=True,
-                              text=True, timeout=120, check=False,
+                              text=True, encoding="utf-8", errors="replace", timeout=120, check=False,
                               env=subprocess_env({"PATH": "/usr/bin:/bin"}, harness_tools=False))
     except (OSError, subprocess.TimeoutExpired):
         return ""

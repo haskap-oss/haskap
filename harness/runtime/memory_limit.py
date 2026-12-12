@@ -73,7 +73,7 @@ def problem() -> str:
                 "a slice of it)")
     try:
         r = subprocess.run([*argv(64, unit_name("probe")), "/bin/true"], capture_output=True,
-                           text=True, timeout=30, check=False, env={**subprocess_env(harness_tools=False), **bus_env()})
+                           text=True, encoding="utf-8", errors="replace", timeout=30, check=False, env={**subprocess_env(harness_tools=False), **bus_env()})
     except (OSError, subprocess.TimeoutExpired) as exc:
         return f"a memory limit could not be set here ({exc})"
     if r.returncode != 0:
@@ -110,7 +110,7 @@ def unit_name(entry_id: str) -> str:
 def literal() -> tuple[str, ...]:
     try:
         said = subprocess.run([shutil.which("systemd-run") or "systemd-run", "--help"],
-                              capture_output=True, text=True, timeout=30, check=False,
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, check=False,
                               env=subprocess_env(harness_tools=False)).stdout
     except (OSError, subprocess.TimeoutExpired):
         return ()
@@ -146,7 +146,7 @@ def _show(unit: str, prop: str) -> str:
     try:
         r = subprocess.run([shutil.which("systemctl") or "systemctl", "--user", "show",
                             f"{unit}.scope", "-p", prop, "--value"],
-                           capture_output=True, text=True, timeout=15, check=False,
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15, check=False,
                            env={**subprocess_env(harness_tools=False), **bus_env()})
     except (OSError, subprocess.TimeoutExpired):
         return ""

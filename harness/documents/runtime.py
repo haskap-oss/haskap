@@ -112,7 +112,7 @@ def _probe(rt: Runtime) -> tuple[bool, str]:
         return _PROBED[key]
     try:
         done = subprocess.run([sys.executable, "-I", "-S", "-B", "-c", PROBE, str(rt.readers)],
-                              capture_output=True, text=True, timeout=60, check=False,
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, check=False,
                               cwd=str(rt.home), env=subprocess_env(harness_tools=False))
         ok = done.returncode == 0 and "pypdf" in json.loads(done.stdout.strip().splitlines()[-1])
         why = "" if ok else ("they could not be imported: " + (

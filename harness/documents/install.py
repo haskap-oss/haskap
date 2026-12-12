@@ -81,14 +81,14 @@ def install_documents() -> str:
              "--no-deps", "--no-compile", "-r", str(harness_root() / decl["readers"])],
             cwd=tmp, env=subprocess_env({**_env(), "UV_CACHE_DIR": str(Path(tmp) / "uv-cache")},
                                         harness_tools=False),
-            capture_output=True, text=True, timeout=900, check=False)
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900, check=False)
         if done.returncode != 0:
             tail = " | ".join((done.stderr or done.stdout).strip().splitlines()[-4:])[-600:]
             raise InstallError(f"refused: installing the document readers failed: "
                                f"{tail or 'no output'}")
         probe = subprocess.run([sys.executable, "-I", "-S", "-B", "-c", runtime.PROBE,
                                 str(readers)],
-                               cwd=tmp, env=subprocess_env(_env(), harness_tools=False), capture_output=True, text=True, timeout=120,
+                               cwd=tmp, env=subprocess_env(_env(), harness_tools=False), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120,
                                check=False)
         try:
             versions = json.loads(probe.stdout.strip().splitlines()[-1])

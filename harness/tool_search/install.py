@@ -116,7 +116,7 @@ def _engine(uv: Path, home: Path, requirements: Path, work: Path) -> dict:
          "--no-compile", "-r", str(requirements)],
         cwd=work, env=subprocess_env({**_env(), "UV_CACHE_DIR": str(work / "uv-cache")},
                                      harness_tools=False),
-        capture_output=True, text=True, timeout=1800, check=False)
+        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=1800, check=False)
     if done.returncode != 0:
         tail = " | ".join((done.stderr or done.stdout).strip().splitlines()[-4:])[-600:]
         raise InstallError(f"refused: installing the search model's runtime failed: "

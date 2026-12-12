@@ -198,7 +198,7 @@ def model_catalog(home: Path) -> Path:
         return out
     try:
         proc = subprocess.run([str(binary()), "debug", "models", "--bundled"], capture_output=True,
-                              text=True, env=subprocess_env(_base_env(home), harness_tools=False),
+                              text=True, encoding="utf-8", errors="replace", env=subprocess_env(_base_env(home), harness_tools=False),
                               timeout=CATALOG_SECONDS, check=False)
     except subprocess.TimeoutExpired:
         raise RuntimeUnavailable("the Codex runtime did not list its models within "
@@ -428,10 +428,16 @@ def config_args(*, base_url: str, catalog: Path, mcp: dict | None,
 # A Python for the bridge and hook that the runtime's sandbox can see (the system's).
 # Errors: RuntimeUnavailable when there is none.
 def system_python() -> str:
+    import sys
+
     from harness.subscription import native_codex
+
     if native_codex.enabled():
-        import sys
         return str(Path(sys.executable).resolve())
+    if sys.platform == "win32":
+        # Haskap's own interpreter: the Windows jail grants its folder (and a virtual
+        # environment's pyvenv.cfg and base interpreter) read to the container.
+        return sys.executable
     for c in ("/usr/bin/python3", "/usr/local/bin/python3"):
         if os.access(c, os.X_OK):
             return c

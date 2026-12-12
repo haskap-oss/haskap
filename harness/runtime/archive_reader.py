@@ -47,7 +47,7 @@ def inspect(archive: Path, *, command: str, entry: str = "", max_bytes: int = 16
         argv = confine.command([sys.executable, *confine.PYTHON_FLAGS, str(WORKER), request],
                                [scratch], readable=[str(archive), str(WORKER)])
         try:
-            proc = subprocess.run(argv, cwd=scratch, capture_output=True, text=True,
+            proc = subprocess.run(argv, cwd=scratch, capture_output=True, text=True, encoding="utf-8", errors="replace",
                                   timeout=TIMEOUT_SECONDS, check=False,
                                   env=confine.environment(
                                       confine.untrusted_environment(subprocess_env()), scratch))

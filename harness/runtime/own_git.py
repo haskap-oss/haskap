@@ -149,12 +149,12 @@ def install() -> str:
         done = subprocess.run(["make", f"-j{min(os.cpu_count() or 1, 16)}", f"prefix={home}",
                                *MAKE_FLAGS, "install"], cwd=str(tops[0]),
                               env=subprocess_env(_system_path_env(), harness_tools=False),
-                              capture_output=True, text=True, timeout=BUILD_SECONDS, check=False)
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=BUILD_SECONDS, check=False)
         if done.returncode != 0:
             tail = " | ".join((done.stderr or done.stdout).strip().splitlines()[-4:])[-600:]
             raise InstallError(f"refused: building git {version} failed: {tail or 'no output'}")
         built = home / "bin" / "git"
-        said = subprocess.run([str(built), "--version"], capture_output=True, text=True,
+        said = subprocess.run([str(built), "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace",
                               timeout=30, check=False, cwd="/",
                               env=subprocess_env(_system_path_env(),
                                                  harness_tools=False)).stdout.strip()

@@ -124,7 +124,7 @@ def run(command: str | Sequence[str], *, kind: str, cwd: Path,
                             # Gone with this process too, killed outright: a
                             # UI's or a run's check outlives neither.
                             parent=os.getpid()),
-            cwd=str(cwd), text=True,
+            cwd=str(cwd), text=True, encoding="utf-8", errors="replace",
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
             env={**confine.environment(subprocess_env(cwd=cwd), scratch), CHECK_ENV: token},
             start_new_session=True)

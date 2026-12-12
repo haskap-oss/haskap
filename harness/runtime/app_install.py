@@ -124,7 +124,7 @@ def _run(cid: str) -> None:
                 return
             proc = subprocess.Popen(command(cid), cwd=ROOT, env=subprocess_env(cwd=ROOT),
                                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                    stderr=subprocess.STDOUT, text=True, errors="replace",
+                                    stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
                                     start_new_session=True)
             _PROCESS = proc
         timer = threading.Timer(TIMEOUT, _stop, args=(proc,))

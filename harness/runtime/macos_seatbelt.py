@@ -1048,7 +1048,7 @@ def _controls(chrome=False, grants=None, extra=None):
             result = subprocess.run(
                 [SANDBOX_EXEC, "-p", policy, sys.executable, "-I", "-S", "-c", CONTROL_CODE,
                  str(own), str(outside), str(secret), str(fixed), str(fixture.pid)],
-                env=env, text=True, capture_output=True, timeout=20, check=False,
+                env=env, text=True, encoding="utf-8", errors="replace", capture_output=True, timeout=20, check=False,
             )
             stage = "the controls"
             got = _parsed(result, stage)
@@ -1059,7 +1059,7 @@ def _controls(chrome=False, grants=None, extra=None):
                 browser = subprocess.run(
                     [SANDBOX_EXEC, "-p", policy, sys.executable, "-I", "-S", "-c",
                      CHROME_CONTROL_CODE, str(own), str(outside)],
-                    env=env, text=True, capture_output=True, timeout=20, check=False,
+                    env=env, text=True, encoding="utf-8", errors="replace", capture_output=True, timeout=20, check=False,
                 )
                 stage = "the Chrome controls"
                 more = _parsed(browser, stage)

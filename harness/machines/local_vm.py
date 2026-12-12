@@ -158,7 +158,7 @@ def _save(**change) -> dict:
 
 def _sysctl(name: str) -> int:
     try:
-        p = subprocess.run(["/usr/sbin/sysctl", "-n", name], capture_output=True, text=True,
+        p = subprocess.run(["/usr/sbin/sysctl", "-n", name], capture_output=True, text=True, encoding="utf-8", errors="replace",
                            timeout=10, check=False, env=subprocess_env())
         return int(p.stdout.strip()) if p.returncode == 0 else 0
     except (OSError, ValueError, subprocess.TimeoutExpired):
@@ -320,7 +320,7 @@ def download(url: str, sha256: str, size: int, dest: Path, *, opener=urllib.requ
 
 
 def _tool(argv: list[str], timeout: int = 120) -> tuple[int, str]:
-    p = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False,
+    p = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, check=False,
                        env=subprocess_env())
     return p.returncode, (p.stdout or "") + (p.stderr or "")
 
@@ -449,7 +449,7 @@ def _keygen(path: Path, comment: str) -> None:
     if path.exists():
         return
     p = subprocess.run(["/usr/bin/ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", comment,
-                        "-f", str(path)], capture_output=True, text=True, timeout=30,
+                        "-f", str(path)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
                        check=False, env=subprocess_env())
     if p.returncode != 0:
         raise MachineError("A key for the Linux VM could not be made: {why}",
@@ -641,7 +641,7 @@ def pid() -> int:
         return 0
     try:
         out = subprocess.run(["/bin/ps", "-o", "stat=,comm=", "-p", str(n)], capture_output=True,
-                             text=True, timeout=10, check=False, env=subprocess_env()).stdout
+                             text=True, encoding="utf-8", errors="replace", timeout=10, check=False, env=subprocess_env()).stdout
     except (OSError, subprocess.TimeoutExpired):
         return n
     return n if "vfkit" in out and not out.strip().startswith("Z") else 0

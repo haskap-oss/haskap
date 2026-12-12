@@ -109,7 +109,7 @@ def _version_of(path: str) -> tuple[int, ...] | None:
     key = (path, st.st_dev, st.st_ino, st.st_mtime_ns, st.st_size)
     if key not in _versions:
         try:
-            said = subprocess.run([path, "--version"], capture_output=True, text=True,
+            said = subprocess.run([path, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace",
                                   timeout=30, check=False, cwd="/", stdin=subprocess.DEVNULL,
                                   env={"PATH": "/usr/bin:/bin", "LC_ALL": "C",
                                        **_ISOLATED}).stdout

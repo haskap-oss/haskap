@@ -411,7 +411,7 @@ def _fetch_from(repo: str, commit: str, work: Path, keep: tuple[str, ...] = (),
                                "-C", str(work), *a], check=True,
                               env={**subprocess_env(harness_tools=False),
                                    "GIT_TERMINAL_PROMPT": "0"},
-                              capture_output=True, text=True).stdout.strip()
+                              capture_output=True, text=True, encoding="utf-8", errors="replace").stdout.strip()
 
     git("init", "-q")
     git("remote", "add", "origin", repo)

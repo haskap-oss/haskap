@@ -68,7 +68,7 @@ def _nvidia_smi() -> tuple[str, int]:
         return "", 0
     try:
         out = subprocess.run([smi, "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"],
-                             capture_output=True, text=True, timeout=10, check=False,
+                             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10, check=False,
                              env=subprocess_env(harness_tools=False)).stdout
     except (OSError, subprocess.TimeoutExpired):
         return "", 0

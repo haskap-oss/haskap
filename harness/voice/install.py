@@ -143,7 +143,7 @@ def _uv_install(uv: Path, engine: Path, requirements: Path, work: Path):
          "--no-compile", "-r", str(requirements)],
         cwd=work, env=subprocess_env({**_env(), "UV_CACHE_DIR": str(work / "uv-cache")},
                                      harness_tools=False),
-        capture_output=True, text=True, timeout=900, check=False)
+        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900, check=False)
 
 
 # Installs the engine wheels into home/engine with uv (hash-checked, wheels only). The pins

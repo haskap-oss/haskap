@@ -239,7 +239,7 @@ def _missing_libraries(binary: Path) -> list[str]:
         return []
     from harness.runtime.run_env import subprocess_env
 
-    out = subprocess.run([ldd, str(binary)], capture_output=True, text=True, timeout=60,
+    out = subprocess.run([ldd, str(binary)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
                          check=False, env=subprocess_env(harness_tools=False)).stdout
     return sorted({line.split("=>")[0].strip() for line in out.splitlines()
                    if "not found" in line})

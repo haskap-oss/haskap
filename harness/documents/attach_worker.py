@@ -77,7 +77,7 @@ def _ocr_page(pdf: Path, n: int, work: Path) -> tuple[str, str]:
     png = stem.with_suffix(".png")
     if r.returncode != 0 or not png.exists():
         return "", "no text extracted: the page could not be rendered for OCR"
-    t = subprocess.run(["tesseract", str(png), "stdout"], capture_output=True, text=True,
+    t = subprocess.run(["tesseract", str(png), "stdout"], capture_output=True, text=True, encoding="utf-8", errors="replace",
                        timeout=180, check=False, env=subprocess_env_for_ocr())
     png.unlink(missing_ok=True)
     if t.returncode != 0:

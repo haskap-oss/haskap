@@ -603,7 +603,7 @@ def run(args: list[str], *, timeout: float = 60, input: str | None = None
     with SignInHold():
         return subprocess.run(argv, env=subprocess_env(env(), harness_tools=False),
                               cwd=str(work_dir()), **given,
-                              capture_output=True, text=True, timeout=timeout, check=False)
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, check=False)
 
 
 # What ``claude auth status`` reports as ``authMethod`` (the values Haskap

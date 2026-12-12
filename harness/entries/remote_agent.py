@@ -154,7 +154,7 @@ def _literal() -> tuple:
     if _LITERAL is None:
         try:
             said = subprocess.run([shutil.which("systemd-run") or "systemd-run", "--help"],
-                                  capture_output=True, text=True, timeout=30, check=False,
+                                  capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, check=False,
                                   env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin"}).stdout
         except (OSError, subprocess.TimeoutExpired):
             said = ""
@@ -655,7 +655,7 @@ class _Watch:
     def _ctl(self, *args: str) -> str:
         try:
             return subprocess.run(["systemctl", "--user", *args], capture_output=True,
-                                  text=True, timeout=10, check=False,
+                                  text=True, encoding="utf-8", errors="replace", timeout=10, check=False,
                                   env={"PATH": "/usr/bin:/bin", **_bus_env()}).stdout
         except (OSError, subprocess.TimeoutExpired):
             return ""

@@ -183,7 +183,7 @@ def failure(out: str) -> str:
 #   running): what lets them log in to a new machine as NEW_USER.
 def agent_keys() -> list[str]:
     try:
-        p = subprocess.run(["ssh-add", "-L"], capture_output=True, text=True, timeout=10,
+        p = subprocess.run(["ssh-add", "-L"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10,
                            env=tunnel.subprocess_env(), check=False)
     except (OSError, subprocess.TimeoutExpired):
         return []

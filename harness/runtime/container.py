@@ -577,7 +577,7 @@ def problem() -> str:
                 [bwrap, *root.before(), "--die-with-parent", "--unshare-net", "--proc",
                  "/proc", "--dev", "/dev", "--tmpfs", "/run", *root.after(), "--",
                  *root.through_host(["/usr/bin/python3", "-I", "-c", "pass"])],
-                capture_output=True, text=True, timeout=30, check=False,
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, check=False,
                 env=subprocess_env(harness_tools=False))
         except (OSError, subprocess.TimeoutExpired) as exc:
             return f"needs a container sandbox, and bubblewrap could not be probed ({exc})"

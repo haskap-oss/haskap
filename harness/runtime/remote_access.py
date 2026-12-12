@@ -462,13 +462,13 @@ def reload_gateway(timeout: float = 60.0) -> dict:
     env = subprocess_env()
     try:
         got = subprocess.run([docker, "inspect", "-f", "{{.State.Running}}", CONTAINER],
-                             capture_output=True, text=True, timeout=20, env=env, check=False)
+                             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20, env=env, check=False)
         if got.returncode != 0 or got.stdout.strip() != "true":
             return {"reloaded": False, "state": "not_running",
                     "detail": "The gateway is not running. It uses the new list of device "
                               "certificates when it starts."}
         done = subprocess.run([docker, "restart", "-t", "5", CONTAINER], capture_output=True,
-                              text=True, timeout=timeout, env=env, check=False)
+                              text=True, encoding="utf-8", errors="replace", timeout=timeout, env=env, check=False)
     except (OSError, subprocess.TimeoutExpired) as exc:
         return {"reloaded": False, "state": "failed",
                 "detail": f"The gateway could not be restarted ({exc}). Run docker restart "
@@ -736,7 +736,7 @@ def _docker(args: list[str], timeout: float) -> tuple[int, str]:
     if not docker:
         return 127, "docker is not installed"
     try:
-        done = subprocess.run([docker, *args], capture_output=True, text=True, timeout=timeout,
+        done = subprocess.run([docker, *args], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
                               env=subprocess_env(), check=False)
     except subprocess.TimeoutExpired:
         return 124, f"docker {args[0]} took longer than {int(timeout)} seconds"
@@ -859,7 +859,7 @@ def vpns() -> list[dict]:
     if not ip:
         return []
     try:
-        done = subprocess.run([ip, "-j", "-4", "addr", "show"], capture_output=True, text=True,
+        done = subprocess.run([ip, "-j", "-4", "addr", "show"], capture_output=True, text=True, encoding="utf-8", errors="replace",
                               timeout=10, env=subprocess_env(), check=False)
         links = json.loads(done.stdout or "[]")
     except (OSError, subprocess.TimeoutExpired, ValueError):

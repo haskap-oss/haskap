@@ -109,7 +109,7 @@ def run(*args: str, input: str | None = None, timeout: float = TIMEOUT, check: b
         binary: Path | None = None) -> subprocess.CompletedProcess:
     cmd = argv(*args, binary=binary)
     try:
-        p = subprocess.run(cmd, input=input, capture_output=True, text=True, timeout=timeout,
+        p = subprocess.run(cmd, input=input, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
                            env=subprocess_env(), check=False)
     except subprocess.TimeoutExpired:
         raise IncusError(f"Incus did not answer in {timeout:g} s ({args[0]})") from None

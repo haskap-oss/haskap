@@ -298,7 +298,7 @@ def _web_client(a: Archive, target: Path, build: Path, node: Path, binds, privat
         raise BuildError(str(exc)) from None
     argv[0] = shutil.which("bwrap") or argv[0]
     argv.insert(1, "--unshare-net")
-    proc = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=BUILD_TIMEOUT,
+    proc = subprocess.run(argv, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=BUILD_TIMEOUT,
                           check=False)
     if proc.returncode != 0:
         tail = (proc.stderr or proc.stdout or "no detail").strip().splitlines()[-6:]
@@ -394,7 +394,7 @@ def build_into(venv: Path, archives: list[Archive], sources: Path, *, uv: Path,
         # No network at all, not even the computer's loopback: a fresh one of its own.
         argv.insert(1, "--unshare-net")
         before = {p.name for p in out.glob("*.whl")}
-        proc = subprocess.run(argv, env=env, capture_output=True, text=True,
+        proc = subprocess.run(argv, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace",
                               timeout=BUILD_TIMEOUT, check=False)
         made = sorted({p.name for p in out.glob("*.whl")} - before)
         if proc.returncode != 0 or len(made) != 1:
@@ -481,7 +481,7 @@ def _install(uv: Path, py: Path, wheel: Path, build: Path, a: Archive) -> None:
                           env={"PATH": "/usr/bin:/bin", "HOME": str(Path.home()),
                                "UV_CACHE_DIR": str(build / "uv-cache"), "UV_NO_CONFIG": "1",
                                "UV_PYTHON_DOWNLOADS": "never"},
-                          capture_output=True, text=True, timeout=600, check=False)
+                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600, check=False)
     if proc.returncode != 0:
         raise BuildError(f"installing the wheel of {a.filename} failed: "
                          + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])

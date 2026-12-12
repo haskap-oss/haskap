@@ -66,7 +66,7 @@ def their_keys(host: str, port: int, theirs: Path | None = None) -> list[str]:
     lines: list[str] = []
     if theirs.is_file() and shutil.which("ssh-keygen"):
         p = subprocess.run(["ssh-keygen", "-F", name, "-f", str(theirs)], capture_output=True,
-                           text=True, timeout=15, env=subprocess_env(), check=False)
+                           text=True, encoding="utf-8", errors="replace", timeout=15, env=subprocess_env(), check=False)
         lines = [ln.strip() for ln in p.stdout.splitlines()
                  if ln.strip() and not ln.startswith("#")]
     if not lines:
@@ -162,7 +162,7 @@ def run(m: dict, command: str, *, timeout: float = 60.0, input: str | None = Non
         ) -> subprocess.CompletedProcess:
     try:
         p = subprocess.run(dies_with_parent(argv(m, command=command)), input=input,
-                           capture_output=True, text=True, timeout=timeout, env=subprocess_env(),
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, env=subprocess_env(),
                            check=False)
     except subprocess.TimeoutExpired:
         raise MachineError("The machine did not answer in time.") from None

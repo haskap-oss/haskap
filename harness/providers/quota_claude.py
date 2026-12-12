@@ -167,7 +167,7 @@ def get_usage(timeout: float = 45.0) -> dict:
     try:
         p = subprocess.Popen(argv, env=subprocess_env(_env(), harness_tools=False),
                              cwd=str(cc.work_dir()), stdin=subprocess.PIPE,
-                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
                              bufsize=1, start_new_session=True)
     except BaseException:
         hold.release()

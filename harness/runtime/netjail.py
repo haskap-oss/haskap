@@ -66,7 +66,7 @@ def _namespaces() -> None:
 
 
 def _run(*argv: str, stdin: str | None = None) -> None:
-    got = subprocess.run(argv, input=stdin, text=True, capture_output=True,
+    got = subprocess.run(argv, input=stdin, text=True, encoding="utf-8", errors="replace", capture_output=True,
                          env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin"}, check=False)
     if got.returncode != 0:
         _fail(f"{' '.join(argv[:3])} failed: {(got.stderr or got.stdout).strip()[:300]}")

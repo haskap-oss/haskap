@@ -135,7 +135,7 @@ def available() -> tuple[bool, str]:
     if not bwrap:
         return False, "bubblewrap (bwrap) is not installed: install the `bubblewrap` package"
     probe = subprocess.run([bwrap, "--ro-bind", "/", "/", "--unshare-pid", "--dev", "/dev",
-                            "--proc", "/proc", "true"], capture_output=True, text=True,
+                            "--proc", "/proc", "true"], capture_output=True, text=True, encoding="utf-8", errors="replace",
                            check=False, env=subprocess_env())
     if probe.returncode != 0:
         return False, ("bubblewrap could not create a namespace here ("
@@ -180,7 +180,7 @@ def _git_identity() -> dict[str, str]:
     for key, names in (("user.name", ("GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME")),
                        ("user.email", ("GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"))):
         v = subprocess.run(["git", "config", "--global", key], capture_output=True,
-                           text=True, check=False, env=subprocess_env()).stdout.strip()
+                           text=True, encoding="utf-8", errors="replace", check=False, env=subprocess_env()).stdout.strip()
         v = v or ("haskap" if key == "user.name" else "haskap@localhost")
         for n in names:
             out.setdefault(n, os.environ.get(n) or v)

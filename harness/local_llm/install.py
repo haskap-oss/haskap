@@ -107,7 +107,7 @@ def run_confined(argv: list[str], readable: list[Path], timeout: float = CHECK_S
                                parent=os.getpid())
         env = confine.environment(subprocess_env(harness_tools=False), scratch)
         try:
-            done = subprocess.run(full, cwd=tmp, env=env, capture_output=True, text=True,
+            done = subprocess.run(full, cwd=tmp, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace",
                                   timeout=timeout, check=False, start_new_session=True)
         except subprocess.TimeoutExpired:
             return -9, "it did not finish in time"
@@ -173,7 +173,7 @@ def _vllm_env(r, home: Path, work: Path, progress=None) -> dict:
     env = subprocess_env(env, harness_tools=False)
     venv = home / "venv"
     made = subprocess.run([str(uv), "venv", "--quiet", "--python", sys.executable, str(venv)],
-                          cwd=work, env=env, capture_output=True, text=True, timeout=300,
+                          cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300,
                           check=False)
     if made.returncode != 0:
         raise InstallError(f"refused: making vLLM's environment failed: {made.stderr.strip()[-400:]}")
@@ -181,7 +181,7 @@ def _vllm_env(r, home: Path, work: Path, progress=None) -> dict:
         [str(uv), "pip", "install", "--quiet", "--python", str(venv / "bin" / "python"),
          "--link-mode", "copy", "--require-hashes", "--only-binary", ":all:", "--no-deps",
          "--no-compile", "-r", str(req)],
-        cwd=work, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        cwd=work, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
         start_new_session=True)
     try:
         while proc.poll() is None:

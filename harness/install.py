@@ -747,7 +747,7 @@ def listener(port: int) -> int | None:
         return windows_process.listener(int(port))
     try:
         done = subprocess.run(["ss", "-ltnpH", f"sport = :{int(port)}"], capture_output=True,
-                              text=True, timeout=5, check=False, env=subprocess_env())
+                              text=True, encoding="utf-8", errors="replace", timeout=5, check=False, env=subprocess_env())
     except (OSError, subprocess.SubprocessError):
         done = None
     if done is None or done.returncode != 0:
@@ -971,7 +971,7 @@ def _children(pid: int) -> list[int] | None:
     else:
         try:
             proc = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,stat="], capture_output=True,
-                                  text=True, timeout=5, check=False, env=subprocess_env())
+                                  text=True, encoding="utf-8", errors="replace", timeout=5, check=False, env=subprocess_env())
         except (OSError, subprocess.SubprocessError):
             return None
         if proc.returncode != 0:
@@ -997,7 +997,7 @@ def free_port(preferred: int) -> int | None:
 def _commit(root: Path) -> str:
     try:
         return subprocess.run(["git", "-C", str(root), "rev-parse", "--short", "HEAD"],
-                              capture_output=True, text=True, timeout=5, check=False,
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5, check=False,
                               env=subprocess_env()).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return ""

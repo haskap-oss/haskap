@@ -250,7 +250,7 @@ def _egress(spec: dict) -> None:
                          "127.0.0.1"], None),
                        (["/usr/sbin/nft", "-f", "-"], _EGRESS_RULES.format(tcp=tcp, dns=dns))):
         # A literal system PATH, nothing of this process's environment.
-        got = subprocess.run(argv, input=text, text=True, capture_output=True,
+        got = subprocess.run(argv, input=text, text=True, encoding="utf-8", errors="replace", capture_output=True,
                              env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin"}, check=False)
         if got.returncode != 0:
             _fail(f"its way out could not be made: {(got.stderr or got.stdout).strip()[:300]}")
