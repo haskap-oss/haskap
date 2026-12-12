@@ -4578,7 +4578,6 @@
  "{n} workflows": "{n} من مسارات العمل",
  "Trash: {list}": "سلة المهملات: {list}",
  "{items} and {last}": "{items} و{last}",
- "← System": "← النظام",
  "Trash could not be read.": "تعذّرت قراءة سلة المهملات.",
  "Conversations stay here for {n} days, then Haskap deletes them permanently.": "تبقى المحادثات هنا لمدة {n} يوم، ثم يحذفها Haskap نهائيًا.",
  "Their runs, evidence and Git records are kept.": "يُحتفظ بعمليات التشغيل الخاصة بها وأدلتها وسجلات Git.",

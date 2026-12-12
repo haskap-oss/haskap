@@ -5852,7 +5852,6 @@
  },
  "Trash: {list}": "Kosz: {list}",
  "{items} and {last}": "{items} i {last}",
- "← System": "← System",
  "Trash could not be read.": "Nie udało się odczytać Kosza.",
  "Conversations stay here for {n} days, then Haskap deletes them permanently.": {
   "one": "Rozmowy zostają tu przez {n} dzień, potem Haskap usuwa je na stałe.",

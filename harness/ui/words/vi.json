@@ -4642,7 +4642,6 @@
  "{n} workflows": "{n} workflow",
  "Trash: {list}": "Thùng rác: {list}",
  "{items} and {last}": "{items} và {last}",
- "← System": "← Hệ thống",
  "Trash could not be read.": "Không đọc được Thùng rác.",
  "Conversations stay here for {n} days, then Haskap deletes them permanently.": "Cuộc trò chuyện nằm ở đây trong {n} ngày, sau đó Haskap sẽ xóa vĩnh viễn.",
  "Their runs, evidence and Git records are kept.": "Các lượt chạy, bằng chứng và bản ghi Git của chúng được giữ lại.",

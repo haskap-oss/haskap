@@ -4578,7 +4578,6 @@
  "{n} workflows": "{n} 個のワークフロー",
  "Trash: {list}": "ゴミ箱: {list}",
  "{items} and {last}": "{items}、{last}",
- "← System": "← システム",
  "Trash could not be read.": "ゴミ箱を読み取れませんでした。",
  "Conversations stay here for {n} days, then Haskap deletes them permanently.": "会話はここに {n} 日間保持され、その後 Haskap が完全に削除します。",
  "Their runs, evidence and Git records are kept.": "その実行、エビデンス、Git の記録は保持されます。",

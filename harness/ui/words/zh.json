@@ -4578,7 +4578,6 @@
  "{n} workflows": "{n} 个工作流",
  "Trash: {list}": "回收站：{list}",
  "{items} and {last}": "{items}和{last}",
- "← System": "← 系统",
  "Trash could not be read.": "无法读取回收站。",
  "Conversations stay here for {n} days, then Haskap deletes them permanently.": "对话会在这里保留 {n} 天，之后 Haskap 会永久删除它们。",
  "Their runs, evidence and Git records are kept.": "它们的运行、证据和 Git 记录会保留。",

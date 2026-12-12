@@ -4578,7 +4578,6 @@
  "{n} workflows": "{n} वर्कफ़्लो",
  "Trash: {list}": "ट्रैश: {list}",
  "{items} and {last}": "{items} और {last}",
- "← System": "← सिस्टम",
  "Trash could not be read.": "ट्रैश पढ़ा नहीं जा सका।",
  "Conversations stay here for {n} days, then Haskap deletes them permanently.": "बातचीत यहाँ {n} दिन रहती हैं, फिर Haskap उन्हें हमेशा के लिए हटा देता है।",
  "Their runs, evidence and Git records are kept.": "उनके रन, सबूत और Git रिकॉर्ड रखे जाते हैं।",

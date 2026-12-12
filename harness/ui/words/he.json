@@ -4578,7 +4578,6 @@
  "{n} workflows": "{n} תהליכי עבודה",
  "Trash: {list}": "אשפה: {list}",
  "{items} and {last}": "{items} ו-{last}",
- "← System": "→ מערכת",
  "Trash could not be read.": "לא ניתן היה לקרוא את האשפה.",
  "Conversations stay here for {n} days, then Haskap deletes them permanently.": "שיחות נשארות כאן {n} ימים, ואז Haskap מוחק אותן לצמיתות.",
  "Their runs, evidence and Git records are kept.": "ההרצות שלהן, הראיות ורשומות ה-Git נשמרים.",

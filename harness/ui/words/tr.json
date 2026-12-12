@@ -4650,7 +4650,6 @@
  "{n} workflows": "{n} iş akışı",
  "Trash: {list}": "Çöp Kutusu: {list}",
  "{items} and {last}": "{items} ve {last}",
- "← System": "← Sistem",
  "Trash could not be read.": "Çöp Kutusu okunamadı.",
  "Conversations stay here for {n} days, then Haskap deletes them permanently.": "Konuşmalar burada {n} gün kalır, sonra Haskap onları kalıcı olarak siler.",
  "Their runs, evidence and Git records are kept.": "Çalıştırmaları, kanıtları ve Git kayıtları korunur.",

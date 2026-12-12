@@ -5587,7 +5587,6 @@
  },
  "Trash: {list}": "Корзина: {list}",
  "{items} and {last}": "{items} и {last}",
- "← System": "← Система",
  "Trash could not be read.": "Не удалось прочитать Корзину.",
  "Conversations stay here for {n} days, then Haskap deletes them permanently.": {
   "one": "Беседы хранятся здесь {n} день, затем Haskap удаляет их навсегда.",

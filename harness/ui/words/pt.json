@@ -4578,7 +4578,6 @@
  "{n} workflows": "{n} fluxos de trabalho",
  "Trash: {list}": "Lixeira: {list}",
  "{items} and {last}": "{items} e {last}",
- "← System": "← Sistema",
  "Trash could not be read.": "Não foi possível ler a Lixeira.",
  "Conversations stay here for {n} days, then Haskap deletes them permanently.": "As conversas ficam aqui por {n} dias, e então o Haskap as exclui permanentemente.",
  "Their runs, evidence and Git records are kept.": "As execuções, as evidências e os registros do Git delas são mantidos.",

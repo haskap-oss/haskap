@@ -4578,7 +4578,6 @@
  "{n} workflows": "워크플로 {n}개",
  "Trash: {list}": "휴지통: {list}",
  "{items} and {last}": "{items} 및 {last}",
- "← System": "← 시스템",
  "Trash could not be read.": "휴지통을 읽을 수 없습니다.",
  "Conversations stay here for {n} days, then Haskap deletes them permanently.": "대화는 {n}일 동안 여기에 있으며, 그 후 Haskap이 영구 삭제합니다.",
  "Their runs, evidence and Git records are kept.": "실행과 그 증거, Git 기록은 유지됩니다.",
