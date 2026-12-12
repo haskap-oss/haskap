@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -41,12 +42,14 @@ needs_landlock = pytest.mark.skipif(confine.abi() < 6, reason="Landlock ABI belo
 CAN_SANDBOX, WHY_NOT = sandbox.available()
 needs_sandbox = pytest.mark.skipif(not CAN_SANDBOX, reason=f"no sandbox here: {WHY_NOT}")
 _CLEAN = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+# The system's git (on Windows, Git for Windows wherever it is installed).
+_GIT = "/usr/bin/git" if os.path.exists("/usr/bin/git") else (shutil.which("git") or "git")
 
 
 # Runs /usr/bin/git in `repo` with no global or system config (and extra
 # environment `env`); returns the CompletedProcess without checking it.
 def _git(repo: Path, *args: str, **env: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["/usr/bin/git", "-C", str(repo), *args], capture_output=True,
+    return subprocess.run([_GIT, "-C", str(repo), *args], capture_output=True,
                           text=True, check=False, env={**os.environ, **_CLEAN, **env})
 
 
@@ -69,6 +72,14 @@ def _repo(path: Path) -> Path:
 def _stand_in_git(tmp_path: Path, says: str) -> tuple[Path, Path]:
     bin_dir, log = tmp_path / "bin", tmp_path / "git-ran.log"
     bin_dir.mkdir()
+    if sys.platform == "win32":
+        # A program on PATH is found there by its extension (PATHEXT): git.cmd.
+        (bin_dir / "git.cmd").write_text(
+            "@echo off\r\n"
+            f'if "%~1"=="--version" (echo {says}& exit /b 0)\r\n'
+            f'echo %*>> "{log}"\r\n'
+            f'"{_GIT}" %*\r\n', encoding="utf-8")
+        return bin_dir, log
     git = bin_dir / "git"
     git.write_text(f'#!/bin/sh\nif [ "$1" = "--version" ]; then echo "{says}"; exit 0; fi\n'
                    f'echo "$@" >> {log}\nexec /usr/bin/git "$@"\n', encoding="utf-8")
@@ -189,7 +200,11 @@ def test_no_read_of_an_agents_working_copy_runs_anything_it_names(tmp_path):
     if confine.abi() >= 6:
         host_git.run_confined(repo, "cat-file", "-e", _MISSING, writable=[repo, marks])
         assert not (marks / "lazy-fetch").exists()
-    # Control: the same reads with a plain git run what the copy names.
+    # Control: the same reads with a plain git run what the copy names. (Not on Windows: the
+    # copy's commands are POSIX shell lines with this PC's paths, which Git's shell reads with
+    # their backslashes as escapes, so they would mark nothing either way.)
+    if sys.platform == "win32":
+        return
     for args in _READS:
         _git(repo, *[a for a in args if a not in ("--no-ext-diff", "--no-textconv")])
     ran = {p.name for p in marks.iterdir()}
