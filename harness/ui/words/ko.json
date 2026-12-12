@@ -5236,5 +5236,7 @@
  "{name}’s picture is removed.": "{name}의 사진을 삭제했습니다.",
  "{name}’s picture is saved.": "{name}의 사진을 저장했습니다.",
  "A color is a hex code, such as #7c3aed.": "색은 16진수 코드입니다(예: #7c3aed).",
- "A picture is at most 5 MB.": "사진은 최대 5MB입니다."
+ "A picture is at most 5 MB.": "사진은 최대 5MB입니다.",
+ "Yellow": "노랑",
+ "Haskap’s mark is its logo, and stays as it is.": "Haskap의 표시는 로고이며 그대로 유지됩니다."
 }

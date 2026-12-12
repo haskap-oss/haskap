@@ -67,7 +67,7 @@ const NEWPLAN_CSS = `
 .np-msgs > .np-msg[data-who=planner],.np-msgs > .np-msg[data-who=guest],.np-msgs > .np-msg[data-who=card]{position:relative;margin-inline-start:40px;max-width:min(680px,calc(88% - 40px));background:var(--raised);border:1px solid var(--line);border-start-start-radius:min(4px,var(--r-cap));border-start-end-radius:min(16px,var(--r-cap));border-end-end-radius:min(16px,var(--r-cap));border-end-start-radius:min(16px,var(--r-cap))}
 /* Each agent's color (harness.haskap_agents.colors): its hue mixed with the theme's ink, so it
    reads in light and dark themes alike; an agent's message, mark and chip take it (--agent-color). */
-:root{--ac-amber:color-mix(in oklab,#d97706 72%,var(--ink));--ac-teal:color-mix(in oklab,#0d9488 72%,var(--ink));
+:root{--ac-amber:color-mix(in oklab,#e5b000 72%,var(--ink));--ac-teal:color-mix(in oklab,#0d9488 72%,var(--ink));
   --ac-violet:color-mix(in oklab,#7c3aed 72%,var(--ink));--ac-rose:color-mix(in oklab,#e11d48 72%,var(--ink));
   --ac-sky:color-mix(in oklab,#0284c7 72%,var(--ink));--ac-green:color-mix(in oklab,#16a34a 72%,var(--ink));
   --ac-orange:color-mix(in oklab,#ea580c 72%,var(--ink));--ac-fuchsia:color-mix(in oklab,#c026d3 72%,var(--ink))}

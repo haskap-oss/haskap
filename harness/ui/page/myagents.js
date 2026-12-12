@@ -293,7 +293,7 @@ const AW_CSS = `
 .aw-seg > button:focus-visible{outline:2px solid var(--link);outline-offset:-2px}
 .aw-acting-said{margin:0;font-size:12.5px}
 .aw-swatches{display:flex;flex-wrap:wrap;align-items:center;gap:8px;position:relative}
-.aw-swatch{display:grid;place-items:center;width:32px;height:32px;min-height:32px;padding:0;border-radius:50%;border:2px solid var(--agent-color);background:var(--panel);color:var(--agent-color);font-size:12px;font-weight:700;box-shadow:none}
+.aw-swatch{display:grid;place-items:center;width:28px;height:28px;min-height:28px;padding:0;border-radius:50%;border:0;background:var(--agent-color);box-shadow:none}
 .aw-swatch[aria-checked=true]{background:var(--agent-color);color:var(--panel);outline:2px solid var(--agent-color);outline-offset:2px}
 .aw-swatch:focus-visible{outline:2px solid var(--link);outline-offset:2px}
 .aw-swatch-custom{background:conic-gradient(from 0deg,#e11d48,#d97706,#16a34a,#0284c7,#7c3aed,#e11d48)!important;border-color:var(--agent-color)}
@@ -307,6 +307,8 @@ const AW_CSS = `
 [dir=rtl] .aw-mark-sm{margin:-4px 0 0 8px}
 .aw-mark-sm::before{content:attr(data-letter)}
 .aw-mark-sm[data-avatar]::before{content:none}
+.aw-mark.aw-mark-logo{border:1px solid var(--line);background:var(--raised) url("/assets/haskap-oss.svg") center/55% auto no-repeat}
+.aw-mark-sm.aw-mark-logo::before{content:none}
 .aw-roster .aw-spread-pill{display:inline-flex;align-items:center;gap:6px;height:28px;min-height:28px;margin:0;padding:0 11px;border:1px solid var(--line);
   border-radius:min(999px,var(--r-cap));background:transparent;color:var(--dim);font:inherit;font-size:12.5px;font-weight:500;white-space:nowrap;cursor:pointer;box-shadow:none}
 .aw-roster .aw-spread-pill:hover{background:var(--line-soft);color:var(--ink)}
@@ -474,22 +476,27 @@ function awSpreadPill(a){
 }
 
 // The agents' colors (harness.haskap_agents.colors.PALETTE), each with its name.
-const AW_COLORS = [['amber', T('Amber')], ['teal', T('Teal')], ['violet', T('Violet')], ['rose', T('Rose')],
-  ['sky', T('Sky blue')], ['green', T('Green')], ['orange', T('Orange')], ['fuchsia', T('Fuchsia')]];
+// Shown in the rainbow's order (red to pink); the order agents are given them in is the palette's
+// own (harness.haskap_agents.colors.PALETTE), so the first agents' colors are far apart.
+const AW_COLORS = [['rose', T('Rose')], ['orange', T('Orange')], ['amber', T('Yellow')], ['green', T('Green')],
+  ['teal', T('Teal')], ['sky', T('Sky blue')], ['violet', T('Violet')], ['fuchsia', T('Fuchsia')]];
+
+// The shorter side, in pixels, a chosen picture is made before it is sent (twice the server's 160).
+const AW_PIC_PX = 320;
 
 // Agent a's look in group chats, in its View agent: its mark as the chat shows it (its first
 // letter, or its picture, in a ring of its color), Upload a picture and Remove picture (POST
 // /api/agents/<id>/avatar: a PNG, JPEG or WebP, re-encoded by the server as a small square), then
 // its color: the eight named ones, and Custom (any color: the system's picker or a hex code; an
 // agent past the eighth is given one of its own, shown as Custom). Each change is saved at once
-// and said in the Saved line; the cards and the chat show it from the next draw. Returns the section.
+// and said in the Saved line; the cards show it at once, the chat from its next draw. Returns the section.
 function awColor(a){
   const sec = el('section', 'aw-acting aw-color'); sec.dataset.part = 'agent-color';
   const head = el('h4', null, T('How it looks in group chats')); head.id = 'agent-color-head-' + a.id;
   const save = async (color, name) => {
     const r = await customSend('/api/agents/' + encodeURIComponent(a.id) + '/color', 'POST', {color});
     if (!r || !r.ok) { customNote(T('Not changed: {error}', {error: customWhy(r) || T('try again.')})); return false; }
-    a.color = r.color; draw(); customNote(T('{name}’s color: {color}.', {name: a.name, color: name}));
+    a.color = r.color; draw(); if (typeof agentMarksRedraw === 'function') agentMarksRedraw(a.id, a.color, a.avatar || ''); customNote(T('{name}’s color: {color}.', {name: a.name, color: name}));
     return true;
   };
   // Its mark, as the chat draws it.
@@ -498,18 +505,29 @@ function awColor(a){
   const up = el('button', 'ghost small', T('Upload a picture')); up.type = 'button'; up.dataset.part = 'agent-avatar-upload'; up.onclick = () => file.click();
   const rm = el('button', 'ghost small', T('Remove picture')); rm.type = 'button'; rm.dataset.part = 'agent-avatar-remove';
   const sendPic = async body => {
-    up.disabled = rm.disabled = true;
+    up.disabled = rm.disabled = true; const was = up.textContent; if (body.data) up.textContent = T('Saving…');
     const r = await customSend('/api/agents/' + encodeURIComponent(a.id) + '/avatar', 'POST', body);
-    up.disabled = rm.disabled = false;
+    up.disabled = rm.disabled = false; up.textContent = was;
     if (!r || !r.ok) { customNote(T('Not changed: {error}', {error: customWhy(r) || T('try again.')})); return; }
-    a.avatar = r.avatar || ''; draw();
+    a.avatar = r.avatar || ''; draw(); if (typeof agentMarksRedraw === 'function') agentMarksRedraw(a.id, a.color, a.avatar);
     customNote(a.avatar ? T('{name}’s picture is saved.', {name: a.name}) : T('{name}’s picture is removed.', {name: a.name}));
   };
-  file.onchange = () => {
+  // A picture is made small here first (the server keeps it at 160 px), so a photo of any size can
+  // be chosen; one the browser cannot read is sent as it is, for the server's answer, if small enough.
+  file.onchange = async () => {
     const f = file.files && file.files[0]; file.value = '';
     if (!f) return;
-    if (f.size > 5 * 1024 * 1024) { customNote(T('A picture is at most 5 MB.')); return; }
-    const rd = new FileReader(); rd.onload = () => sendPic({data: String(rd.result || '')}); rd.readAsDataURL(f);
+    let data = '';
+    try {
+      const bmp = await createImageBitmap(f), k = Math.min(1, AW_PIC_PX / Math.min(bmp.width, bmp.height));
+      const cv = el('canvas'); cv.width = Math.max(1, Math.round(bmp.width * k)); cv.height = Math.max(1, Math.round(bmp.height * k));
+      cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height); bmp.close();
+      data = cv.toDataURL('image/png');
+    } catch (_) {
+      if (f.size > 5 * 1024 * 1024) { customNote(T('A picture is at most 5 MB.')); return; }
+      data = await new Promise(ok => { const rd = new FileReader(); rd.onload = () => ok(String(rd.result || '')); rd.onerror = () => ok(''); rd.readAsDataURL(f); });
+    }
+    if (data) sendPic({data});
   };
   rm.onclick = () => sendPic({remove: true});
   const pic = el('div', 'aw-pic'); pic.append(mark, up, rm, file);
@@ -521,7 +539,8 @@ function awColor(a){
   hex.placeholder = '#7c3aed'; hex.setAttribute('aria-label', T('Color as a hex code, such as #7c3aed'));
   const custom = el('button', 'aw-swatch aw-swatch-custom'); custom.type = 'button'; custom.setAttribute('role', 'radio');
   custom.dataset.part = 'agent-color-custom'; custom.setAttribute('aria-label', T('Custom color')); custom.title = T('Custom color');
-  custom.onclick = () => pick.click();
+  // Custom: the hex field shows, and the system's picker opens.
+  custom.onclick = () => { hex.hidden = false; pick.click(); };
   const putHex = async v => {
     v = String(v || '').trim().toLowerCase(); if (/^[0-9a-f]{6}$/.test(v)) v = '#' + v;
     if (!/^#[0-9a-f]{6}$/.test(v)) { customNote(T('A color is a hex code, such as #7c3aed.')); hex.value = /^#/.test(a.color) ? a.color : ''; return; }
@@ -531,7 +550,7 @@ function awColor(a){
   hex.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); putHex(hex.value); } };
   hex.onchange = () => putHex(hex.value);
   const all = [...AW_COLORS.map(([key, name]) => {
-    const b = el('button', 'aw-swatch', (a.name || '?')[0].toUpperCase()); b.type = 'button'; b.setAttribute('role', 'radio');
+    const b = el('button', 'aw-swatch'); b.type = 'button'; b.setAttribute('role', 'radio');
     b.dataset.color = key; b.dataset.part = 'agent-color-' + key; b.setAttribute('aria-label', name); b.title = name;
     b.style.setProperty('--agent-color', agentColorCss(key));
     b.onclick = () => { if (a.color !== key) save(key, name); };
@@ -550,12 +569,23 @@ function awColor(a){
     for (const b of all) { const on = b === custom ? isHex : b.dataset.color === a.color; b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; }
     custom.style.setProperty('--agent-color', isHex ? agentColorCss(a.color) : 'var(--line)');
     if (isHex) { pick.value = a.color; hex.value = a.color; } else hex.value = '';
+    hex.hidden = !isHex && document.activeElement !== hex;
     mark.style.setProperty('--agent-color', agentColorCss(a.color));
     if (typeof agentAvatarOn === 'function') agentAvatarOn(mark, a.id, a.avatar || '');
     rm.hidden = !a.avatar;
   }
   sec.append(head, pic, row);
   draw();
+  return sec;
+}
+
+// Haskap's look in group chats, in its View agent: its logo, which stays (it has no color or picture
+// to choose). Returns the section.
+function awHaskapLook(){
+  const sec = el('section', 'aw-acting aw-color'); sec.dataset.part = 'agent-color';
+  const mark = el('span', 'aw-mark aw-mark-logo'); mark.setAttribute('aria-hidden', 'true'); mark.dataset.part = 'agent-mark';
+  const pic = el('div', 'aw-pic'); pic.append(mark, el('span', 'dim', T('Haskap’s mark is its logo, and stays as it is.')));
+  sec.append(el('h4', null, T('How it looks in group chats')), pic);
   return sec;
 }
 
@@ -835,7 +865,8 @@ function awViewAgent(a, opts){
     s.body.append(roster.el);
     // How it takes part in group chats (asks first, joins in, works with others), and its color.
     s.body.append(awActing(a));
-    if (a.id !== 'haskap' && a.color) s.body.append(awColor(a));
+    if (a.id === 'haskap') s.body.append(awHaskapLook());
+    else if (a.color) s.body.append(awColor(a));
   }
   // How to use it: its @mention switch (or that it can always be @mentioned) and how to bring it in.
   s.body.append(awHowToUse(a, opts));
@@ -1528,11 +1559,14 @@ function awCard(x, kind, opts){
   const c = el('article', 'aw-card'); c.id = o.id || (kind === 'agent' ? 'agent-card-' : 'workflow-card-') + x.id; c.dataset.part = kind + '-card';
   if (o.head) c.append(o.head);
   const title = el('h3', null, x.name);
-  // An agent's mark (its color, or its picture) before its name; Haskap's is its logo, not shown here.
+  // An agent's mark (its color, or its picture) before its name; Haskap's is its logo.
   if (kind === 'agent' && x.color) {
     const m = el('span', 'aw-mark aw-mark-sm'); m.dataset.letter = (x.name || '?')[0].toUpperCase(); m.setAttribute('aria-hidden', 'true');
-    m.dataset.part = 'card-mark'; m.style.setProperty('--agent-color', agentColorCss(x.color));
+    m.dataset.part = 'card-mark'; m.dataset.agentMark = x.id; m.style.setProperty('--agent-color', agentColorCss(x.color));
     if (typeof agentAvatarOn === 'function') agentAvatarOn(m, x.id, x.avatar || '');
+    title.prepend(m);
+  } else if (kind === 'agent' && x.id === 'haskap') {
+    const m = el('span', 'aw-mark aw-mark-sm aw-mark-logo'); m.setAttribute('aria-hidden', 'true'); m.dataset.part = 'card-mark';
     title.prepend(m);
   }
   c.append(title);

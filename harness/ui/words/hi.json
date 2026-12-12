@@ -5236,5 +5236,7 @@
  "{name}’s picture is removed.": "{name} की तस्वीर हटा दी गई।",
  "{name}’s picture is saved.": "{name} की तस्वीर सहेज ली गई।",
  "A color is a hex code, such as #7c3aed.": "रंग एक हेक्स कोड होता है, जैसे #7c3aed।",
- "A picture is at most 5 MB.": "तस्वीर ज़्यादा से ज़्यादा 5 MB की हो।"
+ "A picture is at most 5 MB.": "तस्वीर ज़्यादा से ज़्यादा 5 MB की हो।",
+ "Yellow": "पीला",
+ "Haskap’s mark is its logo, and stays as it is.": "Haskap का निशान उसका लोगो है, और यह जैसा है वैसा ही रहता है।"
 }

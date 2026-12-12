@@ -6496,5 +6496,7 @@
  "{name}’s picture is removed.": "Obraz agenta {name} został usunięty.",
  "{name}’s picture is saved.": "Obraz agenta {name} został zapisany.",
  "A color is a hex code, such as #7c3aed.": "Kolor to kod szesnastkowy, np. #7c3aed.",
- "A picture is at most 5 MB.": "Obraz może mieć najwyżej 5 MB."
+ "A picture is at most 5 MB.": "Obraz może mieć najwyżej 5 MB.",
+ "Yellow": "Żółty",
+ "Haskap’s mark is its logo, and stays as it is.": "Znakiem Haskap jest jego logo i pozostaje bez zmian."
 }

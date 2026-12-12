@@ -6226,5 +6226,7 @@
  "{name}’s picture is removed.": "Изображение {name} удалено.",
  "{name}’s picture is saved.": "Изображение {name} сохранено.",
  "A color is a hex code, such as #7c3aed.": "Цвет задаётся шестнадцатеричным кодом, например #7c3aed.",
- "A picture is at most 5 MB.": "Изображение — не больше 5 МБ."
+ "A picture is at most 5 MB.": "Изображение — не больше 5 МБ.",
+ "Yellow": "Жёлтый",
+ "Haskap’s mark is its logo, and stays as it is.": "Знак Haskap — его логотип, и он не меняется."
 }

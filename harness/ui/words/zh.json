@@ -5236,5 +5236,7 @@
  "{name}’s picture is removed.": "已移除 {name} 的图片。",
  "{name}’s picture is saved.": "已保存 {name} 的图片。",
  "A color is a hex code, such as #7c3aed.": "颜色是十六进制代码，例如 #7c3aed。",
- "A picture is at most 5 MB.": "图片最大 5 MB。"
+ "A picture is at most 5 MB.": "图片最大 5 MB。",
+ "Yellow": "黄色",
+ "Haskap’s mark is its logo, and stays as it is.": "Haskap 的标记是它的徽标，保持不变。"
 }

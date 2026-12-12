@@ -5236,5 +5236,7 @@
  "{name}’s picture is removed.": "Se quitó la imagen de {name}.",
  "{name}’s picture is saved.": "Se guardó la imagen de {name}.",
  "A color is a hex code, such as #7c3aed.": "Un color es un código hexadecimal, por ejemplo #7c3aed.",
- "A picture is at most 5 MB.": "Una imagen ocupa como máximo 5 MB."
+ "A picture is at most 5 MB.": "Una imagen ocupa como máximo 5 MB.",
+ "Yellow": "Amarillo",
+ "Haskap’s mark is its logo, and stays as it is.": "La marca de Haskap es su logotipo y se queda como está."
 }

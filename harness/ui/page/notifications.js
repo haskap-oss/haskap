@@ -77,7 +77,7 @@ button.notif-bell[aria-expanded=true]{background:var(--panel);color:var(--ink)}
 .notif-more{align-self:flex-end;font-size:12.5px;background:var(--raised);border:1px solid var(--line);border-radius:var(--r-pill);padding:4px 12px;
   box-shadow:var(--shadow-md);cursor:pointer;color:var(--ink);min-height:0}
 /* Saved: a short line of its own, centred above the message box, never in the stack. */
-.saved-line{position:fixed;z-index:46;transform:translateX(-50%);display:flex;align-items:center;gap:12px;max-width:calc(100vw - 24px);box-sizing:border-box;
+.saved-line{position:fixed;z-index:52;transform:translateX(-50%);display:flex;align-items:center;gap:12px;max-width:calc(100vw - 24px);box-sizing:border-box;
   padding-block:8px;padding-inline:14px 10px;border-radius:var(--r-pill);background:var(--ink);color:var(--bg);font-size:13px;box-shadow:var(--shadow-lg);animation:saved-rise .15s ease-out;
   pointer-events:none}
 /* At phone width: at the top, centred (whatever the last placing said). */

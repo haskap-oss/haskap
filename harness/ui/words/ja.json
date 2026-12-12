@@ -5236,5 +5236,7 @@
  "{name}’s picture is removed.": "{name} の画像を削除しました。",
  "{name}’s picture is saved.": "{name} の画像を保存しました。",
  "A color is a hex code, such as #7c3aed.": "色は 16 進コードで指定します（例: #7c3aed）。",
- "A picture is at most 5 MB.": "画像は 5 MB までです。"
+ "A picture is at most 5 MB.": "画像は 5 MB までです。",
+ "Yellow": "イエロー",
+ "Haskap’s mark is its logo, and stays as it is.": "Haskap のマークはロゴで、変更されません。"
 }

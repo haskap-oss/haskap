@@ -27,9 +27,20 @@ function agentAvatarUrl(id, ver){
 // Shows agent ``id``'s picture (version ``ver``) in mark element ``node`` (its data-avatar and
 // --agent-avatar, which the CSS draws in place of its letter); none: its letter stays.
 function agentAvatarOn(node, id, ver){
+  node.dataset.avatarVer = ver || '';
   if (!ver) { delete node.dataset.avatar; node.style.removeProperty('--agent-avatar'); return; }
   agentAvatarUrl(id, ver).then(url => {
-    if (!url) return;
+    // A newer picture (or none) was asked for while this one loaded: that one shows.
+    if (!url || node.dataset.avatarVer !== ver) return;
     node.style.setProperty('--agent-avatar', 'url("' + url + '")'); node.dataset.avatar = '1';
   });
+}
+
+// Redraws every mark of agent ``id`` the page shows outside the chat (its cards': data-agent-mark)
+// in color ``color`` and picture version ``ver``, at once when either is changed.
+function agentMarksRedraw(id, color, ver){
+  for (const m of document.querySelectorAll('[data-agent-mark="' + CSS.escape(id) + '"]')) {
+    if (color) m.style.setProperty('--agent-color', agentColorCss(color));
+    agentAvatarOn(m, id, ver || '');
+  }
 }

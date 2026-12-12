@@ -5236,5 +5236,7 @@
  "{name}’s picture is removed.": "أُزيلت صورة {name}.",
  "{name}’s picture is saved.": "حُفظت صورة {name}.",
  "A color is a hex code, such as #7c3aed.": "اللون رمز سداسي عشري، مثل #7c3aed.",
- "A picture is at most 5 MB.": "الصورة 5 ميغابايت على الأكثر."
+ "A picture is at most 5 MB.": "الصورة 5 ميغابايت على الأكثر.",
+ "Yellow": "أصفر",
+ "Haskap’s mark is its logo, and stays as it is.": "علامة Haskap هي شعاره، وتبقى كما هي."
 }
