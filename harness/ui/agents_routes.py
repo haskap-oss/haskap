@@ -88,6 +88,8 @@
 #                                           agent): ask (the default), join or team
 #                                           (harness.haskap_agents.acting); 200 {ok, level, acting}
 # POST /api/agents/acting {level}           the control for all; 200 {ok, acting: {agents}}
+# POST /api/agents/<agent id>/color {color}  an agent's color (its mark in group chats;
+#                                           harness.haskap_agents.colors); 200 {ok, color}
 # POST /api/agents/c/<id>/allow {ask, yes}  the person's answer to an agent asking to speak (or
 #                                           Haskap asking to reply to the agents) (202)
 # GET  /api/memory, POST /api/memory/..., POST /api/agents/c/<id>/memory   project memory
@@ -787,6 +789,21 @@ def post(handler, path: str, body: dict) -> bool:
             handler._json(500, {"ok": False, "error": tr("Your settings could not be saved.")})
             return True
         handler._json(200, {"ok": True, "acting": got})
+        return True
+    m = re.match(r"^/api/agents/([A-Za-z0-9][A-Za-z0-9_.-]{0,80})/color$", path)
+    if m:
+        # An agent's color in its View agent: {"color": a key of colors.PALETTE}.
+        from harness.haskap_agents import colors
+
+        try:
+            colors.set_color(m.group(1), str(body.get("color") or ""))
+        except ValueError:
+            handler._json(400, {"ok": False, "error": tr("Choose one of the colors.")})
+            return True
+        except OSError:
+            handler._json(500, {"ok": False, "error": tr("Your settings could not be saved.")})
+            return True
+        handler._json(200, {"ok": True, "color": colors.color_of(m.group(1))})
         return True
     m = re.match(r"^/api/agents/([A-Za-z0-9][A-Za-z0-9_.-]{0,80})/acting$", path)
     if m:

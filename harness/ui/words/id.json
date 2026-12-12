@@ -5194,5 +5194,10 @@
  "Moved to another model": "Sudah pindah ke model lain",
  "Could not move to another model": "Tidak bisa pindah ke model lain",
  "move to another model: {what}": "pindah ke model lain: {what}",
- "move to another model": "pindah ke model lain"
+ "move to another model": "pindah ke model lain",
+ "Violet": "Ungu",
+ "Sky blue": "Biru langit",
+ "Fuchsia": "Fuchsia",
+ "Color in group chats": "Warna di obrolan grup",
+ "{name}’s color: {color}.": "Warna {name}: {color}."
 }

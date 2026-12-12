@@ -65,10 +65,16 @@ const NEWPLAN_CSS = `
 .np-msgs > .np-msg[data-who=person]{justify-self:end;background:var(--bubble-me);border-color:transparent;border-start-start-radius:min(16px,var(--r-cap));border-start-end-radius:min(16px,var(--r-cap));border-end-end-radius:min(4px,var(--r-cap));border-end-start-radius:min(16px,var(--r-cap))}
 .np-msgs > .np-msg[data-who=person] > .np-who{display:none}
 .np-msgs > .np-msg[data-who=planner],.np-msgs > .np-msg[data-who=guest],.np-msgs > .np-msg[data-who=card]{position:relative;margin-inline-start:40px;max-width:min(680px,calc(88% - 40px));background:var(--raised);border:1px solid var(--line);border-start-start-radius:min(4px,var(--r-cap));border-start-end-radius:min(16px,var(--r-cap));border-end-end-radius:min(16px,var(--r-cap));border-end-start-radius:min(16px,var(--r-cap))}
-.np-msgs > .np-msg[data-who=guest],.np-msgs > .np-msg[data-who=card]{border-inline-start:3px solid var(--st-warning)}
+/* Each agent's color (harness.haskap_agents.colors): its hue mixed with the theme's ink, so it
+   reads in light and dark themes alike; an agent's message, mark and chip take it (--agent-color). */
+:root{--ac-amber:color-mix(in oklab,#d97706 72%,var(--ink));--ac-teal:color-mix(in oklab,#0d9488 72%,var(--ink));
+  --ac-violet:color-mix(in oklab,#7c3aed 72%,var(--ink));--ac-rose:color-mix(in oklab,#e11d48 72%,var(--ink));
+  --ac-sky:color-mix(in oklab,#0284c7 72%,var(--ink));--ac-green:color-mix(in oklab,#16a34a 72%,var(--ink));
+  --ac-orange:color-mix(in oklab,#ea580c 72%,var(--ink));--ac-fuchsia:color-mix(in oklab,#c026d3 72%,var(--ink))}
+.np-msgs > .np-msg[data-who=guest],.np-msgs > .np-msg[data-who=card]{border-inline-start:3px solid var(--agent-color,var(--st-warning))}
 .np-msgs > .np-msg[data-mark]::before{content:attr(data-mark);position:absolute;inset-inline-start:-40px;top:0;width:30px;height:30px;box-sizing:border-box;border-radius:min(50%,var(--r-cap));display:grid;place-items:center;font-size:11.5px;font-weight:700;background:var(--accent-fill);color:var(--on-accent)}
 .np-msgs > .np-msg[data-logo]::before{background:var(--raised) url("/assets/haskap-oss.svg") center/18px auto no-repeat;box-shadow:inset 0 0 0 1px var(--line)}
-.np-msgs > .np-msg[data-who=guest]::before,.np-msgs > .np-msg[data-who=card]::before{background:var(--panel);color:var(--st-warning);border:1.5px solid var(--st-warning)}
+.np-msgs > .np-msg[data-who=guest]::before,.np-msgs > .np-msg[data-who=card]::before{background:var(--panel);color:var(--agent-color,var(--st-warning));border:1.5px solid var(--agent-color,var(--st-warning))}
 .np-notice{display:flex;align-items:center;gap:12px;margin:2px 0;color:var(--link);font-size:13px;font-weight:600;text-align:center}
 .np-notice::before,.np-notice::after{content:'';flex:1;height:1px;background:var(--accent-ring)}
 .np-quiet{margin:0;text-align:center;color:var(--dim);font-size:12.5px;line-height:1.5}
@@ -89,7 +95,7 @@ const NEWPLAN_CSS = `
 .np-chip[data-agent=haskap]{padding-inline-end:10px}
 .np-chip > span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .np-chip-logo{width:16px;height:16px;flex:none;background:url("/assets/haskap-oss.svg") center/contain no-repeat}
-.np-chip-mark{display:inline-grid;place-items:center;width:18px;height:18px;flex:none;border-radius:min(50%,var(--r-cap));font-size:11px;font-weight:700;background:var(--panel);color:var(--st-warning);border:1.5px solid var(--st-warning)}
+.np-chip-mark{display:inline-grid;place-items:center;width:18px;height:18px;flex:none;border-radius:min(50%,var(--r-cap));font-size:11px;font-weight:700;background:var(--panel);color:var(--agent-color,var(--st-warning));border:1.5px solid var(--agent-color,var(--st-warning))}
 .np-chip-model{color:var(--dim);font-size:12px}
 .np-chip-x{display:inline-grid;place-items:center;min-width:24px;min-height:24px;width:24px;height:24px;padding:0;border:0;border-radius:min(50%,var(--r-cap));background:transparent;color:var(--dim);font-size:15px;line-height:1;cursor:pointer}
 .np-chip-x:hover,.np-chip-x:focus-visible{background:var(--accent-soft);color:var(--ink)}
@@ -854,6 +860,13 @@ function npTimeline(cid, t, o){
 }
 // A bubble of its own for a turn whose message is not in the chat (yet): the turn running now, or
 // one that ended without a message it could sit in. Returns the element.
+// Gives element node agent ``id``'s color (v.here.colors: harness.haskap_agents.colors), for its
+// mark, its message's edge and its chip. Haskap keeps its own look.
+function npTint(node, id, v){
+  const key = (((v || {}).here || {}).colors || {})[id];
+  if (key && id !== 'haskap') { node.style.setProperty('--agent-color', 'var(--ac-' + key + ')'); node.dataset.color = key; }
+}
+
 function npTurnBubble(cid, t){
   const d = el('div', 'np-msg'); d.dataset.who = t.who === 'haskap' ? 'planner' : 'guest'; d.dataset.part = 'np-turn';
   if (t.who === 'haskap') { d.dataset.mark = ''; d.dataset.logo = ''; } else d.dataset.mark = (t.name || '?')[0].toUpperCase();
@@ -1187,7 +1200,7 @@ function npHere(cid, v, refresh){
   if ((h.haskap || {}).model) hk.append(el('span', 'np-chip-model', '· ' + h.haskap.model));
   chips.append(hk);
   for (const a of agents) {
-    const c = el('span', 'np-chip'); c.dataset.agent = a.id; c.dataset.part = 'np-chip';
+    const c = el('span', 'np-chip'); c.dataset.agent = a.id; c.dataset.part = 'np-chip'; npTint(c, a.id, v);
     const mark = el('b', 'np-chip-mark', (a.name || '?')[0].toUpperCase()); mark.setAttribute('aria-hidden', 'true');
     c.append(mark, el('span', null, a.name));
     if (a.model) c.append(el('span', 'np-chip-model', '· ' + a.model));
@@ -1349,12 +1362,12 @@ async function renderAgentConversation(cid){
         const replied = i > 0 && all[i - 1].who === 'guest' && all[i - 1].guest === m.guest;
         if (replied && !c.failed) return;
         const d = npMessage(m); d.dataset.part = c.failed ? 'np-guest-failed' : 'np-guest-said';
-        withTimeline(d, m);
+        withTimeline(d, m); npTint(d, m.guest, v);
         if (c.failed && !c.retried && !v.speaking) d.append(npGuestRetry(cid, c, refresh));
         d.dataset.at = String(m.at || 0); msgs.append(d); return;
       }
       const d = m.who === 'sources' ? npSources(m, v) : m.asks ? npAsk(cid, m, refresh) : npMessage(m);
-      withTimeline(d, m);
+      withTimeline(d, m); if (m.who === 'guest') npTint(d, m.guest, v);
       // What Haskap showed of its run (a deliverable in its viewer) and proposed (a change to the
       // running plan, as a card), beneath its reply (page/conversation_run.js).
       if (m.who === 'planner' && typeof crShown === 'function') d.append(...crShown(cid, m), ...crProposals(cid, m));
@@ -1369,13 +1382,13 @@ async function renderAgentConversation(cid){
       if (placed.has(t.id)) continue;
       if (t.state === 'working') { running = t; continue; }
       if (!(t.actions || []).length || !npTimeline(cid, t)) continue;
-      const b = npTurnBubble(cid, t);
+      const b = npTurnBubble(cid, t); npTint(b, t.who, v);
       const after = [...msgs.children].find(k => Number(k.dataset.at) > Number(t.t1 || t.t0));
       if (after) msgs.insertBefore(b, after); else msgs.append(b);
     }
     // The running turn is its agent's own bubble from its start (its mark, its name, and Working
     // with its timer), never a line with no one's name.
-    if (running) msgs.append(npTurnBubble(cid, running));
+    if (running) { const rb = npTurnBubble(cid, running); npTint(rb, running.who, v); msgs.append(rb); }
     body.append(msgs);
     // Haskap's task and plan: the Proposed plan card (page/plan.js) with the workflow that runs
     // it, to start on the host, where it was proposed; each earlier version's, read only, where it

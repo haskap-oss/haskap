@@ -1601,8 +1601,14 @@ def here(v: dict, *, root: Path | None = None) -> dict:
                        "topic": topics.get(gid, ""),
                        "kind": str(g.get("kind") or getattr(GUESTS.get(gid), "kind", "critic"))})
     conn = str(v.get("connection") or "")
+    # Each agent's color, for every agent that spoke here (one that left too).
+    from harness.haskap_agents import colors
+
+    palette = colors.all_colors()
+    said = {str(m.get("guest") or "") for m in v.get("messages") or []} | {a["id"] for a in agents}
     return {"haskap": {"name": "Haskap", "model": spread.name_of(conn) if conn else ""},
-            "agents": agents, "idle": floor.idle(v)}
+            "agents": agents, "idle": floor.idle(v),
+            "colors": {a: palette.get(a, colors.PALETTE[0]) for a in sorted(said) if a}}
 
 
 # The person's answer to the corner notification about idle agent ``gid`` of ``cid``: "shown" (it

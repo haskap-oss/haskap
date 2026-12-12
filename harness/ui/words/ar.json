@@ -5194,5 +5194,10 @@
  "Moved to another model": "انتقل إلى نموذج آخر",
  "Could not move to another model": "تعذّر الانتقال إلى نموذج آخر",
  "move to another model: {what}": "الانتقال إلى نموذج آخر: {what}",
- "move to another model": "الانتقال إلى نموذج آخر"
+ "move to another model": "الانتقال إلى نموذج آخر",
+ "Violet": "بنفسجي",
+ "Sky blue": "أزرق سماوي",
+ "Fuchsia": "فوشيا",
+ "Color in group chats": "اللون في المحادثات الجماعية",
+ "{name}’s color: {color}.": "لون {name}: {color}."
 }

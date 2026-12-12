@@ -5194,5 +5194,10 @@
  "Moved to another model": "עבר למודל אחר",
  "Could not move to another model": "לא הצליח לעבור למודל אחר",
  "move to another model: {what}": "לעבור למודל אחר: {what}",
- "move to another model": "לעבור למודל אחר"
+ "move to another model": "לעבור למודל אחר",
+ "Violet": "סגול",
+ "Sky blue": "תכלת",
+ "Fuchsia": "פוקסיה",
+ "Color in group chats": "צבע בצ'אטים קבוצתיים",
+ "{name}’s color: {color}.": "הצבע של {name}: {color}."
 }

@@ -426,6 +426,26 @@ def set_spread_agents(flags: dict) -> None:
         _write(profiles_raw(), s)
 
 
+# Returns {agent id: its color} for every agent whose color the person chose (the others get one
+#   by their order: harness.haskap_agents.colors), kept under "agent_colors".
+def agent_colors() -> dict[str, str]:
+    raw = settings().get("agent_colors")
+    return {str(k): v for k, v in raw.items() if isinstance(v, str)} if isinstance(raw, dict) \
+        else {}
+
+
+# Saves agent ``agent_id``'s color (a key of harness.haskap_agents.colors.PALETTE); every profile
+# and other setting kept. Errors: OSError through _keep_damaged and _write.
+def set_agent_color(agent_id: str, color: str) -> None:
+    with _locked():
+        _keep_damaged()
+        s = settings()
+        saved = dict(s["agent_colors"]) if isinstance(s.get("agent_colors"), dict) else {}
+        saved[str(agent_id)] = str(color)
+        s["agent_colors"] = saved
+        _write(profiles_raw(), s)
+
+
 # Returns {agent id: how it takes part in group chats} for every agent whose level was set ("ask",
 #   "join" or "team"; the others ask the person first), kept under "acting_agents"
 #   (harness.haskap_agents.acting).

@@ -6184,5 +6184,10 @@
  "Moved to another model": "Перешёл на другую модель",
  "Could not move to another model": "Не удалось перейти на другую модель",
  "move to another model: {what}": "перейти на другую модель: {what}",
- "move to another model": "перейти на другую модель"
+ "move to another model": "перейти на другую модель",
+ "Violet": "Фиолетовый",
+ "Sky blue": "Небесно-голубой",
+ "Fuchsia": "Фуксия",
+ "Color in group chats": "Цвет в групповых чатах",
+ "{name}’s color: {color}.": "Цвет {name}: {color}."
 }

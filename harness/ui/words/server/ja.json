@@ -2467,5 +2467,6 @@
  "{name} needs you": "{name} があなたの判断を求めています",
  "There is nothing to answer here.": "ここには答えるものがありません。",
  "Say how the agents take part.": "エージェントの参加のしかたを指定してください。",
- "Say how this agent takes part.": "このエージェントの参加のしかたを指定してください。"
+ "Say how this agent takes part.": "このエージェントの参加のしかたを指定してください。",
+ "Choose one of the colors.": "色をひとつ選んでください。"
 }

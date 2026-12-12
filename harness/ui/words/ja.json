@@ -5194,5 +5194,10 @@
  "Moved to another model": "別のモデルに切り替えました",
  "Could not move to another model": "別のモデルに切り替えられませんでした",
  "move to another model: {what}": "別のモデルに切り替える: {what}",
- "move to another model": "別のモデルに切り替える"
+ "move to another model": "別のモデルに切り替える",
+ "Violet": "バイオレット",
+ "Sky blue": "スカイブルー",
+ "Fuchsia": "フューシャ",
+ "Color in group chats": "グループチャットでの色",
+ "{name}’s color: {color}.": "{name} の色: {color}。"
 }

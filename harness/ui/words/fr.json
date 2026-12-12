@@ -5194,5 +5194,10 @@
  "Moved to another model": "Passé à un autre modèle",
  "Could not move to another model": "Impossible de passer à un autre modèle",
  "move to another model: {what}": "passer à un autre modèle : {what}",
- "move to another model": "passer à un autre modèle"
+ "move to another model": "passer à un autre modèle",
+ "Violet": "Violet",
+ "Sky blue": "Bleu ciel",
+ "Fuchsia": "Fuchsia",
+ "Color in group chats": "Couleur dans les discussions de groupe",
+ "{name}’s color: {color}.": "Couleur de {name} : {color}."
 }

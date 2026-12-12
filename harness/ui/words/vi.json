@@ -5194,5 +5194,10 @@
  "Moved to another model": "Đã chuyển sang model khác",
  "Could not move to another model": "Không chuyển được sang model khác",
  "move to another model: {what}": "chuyển sang model khác: {what}",
- "move to another model": "chuyển sang model khác"
+ "move to another model": "chuyển sang model khác",
+ "Violet": "Tím",
+ "Sky blue": "Xanh da trời",
+ "Fuchsia": "Hồng tím",
+ "Color in group chats": "Màu trong trò chuyện nhóm",
+ "{name}’s color: {color}.": "Màu của {name}: {color}."
 }

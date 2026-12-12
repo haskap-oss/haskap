@@ -5194,5 +5194,10 @@
  "Moved to another model": "दूसरे मॉडल पर गया",
  "Could not move to another model": "दूसरे मॉडल पर नहीं जा सका",
  "move to another model: {what}": "दूसरे मॉडल पर जाना: {what}",
- "move to another model": "दूसरे मॉडल पर जाना"
+ "move to another model": "दूसरे मॉडल पर जाना",
+ "Violet": "बैंगनी",
+ "Sky blue": "आसमानी नीला",
+ "Fuchsia": "फ़ुशिया",
+ "Color in group chats": "ग्रुप चैट में रंग",
+ "{name}’s color: {color}.": "{name} का रंग: {color}।"
 }

@@ -280,6 +280,10 @@ const AW_CSS = `
 .aw-seg > button[aria-checked=true]{background:var(--accent);color:var(--on-accent);font-weight:600}
 .aw-seg > button:focus-visible{outline:2px solid var(--link);outline-offset:-2px}
 .aw-acting-said{margin:0;font-size:12.5px}
+.aw-swatches{display:flex;flex-wrap:wrap;gap:8px}
+.aw-swatch{display:grid;place-items:center;width:32px;height:32px;min-height:32px;padding:0;border-radius:50%;border:2px solid var(--agent-color);background:var(--panel);color:var(--agent-color);font-size:12px;font-weight:700;box-shadow:none}
+.aw-swatch[aria-checked=true]{background:var(--agent-color);color:var(--panel);outline:2px solid var(--agent-color);outline-offset:2px}
+.aw-swatch:focus-visible{outline:2px solid var(--link);outline-offset:2px}
 .aw-roster .aw-spread-pill{display:inline-flex;align-items:center;gap:6px;height:28px;min-height:28px;margin:0;padding:0 11px;border:1px solid var(--line);
   border-radius:min(999px,var(--r-cap));background:transparent;color:var(--dim);font:inherit;font-size:12.5px;font-weight:500;white-space:nowrap;cursor:pointer;box-shadow:none}
 .aw-roster .aw-spread-pill:hover{background:var(--line-soft);color:var(--ink)}
@@ -443,6 +447,43 @@ function awSpreadPill(a){
   b.awRedraw = pills => { if (pills && a.id in pills) a.spread = !!pills[a.id]; draw(); };
   draw();
   return b;
+}
+
+// The agents' colors (harness.haskap_agents.colors.PALETTE), each with its name.
+const AW_COLORS = [['amber', T('Amber')], ['teal', T('Teal')], ['violet', T('Violet')], ['rose', T('Rose')],
+  ['sky', T('Sky blue')], ['green', T('Green')], ['orange', T('Orange')], ['fuchsia', T('Fuchsia')]];
+
+// Agent a's Color row of its View agent: its mark in group chats in each color, the chosen one
+// marked; saved at once and said in the Saved line. Returns the section.
+function awColor(a){
+  const sec = el('section', 'aw-acting aw-color'); sec.dataset.part = 'agent-color';
+  const head = el('h4', null, T('Color in group chats')); head.id = 'agent-color-head-' + a.id;
+  const row = el('div', 'aw-swatches'); row.setAttribute('role', 'radiogroup'); row.setAttribute('aria-labelledby', head.id);
+  let busy = false;
+  const draw = () => { for (const b of row.children) { const on = b.dataset.color === a.color; b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; } };
+  AW_COLORS.forEach(([key, name], i) => {
+    const b = el('button', 'aw-swatch', (a.name || '?')[0].toUpperCase()); b.type = 'button'; b.setAttribute('role', 'radio');
+    b.dataset.color = key; b.dataset.part = 'agent-color-' + key; b.setAttribute('aria-label', name); b.title = name;
+    b.style.setProperty('--agent-color', 'var(--ac-' + key + ')');
+    b.onclick = async () => {
+      if (busy || a.color === key) return;
+      busy = true;
+      const r = await customSend('/api/agents/' + encodeURIComponent(a.id) + '/color', 'POST', {color: key});
+      busy = false;
+      if (!r || !r.ok) { customNote(T('Not changed: {error}', {error: customWhy(r) || T('try again.')})); return; }
+      a.color = r.color; draw();
+      customNote(T('{name}’s color: {color}.', {name: a.name, color: name}));
+    };
+    b.onkeydown = e => {
+      const d = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+      if (!d) return; e.preventDefault();
+      const next = row.children[(i + d + AW_COLORS.length) % AW_COLORS.length]; next.focus(); next.click();
+    };
+    row.append(b);
+  });
+  sec.append(head, row);
+  draw();
+  return sec;
 }
 
 // The levels of taking part in group chats (harness.haskap_agents.acting), in order: [level,
@@ -684,8 +725,9 @@ function awViewAgent(a, opts){
       const card = document.querySelector('#agent-card-' + CSS.escape(a.id) + ' .aw-model'); if (card) card.textContent = x.model;
     });
     s.body.append(roster.el);
-    // How it takes part in group chats (asks first, joins in, works with others).
+    // How it takes part in group chats (asks first, joins in, works with others), and its color.
     s.body.append(awActing(a));
+    if (a.id !== 'haskap' && a.color) s.body.append(awColor(a));
   }
   // How to use it: its @mention switch (or that it can always be @mentioned) and how to bring it in.
   s.body.append(awHowToUse(a, opts));

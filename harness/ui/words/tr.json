@@ -5194,5 +5194,10 @@
  "Moved to another model": "Başka bir modele geçti",
  "Could not move to another model": "Başka bir modele geçilemedi",
  "move to another model: {what}": "başka bir modele geçmek: {what}",
- "move to another model": "başka bir modele geçmek"
+ "move to another model": "başka bir modele geçmek",
+ "Violet": "Mor",
+ "Sky blue": "Gök mavisi",
+ "Fuchsia": "Fuşya",
+ "Color in group chats": "Grup sohbetlerindeki renk",
+ "{name}’s color: {color}.": "{name} rengi: {color}."
 }

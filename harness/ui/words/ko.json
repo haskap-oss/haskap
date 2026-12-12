@@ -5194,5 +5194,10 @@
  "Moved to another model": "다른 모델로 바꿨습니다",
  "Could not move to another model": "다른 모델로 바꾸지 못했습니다",
  "move to another model: {what}": "다른 모델로 바꾸기: {what}",
- "move to another model": "다른 모델로 바꾸기"
+ "move to another model": "다른 모델로 바꾸기",
+ "Violet": "바이올렛",
+ "Sky blue": "하늘색",
+ "Fuchsia": "푸크시아",
+ "Color in group chats": "그룹 채팅에서의 색",
+ "{name}’s color: {color}.": "{name}의 색: {color}."
 }
