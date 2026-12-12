@@ -5144,5 +5144,22 @@
  "Could not install": "Không cài được",
  "wait for {what} to install": "chờ cài xong {what}",
  "wait for an install": "chờ cài đặt",
- "waited for an install": "đã chờ cài đặt"
+ "waited for an install": "đã chờ cài đặt",
+ "AI provider": "Nhà cung cấp AI",
+ "API keys a run’s own code calls a service with, such as an AI key for collecting data or a payment service’s test key. A run gets only the ones you tick at its Start, in a .env file in its working folder while it runs, and may reach the service’s address. Its steps’ agents can read them, so use test or limited keys. A change that holds a key’s value is never published.": "Khóa API mà mã của chính một lần chạy dùng để gọi một dịch vụ, ví dụ khóa AI để thu thập dữ liệu hoặc khóa thử nghiệm của một dịch vụ thanh toán. Một lần chạy chỉ nhận những khóa bạn đánh dấu khi bắt đầu nó, nằm trong tệp .env ở thư mục làm việc của nó trong lúc chạy, và nó được kết nối tới địa chỉ của dịch vụ. Agent ở các bước của nó đọc được các khóa này, nên hãy dùng khóa thử nghiệm hoặc khóa có giới hạn. Thay đổi chứa giá trị của một khóa sẽ không bao giờ được công bố.",
+ "Add a key": "Thêm khóa",
+ "An AI provider’s key: what the run’s code spends on it is billed to that key, outside Haskap’s spending cap and records. Haskap’s own agents still use your connected models.": "Khóa của nhà cung cấp AI: những gì mã của lần chạy chi tiêu bằng khóa này sẽ tính vào khóa đó, nằm ngoài hạn mức chi tiêu và bản ghi của Haskap. Các agent của chính Haskap vẫn dùng các model bạn đã kết nối.",
+ "Keys for runs": "Khóa cho các lần chạy",
+ "Keys for this run": "Khóa cho lần chạy này",
+ "Name the code reads it by": "Tên mà mã dùng để đọc nó",
+ "Name, such as OPENAI_API_KEY": "Tên, ví dụ OPENAI_API_KEY",
+ "No keys yet.": "Chưa có khóa nào.",
+ "Remove key {name}": "Xóa khóa {name}",
+ "Removed key {name}.": "Đã xóa khóa {name}.",
+ "Saved key {name}.": "Đã lưu khóa {name}.",
+ "Service address": "Địa chỉ dịch vụ",
+ "Service address, such as api.openai.com": "Địa chỉ dịch vụ, ví dụ api.openai.com",
+ "Tick the keys this run’s code may use. They are in its .env file while it runs, and its steps may reach their services.": "Đánh dấu các khóa mà mã của lần chạy này được dùng. Chúng nằm trong tệp .env của nó trong lúc chạy, và các bước của nó được kết nối tới dịch vụ của chúng.",
+ "Key value": "Giá trị khóa",
+ "**Keys for runs.** In Settings, Models, **Keys for runs** keeps API keys a run’s own code calls a service with, such as an AI key for collecting data or a payment service’s test key: each with the name its code reads it by and the service’s address. At a plan’s Start you tick the ones that run gets. It finds them in a .env file in its working folder while it runs, kept out of Git and removed when it ends, and its steps may reach those addresses. Haskap sees only their names, never their values. The run’s agents can read them, so use test or limited keys. A change that holds a key’s value fails Haskap’s checks and is never published. Keys are given only to runs on this computer, not on macOS yet.": "**Khóa cho các lần chạy.** Trong Cài đặt, Model, **Khóa cho các lần chạy** lưu các khóa API mà mã của chính một lần chạy dùng để gọi một dịch vụ, ví dụ khóa AI để thu thập dữ liệu hoặc khóa thử nghiệm của một dịch vụ thanh toán: mỗi khóa kèm tên mà mã dùng để đọc nó và địa chỉ của dịch vụ. Khi bắt đầu một kế hoạch, bạn đánh dấu những khóa mà lần chạy đó nhận. Trong lúc chạy, nó tìm thấy các khóa trong tệp .env ở thư mục làm việc, tệp này nằm ngoài Git và bị xóa khi lần chạy kết thúc, và các bước của nó được kết nối tới các địa chỉ đó. Haskap chỉ thấy tên của chúng, không bao giờ thấy giá trị. Agent của lần chạy đọc được chúng, nên hãy dùng khóa thử nghiệm hoặc khóa có giới hạn. Thay đổi chứa giá trị của một khóa sẽ không qua được kiểm tra của Haskap và không bao giờ được công bố. Khóa chỉ được trao cho lần chạy trên máy tính này, chưa có trên macOS."
 }

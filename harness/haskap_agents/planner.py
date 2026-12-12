@@ -482,7 +482,7 @@ class Planner(Conversation):
     def turn_note(self) -> str:
         from harness.voice import call_tools
 
-        return call_tools.note(self.id, "Haskap")
+        return call_tools.note(self.id, "Haskap") + run_keys_note()
 
     # Returns: What Haskap's code did and noticed of the person's standing requests in their
     #   last message (harness.haskap_agents.standing.note), for this turn.
@@ -1817,6 +1817,26 @@ def licence_blockers(v: dict) -> list[str]:
             out.append(f"{areas.limiting(m).name}'s licence: {allows.lower()}, and you said "
                        f'"{got.get("label")}". Ask Haskap for a plan without it.')
     return out
+
+
+# Returns: The keys for runs the person saved (harness.runtime.run_keys), by name and service,
+#   never a value, for Haskap's turn: a run is given the ones the person ticks at its Start, in
+#   its working folder's .env. "" when none is saved.
+def run_keys_note() -> str:
+    try:
+        from harness.runtime import run_keys
+
+        keys = run_keys.listing()
+    except Exception:  # noqa: BLE001 - a note, never a reason the turn fails
+        return ""
+    if not keys:
+        return ""
+    said = "; ".join(f"{k['name']} ({', '.join(k['hosts'])}"
+                     + (", an AI provider's" if k["ai"] else "") + ")" for k in keys)
+    return (f"[Keys for runs] The person saved these keys for runs: {said}. You never see their "
+            "values. A run is given only the ones the person ticks at its Start, as lines of "
+            "the .env file in its working folder; a step whose code needs one reads it from "
+            "there by its name, so name it in that step's task.\n\n")
 
 
 # ---- entries not installed on this computer (harness.entries.install_queue)

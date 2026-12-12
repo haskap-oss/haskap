@@ -5144,5 +5144,22 @@
  "Could not install": "Tidak dapat menginstal",
  "wait for {what} to install": "menunggu {what} selesai diinstal",
  "wait for an install": "menunggu instalasi",
- "waited for an install": "menunggu instalasi"
+ "waited for an install": "menunggu instalasi",
+ "AI provider": "Penyedia AI",
+ "API keys a run’s own code calls a service with, such as an AI key for collecting data or a payment service’s test key. A run gets only the ones you tick at its Start, in a .env file in its working folder while it runs, and may reach the service’s address. Its steps’ agents can read them, so use test or limited keys. A change that holds a key’s value is never published.": "Kunci API yang dipakai kode milik sebuah eksekusi untuk memanggil layanan, seperti kunci AI untuk mengumpulkan data atau kunci uji layanan pembayaran. Sebuah eksekusi hanya mendapat kunci yang Anda centang saat memulainya, dalam berkas .env di folder kerjanya selama berjalan, dan boleh menjangkau alamat layanannya. Agen di langkah-langkahnya bisa membacanya, jadi gunakan kunci uji atau kunci terbatas. Perubahan yang memuat nilai sebuah kunci tidak pernah diterbitkan.",
+ "Add a key": "Tambah kunci",
+ "An AI provider’s key: what the run’s code spends on it is billed to that key, outside Haskap’s spending cap and records. Haskap’s own agents still use your connected models.": "Kunci penyedia AI: yang dibelanjakan kode eksekusi dengannya ditagihkan ke kunci itu, di luar batas pengeluaran dan catatan Haskap. Agen milik Haskap sendiri tetap memakai model Anda yang terhubung.",
+ "Keys for runs": "Kunci untuk eksekusi",
+ "Keys for this run": "Kunci untuk eksekusi ini",
+ "Name the code reads it by": "Nama yang dipakai kode untuk membacanya",
+ "Name, such as OPENAI_API_KEY": "Nama, misalnya OPENAI_API_KEY",
+ "No keys yet.": "Belum ada kunci.",
+ "Remove key {name}": "Hapus kunci {name}",
+ "Removed key {name}.": "Kunci {name} dihapus.",
+ "Saved key {name}.": "Kunci {name} disimpan.",
+ "Service address": "Alamat layanan",
+ "Service address, such as api.openai.com": "Alamat layanan, misalnya api.openai.com",
+ "Tick the keys this run’s code may use. They are in its .env file while it runs, and its steps may reach their services.": "Centang kunci yang boleh dipakai kode eksekusi ini. Kunci itu ada di berkas .env-nya selama berjalan, dan langkah-langkahnya boleh menjangkau layanannya.",
+ "Key value": "Nilai kunci",
+ "**Keys for runs.** In Settings, Models, **Keys for runs** keeps API keys a run’s own code calls a service with, such as an AI key for collecting data or a payment service’s test key: each with the name its code reads it by and the service’s address. At a plan’s Start you tick the ones that run gets. It finds them in a .env file in its working folder while it runs, kept out of Git and removed when it ends, and its steps may reach those addresses. Haskap sees only their names, never their values. The run’s agents can read them, so use test or limited keys. A change that holds a key’s value fails Haskap’s checks and is never published. Keys are given only to runs on this computer, not on macOS yet.": "**Kunci untuk eksekusi.** Di Pengaturan, Model, **Kunci untuk eksekusi** menyimpan kunci API yang dipakai kode milik sebuah eksekusi untuk memanggil layanan, seperti kunci AI untuk mengumpulkan data atau kunci uji layanan pembayaran: masing-masing dengan nama yang dipakai kodenya untuk membacanya dan alamat layanannya. Saat memulai rencana, Anda mencentang kunci yang didapat eksekusi itu. Eksekusi menemukannya dalam berkas .env di folder kerjanya selama berjalan, dijauhkan dari Git dan dihapus saat selesai, dan langkah-langkahnya boleh menjangkau alamat itu. Haskap hanya melihat namanya, tidak pernah nilainya. Agennya bisa membacanya, jadi gunakan kunci uji atau kunci terbatas. Perubahan yang memuat nilai sebuah kunci gagal dalam pemeriksaan Haskap dan tidak pernah diterbitkan. Kunci hanya diberikan ke eksekusi di komputer ini, belum di macOS."
 }

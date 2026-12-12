@@ -147,11 +147,31 @@ def _match_line(
 
 
 # Returns: Every suspected secret on the added lines of the unified diff `patch`, at most
-#   one finding per line.
-def scan_secrets(patch: str, *, entropy_threshold: float = 4.0) -> list[SecretFinding]:
+#   one finding per line. A line holding the value of one of the person's keys for runs
+#   (harness.runtime.run_keys; ``known``: {value: name}, read from there when None) is a
+#   "run_key" finding whatever its shape, its excerpt naming the key, never its value.
+def scan_secrets(patch: str, *, entropy_threshold: float = 4.0,
+                 known: dict[str, str] | None = None) -> list[SecretFinding]:
+    if known is None:
+        known = _run_key_values()
     findings: list[SecretFinding] = []
     for file, line_no, text in _added_lines(patch):
+        hit = next((name for value, name in known.items() if value and value in text), None)
+        if hit is not None:
+            findings.append(SecretFinding(kind="run_key", file=file, line_no=line_no,
+                                          excerpt=f"the value of your key {hit}"))
+            continue
         finding = _match_line(text, file, line_no, entropy_threshold)
         if finding is not None:
             findings.append(finding)
     return findings
+
+
+# Returns: {value: name} of the person's keys for runs; {} when they cannot be read.
+def _run_key_values() -> dict[str, str]:
+    try:
+        from harness.runtime import run_keys
+
+        return run_keys.by_value()
+    except Exception:  # noqa: BLE001 - no keys read: the shapes are still scanned
+        return {}

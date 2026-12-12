@@ -3557,7 +3557,8 @@ async function goSection(id){
 }
 // Settings, Models: what is connected (one row each, opening to its models, plan, warning and
 // actions), what can be connected (one line each; Connect opens a pop-up with the real sign-in
-// or key field), and the spending cap for pay-per-use keys. Web search has no settings: it is on
+// or key field), the spending cap for pay-per-use keys, and the keys for runs (page/run_keys.js).
+// Web search has no settings: it is on
 // for every agent that can search, each connection's fact said by its tag.
 // (Usage limits for plans are gone: Haskap does not cap a plan. "When a model refuses a step"
 // has no switch: a step its model declines always moves to another family, harness.host.refusals.)
@@ -3570,6 +3571,8 @@ async function drawModelsSettings(page, mine, tab){
   if (typeof keySpendCapRow === 'function') more.append(await keySpendCapRow());
   if (typeof requestLimitRow === 'function') more.append(await requestLimitRow());
   if (typeof paidSearchRow === 'function') more.append(await paidSearchRow(tab));
+  // The keys a run's own code may be given at its Start (page/run_keys.js).
+  if (typeof runKeysCard === 'function' && mine === renderSeq) page.append(await runKeysCard());
 }
 // Settings, System: Conversations (asking before deleting, moving inactive ones to Trash,
 // grouping into projects, Open Trash), Language (page/language.js), Storage (the Library's use and its limit) and This
@@ -5271,8 +5274,9 @@ const HELP = [
     T('Each step that ends is a short line in the chat. Where the run is now, and what you can do, is Haskap’s last card: one card for each situation, each with one clear first button (see When a run finishes).'),
     T('**When it waits for you.** A browser step stopped at a sign-in or a payment asks **Allow** or **Decline** (**Watch its screen** shows what it sees); no approval mode answers this. A run at its spending limit offers **Raise to $X and go on**, **Another amount** or **Stop here**. A plan at its usage limit offers **Go on at** its reset time, or **Finish it on** another connection now. An account a step needs offers **Connect** in place, and the run goes on by itself once it is connected. A step that failed says why, with **Fix it and try again**, **Show me what it printed** and **Stop here**.'),
     T('**Stopped or cut off.** **Resume** runs the step it stopped at again; the steps before it are kept. A run cut off when Haskap stopped offers to run that step again.'),
-    T('A run started from a catalog entry’s page, with no conversation, has a page of its own made of the same parts.')],
-   links: []},
+    T('A run started from a catalog entry’s page, with no conversation, has a page of its own made of the same parts.'),
+    T('**Keys for runs.** In Settings, Models, **Keys for runs** keeps API keys a run’s own code calls a service with, such as an AI key for collecting data or a payment service’s test key: each with the name its code reads it by and the service’s address. At a plan’s Start you tick the ones that run gets. It finds them in a .env file in its working folder while it runs, kept out of Git and removed when it ends, and its steps may reach those addresses. Haskap sees only their names, never their values. The run’s agents can read them, so use test or limited keys. A change that holds a key’s value fails Haskap’s checks and is never published. Keys are given only to runs on this computer, not on macOS yet.')],
+   links: [[T('Model providers'), 'settings', 'models']]},
   {id: 'approving', q: T('When a run finishes'), a: [
     T('When a run that changed code finishes, Haskap’s last card says it is done and whether everything passed, then what changed (the files, with lines added and removed), its checks and its review. It has **Approve**, **Ask for changes** and **See the change** (the change in Deliverables); its **⋯** holds **Reject** and **Explain this**.'),
     T('**Approve** keeps the change. For a project on GitHub, it pushes the change to a branch and opens a pull request, unless **When you approve, open a pull request** is off (Settings, Machines): then the change stays on a branch on this computer, and a pull request can be opened later from Deliverables. Nothing is pushed to your default branch.'),

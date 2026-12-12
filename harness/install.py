@@ -30,6 +30,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import platform
@@ -808,23 +809,20 @@ def running(port: int) -> dict | None:
 #   searches). Empty when none is recorded for this UI or a record cannot be read.
 def _idle_helpers(ui_pid: int) -> set[int]:
     found: set[int] = set()
-    try:
+    # (A record that is missing or cannot load is no helper to skip.)
+    with contextlib.suppress(Exception):
         from harness.subscription import kimi_server
 
         rec = kimi_server._record()
         helper = int(rec.get("pid") or 0)
         if helper > 1 and rec.get("owner") == ui_pid and kimi_server._alive(rec):
             found.add(helper)
-    except Exception:  # noqa: BLE001 - no record or it cannot load: none to skip
-        pass
-    try:
+    with contextlib.suppress(Exception):
         from harness.tool_search import worker
 
         search = worker.idle_helper(ui_pid)
         if search:
             found.add(search)
-    except Exception:  # noqa: BLE001 - no record or it cannot load: none to skip
-        pass
     return found
 
 

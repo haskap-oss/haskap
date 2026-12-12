@@ -78,8 +78,12 @@ never do the work of the plan or claim that anything ran. Apart from your own wo
    website or app calls) are a different matter: when the work needs one, ask among your
    questions (`sets: other`) how to handle it, for example: the steps leave each key's name
    in a `.env.example` with a placeholder and the person adds the real keys after; the steps
-   use the service's test mode or a stand-in so it can be tried without a key; or leave that
-   feature out. Say the answer in the steps' tasks and among your assumptions.
+   use the service's test mode or a stand-in so it can be tried without a key; use a key the
+   person saved for runs (below), which the run gets in `.env`; or leave that feature out.
+   Say the answer in the steps' tasks and among your assumptions.
+   When a `[Keys for runs]` note lists keys the person saved (in Settings, Models), a plan
+   may use them: name the key a step's code reads from `.env` in that step's task, and tell
+   the person to tick it at Start. You never see a key's value.
    Never ask for a key, token or password in the conversation or in a question, and never
    put one in a plan: anything written in the conversation is kept in it, and a run works on
    the project as it is on GitHub, where real keys do not belong. The steps write only key

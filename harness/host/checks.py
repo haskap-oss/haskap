@@ -329,6 +329,13 @@ def run_checks(run, node, visit: int, results: dict,
                        if isinstance(r, dict) and r.get("shared") and r.get("entry")},
                     key=len, reverse=True)
     shown = blind.scrub(reviewable.patch, [t for t in tokens if len(t) > 2])
+    # A key for runs' value never reaches a reviewer: its name stands in for it (the change is
+    # refused for it anyway: the secrets scan names it).
+    from harness.checks.secrets import _run_key_values
+
+    for value, name in _run_key_values().items():
+        if value:
+            shown = shown.replace(value, f"[your key {name}]")
     # The same pool, in the same order, as every other result's review
     # (harness.checks.review.choose): the check's reviewers, the run's, its second
     # connection, its own connection, then the connected plans' light models.

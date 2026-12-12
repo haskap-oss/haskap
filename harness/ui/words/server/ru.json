@@ -2737,5 +2737,19 @@
  "That is not a SHA-256 fingerprint.": "Это не отпечаток SHA-256.",
  "Its server changed since its certificate was looked up: look it up again.": "Его сервер изменился с тех пор, как был получен сертификат: получите его снова.",
  "{where} does not take TLS: it has no certificate to trust.": "{where} не принимает TLS: у него нет сертификата, которому можно доверять.",
- "Could not reach {where}: {error}": "Не удалось связаться с {where}: {error}"
+ "Could not reach {where}: {error}": "Не удалось связаться с {where}: {error}",
+ "A key can name at most {n} addresses.": "Ключ может указывать не больше {n} адресов.",
+ "A key has at least {n} characters.": "В ключе не меньше {n} символов.",
+ "A key is one line of at most {n} characters.": "Ключ — это одна строка не длиннее {n} символов.",
+ "A key's name is the one its code reads it by: capital letters, digits and _, such as OPENAI_API_KEY.": "Имя ключа — то, под которым его читает код: заглавные буквы, цифры и _, например OPENAI_API_KEY.",
+ "Give the address of the service the key is for, such as api.stripe.com.": "Укажите адрес сервиса, для которого этот ключ, например api.stripe.com.",
+ "Haskap keeps at most {n} keys for runs.": "Haskap хранит не больше {n} ключей для запусков.",
+ "Keys for runs are given only to runs on this computer, and a step of this plan runs on a machine.": "Ключи для запусков выдаются только запускам на этом компьютере, а один из шагов этого плана идёт на машине.",
+ "Keys for runs are given only to runs on this computer. Run it here, or untick the keys.": "Ключи для запусков выдаются только запускам на этом компьютере. Запустите здесь или снимите отметки с ключей.",
+ "Keys for runs are not given to a plan with steps a teammate's Haskap runs.": "Ключи для запусков не выдаются плану с шагами, которые выполняет Haskap участника команды.",
+ "Keys for runs are not given to runs on macOS yet.": "Ключи для запусков пока не выдаются запускам на macOS.",
+ "There is no key for runs named {name}.": "Ключа для запусков с именем {name} нет.",
+ "There is no such key.": "Такого ключа нет.",
+ "keys for runs are given only to steps on this computer, and {name} runs on a machine": "ключи для запусков выдаются только шагам на этом компьютере, а {name} идёт на машине",
+ "{host} is not a service's address, such as api.stripe.com.": "{host} — не адрес сервиса, например api.stripe.com."
 }

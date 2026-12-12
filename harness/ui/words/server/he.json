@@ -2447,5 +2447,19 @@
  "That is not a SHA-256 fingerprint.": "זו לא טביעת אצבע SHA-256.",
  "Its server changed since its certificate was looked up: look it up again.": "השרת שלו השתנה מאז שהתעודה שלו הוצגה: הצג אותה שוב.",
  "{where} does not take TLS: it has no certificate to trust.": "{where} לא מקבל TLS: אין לו תעודה לסמוך עליה.",
- "Could not reach {where}: {error}": "לא ניתן היה להגיע אל {where}: {error}"
+ "Could not reach {where}: {error}": "לא ניתן היה להגיע אל {where}: {error}",
+ "A key can name at most {n} addresses.": "מפתח יכול לציין לכל היותר {n} כתובות.",
+ "A key has at least {n} characters.": "למפתח יש לפחות {n} תווים.",
+ "A key is one line of at most {n} characters.": "מפתח הוא שורה אחת של לכל היותר {n} תווים.",
+ "A key's name is the one its code reads it by: capital letters, digits and _, such as OPENAI_API_KEY.": "שם המפתח הוא השם שבו הקוד שלו קורא אותו: אותיות גדולות, ספרות ו-_, למשל OPENAI_API_KEY.",
+ "Give the address of the service the key is for, such as api.stripe.com.": "יש לציין את כתובת השירות שהמפתח מיועד לו, למשל api.stripe.com.",
+ "Haskap keeps at most {n} keys for runs.": "Haskap שומר לכל היותר {n} מפתחות להרצות.",
+ "Keys for runs are given only to runs on this computer, and a step of this plan runs on a machine.": "מפתחות להרצות ניתנים רק להרצות במחשב הזה, ושלב בתוכנית הזו רץ במכונה.",
+ "Keys for runs are given only to runs on this computer. Run it here, or untick the keys.": "מפתחות להרצות ניתנים רק להרצות במחשב הזה. אפשר להריץ כאן, או לבטל את סימון המפתחות.",
+ "Keys for runs are not given to a plan with steps a teammate's Haskap runs.": "מפתחות להרצות לא ניתנים לתוכנית שיש בה שלבים שה-Haskap של חבר צוות מריץ.",
+ "Keys for runs are not given to runs on macOS yet.": "מפתחות להרצות עדיין לא ניתנים להרצות ב-macOS.",
+ "There is no key for runs named {name}.": "אין מפתח להרצות בשם {name}.",
+ "There is no such key.": "אין מפתח כזה.",
+ "keys for runs are given only to steps on this computer, and {name} runs on a machine": "מפתחות להרצות ניתנים רק לשלבים במחשב הזה, ו-{name} רץ במכונה",
+ "{host} is not a service's address, such as api.stripe.com.": "{host} אינה כתובת של שירות, למשל api.stripe.com."
 }

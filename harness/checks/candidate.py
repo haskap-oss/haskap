@@ -218,13 +218,23 @@ def automated_checks(build: BuildResult, gate: GateConfig,
         "_details": {  # type: ignore[dict-item]
             "efficacy": efficacy_why,
             "tests": no_suite[1] if no_suite is not None else _tests_detail(build.test_results),
-            "secrets_scan": (f"{len(secrets)} finding(s)" if secrets
+            "secrets_scan": (_secrets_detail(secrets) if secrets
                              else "no secret-shaped strings in the diff"),
             # Inapplicable, said so: never an approval.
             **({} if deps or dep_view.problems
                else {"dependency_scan": dependency_status.INAPPLICABLE_DETAIL}),
         },
     }
+
+
+# Returns: What the secrets scan found, in a few words: how many findings, and the keys for
+#   runs whose values the change holds, by name (harness.checks.secrets "run_key" findings).
+def _secrets_detail(secrets) -> str:
+    named = sorted({f.excerpt.removeprefix("the value of your key ") for f in secrets
+                    if f.kind == "run_key"})
+    return f"{len(secrets)} finding(s)" + (
+        f"; the change holds the value of your key {', '.join(named)} (Settings, Models, Keys "
+        "for runs), and is never published with it" if named else "")
 
 
 # Returns: Why the tests check says what it says: collected nothing, passed,

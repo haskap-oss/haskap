@@ -5144,5 +5144,22 @@
  "Could not install": "설치하지 못함",
  "wait for {what} to install": "{what} 설치 기다리기",
  "wait for an install": "설치 기다리기",
- "waited for an install": "설치를 기다림"
+ "waited for an install": "설치를 기다림",
+ "AI provider": "AI 제공업체",
+ "API keys a run’s own code calls a service with, such as an AI key for collecting data or a payment service’s test key. A run gets only the ones you tick at its Start, in a .env file in its working folder while it runs, and may reach the service’s address. Its steps’ agents can read them, so use test or limited keys. A change that holds a key’s value is never published.": "실행 자체의 코드가 서비스를 호출할 때 쓰는 API 키입니다. 예를 들어 데이터 수집용 AI 키나 결제 서비스의 테스트 키가 있습니다. 실행은 시작할 때 체크한 키만 받으며, 실행 중에는 작업 폴더의 .env 파일에 들어 있고 해당 서비스 주소에 연결할 수 있습니다. 각 단계의 에이전트가 이 키를 읽을 수 있으니 테스트용이나 제한된 키를 쓰세요. 키 값이 들어 있는 변경은 절대 게시되지 않습니다.",
+ "Add a key": "키 추가",
+ "An AI provider’s key: what the run’s code spends on it is billed to that key, outside Haskap’s spending cap and records. Haskap’s own agents still use your connected models.": "AI 제공업체의 키: 실행의 코드가 이 키로 쓴 비용은 Haskap의 지출 한도와 기록 밖에서 이 키로 청구됩니다. Haskap 자체 에이전트는 계속 연결된 모델을 사용합니다.",
+ "Keys for runs": "실행용 키",
+ "Keys for this run": "이 실행의 키",
+ "Name the code reads it by": "코드가 읽을 때 쓰는 이름",
+ "Name, such as OPENAI_API_KEY": "이름 (예: OPENAI_API_KEY)",
+ "No keys yet.": "아직 키가 없습니다.",
+ "Remove key {name}": "키 {name} 제거",
+ "Removed key {name}.": "키 {name}을(를) 제거했습니다.",
+ "Saved key {name}.": "키 {name}을(를) 저장했습니다.",
+ "Service address": "서비스 주소",
+ "Service address, such as api.openai.com": "서비스 주소 (예: api.openai.com)",
+ "Tick the keys this run’s code may use. They are in its .env file while it runs, and its steps may reach their services.": "이 실행의 코드가 사용할 수 있는 키를 체크하세요. 실행 중에는 .env 파일에 들어 있고, 각 단계가 해당 서비스에 연결할 수 있습니다.",
+ "Key value": "키 값",
+ "**Keys for runs.** In Settings, Models, **Keys for runs** keeps API keys a run’s own code calls a service with, such as an AI key for collecting data or a payment service’s test key: each with the name its code reads it by and the service’s address. At a plan’s Start you tick the ones that run gets. It finds them in a .env file in its working folder while it runs, kept out of Git and removed when it ends, and its steps may reach those addresses. Haskap sees only their names, never their values. The run’s agents can read them, so use test or limited keys. A change that holds a key’s value fails Haskap’s checks and is never published. Keys are given only to runs on this computer, not on macOS yet.": "**실행용 키.** 설정의 모델에 있는 **실행용 키**에는 실행 자체의 코드가 서비스를 호출할 때 쓰는 API 키를 보관합니다. 예를 들어 데이터 수집용 AI 키나 결제 서비스의 테스트 키입니다. 각 키는 코드가 읽을 때 쓰는 이름과 서비스 주소와 함께 저장됩니다. 계획을 시작할 때 그 실행이 받을 키를 체크합니다. 실행 중에는 작업 폴더의 .env 파일에 들어 있고, Git에서 제외되며 실행이 끝나면 삭제됩니다. 각 단계는 그 주소에 연결할 수 있습니다. Haskap은 키의 이름만 보고 값은 절대 보지 않습니다. 에이전트는 값을 읽을 수 있으니 테스트용이나 제한된 키를 쓰세요. 키 값이 들어 있는 변경은 Haskap의 검사를 통과하지 못하며 절대 게시되지 않습니다. 키는 이 컴퓨터에서 하는 실행에만 주어지며, macOS에서는 아직 쓸 수 없습니다."
 }

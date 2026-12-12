@@ -113,6 +113,10 @@ def add_parser(sub) -> None:
     r.add_argument("--modifiers", default="", metavar="JSON|@FILE",
                    help="how this run goes, never stored in the workflow: a JSON list of "
                         "{kind, step, settings} (harness.host.modifiers), or @file holding one")
+    r.add_argument("--run-keys", default="", metavar="NAME,...",
+                   help="the names of the keys for runs (Settings, Models) given to this run: "
+                        "in its working folder's .env while it runs, their services' "
+                        "addresses reachable by its steps (harness.runtime.run_keys)")
     r.add_argument("--modifiers-by", choices=("haskap", "person"), default="haskap",
                    help="who attached the modifiers (Haskap, from your answers, or you)")
     r.add_argument("--start-ref", default="", metavar="SHA",
@@ -496,7 +500,8 @@ def _host(run_dir: Path, settings: dict, wf: hw.HostWorkflow, proxy, audit):
                         reviewers=tuple(settings.get("reviewers") or ()),
                         machine=str(settings.get("machine") or ""),
                         second_model=str(settings.get("second_model") or ""),
-                        modifiers=tuple(settings.get("modifiers") or ()))
+                        modifiers=tuple(settings.get("modifiers") or ()),
+                        run_keys=tuple(settings.get("run_keys") or ()))
     from harness.host import modifiers
 
     modifiers.apply_to_run(run)
@@ -622,6 +627,26 @@ def _run(args) -> int:
             print("not running: the pull request's base could not be brought into the working "
                   "copy", file=sys.stderr)
             return 2
+    # The keys for runs given to it (names only): each must be saved, and the run needs a
+    # working folder to hold them; a run on a machine is never given them.
+    run_key_names = [k for k in (x.strip() for x in str(getattr(args, "run_keys", "") or "")
+                                 .split(",")) if k]
+    if run_key_names:
+        from harness.runtime import run_keys
+
+        saved = {k["name"] for k in run_keys.listing()}
+        unknown = [k for k in run_key_names if k not in saved]
+        if unknown:
+            print(f"not running: no key for runs is saved as {', '.join(unknown)}",
+                  file=sys.stderr)
+            return 2
+        if workspace is None:
+            print("not running: keys for runs need a working folder (--repo)", file=sys.stderr)
+            return 2
+        if str(getattr(args, "machine", "") or ""):
+            print("not running: keys for runs are given only to runs on this computer",
+                  file=sys.stderr)
+            return 2
     if workspace is not None and (workspace / ".git").is_dir():
         from harness.runtime import host_git
 
@@ -646,7 +671,9 @@ def _run(args) -> int:
                 "allowance": [{"usd": args.max_usd, "at": graph._now()}],
                 # How this run goes (never part of its workflow).
                 "modifiers": mods,
-                "modifiers_by": str(getattr(args, "modifiers_by", "") or "haskap")}
+                "modifiers_by": str(getattr(args, "modifiers_by", "") or "haskap"),
+                # The keys for runs given to it, by name only (never a value).
+                "run_keys": run_key_names}
     if follow is not None:
         # The pull request this round fixes (harness.host.publish pushes to it).
         settings["follow_up"] = {k: follow.get(k) for k in (

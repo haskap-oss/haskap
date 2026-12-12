@@ -148,6 +148,10 @@ class HostRun:
     # The run's modifiers (harness.host.modifiers.check): how this run goes, never part of
     # its workflow; each {"kind", "scope", "step", "settings", "words"}.
     modifiers: tuple = ()
+    # The names of the keys for runs the person gave this run at its Start
+    # (harness.runtime.run_keys): in its working folder's .env while it runs
+    # (harness.host.run_key_files), their services' addresses reachable by its steps.
+    run_keys: tuple[str, ...] = ()
 
     @property
     def host_dir(self) -> Path:
@@ -301,6 +305,19 @@ def changes(run: HostRun) -> dict:
     changed = sorted(k for k in set(after) & set(before) if after[k] != before[k])
     return {"added": added, "changed": changed, "removed": removed,
             "count": len(added) + len(changed) + len(removed)}
+
+
+# Returns: The addresses of the services of the keys for runs given to ``run``, each once; ()
+#   for none (or when they cannot be read: no address is opened then).
+def _key_hosts(run: HostRun) -> tuple[str, ...]:
+    if not run.run_keys:
+        return ()
+    try:
+        from harness.runtime import run_keys
+
+        return tuple(run_keys.hosts(run.run_keys))
+    except Exception:  # noqa: BLE001 - unreadable keys open no address
+        return ()
 
 
 def _failed(detail: str, **extra) -> dict:
@@ -495,7 +512,9 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
         import shutil
 
         try:
-            shutil.copytree(Path(run.workspace), workspace, symlinks=True)
+            # (Never the keys for runs in its .env: harness.host.run_key_files.)
+            shutil.copytree(Path(run.workspace), workspace, symlinks=True,
+                            ignore=(shutil.ignore_patterns(".env") if run.run_keys else None))
         except OSError as exc:
             return _failed(f"{node.id}: its copy of the work could not be made: {exc}")
     workspace.mkdir(parents=True, exist_ok=True)
@@ -605,7 +624,11 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
                 **({"cap": dict(cap)} if cap else {}),
                 **({"stops": stops} if stops else {}),
                 # As a check: the scanned project's own configuration is not read.
-                **({"as_check": True} if as_check is not None else {}))
+                **({"as_check": True} if as_check is not None else {}),
+                # The services of the keys for runs in the working copy's .env, reachable by
+                # a step that works in it (harness.runtime.run_keys).
+                **({"key_hosts": tuple(_key_hosts(run))}
+                   if run.run_keys and shared else {}))
         finally:
             proxy_mod._PROXY.reset(token)
             watching.set()
@@ -1434,6 +1457,12 @@ class Host:
         wf = self.run.workflow
         write_json(self.run.host_dir / WORKFLOW, wf.dump())
         if self.run.workspace is not None:
+            if self.run.run_keys:
+                # The keys the person gave this run, in its .env before the baseline, so the
+                # file is never counted as the run's change (taken out again in _end).
+                from harness.host import run_key_files
+
+                run_key_files.write(self.run.workspace, self.run.host_dir, self.run.run_keys)
             write_json(self.run.host_dir / BASELINE, snapshot(self.run.workspace))
         self._started(resumed=False)
         return self._drive({"results": {}, "visits": {}, "taken": {}, "steps": 0,
@@ -1536,6 +1565,11 @@ class Host:
         change = changes(self.run)
         if change:
             write_json(self.run.host_dir / CHANGES, change)
+        if self.run.run_keys and self.run.workspace is not None:
+            # The keys come out of the working folder once the run has ended.
+            from harness.host import run_key_files
+
+            run_key_files.remove(self.run.workspace, self.run.host_dir)
         steps = int(values.get("steps") or 0)
         self.run.record(events.HostEnded(kind=halt["kind"], detail=str(halt["detail"])[:4000],
                                          steps=steps))

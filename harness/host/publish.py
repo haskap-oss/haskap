@@ -257,6 +257,10 @@ def _not_publishable(run_dir: Path, f: dict) -> str:
         return "the checked candidate's commit cannot be read as it was checked"
     if not cand.get("gate_passed"):
         return "Haskap's checks of the change did not pass"
+    leaked = _run_key_in(cand)
+    if leaked:
+        return (f"the change holds the value of your key {leaked} (Settings, Models, Keys for "
+                "runs): it is never published")
     repo = Path(str(applied.get("repo") or "/nonexistent"))
     now = host_git.run_confined(repo, "rev-parse", "--verify", "--quiet",
                                 f"refs/heads/{applied['branch']}^{{commit}}").stdout.strip()
@@ -264,6 +268,22 @@ def _not_publishable(run_dir: Path, f: dict) -> str:
         return (f"the branch {applied['branch']} in {repo} is no longer at the approved "
                 f"commit {applied['commit'][:12]}")
     return ""
+
+
+# Returns: The name of the first key for runs (harness.runtime.run_keys) whose value is in the
+#   frozen candidate ``cand``'s change from its base, or "" (also when there are no keys).
+#   A backstop beside the candidate's secrets scan, read again here before anything is pushed.
+def _run_key_in(cand: dict) -> str:
+    from harness.checks.secrets import _run_key_values
+
+    known = _run_key_values()
+    if not known or not cand.get("base"):
+        return ""
+    got = host_git.run(cand.get("frozen") or "/nonexistent", "diff", "--no-color",
+                       "--no-ext-diff", str(cand["base"]), str(cand["commit"]))
+    if got.returncode != 0:
+        return next(iter(known.values()))
+    return next((name for value, name in known.items() if value and value in got.stdout), "")
 
 
 # Returns: The "owner/name" of the GitHub repository the run's repository comes from (its

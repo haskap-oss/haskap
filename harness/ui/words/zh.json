@@ -5144,5 +5144,22 @@
  "Could not install": "无法安装",
  "wait for {what} to install": "等待 {what} 安装完成",
  "wait for an install": "等待安装",
- "waited for an install": "等待了安装"
+ "waited for an install": "等待了安装",
+ "AI provider": "AI 提供商",
+ "API keys a run’s own code calls a service with, such as an AI key for collecting data or a payment service’s test key. A run gets only the ones you tick at its Start, in a .env file in its working folder while it runs, and may reach the service’s address. Its steps’ agents can read them, so use test or limited keys. A change that holds a key’s value is never published.": "运行自身的代码调用某项服务时使用的 API 密钥，例如用于收集数据的 AI 密钥，或某个支付服务的测试密钥。运行只会拿到你在启动时勾选的密钥：运行期间它们位于其工作文件夹的 .env 文件中，运行也可以访问该服务的地址。其步骤中的智能体能读取这些密钥，因此请使用测试密钥或受限密钥。包含某个密钥值的更改永远不会被发布。",
+ "Add a key": "添加密钥",
+ "An AI provider’s key: what the run’s code spends on it is billed to that key, outside Haskap’s spending cap and records. Haskap’s own agents still use your connected models.": "AI 提供商的密钥：运行的代码用它产生的费用会计入该密钥，不受 Haskap 支出封顶限制，也不在其记录之内。Haskap 自己的智能体仍使用你已连接的模型。",
+ "Keys for runs": "运行用的密钥",
+ "Keys for this run": "本次运行的密钥",
+ "Name the code reads it by": "代码读取它时用的名称",
+ "Name, such as OPENAI_API_KEY": "名称，例如 OPENAI_API_KEY",
+ "No keys yet.": "还没有密钥。",
+ "Remove key {name}": "移除密钥 {name}",
+ "Removed key {name}.": "已移除密钥 {name}。",
+ "Saved key {name}.": "已保存密钥 {name}。",
+ "Service address": "服务地址",
+ "Service address, such as api.openai.com": "服务地址，例如 api.openai.com",
+ "Tick the keys this run’s code may use. They are in its .env file while it runs, and its steps may reach their services.": "勾选本次运行的代码可以使用的密钥。运行期间它们位于其 .env 文件中，其步骤可以访问对应的服务。",
+ "Key value": "密钥值",
+ "**Keys for runs.** In Settings, Models, **Keys for runs** keeps API keys a run’s own code calls a service with, such as an AI key for collecting data or a payment service’s test key: each with the name its code reads it by and the service’s address. At a plan’s Start you tick the ones that run gets. It finds them in a .env file in its working folder while it runs, kept out of Git and removed when it ends, and its steps may reach those addresses. Haskap sees only their names, never their values. The run’s agents can read them, so use test or limited keys. A change that holds a key’s value fails Haskap’s checks and is never published. Keys are given only to runs on this computer, not on macOS yet.": "**运行用的密钥。** 在“设置”的“模型”中，**运行用的密钥** 保存运行自身的代码调用某项服务时使用的 API 密钥，例如用于收集数据的 AI 密钥，或某个支付服务的测试密钥：每个密钥都带有代码读取它时用的名称和服务地址。启动计划时，你勾选这次运行能拿到哪些密钥。运行期间，它会在工作文件夹的 .env 文件中找到这些密钥，该文件不进入 Git，运行结束时会被删除；其步骤可以访问这些地址。Haskap 只看得到密钥的名称，从不看到它们的值。运行中的智能体能读取这些密钥，因此请使用测试密钥或受限密钥。包含某个密钥值的更改无法通过 Haskap 的检查，也永远不会被发布。密钥只交给在这台电脑上的运行，暂不支持 macOS。"
 }

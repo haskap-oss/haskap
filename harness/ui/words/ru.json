@@ -6134,5 +6134,22 @@
  "Could not install": "Не удалось установить",
  "wait for {what} to install": "дождаться установки {what}",
  "wait for an install": "дождаться установки",
- "waited for an install": "дождался установки"
+ "waited for an install": "дождался установки",
+ "AI provider": "Поставщик ИИ",
+ "API keys a run’s own code calls a service with, such as an AI key for collecting data or a payment service’s test key. A run gets only the ones you tick at its Start, in a .env file in its working folder while it runs, and may reach the service’s address. Its steps’ agents can read them, so use test or limited keys. A change that holds a key’s value is never published.": "API-ключи, с которыми собственный код запуска обращается к сервису, например ключ ИИ для сбора данных или тестовый ключ платёжного сервиса. Запуск получает только те, что вы отметите при его старте: они лежат в файле .env в его рабочей папке, пока он идёт, и он может обращаться к адресу сервиса. Агенты его шагов могут их прочитать, поэтому используйте тестовые или ограниченные ключи. Изменение, содержащее значение ключа, никогда не публикуется.",
+ "Add a key": "Добавить ключ",
+ "An AI provider’s key: what the run’s code spends on it is billed to that key, outside Haskap’s spending cap and records. Haskap’s own agents still use your connected models.": "Ключ поставщика ИИ: то, что код запуска тратит с ним, оплачивается этим ключом, вне лимита расходов и записей Haskap. Собственные агенты Haskap по-прежнему используют ваши подключённые модели.",
+ "Keys for runs": "Ключи для запусков",
+ "Keys for this run": "Ключи для этого запуска",
+ "Name the code reads it by": "Имя, под которым код его читает",
+ "Name, such as OPENAI_API_KEY": "Имя, например OPENAI_API_KEY",
+ "No keys yet.": "Ключей пока нет.",
+ "Remove key {name}": "Удалить ключ {name}",
+ "Removed key {name}.": "Ключ {name} удалён.",
+ "Saved key {name}.": "Ключ {name} сохранён.",
+ "Service address": "Адрес сервиса",
+ "Service address, such as api.openai.com": "Адрес сервиса, например api.openai.com",
+ "Tick the keys this run’s code may use. They are in its .env file while it runs, and its steps may reach their services.": "Отметьте ключи, которые может использовать код этого запуска. Пока он идёт, они лежат в его файле .env, и его шаги могут обращаться к их сервисам.",
+ "Key value": "Значение ключа",
+ "**Keys for runs.** In Settings, Models, **Keys for runs** keeps API keys a run’s own code calls a service with, such as an AI key for collecting data or a payment service’s test key: each with the name its code reads it by and the service’s address. At a plan’s Start you tick the ones that run gets. It finds them in a .env file in its working folder while it runs, kept out of Git and removed when it ends, and its steps may reach those addresses. Haskap sees only their names, never their values. The run’s agents can read them, so use test or limited keys. A change that holds a key’s value fails Haskap’s checks and is never published. Keys are given only to runs on this computer, not on macOS yet.": "**Ключи для запусков.** В «Настройках», в разделе «Модели», **Ключи для запусков** хранят API-ключи, с которыми собственный код запуска обращается к сервису, например ключ ИИ для сбора данных или тестовый ключ платёжного сервиса: у каждого есть имя, под которым его читает код, и адрес сервиса. При старте плана вы отмечаете, какие ключи получит этот запуск. Пока он идёт, они лежат в файле .env в его рабочей папке, который не попадает в Git и удаляется по окончании, а его шаги могут обращаться к этим адресам. Haskap видит только их имена, никогда значения. Агенты запуска могут их прочитать, поэтому используйте тестовые или ограниченные ключи. Изменение, содержащее значение ключа, не проходит проверки Haskap и никогда не публикуется. Ключи выдаются только запускам на этом компьютере, на macOS пока нет."
 }

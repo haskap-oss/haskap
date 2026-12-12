@@ -104,7 +104,8 @@ def run_in(*, run_dir: Path, folder: Path, entry: str, entry_point: str, workspa
            runner=None, machine: str = "", second_model: str = "",
            workspace_skills: tuple = (), notes: str = "", timeout_s: int | None = None,
            cap: dict | None = None, stops: tuple[str, ...] = (),
-           capabilities: frozenset[str] | None = None, as_check: bool = False) -> dict:
+           capabilities: frozenset[str] | None = None, as_check: bool = False,
+           key_hosts: tuple[str, ...] = ()) -> dict:
     from harness.runtime import proxy as proxy_mod
 
     named = {**{str(k): Path(v) for k, v in (inputs or {}).items()},
@@ -166,6 +167,8 @@ def run_in(*, run_dir: Path, folder: Path, entry: str, entry_point: str, workspa
             **({"workspace_skills": tuple(workspace_skills)} if workspace_skills else {}),
             **({"capabilities": frozenset(capabilities)} if capabilities is not None else {}),
             **({"as_check": True} if as_check else {}),
+            # The services of the keys for runs given to the run (harness.runtime.run_keys).
+            **({"key_hosts": tuple(key_hosts)} if key_hosts else {}),
             steering=mailbox, timeout_s=timeout_s, cap=cap, stops=tuple(stops))
     except entry_run.EntryRefused as exc:
         # Its English for the run's record and models; its saying for the run page.

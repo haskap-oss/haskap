@@ -5144,5 +5144,22 @@
  "Could not install": "تعذّر التثبيت",
  "wait for {what} to install": "انتظار تثبيت {what}",
  "wait for an install": "انتظار تثبيت",
- "waited for an install": "انتظر تثبيتًا"
+ "waited for an install": "انتظر تثبيتًا",
+ "AI provider": "مزوّد ذكاء اصطناعي",
+ "API keys a run’s own code calls a service with, such as an AI key for collecting data or a payment service’s test key. A run gets only the ones you tick at its Start, in a .env file in its working folder while it runs, and may reach the service’s address. Its steps’ agents can read them, so use test or limited keys. A change that holds a key’s value is never published.": "مفاتيح API يستدعي بها الكود الخاص بالتشغيل خدمةً ما، مثل مفتاح ذكاء اصطناعي لجمع البيانات أو مفتاح الاختبار لخدمة دفع. لا يحصل التشغيل إلا على المفاتيح التي تحددها عند بدئه، في ملف .env داخل مجلد عمله طوال تشغيله، ويمكنه الوصول إلى عنوان الخدمة. يستطيع وكلاء خطواته قراءتها، لذا استخدم مفاتيح اختبار أو مفاتيح محدودة. التغيير الذي يحتوي على قيمة مفتاح لا يُنشر أبدًا.",
+ "Add a key": "إضافة مفتاح",
+ "An AI provider’s key: what the run’s code spends on it is billed to that key, outside Haskap’s spending cap and records. Haskap’s own agents still use your connected models.": "مفتاح مزوّد ذكاء اصطناعي: ما ينفقه كود التشغيل به يُحتسب على هذا المفتاح، خارج سقف إنفاق Haskap وسجلاته. يظل وكلاء Haskap أنفسهم يستخدمون نماذجك المتصلة.",
+ "Keys for runs": "مفاتيح للتشغيلات",
+ "Keys for this run": "مفاتيح لهذا التشغيل",
+ "Name the code reads it by": "الاسم الذي يقرؤه به الكود",
+ "Name, such as OPENAI_API_KEY": "الاسم، مثل OPENAI_API_KEY",
+ "No keys yet.": "لا توجد مفاتيح بعد.",
+ "Remove key {name}": "إزالة المفتاح {name}",
+ "Removed key {name}.": "أُزيل المفتاح {name}.",
+ "Saved key {name}.": "حُفظ المفتاح {name}.",
+ "Service address": "عنوان الخدمة",
+ "Service address, such as api.openai.com": "عنوان الخدمة، مثل api.openai.com",
+ "Tick the keys this run’s code may use. They are in its .env file while it runs, and its steps may reach their services.": "حدّد المفاتيح التي يمكن لكود هذا التشغيل استخدامها. تكون في ملف .env الخاص به طوال تشغيله، ويمكن لخطواته الوصول إلى خدماتها.",
+ "Key value": "قيمة المفتاح",
+ "**Keys for runs.** In Settings, Models, **Keys for runs** keeps API keys a run’s own code calls a service with, such as an AI key for collecting data or a payment service’s test key: each with the name its code reads it by and the service’s address. At a plan’s Start you tick the ones that run gets. It finds them in a .env file in its working folder while it runs, kept out of Git and removed when it ends, and its steps may reach those addresses. Haskap sees only their names, never their values. The run’s agents can read them, so use test or limited keys. A change that holds a key’s value fails Haskap’s checks and is never published. Keys are given only to runs on this computer, not on macOS yet.": "**مفاتيح للتشغيلات.** في الإعدادات، النماذج، يحفظ قسم **مفاتيح للتشغيلات** مفاتيح API التي يستدعي بها الكود الخاص بالتشغيل خدمةً ما، مثل مفتاح ذكاء اصطناعي لجمع البيانات أو مفتاح الاختبار لخدمة دفع: لكل منها الاسم الذي يقرؤه به الكود وعنوان الخدمة. عند بدء خطة تحدد المفاتيح التي يحصل عليها ذلك التشغيل. يجدها في ملف .env داخل مجلد عمله طوال تشغيله، خارج Git ويُحذف عند انتهائه، ويمكن لخطواته الوصول إلى تلك العناوين. لا يرى Haskap إلا أسماءها، ولا يرى قيمها أبدًا. يستطيع وكلاؤه قراءتها، لذا استخدم مفاتيح اختبار أو مفاتيح محدودة. التغيير الذي يحتوي على قيمة مفتاح لا يجتاز فحوص Haskap ولا يُنشر أبدًا. لا تُعطى المفاتيح إلا للتشغيلات على هذا الحاسوب، وليس على macOS بعد."
 }

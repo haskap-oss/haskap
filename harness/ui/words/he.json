@@ -5144,5 +5144,22 @@
  "Could not install": "לא ניתן היה להתקין",
  "wait for {what} to install": "המתנה להתקנת {what}",
  "wait for an install": "המתנה להתקנה",
- "waited for an install": "המתין להתקנה"
+ "waited for an install": "המתין להתקנה",
+ "AI provider": "ספק בינה מלאכותית",
+ "API keys a run’s own code calls a service with, such as an AI key for collecting data or a payment service’s test key. A run gets only the ones you tick at its Start, in a .env file in its working folder while it runs, and may reach the service’s address. Its steps’ agents can read them, so use test or limited keys. A change that holds a key’s value is never published.": "מפתחות API שהקוד של ההרצה עצמה קורא איתם לשירות, כמו מפתח בינה מלאכותית לאיסוף נתונים או מפתח בדיקה של שירות תשלומים. הרצה מקבלת רק את המפתחות שסימנת בהתחלה שלה, בקובץ .env בתיקיית העבודה שלה כל עוד היא רצה, ויכולה להגיע לכתובת של השירות. הסוכנים של השלבים שלה יכולים לקרוא אותם, לכן כדאי להשתמש במפתחות בדיקה או במפתחות מוגבלים. שינוי שמכיל ערך של מפתח לעולם לא מתפרסם.",
+ "Add a key": "הוספת מפתח",
+ "An AI provider’s key: what the run’s code spends on it is billed to that key, outside Haskap’s spending cap and records. Haskap’s own agents still use your connected models.": "מפתח של ספק בינה מלאכותית: מה שהקוד של ההרצה מוציא בו מחויב על המפתח הזה, מחוץ לתקרת ההוצאות ולרישומים של Haskap. הסוכנים של Haskap עצמו ממשיכים להשתמש במודלים המחוברים שלך.",
+ "Keys for runs": "מפתחות להרצות",
+ "Keys for this run": "מפתחות להרצה הזו",
+ "Name the code reads it by": "השם שבו הקוד קורא אותו",
+ "Name, such as OPENAI_API_KEY": "שם, למשל OPENAI_API_KEY",
+ "No keys yet.": "אין עדיין מפתחות.",
+ "Remove key {name}": "הסרת המפתח {name}",
+ "Removed key {name}.": "המפתח {name} הוסר.",
+ "Saved key {name}.": "המפתח {name} נשמר.",
+ "Service address": "כתובת השירות",
+ "Service address, such as api.openai.com": "כתובת השירות, למשל api.openai.com",
+ "Tick the keys this run’s code may use. They are in its .env file while it runs, and its steps may reach their services.": "סמנו את המפתחות שהקוד של ההרצה הזו רשאי להשתמש בהם. הם נמצאים בקובץ .env שלה כל עוד היא רצה, והשלבים שלה יכולים להגיע לשירותים שלהם.",
+ "Key value": "ערך המפתח",
+ "**Keys for runs.** In Settings, Models, **Keys for runs** keeps API keys a run’s own code calls a service with, such as an AI key for collecting data or a payment service’s test key: each with the name its code reads it by and the service’s address. At a plan’s Start you tick the ones that run gets. It finds them in a .env file in its working folder while it runs, kept out of Git and removed when it ends, and its steps may reach those addresses. Haskap sees only their names, never their values. The run’s agents can read them, so use test or limited keys. A change that holds a key’s value fails Haskap’s checks and is never published. Keys are given only to runs on this computer, not on macOS yet.": "**מפתחות להרצות.** בהגדרות, מודלים, **מפתחות להרצות** שומר מפתחות API שהקוד של ההרצה עצמה קורא איתם לשירות, כמו מפתח בינה מלאכותית לאיסוף נתונים או מפתח בדיקה של שירות תשלומים: כל אחד עם השם שבו הקוד שלו קורא אותו וכתובת השירות. בהתחלת תוכנית מסמנים את המפתחות שההרצה הזו מקבלת. היא מוצאת אותם בקובץ .env בתיקיית העבודה שלה כל עוד היא רצה, מחוץ ל-Git ונמחק כשהיא מסתיימת, והשלבים שלה יכולים להגיע לכתובות האלה. Haskap רואה רק את השמות שלהם, אף פעם לא את הערכים. הסוכנים שלה יכולים לקרוא אותם, לכן כדאי להשתמש במפתחות בדיקה או במפתחות מוגבלים. שינוי שמכיל ערך של מפתח לא עובר את הבדיקות של Haskap ולעולם לא מתפרסם. מפתחות ניתנים רק להרצות במחשב הזה, עדיין לא ב-macOS."
 }

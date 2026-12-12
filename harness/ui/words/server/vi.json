@@ -2447,5 +2447,19 @@
  "That is not a SHA-256 fingerprint.": "Đó không phải là dấu vân tay SHA-256.",
  "Its server changed since its certificate was looked up: look it up again.": "Máy chủ của nó đã thay đổi kể từ khi tra chứng chỉ: hãy tra lại.",
  "{where} does not take TLS: it has no certificate to trust.": "{where} không nhận TLS: không có chứng chỉ nào để tin cậy.",
- "Could not reach {where}: {error}": "Không kết nối được tới {where}: {error}"
+ "Could not reach {where}: {error}": "Không kết nối được tới {where}: {error}",
+ "A key can name at most {n} addresses.": "Một khóa chỉ được nêu tối đa {n} địa chỉ.",
+ "A key has at least {n} characters.": "Một khóa có ít nhất {n} ký tự.",
+ "A key is one line of at most {n} characters.": "Một khóa là một dòng dài tối đa {n} ký tự.",
+ "A key's name is the one its code reads it by: capital letters, digits and _, such as OPENAI_API_KEY.": "Tên của khóa là tên mà mã của nó dùng để đọc nó: chữ in hoa, chữ số và _, ví dụ OPENAI_API_KEY.",
+ "Give the address of the service the key is for, such as api.stripe.com.": "Hãy nhập địa chỉ của dịch vụ mà khóa dùng cho, ví dụ api.stripe.com.",
+ "Haskap keeps at most {n} keys for runs.": "Haskap giữ tối đa {n} khóa cho các lần chạy.",
+ "Keys for runs are given only to runs on this computer, and a step of this plan runs on a machine.": "Khóa cho các lần chạy chỉ được trao cho lần chạy trên máy tính này, mà một bước của kế hoạch này chạy trên một máy khác.",
+ "Keys for runs are given only to runs on this computer. Run it here, or untick the keys.": "Khóa cho các lần chạy chỉ được trao cho lần chạy trên máy tính này. Hãy chạy ở đây, hoặc bỏ đánh dấu các khóa.",
+ "Keys for runs are not given to a plan with steps a teammate's Haskap runs.": "Khóa cho các lần chạy không được trao cho kế hoạch có các bước do Haskap của một đồng đội chạy.",
+ "Keys for runs are not given to runs on macOS yet.": "Khóa cho các lần chạy chưa được trao cho lần chạy trên macOS.",
+ "There is no key for runs named {name}.": "Không có khóa cho lần chạy nào tên {name}.",
+ "There is no such key.": "Không có khóa như vậy.",
+ "keys for runs are given only to steps on this computer, and {name} runs on a machine": "khóa cho các lần chạy chỉ được trao cho các bước trên máy tính này, mà {name} chạy trên một máy khác",
+ "{host} is not a service's address, such as api.stripe.com.": "{host} không phải là địa chỉ của một dịch vụ, ví dụ api.stripe.com."
 }

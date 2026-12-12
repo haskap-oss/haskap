@@ -2447,5 +2447,19 @@
  "That is not a SHA-256 fingerprint.": "SHA-256 지문이 아닙니다.",
  "Its server changed since its certificate was looked up: look it up again.": "인증서를 확인한 뒤 서버가 바뀌었습니다. 다시 확인하세요.",
  "{where} does not take TLS: it has no certificate to trust.": "{where}은(는) TLS를 받지 않습니다. 신뢰할 인증서가 없습니다.",
- "Could not reach {where}: {error}": "{where}에 연결할 수 없습니다: {error}"
+ "Could not reach {where}: {error}": "{where}에 연결할 수 없습니다: {error}",
+ "A key can name at most {n} addresses.": "키에는 주소를 최대 {n}개까지 지정할 수 있습니다.",
+ "A key has at least {n} characters.": "키는 최소 {n}자입니다.",
+ "A key is one line of at most {n} characters.": "키는 최대 {n}자의 한 줄입니다.",
+ "A key's name is the one its code reads it by: capital letters, digits and _, such as OPENAI_API_KEY.": "키 이름은 코드가 키를 읽을 때 쓰는 이름입니다. 대문자, 숫자, _를 씁니다 (예: OPENAI_API_KEY).",
+ "Give the address of the service the key is for, such as api.stripe.com.": "키가 쓰일 서비스의 주소를 입력하세요 (예: api.stripe.com).",
+ "Haskap keeps at most {n} keys for runs.": "Haskap은 실행용 키를 최대 {n}개까지 보관합니다.",
+ "Keys for runs are given only to runs on this computer, and a step of this plan runs on a machine.": "실행용 키는 이 컴퓨터에서 하는 실행에만 주어지는데, 이 계획의 한 단계가 머신에서 실행됩니다.",
+ "Keys for runs are given only to runs on this computer. Run it here, or untick the keys.": "실행용 키는 이 컴퓨터에서 하는 실행에만 주어집니다. 여기서 실행하거나 키 체크를 해제하세요.",
+ "Keys for runs are not given to a plan with steps a teammate's Haskap runs.": "팀원의 Haskap이 실행하는 단계가 있는 계획에는 실행용 키가 주어지지 않습니다.",
+ "Keys for runs are not given to runs on macOS yet.": "실행용 키는 아직 macOS의 실행에는 주어지지 않습니다.",
+ "There is no key for runs named {name}.": "{name}이라는 실행용 키가 없습니다.",
+ "There is no such key.": "그런 키가 없습니다.",
+ "keys for runs are given only to steps on this computer, and {name} runs on a machine": "실행용 키는 이 컴퓨터의 단계에만 주어지는데, {name}은(는) 머신에서 실행됩니다",
+ "{host} is not a service's address, such as api.stripe.com.": "{host}은(는) 서비스 주소가 아닙니다 (예: api.stripe.com)."
 }

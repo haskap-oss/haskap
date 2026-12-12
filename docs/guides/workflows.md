@@ -192,6 +192,42 @@ finish on another connection. An account a step needs offers **Connect**. A
 step that failed says why, with **Fix it and try again**, **Show me what it
 printed** and **Stop here**.
 
+### Keys for runs
+
+Some work needs a run's own code to call a service with your key: a data-collection script
+calling an AI provider, or a site under test calling a payment service in test mode. Save such
+keys once in **Settings > Models > Keys for runs**, each with the name its code reads it by
+(`OPENAI_API_KEY`) and the address of its service (`api.openai.com`). Haskap keeps them in one
+file only your user can read (`run-keys.json` in Haskap's settings folder), hidden from every
+run's sandbox, and scrubs their values from conversations as the page shows them. A step that
+prints a key (say, by showing `.env`) shows it in that run's own Activity, as any output it
+prints.
+
+A plan's Start lists the saved keys, none ticked. A run gets only the ones you tick:
+
+* **In its working folder.** They are written as `NAME=value` lines to `.env` before its first
+  step, kept out of Git through the folder's `.git/info/exclude`, and taken out when the run
+  ends (a `.env` the folder had of its own is put back). The run's records keep only the
+  keys' names. A step working in its own folder (a read-only saved agent's copy) gets no
+  `.env`.
+* **Their services' addresses.** Each step that works in the run's working copy may reach
+  those addresses on port 443, through the same single way out as everything else it
+  reaches, each connection recorded.
+* **Never published.** A change that holds one of your keys' values fails Haskap's secrets
+  check, which names the key and never shows its value, and the reviewer from another model
+  family sees the key's name in its place. Before anything is pushed, the change is scanned
+  for the values again.
+
+Haskap's agents are told the saved keys' names and services, never their values, so a plan
+can name the key a step's code reads. The steps' own agents can read `.env`, and so can send a
+key to their model provider: use test or limited keys. A key for a model provider's address
+(OpenAI, Anthropic, Gemini and the like) is allowed and marked **AI provider**: what the run's
+code spends on it is billed to that key, outside Haskap's spending cap and records. Haskap's
+own agents still reach models only through your connected models.
+
+Keys are given only to runs on this computer: not to a run on a machine, a plan with a step
+placed on a machine or run by a teammate's Haskap, or (for now) a run on macOS.
+
 ## Stopping, pausing and resuming
 
 **Pause** and **Stop** are on the run's strip. **Resume** runs the step the run

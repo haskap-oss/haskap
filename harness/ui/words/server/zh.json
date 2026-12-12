@@ -2447,5 +2447,19 @@
  "That is not a SHA-256 fingerprint.": "这不是 SHA-256 指纹。",
  "Its server changed since its certificate was looked up: look it up again.": "查看证书之后服务器已更改：请重新查看。",
  "{where} does not take TLS: it has no certificate to trust.": "{where} 不接受 TLS：没有可信任的证书。",
- "Could not reach {where}: {error}": "无法连接 {where}：{error}"
+ "Could not reach {where}: {error}": "无法连接 {where}：{error}",
+ "A key can name at most {n} addresses.": "一个密钥最多可以填写 {n} 个地址。",
+ "A key has at least {n} characters.": "密钥至少有 {n} 个字符。",
+ "A key is one line of at most {n} characters.": "密钥是一行，最多 {n} 个字符。",
+ "A key's name is the one its code reads it by: capital letters, digits and _, such as OPENAI_API_KEY.": "密钥的名称就是代码读取它时用的名称：大写字母、数字和 _，例如 OPENAI_API_KEY。",
+ "Give the address of the service the key is for, such as api.stripe.com.": "请填写该密钥所用服务的地址，例如 api.stripe.com。",
+ "Haskap keeps at most {n} keys for runs.": "Haskap 最多保存 {n} 个运行用的密钥。",
+ "Keys for runs are given only to runs on this computer, and a step of this plan runs on a machine.": "运行用的密钥只交给在这台电脑上的运行，而此计划有一个步骤在其他机器上运行。",
+ "Keys for runs are given only to runs on this computer. Run it here, or untick the keys.": "运行用的密钥只交给在这台电脑上的运行。请在这里运行，或取消勾选这些密钥。",
+ "Keys for runs are not given to a plan with steps a teammate's Haskap runs.": "如果计划中有步骤由队友的 Haskap 运行，就不会交给它运行用的密钥。",
+ "Keys for runs are not given to runs on macOS yet.": "运行用的密钥暂时还不交给 macOS 上的运行。",
+ "There is no key for runs named {name}.": "没有名为 {name} 的运行用密钥。",
+ "There is no such key.": "没有这个密钥。",
+ "keys for runs are given only to steps on this computer, and {name} runs on a machine": "运行用的密钥只交给这台电脑上的步骤，而 {name} 在其他机器上运行",
+ "{host} is not a service's address, such as api.stripe.com.": "{host} 不是服务的地址，例如 api.stripe.com。"
 }

@@ -5144,5 +5144,22 @@
  "Could not install": "इंस्टॉल नहीं हो सका",
  "wait for {what} to install": "{what} के इंस्टॉल होने की प्रतीक्षा करना",
  "wait for an install": "इंस्टॉल की प्रतीक्षा करना",
- "waited for an install": "इंस्टॉल की प्रतीक्षा की"
+ "waited for an install": "इंस्टॉल की प्रतीक्षा की",
+ "AI provider": "AI प्रदाता",
+ "API keys a run’s own code calls a service with, such as an AI key for collecting data or a payment service’s test key. A run gets only the ones you tick at its Start, in a .env file in its working folder while it runs, and may reach the service’s address. Its steps’ agents can read them, so use test or limited keys. A change that holds a key’s value is never published.": "API कुंजियाँ, जिनसे किसी रन का अपना कोड किसी सेवा को कॉल करता है, जैसे डेटा जुटाने के लिए AI कुंजी या किसी भुगतान सेवा की टेस्ट कुंजी। रन को सिर्फ़ वे कुंजियाँ मिलती हैं जिन्हें आप उसके शुरू होने पर चुनते हैं, चलते समय उसके काम के फ़ोल्डर की .env फ़ाइल में, और वह सेवा के पते तक पहुँच सकता है। उसके चरणों के एजेंट इन्हें पढ़ सकते हैं, इसलिए टेस्ट या सीमित कुंजियाँ इस्तेमाल करें। जिस बदलाव में किसी कुंजी का मान हो, वह कभी प्रकाशित नहीं होता।",
+ "Add a key": "कुंजी जोड़ें",
+ "An AI provider’s key: what the run’s code spends on it is billed to that key, outside Haskap’s spending cap and records. Haskap’s own agents still use your connected models.": "AI प्रदाता की कुंजी: रन का कोड इससे जो खर्च करता है, उसका बिल इसी कुंजी पर आता है, Haskap की खर्च सीमा और रिकॉर्ड से बाहर। Haskap के अपने एजेंट आपके जुड़े हुए मॉडल ही इस्तेमाल करते रहते हैं।",
+ "Keys for runs": "रन के लिए कुंजियाँ",
+ "Keys for this run": "इस रन के लिए कुंजियाँ",
+ "Name the code reads it by": "वह नाम जिससे कोड इसे पढ़ता है",
+ "Name, such as OPENAI_API_KEY": "नाम, जैसे OPENAI_API_KEY",
+ "No keys yet.": "अभी कोई कुंजी नहीं।",
+ "Remove key {name}": "कुंजी {name} हटाएँ",
+ "Removed key {name}.": "कुंजी {name} हटाई गई।",
+ "Saved key {name}.": "कुंजी {name} सहेजी गई।",
+ "Service address": "सेवा का पता",
+ "Service address, such as api.openai.com": "सेवा का पता, जैसे api.openai.com",
+ "Tick the keys this run’s code may use. They are in its .env file while it runs, and its steps may reach their services.": "वे कुंजियाँ चुनें जिन्हें इस रन का कोड इस्तेमाल कर सकता है। चलते समय वे उसकी .env फ़ाइल में रहती हैं, और उसके चरण उनकी सेवाओं तक पहुँच सकते हैं।",
+ "Key value": "कुंजी का मान",
+ "**Keys for runs.** In Settings, Models, **Keys for runs** keeps API keys a run’s own code calls a service with, such as an AI key for collecting data or a payment service’s test key: each with the name its code reads it by and the service’s address. At a plan’s Start you tick the ones that run gets. It finds them in a .env file in its working folder while it runs, kept out of Git and removed when it ends, and its steps may reach those addresses. Haskap sees only their names, never their values. The run’s agents can read them, so use test or limited keys. A change that holds a key’s value fails Haskap’s checks and is never published. Keys are given only to runs on this computer, not on macOS yet.": "**रन के लिए कुंजियाँ।** सेटिंग्स, मॉडल में **रन के लिए कुंजियाँ** वे API कुंजियाँ रखता है जिनसे किसी रन का अपना कोड किसी सेवा को कॉल करता है, जैसे डेटा जुटाने के लिए AI कुंजी या किसी भुगतान सेवा की टेस्ट कुंजी: हर एक उस नाम के साथ जिससे उसका कोड उसे पढ़ता है, और सेवा के पते के साथ। योजना शुरू करते समय आप चुनते हैं कि उस रन को कौन-सी कुंजियाँ मिलें। चलते समय वह उन्हें अपने काम के फ़ोल्डर की .env फ़ाइल में पाता है, जो Git से बाहर रहती है और रन ख़त्म होने पर हटा दी जाती है, और उसके चरण उन पतों तक पहुँच सकते हैं। Haskap सिर्फ़ उनके नाम देखता है, कभी उनके मान नहीं। उसके एजेंट इन्हें पढ़ सकते हैं, इसलिए टेस्ट या सीमित कुंजियाँ इस्तेमाल करें। जिस बदलाव में किसी कुंजी का मान हो, वह Haskap की जाँच में विफल होता है और कभी प्रकाशित नहीं होता। कुंजियाँ सिर्फ़ इस कंप्यूटर पर चलने वाले रन को मिलती हैं, अभी macOS पर नहीं।"
 }
