@@ -22,6 +22,7 @@ import hashlib
 import json
 import os
 import shutil
+import sys
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -262,6 +263,7 @@ def test_a_file_haskap_never_recorded_or_one_missing_is_downloaded_again(tc, hub
     s.release()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the Hugging Face cache links its snapshots to blobs; on Windows without the right to make links it keeps copies")
 def test_a_blob_deleted_takes_every_file_that_leads_to_it(tc, hub):
     e = _deepspot()
     s = entry_cache.Session(e)
@@ -467,6 +469,7 @@ def test_the_broker_binds_it_at_its_one_place_only_for_an_entry_that_keeps_one(t
     remote.unmake()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="runs /bin/true in a Linux jail")
 def test_an_entry_that_keeps_none_gets_no_cache_and_a_run_cannot_name_it(tc, tmp_path,
                                                                         monkeypatch):
     b, req = _broker_req(tmp_path, monkeypatch, pack="")

@@ -131,6 +131,13 @@ def pread(fd: int, n: int, offset: int) -> bytes:
     return buf.raw[:got.value]
 
 
+# Returns: The disk space the file ``st`` (an os.stat_result) takes: its allocated blocks; on
+#   Windows, which reports none in a stat, its size.
+def disk_bytes(st) -> int:
+    blocks = getattr(st, "st_blocks", None)
+    return int(st.st_size) if blocks is None else int(blocks) * 512
+
+
 LOCK_SH, LOCK_EX, LOCK_NB, LOCK_UN = 1, 2, 4, 8
 
 if sys.platform != "win32":

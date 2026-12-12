@@ -62,6 +62,8 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from harness.runtime import file_lock
+
 # The folder under the toolchains' root that holds the store: each shared file under its
 # content's name (objects/), the places shared whole (places.json) and the lock.
 FOLDER = ".shared-files"
@@ -531,7 +533,7 @@ def share(folder, *, _held: bool = False, _homes: list[Path] | None = None) -> R
             done = _swap(str(obj), path, st, clones)
             if done in ("cloned", "linked"):
                 setattr(report, done, getattr(report, done) + 1)
-                report.saved += st.st_blocks * 512
+                report.saved += file_lock.disk_bytes(st)
                 report.used.add(_name(obj))
             else:
                 report.leave(done)

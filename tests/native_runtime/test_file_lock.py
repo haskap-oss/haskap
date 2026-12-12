@@ -119,3 +119,11 @@ def test_pread_reads_at_an_offset_and_leaves_the_position(tmp_path):
         assert file_lock.pread(fd, 4, 10) == b""
     finally:
         os.close(fd)
+
+
+# disk_bytes is the allocated blocks where a stat reports them, else (Windows) the size.
+def test_disk_bytes_is_blocks_or_size():
+    from types import SimpleNamespace
+
+    assert file_lock.disk_bytes(SimpleNamespace(st_size=10, st_blocks=8)) == 4096
+    assert file_lock.disk_bytes(SimpleNamespace(st_size=10)) == 10
