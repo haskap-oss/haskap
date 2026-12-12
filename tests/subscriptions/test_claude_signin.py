@@ -427,10 +427,12 @@ def test_cancel_ends_claude_codes_sign_in(claude):
 @REAL
 @pytest.mark.toolchain
 def test_a_sign_in_left_waiting_expires(claude, monkeypatch):
-    monkeypatch.setattr(si, "ATTEMPT_SECONDS", 1)
+    # (Longer on Windows, where starting the sandbox alone takes about a second.)
+    seconds = 3 if sys.platform == "win32" else 1
+    monkeypatch.setattr(si, "ATTEMPT_SECONDS", seconds)
     a = si.start()
     proc = si._proc
-    time.sleep(1.3)
+    time.sleep(seconds + 0.3)
     v = si.view()
     assert (v["id"], v["status"], v["message"]) == (a["id"], "expired", si.MESSAGES["expired"])
     assert proc.poll() is not None
@@ -543,8 +545,12 @@ def test_claude_code_signed_in_another_way_is_not_the_subscription(claude):
 @pytest.mark.toolchain
 def test_status_after_a_sign_in_from_a_terminal_shows_the_account(claude):
     cmd = si.terminal_command()
-    assert cmd == (f"CLAUDE_CONFIG_DIR={cc.config_dir()} {claude_fixture.real_claude()['binary']} "
-                   "auth login --claudeai")
+    binary = claude_fixture.real_claude()["binary"]
+    if sys.platform == "win32":     # PowerShell's form
+        assert cmd == (f"$env:CLAUDE_CONFIG_DIR = '{cc.config_dir()}'; & '{binary}' "
+                       "auth login --claudeai")
+    else:
+        assert cmd == f"CLAUDE_CONFIG_DIR={cc.config_dir()} {binary} auth login --claudeai"
     claude.sign_in()
     si._save_account(None)                 # as if it had been signed in from a terminal
     assert si.status()["email"] == "owner@example.org" and si.account()["state"] == "connected"

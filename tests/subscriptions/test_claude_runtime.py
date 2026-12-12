@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import os
 import signal
+import sys
 import time
 from pathlib import Path
 
@@ -237,6 +238,10 @@ def test_configuration_planted_for_claude_code_adds_nothing(world, tmp_path):
 # the exit, as under load (tests/subscriptions/test_claude_turn_reads_to_the_end.py).
 # Side effects: Patches ClaudeRuntime._read and _send.
 def _late_reader(monkeypatch) -> None:
+    if sys.platform == "win32":
+        # Nothing reads Claude Code's output until it exits: a Windows pipe holds about 4 KB
+        # (64 KB on Linux), less than its first events, so it waits to write and never exits.
+        pytest.skip("its reader waits for the exit, which a Windows pipe's 4 KB never lets come")
     real_read, real_send = cr.ClaudeRuntime._read, cr.ClaudeRuntime._send
 
     # Waits for the process to exit and 0.6 s more before reading its output.

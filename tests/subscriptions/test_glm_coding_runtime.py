@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 import time
 from pathlib import Path
 
@@ -123,13 +124,17 @@ def test_the_glm_turn_never_touches_the_anthropic_connection(glm, tmp_path, monk
 
         assert grt.boundary["runtime"] == "glm-coding" and grt.boundary["api_key_source"] == "none"
         assert grt.boundary["config_dir"] == str(glm.home / "config")
-        proc = watch.seen["claude"]
-        assert proc["env"]["CLAUDE_CONFIG_DIR"] == str(glm.home / "config")
-        assert proc["env"]["HOME"] == str(glm.home / "home"), "never the person's own ~/.claude"
-        assert proc["env"]["ANTHROPIC_AUTH_TOKEN"] == KEY, "the plan's key, not the process's"
-        assert proc["env"]["ANTHROPIC_BASE_URL"] == "https://api.z.ai/api/anthropic"
-        assert "CLAUDE_CODE_OAUTH_TOKEN" not in proc["names"] and "ANTHROPIC_API_KEY" not in proc["names"]
-        assert not any("PROCESS" in v or str(fake_home) in v for v in proc["env"].values())
+        # (Claude Code's environment as read from outside: Windows lets no other process read
+        # it, so there the requests below, all on the plan's own key, are what is checked.)
+        if sys.platform != "win32":
+            proc = watch.seen["claude"]
+            assert proc["env"]["CLAUDE_CONFIG_DIR"] == str(glm.home / "config")
+            assert proc["env"]["HOME"] == str(glm.home / "home"), "never the person's own ~/.claude"
+            assert proc["env"]["ANTHROPIC_AUTH_TOKEN"] == KEY, "the plan's key, not the process's"
+            assert proc["env"]["ANTHROPIC_BASE_URL"] == "https://api.z.ai/api/anthropic"
+            assert "CLAUDE_CODE_OAUTH_TOKEN" not in proc["names"]
+            assert "ANTHROPIC_API_KEY" not in proc["names"]
+            assert not any("PROCESS" in v or str(fake_home) in v for v in proc["env"].values())
         # Everything the plan's Claude Code said to the endpoint is its own key.
         for r in glm.world.requests:
             assert r["key"] == KEY[:6] and r["key_ok"] and r["auth"] == "bearer"
@@ -167,6 +172,9 @@ def test_the_glm_turn_never_touches_the_anthropic_connection(glm, tmp_path, monk
 # Checks that only Claude Code's process (and its sandbox wrapper and forwarder) holds
 # the key, no command line shows it, the bridge gets no environment, and Claude Code
 # gets Z.ai's documented settings.
+@pytest.mark.skipif(sys.platform == "win32", reason="reads each process's environment, which "
+                    "Windows lets no other process read; the bridge's own is checked by "
+                    "tests/subscriptions/test_mcp_bridge_windows.py")
 def test_the_key_is_in_claude_codes_process_and_nowhere_else_of_the_turn(glm):
     sock = tools_socket("key")
     tools = Tools(sock, delay=1.5)

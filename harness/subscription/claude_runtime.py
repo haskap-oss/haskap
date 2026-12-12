@@ -35,6 +35,7 @@ import queue
 import re
 import signal
 import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -605,7 +606,13 @@ class ClaudeRuntime:
             # Claude Code gives an MCP server it starts its own whole environment,
             # which here holds the Z.ai key (``ANTHROPIC_AUTH_TOKEN``). The bridge
             # only copies bytes and needs none of it, so it is started with an
-            # empty environment: the key is in Claude Code's process alone.
+            # empty environment: the key is in Claude Code's process alone. Windows
+            # has no ``env -i``: the bridge replaces its environment itself at start.
+            if sys.platform == "win32":
+                from harness.subscription import mcp_bridge
+
+                return {MCP_SERVER: {"type": "stdio", "command": cc.system_python(),
+                                     "args": [*args[:2], mcp_bridge.FORGET, *args[2:]]}}
             return {MCP_SERVER: {"type": "stdio", "command": "/usr/bin/env",
                                  "args": ["-i", cc.system_python(), *args]}}
         return {MCP_SERVER: {"type": "stdio", "command": cc.system_python(), "args": args}}

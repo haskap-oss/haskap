@@ -18,6 +18,26 @@ import stat
 import sys
 import threading
 
+# Windows' form of starting the bridge through ``env -i``: its first argument, before SOCKET.
+FORGET = "--forget-environment"
+
+
+# Windows: replaces this process's environment with only what Windows needs (SystemRoot), at
+#   once, before anything else: the runtime gives the servers it starts its whole environment,
+#   which may hold a key (the GLM plan's), and Windows has no ``env -i`` to start one without
+#   it. The bridge needs none of it; held only from its start to this call.
+def _forget_environment() -> None:
+    import ctypes
+
+    keep = {k: v for k, v in os.environ.items() if k.upper() in ("SYSTEMROOT", "WINDIR")}
+    block = "".join(f"{k}={v}\0" for k, v in keep.items()) + "\0"
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.SetEnvironmentStringsW.argtypes = [ctypes.c_wchar_p]
+    if not k32.SetEnvironmentStringsW(block):
+        raise OSError(ctypes.get_last_error(), "the environment could not be replaced")
+    os.environ.clear()
+    os.environ.update(keep)
+
 
 # Copies stdin to the unix socket at ``argv[1]`` and the socket to stdout until
 # the socket side closes.
@@ -26,8 +46,11 @@ import threading
 # Errors: ``connect`` errors propagate (OSError).
 # Side effects: Reads stdin, writes stdout and stderr, starts a daemon thread.
 def main(argv: list[str]) -> int:
+    if len(argv) == 3 and argv[1] == FORGET:
+        _forget_environment()
+        argv = [argv[0], argv[2]]
     if len(argv) != 2:
-        print("usage: mcp_bridge.py SOCKET", file=sys.stderr)
+        print(f"usage: mcp_bridge.py [{FORGET}] SOCKET", file=sys.stderr)
         return 2
     path = argv[1]
     if sys.platform == "win32":
@@ -108,7 +131,10 @@ def _windows_connect(path: str):
         print(f"{path} is longer than a Unix socket's path may be", file=sys.stderr)
         return None
     ws.WSAStartup(0x0202, ctypes.create_string_buffer(512))
-    h = ws.WSASocketW(1, 1, 0, None, 0, 0x80)  # AF_UNIX, SOCK_STREAM, not inherited
+    # AF_UNIX, SOCK_STREAM, overlapped (one thread sends while another waits to receive: on a
+    # socket made without it Windows runs one call at a time, so the send waits behind the
+    # receive and the bridge carries nothing) and not inherited.
+    h = ws.WSASocketW(1, 1, 0, None, 0, 0x01 | 0x80)
     if h == handle_t(-1).value:
         print(f"no Unix socket (WSA error {ctypes.get_last_error()})", file=sys.stderr)
         return None

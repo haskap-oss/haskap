@@ -28,6 +28,7 @@ import re
 import shlex
 import signal
 import subprocess
+import sys
 import threading
 import time
 import urllib.parse
@@ -157,6 +158,13 @@ def terminal_command() -> str:
     binary = str(found["binary"]) if found else "claude"
     if native_claude.enabled():
         return f"{shlex.quote(binary)} auth login --claudeai"
+    if sys.platform == "win32":
+        # Pasted into PowerShell, Windows' terminal: its variable form and call operator.
+        def ps(s: str) -> str:
+            return "'" + s.replace("'", "''") + "'"
+
+        return (f"$env:CLAUDE_CONFIG_DIR = {ps(str(cc.config_dir()))}; "
+                f"& {ps(binary)} auth login --claudeai")
     return (f"CLAUDE_CONFIG_DIR={shlex.quote(str(cc.config_dir()))} "
             f"{shlex.quote(binary)} auth login --claudeai")
 
