@@ -83,6 +83,11 @@ def _running(pid: int) -> bool:
 # (a test's pages are its own to close).
 # Returns: their pids.
 def marked(mark: str) -> list[int]:
+    if not os.path.isdir("/proc"):
+        # Windows: another process's environment cannot be read. The UI's runs and publishers
+        # are still checked (check); what else carries the mark ends with this worker's job
+        # (scripts/run_tests.py).
+        return []
     want, out = f"{MARK}={mark}".encode(), []
     for name in os.listdir("/proc"):
         if not name.isdigit() or int(name) == os.getpid():
