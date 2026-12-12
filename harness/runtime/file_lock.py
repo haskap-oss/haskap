@@ -21,6 +21,8 @@ from __future__ import annotations
 
 import errno
 import os
+import shutil
+import stat
 import sys
 
 # open() flags that Windows lacks are 0 there. O_BINARY (0 on POSIX) is in every one: without
@@ -30,6 +32,56 @@ BINARY = getattr(os, "O_BINARY", 0)
 NOFOLLOW = getattr(os, "O_NOFOLLOW", 0) | BINARY
 # Windows needs none: every descriptor Python opens there is already not inherited (PEP 446).
 CLOEXEC = getattr(os, "O_CLOEXEC", 0) | BINARY
+
+
+# How long a refused rename is tried again on Windows (replace), and how often.
+RETRY_SECONDS, RETRY_EVERY = 5.0, 0.05
+
+
+# Renames ``src`` to ``dst``, replacing a file there (os.replace). On Windows a file or folder
+#   another process has open (a reader of a JSON file: Python opens files without letting them be
+#   renamed over; or OneDrive or the virus scanner looking at what was just written) refuses
+#   the rename with access denied for a moment: it is tried again for up to RETRY_SECONDS before
+#   that error is raised. Elsewhere it is os.replace itself.
+# Errors: OSError as os.replace.
+def replace(src, dst) -> None:
+    if sys.platform != "win32":
+        os.replace(src, dst)
+        return
+    import time
+
+    deadline = time.monotonic() + RETRY_SECONDS
+    while True:
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(RETRY_EVERY)
+
+
+# Removes the folder ``path`` and everything in it (shutil.rmtree), ``ignore_errors`` as there.
+#   On Windows a read-only file (git keeps its objects read-only) cannot be deleted, which
+#   rmtree there reports as access denied: such a file or folder is made writable and
+#   removed again; anything else refused stays an error (or is skipped with ignore_errors).
+def rmtree(path, ignore_errors: bool = False) -> None:
+    if sys.platform != "win32":
+        shutil.rmtree(path, ignore_errors=ignore_errors)
+        return
+
+    def again(func, p, exc):
+        if isinstance(exc, PermissionError) and func in (os.unlink, os.remove, os.rmdir):
+            try:
+                os.chmod(p, stat.S_IWRITE)
+                func(p)
+                return
+            except OSError:
+                pass
+        if not ignore_errors:
+            raise exc
+
+    shutil.rmtree(path, onexc=again)
 
 
 # Sets open file ``fd``'s permission bits to ``mode`` (os.fchmod). On Windows there are no

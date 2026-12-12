@@ -29,7 +29,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from harness.runtime import toolchains
+from harness.runtime import file_lock, toolchains
 from harness.runtime.run_env import subprocess_env
 from harness.runtime.toolchain_install import InstallError
 from harness.tool_search import runtime
@@ -121,7 +121,7 @@ def _engine(uv: Path, home: Path, requirements: Path, work: Path) -> dict:
         tail = " | ".join((done.stderr or done.stdout).strip().splitlines()[-4:])[-600:]
         raise InstallError(f"refused: installing the search model's runtime failed: "
                            f"{tail or 'no output'}")
-    shutil.rmtree(engine / "bin", ignore_errors=True)
+    file_lock.rmtree(engine / "bin", ignore_errors=True)
     versions = {}
     for dist in engine.glob("*.dist-info"):
         name, _, version = dist.name.removesuffix(".dist-info").rpartition("-")
@@ -227,7 +227,7 @@ def install_tool_search() -> str:
                 "licence_file": model.get("licence_file"), "check": checked}
         (home / runtime.INFO).write_text(json.dumps(info, indent=1) + "\n", encoding="utf-8")
         (home / toolchains.MARKER).write_text(digest + "\n", encoding="utf-8")
-        shutil.rmtree(dest, ignore_errors=True)
+        file_lock.rmtree(dest, ignore_errors=True)
         home.rename(dest)
     return (f"Tool search installed at {dest} (PyTorch {versions.get('torch')}, "
             f"{model.get('name')} at revision {str(model['revision'])[:12]}; wheels and model "

@@ -38,6 +38,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
+from harness.runtime import file_lock
+
 CHAT, MESSAGES, RESPONSES = "openai_chat", "anthropic_messages", "openai_responses"
 GEMINI = "gemini_generate"
 # The proxy paths a re-hosted entry may send, and the protocol each speaks.
@@ -555,7 +557,6 @@ class Conversation:
     # each: written to a private folder of the turn's for the session, removed when it
     # ends); its result is put on the events.
     def _begin(self, text: str, images: list | None = None) -> None:
-        import shutil
         import tempfile
         from pathlib import Path
 
@@ -575,7 +576,7 @@ class Conversation:
                 r = {"status": "failed", "failure": {"detail": f"{type(exc).__name__}: {exc}"}}
             finally:
                 if folder is not None:
-                    shutil.rmtree(folder, ignore_errors=True)
+                    file_lock.rmtree(folder, ignore_errors=True)
             events.put(("done", r))
 
         self.turns += 1

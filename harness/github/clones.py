@@ -18,7 +18,6 @@
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -27,7 +26,7 @@ from harness.github.auth import StaleToken, git_auth_env, redact, require_curren
 from harness.github.client import GitHubError, disconnected_error
 from harness.github.remote import GITHUB_WEB, git_url, is_full_name, origin_url
 from harness.paths import clones_root
-from harness.runtime import host_git
+from harness.runtime import file_lock, host_git
 
 
 # Runs git in cwd through harness.runtime.host_git (never with the clone's own
@@ -160,7 +159,7 @@ def ensure_clone(full_name: str, default_branch: str, *, token: str | None,
             if proc.returncode != 0 and _remote_is_empty(dest.parent, url, token, live):
                 # An empty repository has no branch to name. Cloned as it is,
                 # with its unborn branch given the default branch's name.
-                shutil.rmtree(tmp / "repo", ignore_errors=True)
+                file_lock.rmtree(tmp / "repo", ignore_errors=True)
                 proc = _git(dest.parent, "clone", "--quiet", "--origin", "origin",
                             url, str(tmp / "repo"), token=token, live=live)
                 if proc.returncode == 0:
@@ -169,7 +168,7 @@ def ensure_clone(full_name: str, default_branch: str, *, token: str | None,
                 raise explain("clone", full_name, default_branch, url, proc, token)
             os.replace(tmp / "repo", dest)
         finally:
-            shutil.rmtree(tmp, ignore_errors=True)
+            file_lock.rmtree(tmp, ignore_errors=True)
         return dest
 
     if not (dest / ".git").exists():

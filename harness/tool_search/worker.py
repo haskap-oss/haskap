@@ -31,6 +31,7 @@ import tempfile
 import threading
 from pathlib import Path
 
+from harness.runtime import file_lock
 from harness.tool_search import runtime
 
 HERE = Path(__file__).resolve().parent
@@ -262,7 +263,7 @@ class Worker:
                 os.close(self.pin)
                 self.pin = None
         if self.scratch is not None:
-            shutil.rmtree(self.scratch, ignore_errors=True)
+            file_lock.rmtree(self.scratch, ignore_errors=True)
             self.scratch = None
 
 

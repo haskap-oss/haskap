@@ -1115,6 +1115,26 @@ def available() -> tuple[bool, str]:
         return False, f"the Windows sandbox check could not run: {exc}"
 
 
+# Returns: Every control's result, in CONTROLS order, as (key, passed, detail), from one run of
+#   the real probe (for `harness sandbox-check`); [("probe", False, why)] when it could not
+#   run. Never raises.
+def control_results() -> list[tuple[str, bool, str]]:
+    try:
+        why = problem()
+        if why:
+            return [("probe", False, why)]
+        results = _probe()
+    except Exception as exc:  # noqa: BLE001 - a report, never an exception
+        return [("probe", False, f"the Windows sandbox check could not run: {exc}")]
+    out = []
+    for key, _meaning in CONTROLS:
+        got = results.get(key)
+        ok = isinstance(got, dict) and got.get("ok") is True
+        detail = str(got.get("detail") or "") if isinstance(got, dict) else "not reported"
+        out.append((key, ok, detail))
+    return out
+
+
 PROBE_SCRIPT = r'''
 import ctypes, json, os, socket, subprocess, sys, threading, time
 cfg = json.loads(bytes.fromhex(sys.argv[1]).decode("utf-8"))

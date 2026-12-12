@@ -31,7 +31,6 @@ import json
 import os
 import queue
 import re
-import shutil
 import subprocess
 import sys
 import threading
@@ -39,7 +38,7 @@ import time
 from pathlib import Path
 
 from harness import paths
-from harness.runtime import run_control
+from harness.runtime import file_lock, run_control
 from harness.subscription import classify
 from harness.subscription import kimi_server as ks
 from harness.subscription.codex_runtime import (
@@ -225,7 +224,7 @@ class AcpRuntime:
     # directory. The CLI's sign-in is removed by its own logout afterwards.
     def purge(self) -> None:
         if self.session_home is not None:
-            shutil.rmtree(self.session_home.parent, ignore_errors=True)
+            file_lock.rmtree(self.session_home.parent, ignore_errors=True)
 
     # ---- process
 
@@ -393,9 +392,9 @@ class AcpRuntime:
         if self.session_home is not None:
             # The session's own home held only its agent file, and its
             # working directory nothing; the CLI keeps the session itself.
-            shutil.rmtree(self.session_home.parent, ignore_errors=True)
+            file_lock.rmtree(self.session_home.parent, ignore_errors=True)
         for d in self._remade:
-            shutil.rmtree(d, ignore_errors=True)
+            file_lock.rmtree(d, ignore_errors=True)
         self._remade.clear()
 
     # Whether the CLI process is running.

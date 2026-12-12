@@ -13,14 +13,13 @@ from __future__ import annotations
 import hashlib
 import os
 import re
-import shutil
 import stat
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
 from harness.models import Diff
-from harness.runtime import host_git
+from harness.runtime import file_lock, host_git
 from harness.runtime.host_git import DIFF_FLAGS, GitError
 
 __all__ = ["GitError"]
@@ -251,7 +250,7 @@ EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 def freeze(*, repo: Path, branch: str, expect: str, dest: Path) -> Path:
     dest = Path(dest)
     if dest.exists():
-        shutil.rmtree(dest)
+        file_lock.rmtree(dest)
     dest.mkdir(parents=True)
     host_git.out(dest, "init", "-q", "--bare")
     host_git.out(dest, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head",
@@ -295,7 +294,7 @@ def candidate_tree(worktree: Path | str) -> Path:
 def export_tree(git_dir: Path, sha: str, dest: Path) -> Path:
     dest = Path(dest)
     if dest.exists():
-        shutil.rmtree(dest)
+        file_lock.rmtree(dest)
     dest.mkdir(parents=True)
     index = dest.parent / f".{dest.name}.index"
     env = {"GIT_INDEX_FILE": str(index)}
@@ -320,7 +319,7 @@ def export_tree(git_dir: Path, sha: str, dest: Path) -> Path:
                 raise GitError(f"could not export {sha}: {proc.stderr.strip()[:200]}")
     finally:
         index.unlink(missing_ok=True)
-        shutil.rmtree(room, ignore_errors=True)
+        file_lock.rmtree(room, ignore_errors=True)
     real = dest.resolve()
     for link in (p for p in dest.rglob("*") if p.is_symlink()):
         if not link.resolve().is_relative_to(real):

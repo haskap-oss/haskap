@@ -18,13 +18,13 @@ from __future__ import annotations
 
 import json
 import shlex
-import shutil
 import subprocess
 import time
 import uuid
 from collections.abc import Callable
 from pathlib import Path
 
+from harness.runtime import file_lock
 from harness.runtime.run_env import subprocess_env
 
 # The check's session directories are named so; never a runtime's session id.
@@ -129,5 +129,5 @@ def check(command: str, gate_root: Path, *, tool_name: str, id_key: str,
     except Exception as exc:  # noqa: BLE001 - any failure of the check: no search
         return f"Haskap's search hook could not be checked ({type(exc).__name__}: {exc})"[:300]
     finally:
-        shutil.rmtree(here, ignore_errors=True)
+        file_lock.rmtree(here, ignore_errors=True)
     return ""

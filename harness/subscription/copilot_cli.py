@@ -41,6 +41,7 @@ import time
 from pathlib import Path
 
 from harness.paths import copilot_home, local_only
+from harness.runtime import file_lock
 from harness.runtime.language import kept
 from harness.ui.words import saying
 
@@ -163,7 +164,6 @@ def refusal() -> str:
 #   sessions are left as they are.
 # Returns: The configuration folder.
 def prepare_home() -> Path:
-    import shutil
 
     root = copilot_home()
     for d in (root, config_home(), work_dir(), agents_dir(), root / "home", root / "cache"):
@@ -172,7 +172,7 @@ def prepare_home() -> Path:
     for name in OWN_FILES_REMOVED:
         p = config_home() / name
         if p.is_dir() and not p.is_symlink():
-            shutil.rmtree(p, ignore_errors=True)
+            file_lock.rmtree(p, ignore_errors=True)
         else:
             p.unlink(missing_ok=True)
     settings = config_home() / "settings.json"

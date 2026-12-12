@@ -15,14 +15,13 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 from harness.documents import runtime
-from harness.runtime import toolchains
+from harness.runtime import file_lock, toolchains
 from harness.runtime.run_env import subprocess_env
 from harness.runtime.toolchain_install import InstallError
 
@@ -97,7 +96,7 @@ def install_documents() -> str:
             raise InstallError("refused: the document readers do not import: "
                                + (probe.stderr.strip().splitlines() or ["no output"])[-1][:300]
                                ) from None
-        shutil.rmtree(readers / "bin", ignore_errors=True)
+        file_lock.rmtree(readers / "bin", ignore_errors=True)
         problems = scan(home)
         if problems:
             raise InstallError("refused: the document readers would hold parts outside the "
@@ -108,7 +107,7 @@ def install_documents() -> str:
         (home / runtime.INFO).write_text(json.dumps(
             {"format": 1, "digest": digest, "versions": versions}, indent=1) + "\n", encoding="utf-8")
         (home / toolchains.MARKER).write_text(digest + "\n", encoding="utf-8")
-        shutil.rmtree(dest, ignore_errors=True)
+        file_lock.rmtree(dest, ignore_errors=True)
         home.rename(dest)
     runtime._PROBED.clear()
     return (f"Document readers installed at {dest} (pypdf {versions.get('pypdf')}, openpyxl "

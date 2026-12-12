@@ -49,7 +49,7 @@ from pathlib import Path
 from harness.entries import remote
 from harness.machines import incus, registry, tunnel
 from harness.machines.fit import fit  # placement.fit(step needs, machine)
-from harness.runtime import no_core
+from harness.runtime import file_lock, no_core
 from harness.runtime.language import kept
 from harness.ui.words import saying
 
@@ -457,9 +457,8 @@ def check_pulled(tar_path: Path, prints: dict, into: Path,
         for child in work.iterdir():
             os.replace(child, into / child.name)
     finally:
-        import shutil
 
-        shutil.rmtree(work, ignore_errors=True)
+        file_lock.rmtree(work, ignore_errors=True)
 
 
 def _sha(p: Path) -> str:

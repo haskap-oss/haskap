@@ -471,7 +471,7 @@ def cloud_init(k: dict) -> tuple[str, str]:
 # cloud-init's NoCloud source), 0600, with ``iso_tool``.
 def write_seed(iso: Path, user: str, meta: str, iso_tool: str, *, call=subprocess.run) -> None:
     work = iso.with_name("seed")
-    shutil.rmtree(work, ignore_errors=True)
+    file_lock.rmtree(work, ignore_errors=True)
     work.mkdir(mode=0o700)
     try:
         for name, text in (("user-data", user), ("meta-data", meta)):
@@ -486,7 +486,7 @@ def write_seed(iso: Path, user: str, meta: str, iso_tool: str, *, call=subproces
                                why=str(p.stderr or "").strip()[-300:])
         os.chmod(iso, 0o600)
     finally:
-        shutil.rmtree(work, ignore_errors=True)
+        file_lock.rmtree(work, ignore_errors=True)
 
 
 # ---------------------------------------------------------------- the machine record
@@ -771,7 +771,7 @@ def remove() -> str:
         h = home()
         with contextlib.suppress(OSError):
             os.chmod(h / "base.qcow2", 0o600)
-        shutil.rmtree(h, ignore_errors=True)
+        file_lock.rmtree(h, ignore_errors=True)
         for name in ("id_ed25519", "id_ed25519.pub", "host_ed25519", "host_ed25519.pub"):
             with contextlib.suppress(OSError):
                 (secrets_dir() / name).unlink()

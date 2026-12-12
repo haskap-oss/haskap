@@ -28,14 +28,13 @@ import contextlib
 import json
 import os
 import queue
-import shutil
 import subprocess
 import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from harness.runtime import toolchains
+from harness.runtime import file_lock, toolchains
 from harness.runtime.run_env import subprocess_env
 
 PROVIDER_ID = "haskap_chatgpt_plan"
@@ -576,7 +575,7 @@ class AppServer:
     # written in its home.
     def purge(self) -> None:
         self._token = ""
-        shutil.rmtree(self.workdir, ignore_errors=True)
+        file_lock.rmtree(self.workdir, ignore_errors=True)
         (self.home / "auth.json").unlink(missing_ok=True)
 
     # ---- process
@@ -612,7 +611,7 @@ class AppServer:
         for name in OWN_FILES_REMOVED:
             target = self.home / name
             if target.is_dir() and not target.is_symlink():
-                shutil.rmtree(target, ignore_errors=True)
+                file_lock.rmtree(target, ignore_errors=True)
             else:
                 target.unlink(missing_ok=True)
         mcp = None
@@ -1492,7 +1491,7 @@ def _haskap_version() -> str:
 # A new empty working directory for one session under ``root/work``.
 def fresh_workdir(root: Path) -> Path:
     d = root / "work" / f"{int(time.time() * 1000)}-{os.getpid()}-{threading.get_ident()}"
-    shutil.rmtree(d, ignore_errors=True)
+    file_lock.rmtree(d, ignore_errors=True)
     d.mkdir(parents=True)
     return d
 
@@ -1519,4 +1518,4 @@ def list_models(home: Path, *, base_url: str, timeout: float = 60) -> list[dict]
         return out
     finally:
         server.close()
-        shutil.rmtree(home / "work", ignore_errors=True)
+        file_lock.rmtree(home / "work", ignore_errors=True)

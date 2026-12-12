@@ -631,7 +631,7 @@ def _result(tool: str, args: dict, text: str, error: bool) -> dict:
 #   file) as text, and its size; ("", 0) when it cannot be read.
 def _end_of(path: Path, limit: int = TAIL_CHARS * 2) -> tuple[str, int]:
     try:
-        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0) | os.O_NONBLOCK)
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0))
     except OSError:
         return "", 0
     try:

@@ -120,7 +120,7 @@ def _signature(st: os.stat_result) -> list[int]:
 # Returns: (the sha256 of regular file ``path``, its stat), read without following a link.
 # Errors: OSError when it is not a regular file with one link, or cannot be read.
 def _sha256(path: Path) -> tuple[str, os.stat_result]:
-    fd = os.open(path, os.O_RDONLY | file_lock.NOFOLLOW | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0))
+    fd = os.open(path, os.O_RDONLY | file_lock.NOFOLLOW | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0))
     try:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:

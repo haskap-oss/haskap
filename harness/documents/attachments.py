@@ -466,7 +466,7 @@ def discard(tickets_root: Path, att_id: str) -> None:
     rec = load(tickets_root, att_id)
     if rec.get("session_id"):
         raise AttachmentError("This file was sent with a message and is kept with it.")
-    shutil.rmtree(_dir(tickets_root, att_id), ignore_errors=True)
+    file_lock.rmtree(_dir(tickets_root, att_id), ignore_errors=True)
 
 
 # Checks the attachments of a message before it is sent; reads only.

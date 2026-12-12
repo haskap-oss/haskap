@@ -28,6 +28,7 @@ import yaml
 from harness.entries import manifest as manifest_mod
 from harness.entries import upstream
 from harness.paths import harness_root
+from harness.runtime import file_lock
 
 INDEX = "index.yaml"
 
@@ -263,7 +264,7 @@ def _writable_source(source_dir: Path, m) -> Path:
     if not mine.is_file() or mine.read_bytes() != record.read_bytes():
         # A changed pin: the old fetched copy is another commit's; it is replaced.
         if alt.exists():
-            shutil.rmtree(alt)
+            file_lock.rmtree(alt)
         alt.mkdir(parents=True)
         shutil.copyfile(record, mine)
     return alt

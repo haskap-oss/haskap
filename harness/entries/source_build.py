@@ -23,12 +23,11 @@ from __future__ import annotations
 import os
 import re
 import shlex
-import shutil
 import subprocess
 import sys
 from pathlib import Path
 
-from harness.runtime import jail, toolchains
+from harness.runtime import file_lock, jail, toolchains
 from harness.runtime.toolchain_install import InstallError
 
 # The programs a build's "zig" toolchain gives, each the pinned Zig's own subcommand.
@@ -170,7 +169,7 @@ def build(entry, b, work: Path, dest: Path, scratch: Path,
         raise InstallError(f"refused: building {b.name} did not make {', '.join(missing_made)}: "
                            f"{_tail(log)}")
     _no_link_out(work, b.name)
-    shutil.rmtree(scratch, ignore_errors=True)
+    file_lock.rmtree(scratch, ignore_errors=True)
 
 
 # Refuses what build ``name`` left in installation folder ``work`` when any link in it leads

@@ -21,6 +21,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from harness.paths import env, harness_root
+from harness.runtime import file_lock
 
 DECLARED = "config/toolchains.yaml"
 
@@ -499,14 +500,13 @@ def running_from(home: Path) -> list[int]:
 # cannot be removed stays too.
 # Returns: The names of the folders removed.
 def remove_idle(homes) -> list[str]:
-    import shutil
 
     gone = []
     for home in homes:
         if running_from(home):
             continue
         try:
-            shutil.rmtree(home)
+            file_lock.rmtree(home)
         except OSError:
             continue
         gone.append(home.name)

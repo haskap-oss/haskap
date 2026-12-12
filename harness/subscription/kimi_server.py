@@ -36,7 +36,6 @@ import hashlib
 import http.client
 import json
 import os
-import shutil
 import subprocess
 import sys
 import threading
@@ -214,7 +213,7 @@ def prepare_home(search: bool = False, compaction: dict | None = None) -> Path:
         for name in OWN_FILES_REMOVED:
             target = root / name
             if target.is_dir() and not target.is_symlink():
-                shutil.rmtree(target, ignore_errors=True)
+                file_lock.rmtree(target, ignore_errors=True)
             else:
                 target.unlink(missing_ok=True)
     cfg = cli / "config.toml"

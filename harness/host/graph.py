@@ -742,7 +742,7 @@ def _declined(run: HostRun, node, visit: int, m, entry_id: str, model: str, rec:
 def _copy_results(run: HostRun, of, results: dict, dest: Path) -> str:
     import shutil
 
-    shutil.rmtree(dest, ignore_errors=True)
+    file_lock.rmtree(dest, ignore_errors=True)
     dest.mkdir(parents=True, exist_ok=True)
     n = 0
     for src in of:

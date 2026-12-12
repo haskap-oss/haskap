@@ -46,6 +46,7 @@ import time
 from pathlib import Path
 
 from harness import providers
+from harness.runtime import file_lock
 from harness.subscription import classify, codex_runtime
 from harness.subscription import claude_code as cc
 from harness.subscription import claude_runtime as crt
@@ -410,7 +411,7 @@ class GatewaySession:
                                            max_requests=max_requests)
         finally:
             if staged is not None:
-                shutil.rmtree(staged, ignore_errors=True)
+                file_lock.rmtree(staged, ignore_errors=True)
         self._keep()
         if result.status != "completed" and len(self.ledger.refusals) > refused_before:
             return self._spent(int(result.requests or 0))

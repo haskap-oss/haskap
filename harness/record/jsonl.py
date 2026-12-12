@@ -40,7 +40,7 @@ MAX_ARTIFACT = 128 << 20
 #   owner access once (harness.record.reclaim.after_denied) and retries: a confined agent
 #   can change a record's mode although Landlock refuses it the content.
 def read_text_safely(path: Path, *, cap: int = MAX_ARTIFACT) -> str:
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0)
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0)
     try:
         fd = os.open(path, flags | getattr(os, "O_BINARY", 0))
     except PermissionError:

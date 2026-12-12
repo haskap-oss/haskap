@@ -21,6 +21,7 @@ import json
 import re
 import secrets
 import socket
+import sys
 import threading
 import time
 import urllib.parse
@@ -199,6 +200,11 @@ class Preview:
 def connect(where: Path) -> socket.socket:
     import os
 
+    if sys.platform == "win32":
+        # Windows: Python names no AF_UNIX there (Winsock has it: winsock_unix).
+        from harness.runtime import winsock_unix
+
+        return winsock_unix.unix_connect(str(Path(where) / "bridge.sock"))
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
         if not os.path.isdir("/proc/self/fd"):

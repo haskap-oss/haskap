@@ -34,7 +34,6 @@ import http.client
 import json
 import os
 import shlex
-import shutil
 import signal
 import socket
 import subprocess
@@ -48,6 +47,7 @@ from pathlib import Path
 import yaml
 
 from harness.machines.registry import MachineError
+from harness.runtime import file_lock
 from harness.runtime.language import kept, shown
 from harness.ui.words import N_, known_saying, saying, saying_text, tr, tr_known
 
@@ -397,7 +397,7 @@ def install_runner(*, opener=urllib.request.urlopen, tool=_tool, progress=None) 
     d = pins()["vfkit"]
     dest = runner_home()
     work = dest.with_name(dest.name + ".new")
-    shutil.rmtree(work, ignore_errors=True)
+    file_lock.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
     try:
         binary = work / str(d.get("binary") or "vfkit")
@@ -407,10 +407,10 @@ def install_runner(*, opener=urllib.request.urlopen, tool=_tool, progress=None) 
         how = check_signature(binary, tool)
         (work / "SIGNATURE").write_text(how + "\n", encoding="utf-8")
         (work / toolchains.MARKER).write_text(d["sha256"] + "\n", encoding="utf-8")
-        shutil.rmtree(dest, ignore_errors=True)
+        file_lock.rmtree(dest, ignore_errors=True)
         work.rename(dest)
     finally:
-        shutil.rmtree(work, ignore_errors=True)
+        file_lock.rmtree(work, ignore_errors=True)
     return dest / str(d.get("binary") or "vfkit")
 
 
@@ -807,7 +807,7 @@ def remove() -> str:
         if _users:
             raise MachineError("A run is using the Linux VM now; stop it first.")
         stop()
-        shutil.rmtree(home(), ignore_errors=True)
+        file_lock.rmtree(home(), ignore_errors=True)
         for name in ("id_ed25519", "id_ed25519.pub", "host_ed25519", "host_ed25519.pub",
                      "known_hosts"):
             with contextlib.suppress(OSError):

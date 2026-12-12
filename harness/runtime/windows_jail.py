@@ -54,7 +54,6 @@ import ntpath
 import os
 import re
 import secrets
-import shutil
 import socket
 import sys
 import tempfile
@@ -63,6 +62,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from harness.runtime import file_lock
 from harness.runtime.jail import JailSpec
 
 # The places a Linux jail makes for itself, mapped to folders of this launch.
@@ -175,7 +175,7 @@ class WinJail:
         return path
 
     def close(self) -> None:
-        shutil.rmtree(self.scratch, ignore_errors=True)
+        file_lock.rmtree(self.scratch, ignore_errors=True)
 
 
 _BEFORE = r"(?:(?<=^)|(?<=[=:,;\s\"'(\[])|(?<=://))"
@@ -314,7 +314,7 @@ def build(layout: JailSpec, inner: Sequence[str], *, home: str | None = None,
         return _build(layout, inner, home, scratch, name, python or sys.executable,
                       memory_mb, max_processes)
     except BaseException:
-        shutil.rmtree(scratch, ignore_errors=True)
+        file_lock.rmtree(scratch, ignore_errors=True)
         raise
 
 
@@ -463,9 +463,14 @@ def _build(layout: JailSpec, inner: Sequence[str], home: str, scratch: Path, nam
     grant(os.path.dirname(os.path.realpath(python)), "read")
     if os.path.realpath(python) == os.path.realpath(sys.executable):
         # A virtual environment's python.exe starts its base interpreter, which must be
-        # readable too (its standard library); the environment's own folder is not granted.
+        # readable too (its standard library), and finds it through the environment's
+        # pyvenv.cfg, beside its Scripts folder: that one file is granted, the environment's
+        # own folder is not.
         base = getattr(sys, "_base_executable", "") or sys.executable
         grant(os.path.dirname(os.path.realpath(base)), "read")
+        cfg = os.path.join(sys.prefix, "pyvenv.cfg")
+        if sys.prefix != sys.base_prefix and os.path.isfile(cfg):
+            grant(cfg, "read")
     ordered = sorted(aliases.items(), key=lambda kv: -len(kv[0]))
     # A real folder of this PC is used where it is; a place the jail makes (its /tmp) is
     # rewritten to its private folder.
@@ -575,11 +580,11 @@ def sweep(scratch_parent: str | None = None) -> int:
             continue
         if ledger.exists():
             if windows_launch.undo_ledger(ledger, only_dead=True):
-                shutil.rmtree(d, ignore_errors=True)
+                file_lock.rmtree(d, ignore_errors=True)
                 done += 1
         elif not (d / PLAN_NAME).exists() and _older_than(d, SWEEP_MIN_AGE):
             # (A launch under way has its folder before its plan: only an old one is left over.)
-            shutil.rmtree(d, ignore_errors=True)
+            file_lock.rmtree(d, ignore_errors=True)
     return done
 
 

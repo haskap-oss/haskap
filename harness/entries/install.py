@@ -402,7 +402,7 @@ def _replace(entry: Entry, work: Path, dest: Path) -> None:
     with _entry_lock(entry):
         if own_installed(entry) == dest:
             return
-        shutil.rmtree(dest, ignore_errors=True)
+        file_lock.rmtree(dest, ignore_errors=True)
         move_dir(work, dest)
 
 
@@ -443,7 +443,7 @@ def _staging(entry: Entry, parent: Path):
                 except OSError:
                     stale = False
                 if stale:
-                    shutil.rmtree(d, ignore_errors=True)
+                    file_lock.rmtree(d, ignore_errors=True)
                 continue
             except OSError:
                 continue
@@ -452,7 +452,7 @@ def _staging(entry: Entry, parent: Path):
             except OSError:
                 continue    # its install is still working
             else:
-                shutil.rmtree(d, ignore_errors=True)
+                file_lock.rmtree(d, ignore_errors=True)
             finally:
                 os.close(fd)
         tmp = tempfile.mkdtemp(dir=parent)
@@ -461,7 +461,7 @@ def _staging(entry: Entry, parent: Path):
     try:
         yield tmp
     finally:
-        shutil.rmtree(tmp, ignore_errors=True)
+        file_lock.rmtree(tmp, ignore_errors=True)
         os.close(live)
 
 
@@ -1035,7 +1035,7 @@ def install_gpu_environment(entry: Entry, installed_dir: Path, name: str,
         if uv is None:
             _refuse("refused: the pinned uv is not installed (./setup.sh installs it)")
         partial = installed_dir / ENVS / f".{name}.partial"
-        shutil.rmtree(partial, ignore_errors=True)
+        file_lock.rmtree(partial, ignore_errors=True)
         dest = installed_dir / ENVS / name
         env = entry.manifest.install.environments[name]
         _say(said_kept(saying("Installing its {name} environment (for this computer's NVIDIA "
@@ -1049,10 +1049,10 @@ def install_gpu_environment(entry: Entry, installed_dir: Path, name: str,
                                    downloads_url, gpu=name)
                 with _open_new(partial / GPU_MARK) as out:
                     out.write(_gpu_pin(entry, name).encode())
-                shutil.rmtree(dest, ignore_errors=True)
+                file_lock.rmtree(dest, ignore_errors=True)
                 partial.rename(dest)
             finally:
-                shutil.rmtree(partial, ignore_errors=True)
+                file_lock.rmtree(partial, ignore_errors=True)
         # Its files another installation holds, kept once (as a new installation's are).
         from harness.entries import shared_files
 
@@ -1776,7 +1776,7 @@ def fetch_optional(entry: Entry, name: str, data_url: str = "") -> Path:
     if ready is not None:
         return ready
     where = optional_dir(entry, name)
-    shutil.rmtree(where, ignore_errors=True)
+    file_lock.rmtree(where, ignore_errors=True)
     where.mkdir(parents=True, exist_ok=True)
     d = sets[name]
     gated = _gated_sha256s(entry, d) if d.account else {}
@@ -2083,7 +2083,7 @@ def _chmod_inside(work: Path, path: Path, mode: int) -> None:
     if not _inside(work.resolve(), path.parent):
         _refuse(f"refused: {path.relative_to(work)} is reached through a link that leads out of "
                 "its installation")
-    fd = os.open(path, os.O_RDONLY | file_lock.NOFOLLOW | os.O_NONBLOCK)
+    fd = os.open(path, os.O_RDONLY | file_lock.NOFOLLOW | getattr(os, "O_NONBLOCK", 0))
     try:
         file_lock.fchmod(fd, mode)
     finally:
@@ -2309,7 +2309,7 @@ def _node_builds(entry: Entry, work: Path, tmp: Path) -> None:
         missing = [m for m in b.makes if not (dest / m).exists()]
         if missing:
             _refuse(f"refused: building {b.source} did not make {missing}")
-        shutil.rmtree(dest / "node_modules", ignore_errors=True)
+        file_lock.rmtree(dest / "node_modules", ignore_errors=True)
 
 
 # ------------------------------------------------------------------ macOS

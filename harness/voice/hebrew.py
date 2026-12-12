@@ -22,14 +22,13 @@ import datetime as dt
 import hashlib
 import json
 import os
-import shutil
 import tempfile
 import threading
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from harness.runtime import toolchains
+from harness.runtime import file_lock, toolchains
 from harness.ui.words import tr
 
 PREFIX = "voice-hebrew-"
@@ -139,7 +138,7 @@ def turn_off() -> None:
     root = toolchains.install_root()
     for home in root.glob(f"{PREFIX}*") if root.is_dir() else []:
         if home.is_dir():
-            shutil.rmtree(home, ignore_errors=True)
+            file_lock.rmtree(home, ignore_errors=True)
     with _LOCK:
         _INSTALL.clear()
 
@@ -282,7 +281,7 @@ def install(progress=None) -> str:
                 "check": {"said": CHECK[1], "seconds": seconds}}
         (home / runtime.INFO).write_text(json.dumps(info, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
         (home / toolchains.MARKER).write_text(digest(p) + "\n", encoding="utf-8")
-        shutil.rmtree(dest, ignore_errors=True)
+        file_lock.rmtree(dest, ignore_errors=True)
         home.rename(dest)
     return f"The Hebrew voice is installed at {dest}"
 

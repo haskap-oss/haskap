@@ -23,6 +23,7 @@ from pathlib import Path
 
 from harness import providers
 from harness.paths import codex_home, is_loopback, local_only
+from harness.runtime import file_lock
 from harness.runtime.language import kept
 from harness.subscription import classify, codex_runtime, openai_signin, store
 from harness.ui.words import saying
@@ -552,7 +553,7 @@ class Session:
                               timeout=timeout, cancelled=cancelled, max_requests=max_requests,
                               idle_seconds=idle_seconds)
         finally:
-            shutil.rmtree(staged, ignore_errors=True)
+            file_lock.rmtree(staged, ignore_errors=True)
 
     # The result of a turn the connection's switch stopped: nothing kept against the
     # connection (turning it off is not a refusal), what it sent counted and named as

@@ -28,6 +28,7 @@ import json
 import os
 import re
 import socket
+import sys
 import time
 import uuid
 from collections.abc import Callable
@@ -54,9 +55,12 @@ def _sandboxed() -> bool:
     return os.environ.get(SANDBOX_MARKER) == "1"
 
 
-# Fsyncs a directory so a rename in it is durable.
+# Fsyncs a directory so a rename in it is durable. Nothing on Windows: a folder cannot be opened
+# or fsynced there, and NTFS journals the rename itself.
 # Errors: OSError through os.open or os.fsync.
 def _fsync_dir(path: Path) -> None:
+    if sys.platform == "win32":
+        return
     fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | file_lock.BINARY)
     try:
         os.fsync(fd)

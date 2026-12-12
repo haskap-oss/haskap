@@ -48,7 +48,6 @@ import json
 import os
 import secrets
 import select
-import shutil
 import socket
 import tempfile
 import threading
@@ -443,4 +442,4 @@ def serve(run_dir: Path, *, entry_id: str = "", step: str = "",
         yield svc
     finally:
         svc.close()
-        shutil.rmtree(d, ignore_errors=True)
+        file_lock.rmtree(d, ignore_errors=True)

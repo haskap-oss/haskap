@@ -37,7 +37,6 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import socket
 import stat
 import tempfile
@@ -45,6 +44,8 @@ import threading
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
+
+from harness.runtime import file_lock
 
 SOCKET_INSIDE = "/run/haskap-skills.sock"
 SOCKET_ENV = "HASKAP_SKILLS_SOCKET"
@@ -382,4 +383,4 @@ def serve(*, roots, offered, record, entry_id: str = "",
         yield svc
     finally:
         svc.close()
-        shutil.rmtree(d, ignore_errors=True)
+        file_lock.rmtree(d, ignore_errors=True)

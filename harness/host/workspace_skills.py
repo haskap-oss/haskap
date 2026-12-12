@@ -38,12 +38,13 @@ import fnmatch
 import hashlib
 import os
 import re
-import shutil
 import stat
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
+
+from harness.runtime import file_lock
 
 # Where coding agents keep a project's skills (a folder per skill, with its SKILL.md), and
 # its commands (a Markdown file per command), relative to the working copy.
@@ -160,7 +161,7 @@ def offer(workspace: Path, patterns: list[str], dest: Path) -> Offer:
     if dest.is_symlink():
         raise Refused(f"{dest} is a link")
     if dest.exists():
-        shutil.rmtree(dest)
+        file_lock.rmtree(dest)
     dest.mkdir(parents=True)
     skills, left_out = [], []
     for name in sorted(found):
@@ -253,7 +254,7 @@ def _rel(path: Path, root: Path) -> str:
 # Errors: Refused for a link, anything but a regular file, or one larger than MAX_FILE_BYTES.
 def _read(path: Path, root: Path) -> bytes:
     try:
-        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0))
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0))
     except OSError as exc:
         raise Refused(f"{_rel(path, root)} cannot be read as a file: {exc.strerror}") from None
     try:

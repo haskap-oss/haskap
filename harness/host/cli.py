@@ -53,6 +53,7 @@ from pathlib import Path
 import yaml
 
 from harness.host import workflow as hw
+from harness.runtime import file_lock
 
 RUN_FILE = "run.json"
 # What a host run records as its in-run behaviours (run_start's features): its own marker.
@@ -479,7 +480,7 @@ def services(run_dir: Path, run_id: str, root: Path, max_usd: float, max_searche
                 os.environ.pop(broker.SOCKET_ENV, None)
             else:
                 os.environ[broker.SOCKET_ENV] = old
-            shutil.rmtree(sock_dir, ignore_errors=True)
+            file_lock.rmtree(sock_dir, ignore_errors=True)
 
 
 # Returns: The Host of a run folder's saved settings (host/run.json) with proxy and the

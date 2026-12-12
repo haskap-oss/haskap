@@ -29,7 +29,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-from harness.runtime import toolchains
+from harness.runtime import file_lock, toolchains
 from harness.runtime.run_env import subprocess_env
 
 BUILD_SECONDS = 1800
@@ -164,7 +164,7 @@ def install() -> str:
                                + (f" ({problem})" if problem else "")
                                + f", not git version {version}; nothing was installed")
         (home / toolchains.MARKER).write_text(decl["sha256"] + "\n", encoding="utf-8")
-        shutil.rmtree(dest, ignore_errors=True)
+        file_lock.rmtree(dest, ignore_errors=True)
         home.rename(dest)
     return (f"git {version} built for Haskap at {dest} (source checked against its pinned "
             f"sha256; {int(time.monotonic() - started)} s)")

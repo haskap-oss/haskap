@@ -32,7 +32,6 @@ from __future__ import annotations
 import contextlib
 import json
 import os
-import shutil
 import subprocess
 import time
 from dataclasses import dataclass, field
@@ -235,7 +234,7 @@ def prepare(profile: Profile = CLAUDE) -> None:
     for d in (work_dir(profile), jail_home(profile)):
         for child in d.iterdir():
             if child.is_dir() and not child.is_symlink():
-                shutil.rmtree(child, ignore_errors=True)
+                file_lock.rmtree(child, ignore_errors=True)
             else:
                 child.unlink(missing_ok=True)
 

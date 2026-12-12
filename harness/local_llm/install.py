@@ -28,7 +28,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tarfile
@@ -38,7 +37,7 @@ import time
 from pathlib import Path
 
 from harness.local_llm import catalogue, hardware, settings
-from harness.runtime import toolchains
+from harness.runtime import file_lock, toolchains
 from harness.runtime.toolchain_install import InstallError
 
 # How long a runtime's version self-check may take (seconds).
@@ -263,7 +262,7 @@ def install_runtime(r, progress=None) -> str:
         info["check"] = check_runtime(r, home)
         (home / catalogue.INFO).write_text(json.dumps(info, indent=1) + "\n", encoding="utf-8")
         (home / toolchains.MARKER).write_text(digest + "\n", encoding="utf-8")
-        shutil.rmtree(dest, ignore_errors=True)
+        file_lock.rmtree(dest, ignore_errors=True)
         home.rename(dest)
     return f"{r.label} {r.version} installed at {dest}; its self-check said: {info['check']}"
 
@@ -347,7 +346,7 @@ def install_model(r, m, progress=None, check=True) -> str:
                     from None
             (home / catalogue.INFO).write_text(json.dumps(info, indent=1) + "\n", encoding="utf-8")
         (home / toolchains.MARKER).write_text(catalogue.model_digest(m) + "\n", encoding="utf-8")
-        shutil.rmtree(dest, ignore_errors=True)
+        file_lock.rmtree(dest, ignore_errors=True)
         home.rename(dest)
     said = (info.get("check") or {}).get("answer", "")
     return f"{m.label} downloaded at {dest}" + (f"; its self-check answered: {said!r}" if said else "")
@@ -503,7 +502,7 @@ def remove_runtime(rid: str) -> None:
     pre = f"{catalogue.PREFIX}{rid.replace('_', '-')}-"
     for home in [*(sorted(root.glob(pre + "*")) if root.is_dir() else []), *_model_folders(rid)]:
         if home.is_dir() and home.parent == root:
-            shutil.rmtree(home)
+            file_lock.rmtree(home)
     doc = settings.load()
     if doc.get("runtime") == rid:
         settings.save(runtime=None, model=None)
@@ -526,4 +525,4 @@ def remove_model(rid: str, mid: str) -> None:
     pre = f"{catalogue.MODEL_PREFIX}{rid.replace('_', '-')}-{mid}-"
     for home in _model_folders(rid):
         if home.name.startswith(pre):
-            shutil.rmtree(home)
+            file_lock.rmtree(home)

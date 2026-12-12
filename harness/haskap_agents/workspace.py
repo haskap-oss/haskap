@@ -39,6 +39,8 @@ import threading
 import time
 from pathlib import Path
 
+from harness.runtime import file_lock
+
 # How Haskap's tools name a workspace file.
 PREFIX = "@workspace/"
 # One extraction: at most this many files, and bytes unpacked; an entry of at least RATIO_FLOOR
@@ -150,7 +152,7 @@ def remove(cid: str, root: Path | None = None) -> bool:
     there = folder(cid, root)
     had = there.is_dir()
     if had and not there.is_symlink():
-        shutil.rmtree(there, ignore_errors=True)
+        file_lock.rmtree(there, ignore_errors=True)
     for p in (_meta_path(cid, root), audit_path(cid, root)):
         with contextlib.suppress(OSError):
             p.unlink()
@@ -596,7 +598,7 @@ class Workspace:
             else:
                 n = sum(len(f) for _d, _s, f in os.walk(p, followlinks=False))
                 freed = tree_bytes(p)
-                shutil.rmtree(p)
+                file_lock.rmtree(p)
             self.forget(rel)
         return rel, n, freed
 
@@ -692,7 +694,7 @@ class Workspace:
                                   "max_files": EXTRACT_FILES, "max_bytes": room,
                                   "max_ratio": MAX_RATIO, "ratio_floor": RATIO_FLOOR}, limits)
             if not res.get("ok"):
-                shutil.rmtree(staging, ignore_errors=True)
+                file_lock.rmtree(staging, ignore_errors=True)
                 why = res.get("refused") or res.get("error") or "it could not be extracted"
                 raise (WorkspaceRefused if res.get("refused") else WorkspaceError)(
                     f"{rel} was not extracted: {why}. Nothing of it was kept.")

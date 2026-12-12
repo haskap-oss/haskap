@@ -41,7 +41,6 @@ import contextlib
 import json
 import os
 import queue
-import shutil
 import signal
 import socket
 import subprocess
@@ -51,6 +50,7 @@ import time
 import uuid
 from pathlib import Path
 
+from harness.runtime import file_lock
 from harness.subscription import classify
 from harness.subscription import copilot_cli as cli
 from harness.subscription.codex_runtime import (
@@ -177,7 +177,7 @@ class ToolGate:
         self._closed = True
         self.end()
         served.close(self._sock)
-        shutil.rmtree(self.dir, ignore_errors=True)
+        file_lock.rmtree(self.dir, ignore_errors=True)
 
     def _take_conns(self) -> list[socket.socket]:
         with self._cv:
@@ -657,7 +657,7 @@ class CopilotRuntime:
     # Drops the session's own files (its agent and MCP configuration).
     def purge(self) -> None:
         self._agent_path().unlink(missing_ok=True)
-        shutil.rmtree(self._dir(), ignore_errors=True)
+        file_lock.rmtree(self._dir(), ignore_errors=True)
         if self.gate is not None:
             self.gate.close()
             self.gate = None

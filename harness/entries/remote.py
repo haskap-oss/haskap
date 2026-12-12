@@ -81,7 +81,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from harness.entries.remote_agent import SKIP, tree_digest
-from harness.runtime import no_core
+from harness.runtime import file_lock, no_core
 
 AGENT = Path(__file__).resolve().with_name("remote_agent.py")
 # The machine's Python the agent runs with (the in-jail forwarder needs /usr/bin/python3).
@@ -689,7 +689,7 @@ def _same(a: Path, b: Path) -> bool:
 
 def _remove(p: Path) -> None:
     if os.path.isdir(p) and not os.path.islink(p):
-        shutil.rmtree(p)
+        file_lock.rmtree(p)
     else:
         os.unlink(p)
 
@@ -883,7 +883,7 @@ def _without_keys(src: Path, keys):
                 os.chmod(f, mode)
         yield copy
     finally:
-        shutil.rmtree(d, ignore_errors=True)
+        file_lock.rmtree(d, ignore_errors=True)
 
 
 # The pinned trees found to hold no key of a set of keys: {(tree digest, keys' digest)}.

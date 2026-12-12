@@ -30,7 +30,7 @@ import tempfile
 import urllib.request
 from pathlib import Path
 
-from harness.runtime import toolchains
+from harness.runtime import file_lock, toolchains
 from harness.runtime.run_env import subprocess_env
 from harness.runtime.toolchain_install import CannotRun, InstallError
 from harness.voice import runtime
@@ -164,7 +164,7 @@ def _engine(uv: Path, home: Path, requirements: Path, work: Path) -> dict:
             raise CannotRun("Voice input is not installed: the speech engine has no build for "
                             f"this computer ({tail})")
         raise InstallError(f"refused: installing the speech engine failed: {tail or 'no output'}")
-    shutil.rmtree(engine / "bin", ignore_errors=True)
+    file_lock.rmtree(engine / "bin", ignore_errors=True)
     versions = {}
     for dist in engine.glob("*.dist-info"):
         name, _, version = dist.name.removesuffix(".dist-info").rpartition("-")
@@ -243,7 +243,7 @@ def install_voice(progress=None) -> str:
         info["check"]["heard"] = said
         (home / runtime.INFO).write_text(json.dumps(info, indent=1) + "\n", encoding="utf-8")
         (home / toolchains.MARKER).write_text(digest + "\n", encoding="utf-8")
-        shutil.rmtree(dest, ignore_errors=True)
+        file_lock.rmtree(dest, ignore_errors=True)
         home.rename(dest)
     return (f"Voice input installed at {dest} (sherpa-onnx {versions.get('sherpa_onnx')}, "
             f"{model.get('name')}; wheels and model files checked against their sha256; the "

@@ -121,7 +121,7 @@ def read_bytes(root: Path | str, rel: str) -> bytes | None:
     try:
         with parent_of(root, rel) as (d, name):
             try:
-                fd = os.open(name, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | os.O_NONBLOCK
+                fd = os.open(name, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
                              | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0), dir_fd=d)
             except FileNotFoundError:
                 return None
@@ -154,7 +154,7 @@ def write_bytes(root: Path | str, rel: str, data: bytes, *, mode: int = 0o644) -
         try:
             # Not O_TRUNC at open: a FIFO or device planted here is refused
             # below, before anything is truncated or written.
-            fd = os.open(name, os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | os.O_NONBLOCK
+            fd = os.open(name, os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
                          | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0), mode, dir_fd=d)
         except OSError as exc:
             if exc.errno in (errno.ELOOP, errno.ENXIO):

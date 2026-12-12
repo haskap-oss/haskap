@@ -37,7 +37,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from harness.runtime import private_json, toolchains
+from harness.runtime import file_lock, private_json, toolchains
 from harness.ui.words import tr
 from harness.voice import runtime
 
@@ -298,7 +298,7 @@ def install_choice(cid: str, progress=None) -> str:
         info["check"] = {"heard": heard}
         (home / runtime.INFO).write_text(json.dumps(info, indent=1) + "\n", encoding="utf-8")
         (home / toolchains.MARKER).write_text(digest(c) + "\n", encoding="utf-8")
-        shutil.rmtree(dest, ignore_errors=True)
+        file_lock.rmtree(dest, ignore_errors=True)
         home.rename(dest)
     return f"{c.name} installed at {dest}; the check clip was heard as: {heard!r}"
 
@@ -475,7 +475,7 @@ def remove(cid: str) -> None:
     root = toolchains.install_root()
     for home in root.glob(f"{PREFIX}{c.id}-*") if root.is_dir() else []:
         if home.is_dir() and home.parent == root:
-            shutil.rmtree(home)
+            file_lock.rmtree(home)
     with private_json.locked("voice.lock"):
         doc = saved()
         if doc.get("model") == cid:

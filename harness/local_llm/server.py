@@ -313,7 +313,7 @@ def _stop(st: dict) -> None:
             proc.wait(timeout=5)
     scratch = st.get("scratch")
     if scratch and Path(scratch).parent == folder():
-        shutil.rmtree(scratch, ignore_errors=True)
+        file_lock.rmtree(scratch, ignore_errors=True)
 
 
 # Returns: How long a start of model m may take (seconds).
@@ -360,7 +360,7 @@ def _start(r, m, rt_home: Path | None = None, m_home: Path | None = None,
         finally:
             log.close()
     except (ServerError, OSError) as exc:
-        shutil.rmtree(scratch, ignore_errors=True)
+        file_lock.rmtree(scratch, ignore_errors=True)
         _write_state({**st, "phase": "failed", "error": str(exc), "pid": 0})
         raise ServerError(str(exc)) from None
     _WATCHING["proc"] = proc

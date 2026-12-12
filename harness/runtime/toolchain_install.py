@@ -47,7 +47,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from harness.runtime import mirror, toolchains
+from harness.runtime import file_lock, mirror, toolchains
 from harness.runtime.run_env import subprocess_env
 
 # The record, in an installed toolchain's folder, of where its download came from:
@@ -147,7 +147,7 @@ def install_node() -> str:
                     "installed")
         (unpacked / toolchains.MARKER).write_text(node_decl["sha256"] + "\n", encoding="utf-8")
         _note_fetched(unpacked, node_decl["url"], came)
-        shutil.rmtree(dest, ignore_errors=True)
+        file_lock.rmtree(dest, ignore_errors=True)
         unpacked.rename(dest)
     return f"Node {node_decl['version']} installed at {dest} (sha256 checked)"
 
@@ -188,7 +188,7 @@ def install_uv() -> str:
             _refuse(f"refused: {archive.name} does not hold {decl['binary']}; nothing was installed")
         (unpacked / toolchains.MARKER).write_text(decl["sha256"] + "\n", encoding="utf-8")
         _note_fetched(unpacked, decl["url"], came)
-        shutil.rmtree(dest, ignore_errors=True)
+        file_lock.rmtree(dest, ignore_errors=True)
         unpacked.rename(dest)
     return f"uv {decl['version']} installed at {dest} (sha256 checked)"
 
@@ -234,7 +234,7 @@ def install_entry_python(version: str) -> Path:
                     f"{decl['binary']}; nothing was installed")
         (unpacked / toolchains.MARKER).write_text(decl["sha256"] + "\n", encoding="utf-8")
         _note_fetched(unpacked, decl["url"], came)
-        shutil.rmtree(dest, ignore_errors=True)
+        file_lock.rmtree(dest, ignore_errors=True)
         unpacked.rename(dest)
     return dest / decl["binary"]
 
@@ -312,7 +312,7 @@ def install_pinned_tool(name: str) -> Path:
                     "installed")
         (unpacked / toolchains.MARKER).write_text(decl["sha256"] + "\n", encoding="utf-8")
         _note_fetched(unpacked, decl["url"], came)
-        shutil.rmtree(dest, ignore_errors=True)
+        file_lock.rmtree(dest, ignore_errors=True)
         unpacked.rename(dest)
     return dest / decl["binary"]
 
@@ -489,7 +489,7 @@ def _install_package(decl: dict, dest: Path) -> str:
         # Every pinned digest matched above, so this marker is the pin itself.
         (unpacked / toolchains.MARKER).write_text(toolchains.package_marker(decl) + "\n", encoding="utf-8")
         _note_fetched(unpacked, decl["url"], came)
-        shutil.rmtree(dest, ignore_errors=True)
+        file_lock.rmtree(dest, ignore_errors=True)
         unpacked.rename(dest)
     return sha256
 
@@ -617,7 +617,7 @@ def install_kimi_code() -> str:
         if installed.get("version") != decl["version"] or not (work / decl["entry"]).is_file():
             _refuse("refused: npm ci installed another version of the Kimi Code CLI")
         (work / toolchains.MARKER).write_text(decl["lockfile_sha256"] + "\n", encoding="utf-8")
-        shutil.rmtree(dest, ignore_errors=True)
+        file_lock.rmtree(dest, ignore_errors=True)
         work.rename(dest)
     return (f"Kimi Code CLI {decl['version']} installed at {dest} (every package checked "
             "against the lockfile's sha512)")
@@ -823,7 +823,7 @@ def _install_chrome_mac() -> str:
         if code != 0:
             _refuse(f"refused: the copied Chrome does not run: {version.strip()[:300]}")
         (staged / toolchains.MARKER).write_text(_chrome_marker(decl) + "\n", encoding="utf-8")
-        shutil.rmtree(dest, ignore_errors=True)
+        file_lock.rmtree(dest, ignore_errors=True)
         staged.rename(dest)
     return (f"{version.strip()} installed at {dest} (Google's Developer ID signature, team "
             f"{decl['team_id']}, and notarization checked)")
@@ -1130,7 +1130,7 @@ def install_ffmpeg() -> str:
         (unpacked / "ffmpeg").chmod(0o755)
         (unpacked / toolchains.MARKER).write_text(decl["sha256"] + "\n", encoding="utf-8")
         _note_fetched(unpacked, decl["url"], came)
-        shutil.rmtree(dest, ignore_errors=True)
+        file_lock.rmtree(dest, ignore_errors=True)
         unpacked.rename(dest)
     return (f"FFmpeg {decl['version']} installed at {dest} (the wheel's size and sha256, and "
             "its ffmpeg's sha256, checked)")

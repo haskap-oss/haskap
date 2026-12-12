@@ -59,6 +59,8 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from harness.runtime import file_lock
+
 # The longest one archive's build may take.
 BUILD_TIMEOUT = 3600
 # The Zig programs each build is given, by the name a build calls them by.
@@ -302,7 +304,7 @@ def _web_client(a: Archive, target: Path, build: Path, node: Path, binds, privat
         tail = (proc.stderr or proc.stdout or "no detail").strip().splitlines()[-6:]
         raise BuildError(f"building {a.filename}'s web client ({' '.join(a.npx)}) failed: "
                          + " | ".join(tail)[-900:])
-    shutil.rmtree(client / "node_modules", ignore_errors=True)
+    file_lock.rmtree(client / "node_modules", ignore_errors=True)
 
 
 # Builds each of ``archives`` (already fetched into ``sources``, by filename) into a wheel and

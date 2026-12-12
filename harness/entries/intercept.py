@@ -1008,13 +1008,12 @@ class KeyGate:
         return where
 
     def close(self) -> None:
-        import shutil
 
         from harness.runtime import served
 
         served.close(self._srv)
         self._ca_key = None
-        shutil.rmtree(self._dir, ignore_errors=True)
+        file_lock.rmtree(self._dir, ignore_errors=True)
 
     def _accept(self) -> None:
         import threading

@@ -376,8 +376,8 @@ def derived_skill(pack: registry.Entry, name: str, folder: Path) -> Path | None:
         os.replace(tmp, where)
     except OSError:
         # Another process made it first: its copy is the same.
-        shutil.rmtree(tmp, ignore_errors=True)
-    shutil.rmtree(old, ignore_errors=True)
+        file_lock.rmtree(tmp, ignore_errors=True)
+    file_lock.rmtree(old, ignore_errors=True)
     return where.resolve()
 
 
@@ -902,7 +902,7 @@ def prepare_workdir(pack: registry.Entry, scratch: Path) -> Path | None:
     if pack.source_dir is None or pack.source_refusal():
         raise ValueError(f"{m.name}'s pinned source is not as imported")
     dest = Path(scratch) / w.name
-    shutil.rmtree(dest, ignore_errors=True)
+    file_lock.rmtree(dest, ignore_errors=True)
     shutil.copytree(pack.source_dir, dest, symlinks=True,
                     ignore=shutil.ignore_patterns(".haskap-upstream.json"))
     if w.links:
@@ -918,7 +918,7 @@ def prepare_workdir(pack: registry.Entry, scratch: Path) -> Path | None:
             if place.is_symlink() or place.is_file():
                 place.unlink()
             elif place.is_dir():
-                shutil.rmtree(place)
+                file_lock.rmtree(place)
             place.mkdir(parents=True)
     for where, rel in sorted(w.files.items()):
         shutil.copyfile(pack.adapter_dir / rel, dest / where)

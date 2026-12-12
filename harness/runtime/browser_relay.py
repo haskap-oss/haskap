@@ -813,9 +813,8 @@ class BrowserService:
             self._gate_relay.close()
         if self.gate is not None:
             self.gate.close()
-        import shutil
 
-        shutil.rmtree(self.dir, ignore_errors=True)
+        file_lock.rmtree(self.dir, ignore_errors=True)
         if self._profile_lock >= 0:
             with contextlib.suppress(OSError):
                 os.close(self._profile_lock)

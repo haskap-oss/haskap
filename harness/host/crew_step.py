@@ -30,9 +30,10 @@ from __future__ import annotations
 
 import json
 import secrets
-import shutil
 import time
 from pathlib import Path
+
+from harness.runtime import file_lock
 
 # How often the run looks for the step's result.
 POLL_SECONDS = 2.0
@@ -102,7 +103,7 @@ def run(run, journal, node, visit: int, results: dict) -> dict:
         # Taken back when the run stopped: offered anew, from the working copy as it is now.
         for name in (REQUEST, BASE, "sent.json", "status.json", CANCELLED):
             (folder / name).unlink(missing_ok=True)
-        shutil.rmtree(folder / "result", ignore_errors=True)
+        file_lock.rmtree(folder / "result", ignore_errors=True)
         req = None
     if not isinstance(req, dict):
         from harness.crews import copies

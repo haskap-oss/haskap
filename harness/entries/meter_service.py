@@ -23,7 +23,6 @@ import contextlib
 import json
 import os
 import re
-import shutil
 import socket
 import tempfile
 import threading
@@ -31,7 +30,7 @@ import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
-from harness.runtime import sock_compat
+from harness.runtime import file_lock, sock_compat
 
 SOCKET_INSIDE = "/run/haskap-meter.sock"
 RECORD = "meter.json"
@@ -179,4 +178,4 @@ def serve(*, bound: int, record: Path | None = None,
         yield svc
     finally:
         svc.close()
-        shutil.rmtree(d, ignore_errors=True)
+        file_lock.rmtree(d, ignore_errors=True)
