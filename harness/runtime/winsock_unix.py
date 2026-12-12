@@ -26,10 +26,6 @@ MAX_PATH_BYTES = 107
 _SUN_PATH_BYTES = 108
 _WSA_FLAG_OVERLAPPED = 0x01
 _WSA_FLAG_NO_HANDLE_INHERIT = 0x80
-_FIONBIO = 0x8004667E
-_WSAEWOULDBLOCK = 10035
-_SOL_SOCKET = 0xFFFF
-_SO_ERROR = 0x1007
 _FILE_ATTRIBUTE_REPARSE_POINT = 0x400
 _IS_WINDOWS = sys.platform == "win32"
 
@@ -64,24 +60,12 @@ def _ws2():
     lib.WSASocketW.restype = sock_t
     lib.bind.argtypes = [sock_t, ctypes.c_void_p, ctypes.c_int]
     lib.bind.restype = ctypes.c_int
-    lib.connect.argtypes = [sock_t, ctypes.c_void_p, ctypes.c_int]
-    lib.connect.restype = ctypes.c_int
     lib.listen.argtypes = [sock_t, ctypes.c_int]
     lib.listen.restype = ctypes.c_int
     lib.accept.argtypes = [sock_t, ctypes.c_void_p, ctypes.c_void_p]
     lib.accept.restype = sock_t
     lib.closesocket.argtypes = [sock_t]
     lib.closesocket.restype = ctypes.c_int
-    lib.ioctlsocket.argtypes = [sock_t, ctypes.c_long, ctypes.POINTER(ctypes.c_ulong)]
-    lib.ioctlsocket.restype = ctypes.c_int
-    lib.getsockopt.argtypes = [
-        sock_t,
-        ctypes.c_int,
-        ctypes.c_int,
-        ctypes.c_void_p,
-        ctypes.POINTER(ctypes.c_int),
-    ]
-    lib.getsockopt.restype = ctypes.c_int
     data = ctypes.create_string_buffer(512)
     code = lib.WSAStartup(0x0202, data)
     if code != 0:
@@ -211,32 +195,10 @@ def listen(path: str, backlog: int = 64) -> socket.socket:
 def connect(path: str, timeout: float | None = None) -> socket.socket:
     if not _IS_WINDOWS:
         raise NotImplementedError("winsock_unix.connect is for Windows; use unix_connect")
-    addr = _sockaddr(path)
-    lib = _ws2()
-    handle = _new_handle(lib)
-    try:
-        flag = ctypes.c_ulong(1 if timeout is not None else 0)
-        lib.ioctlsocket(handle, _FIONBIO, ctypes.byref(flag))
-        if lib.connect(handle, ctypes.byref(addr), ctypes.sizeof(addr)) != 0:
-            code = ctypes.get_last_error()
-            if code != _WSAEWOULDBLOCK:
-                raise ctypes.WinError(code)
-            _, writable, failed = select.select([], [handle], [handle], timeout)
-            if not writable and not failed:
-                raise TimeoutError(f"connecting to {path} timed out after {timeout}s")
-            err = ctypes.c_int(0)
-            size = ctypes.c_int(ctypes.sizeof(err))
-            lib.getsockopt(handle, _SOL_SOCKET, _SO_ERROR, ctypes.byref(err), ctypes.byref(size))
-            if err.value != 0:
-                raise OSError(err.value, f"could not connect to {path}")
-        flag = ctypes.c_ulong(0)
-        lib.ioctlsocket(handle, _FIONBIO, ctypes.byref(flag))
-        sock = socket.socket(family=AF_UNIX, type=socket.SOCK_STREAM, proto=0, fileno=handle)
-    except BaseException:
-        lib.closesocket(handle)
-        raise
-    sock.settimeout(timeout)
-    return sock
+    # The jail's clients connect so too.
+    from adapters._shared.injail import unix_client
+
+    return unix_client.connect(path, timeout)
 
 
 # Returns: a listening AF_UNIX socket at the path on any platform (a stale socket file is

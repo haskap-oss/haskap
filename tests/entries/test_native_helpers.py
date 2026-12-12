@@ -912,7 +912,7 @@ def test_an_edited_script_is_run_by_python(tmp_path):
         copy = tmp_path / name
         copy.write_text((SHARED / name).read_text(encoding="utf-8").replace(
             "def main", "print('EDITED', flush=True)\n\n\ndef main", 1), encoding="utf-8")
-        for other in ("risk_client.py", "confine.py"):
+        for other in ("risk_client.py", "confine.py", "unix_client.py"):
             shutil.copy(SHARED / other, tmp_path)
         got = subprocess.run([BINARY, str(copy), *extra], input=b"{}", capture_output=True,
                              timeout=60, check=False, env={"PATH": "/usr/bin:/bin"})

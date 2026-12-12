@@ -22,9 +22,14 @@ import base64
 import hashlib
 import json
 import os
-import socket
 import stat
 import sys
+
+# Haskap's sockets through socket.AF_UNIX, or Winsock's on Windows (unix_client.py).
+try:
+    from . import unix_client
+except ImportError:
+    import unix_client
 
 
 def read(folder):
@@ -118,9 +123,7 @@ def main():
         # Haskap's side has, the skills are sent too; the checked copy is still Haskap's.
         send = remote or os.environ.get("HASKAP_SKILLS_SEND") == "1"
         req = {"cwd": os.getcwd(), "folder": folder, **({"skills": skills} if send else {})}
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-            s.settimeout(120)
-            s.connect(os.environ["HASKAP_SKILLS_SOCKET"])
+        with unix_client.connect(os.environ["HASKAP_SKILLS_SOCKET"], 120) as s:
             s.sendall(json.dumps(req).encode() + b"\n")
             data = b""
             while b"\n" not in data:

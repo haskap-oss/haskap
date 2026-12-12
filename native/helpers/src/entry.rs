@@ -9,7 +9,7 @@ use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 
 // The scripts this binary was built from, which it must find unchanged to act for them.
-const REFERENCES: [(&str, &[u8]); 7] = [
+const REFERENCES: [(&str, &[u8]); 8] = [
     ("pretooluse_hook.py", include_bytes!("../../../adapters/_shared/injail/pretooluse_hook.py")),
     ("risk_client.py", include_bytes!("../../../adapters/_shared/injail/risk_client.py")),
     ("meter_hook.py", include_bytes!("../../../adapters/_shared/injail/meter_hook.py")),
@@ -17,6 +17,7 @@ const REFERENCES: [(&str, &[u8]); 7] = [
     ("confine.py", include_bytes!("../../../adapters/_shared/injail/confine.py")),
     ("checked_shell.py", include_bytes!("../../../adapters/_shared/injail/checked_shell.py")),
     ("hook_check.py", include_bytes!("../../../adapters/_shared/injail/hook_check.py")),
+    ("unix_client.py", include_bytes!("../../../adapters/_shared/injail/unix_client.py")),
 ];
 // The Python the scripts are run by when this binary does not act for them.
 const PYTHON: &str = "/usr/bin/python3";
@@ -82,18 +83,23 @@ fn may_act(name: &str, script: &[u8], args: &[Vec<u8>]) -> bool {
         "pretooluse_hook.py" => {
             let folder = match args.first() {
                 Some(f) => PathBuf::from(OsString::from_vec(f.clone())),
-                None => here,
+                None => here.clone(),
             };
+            // (It imports unix_client.py from beside itself, before the folder's risk_client.)
             unchanged(&folder.join("risk_client.py"), "risk_client.py")
+                && unchanged(&here.join("unix_client.py"), "unix_client.py")
         }
-        "meter_hook.py" => true,
+        "meter_hook.py" => unchanged(&here.join("unix_client.py"), "unix_client.py"),
         "tool_shell.py" => unchanged(&here.join("confine.py"), "confine.py"),
         "checked_shell.py" => unchanged(&here.join("confine.py"), "confine.py")
-            && unchanged(&here.join("risk_client.py"), "risk_client.py"),
+            && unchanged(&here.join("risk_client.py"), "risk_client.py")
+            && unchanged(&here.join("unix_client.py"), "unix_client.py"),
         "hook_check.py" => match args.first() {
-            Some(f) if args.len() >= 3 => unchanged(
-                &PathBuf::from(OsString::from_vec(f.clone())).join("risk_client.py"),
-                "risk_client.py"),
+            Some(f) if args.len() >= 3 => {
+                let folder = PathBuf::from(OsString::from_vec(f.clone()));
+                unchanged(&folder.join("risk_client.py"), "risk_client.py")
+                    && unchanged(&folder.join("unix_client.py"), "unix_client.py")
+            }
             // (Its usage error comes before any import.)
             _ => true,
         },

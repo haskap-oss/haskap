@@ -19,11 +19,16 @@
 
 import json
 import os
-import socket
 import subprocess
 import sys
 import threading
 import time
+
+# Haskap's sockets through socket.AF_UNIX, or Winsock's on Windows (unix_client.py).
+try:
+    from . import unix_client
+except ImportError:
+    import unix_client
 
 POLL_S = 1.0
 MAX_ANSWER = 256 * 1024
@@ -41,9 +46,7 @@ def _notes() -> list:
     if not where:
         return []
     try:
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-            s.settimeout(10)
-            s.connect(where)
+        with unix_client.connect(where, 10) as s:
             s.sendall(json.dumps({"op": "notes"}).encode() + b"\n")
             data = b""
             while b"\n" not in data and len(data) < MAX_ANSWER:

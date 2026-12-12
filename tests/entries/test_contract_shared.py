@@ -8,13 +8,12 @@
 
 from __future__ import annotations
 
-import socket
 from pathlib import Path
 
 import yaml
 
 from adapters._shared import model_env, outputs
-from adapters._shared.injail import risk_client
+from adapters._shared.injail import risk_client, unix_client
 from harness.entries import registry, risk_service, upstream
 from harness.entries.contract import RunContext
 from harness.runtime import risk_checker
@@ -127,8 +126,7 @@ def test_risk_client_fails_closed(tmp_path, monkeypatch):
 
 def test_risk_service_refuses_an_empty_request(tmp_path):
     with (risk_service.serve(_Checker(True), agent="e") as path,
-          socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s):
-        s.connect(str(path))
+          unix_client.connect(str(path)) as s):
         s.sendall(b"{}\n")
         data = s.recv(4096)
     assert b'"allowed": false' in data

@@ -44,7 +44,7 @@ ENV = "HASKAP_HELPERS"
 # they import).
 IMPLEMENTED = ("pretooluse_hook.py", "meter_hook.py", "tool_shell.py", "checked_shell.py",
                "hook_check.py")
-REFERENCES = (*IMPLEMENTED, "risk_client.py", "confine.py")
+REFERENCES = (*IMPLEMENTED, "risk_client.py", "confine.py", "unix_client.py")
 # ELF machine numbers by platform.machine().
 _ELF_MACHINE = {"x86_64": 62, "amd64": 62, "aarch64": 183, "arm64": 183}
 

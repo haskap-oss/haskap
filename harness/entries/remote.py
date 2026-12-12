@@ -94,6 +94,7 @@ _KIT = (("harness/runtime/host_view.py", "harness/runtime/host_view.py"),
         ("harness/runtime/execve_guard.py", "harness/runtime/execve_guard.py"),
         ("harness/runtime/risk_checker.py", "harness/runtime/risk_checker.py"),
         ("adapters/_shared/injail/risk_client.py", "adapters/_shared/injail/risk_client.py"),
+        ("adapters/_shared/injail/unix_client.py", "adapters/_shared/injail/unix_client.py"),
         # A transparent way out's network (harness.runtime.netjail), made there before the jail.
         ("harness/runtime/netjail.py", "harness/runtime/netjail.py"),
         # Another machine's programs' emulators (install.emulators), registered there in the

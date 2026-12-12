@@ -13,18 +13,22 @@ import base64
 import json
 import os
 import signal
-import socket
 import sys
 import threading
+
+# Haskap's sockets through socket.AF_UNIX, or Winsock's on Windows (unix_client.py).
+try:
+    from . import unix_client
+except ImportError:
+    import unix_client
 
 SOCKET = os.environ.get("HASKAP_AGENT_SOCKET") or "/run/haskap-agents.sock"
 
 
 def main() -> int:
     command, args = sys.argv[1], sys.argv[2:]
-    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
-        s.connect(SOCKET)
+        s = unix_client.connect(SOCKET)
     except OSError as exc:
         print(f"{command}: Haskap's agent launcher is not reachable ({exc})", file=sys.stderr)
         return 64

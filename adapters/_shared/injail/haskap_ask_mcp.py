@@ -16,8 +16,13 @@
 
 import json
 import os
-import socket
 import sys
+
+# Haskap's sockets through socket.AF_UNIX, or Winsock's on Windows (unix_client.py).
+try:
+    from . import unix_client
+except ImportError:
+    import unix_client
 
 PROTOCOL = "2025-06-18"
 
@@ -58,8 +63,7 @@ def ask(question: str, choices=None, other: bool = True) -> dict:
         return {"answered": False, "why": "this run has no way to ask the person"}
     doc = {"op": "ask", "question": question, "choices": choices or [], "other": other}
     try:
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-            s.connect(path)
+        with unix_client.connect(path) as s:
             s.sendall(json.dumps(doc).encode() + b"\n")
             data = b""
             while b"\n" not in data:
