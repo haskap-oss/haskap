@@ -1,10 +1,11 @@
 # tests/ui/test_run_keys_ui.py
 # Purpose: Checks the Keys for runs card in a real Chrome (harness/ui/page/run_keys.js): in
-#   Settings, Machines and keys it says no keys yet; Add a key asks for the name, the key value
-#   (a password field, emptied once saved), the service's address and what it is for; a bad
+#   Settings, Machines and keys it says no keys yet; Add a key opens a pop-up asking for the
+#   name, the key value (a password field), the service's address and what it is for; a bad
 #   name is said and nothing saved; a saved key shows its name, address, the AI-provider mark
 #   for a model provider's address, a masked tail (never its value) and what it is for; Edit
-#   changes what it is for with Key value left empty, keeping the value; Remove takes it away. Nothing scrolls sideways on a phone.
+#   opens the pop-up filled in (the name fixed) and changes what it is for with Key value left
+#   empty, keeping the value; Remove takes it away. Nothing scrolls sideways on a phone.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -24,14 +25,16 @@ pytestmark = [pytest.mark.browser,
 
 KEY = "sk-proj-abcdefghijklmnopqrstuvwx"
 CARD = """const c = await until(() => document.getElementById('run-keys'), 20000);
+  const pop = document.querySelector('[data-part=run-key-pop]');
   return {text: c.innerText, rows: [...c.querySelectorAll('[data-part=run-key]')].map(r => r.innerText.replace(/\\s+/g, ' ').trim()),
-    form: !c.querySelector('.rk-form').hidden, value: (c.querySelector('[data-part=run-key-value]') || {}).value || '',
-    type: (c.querySelector('[data-part=run-key-value]') || {}).type, wide: document.documentElement.scrollWidth, win: innerWidth}"""
-FILL = """const c = document.getElementById('run-keys');
-  c.querySelector('[data-part=run-keys-add]').click();
-  const set = (p, v) => { const i = c.querySelector('[data-part=' + p + ']'); i.value = v; i.dispatchEvent(new Event('input')); };
+    pop: pop ? pop.innerText : null, value: pop ? pop.querySelector('[data-part=run-key-value]').value : '',
+    type: pop ? pop.querySelector('[data-part=run-key-value]').type : '', wide: document.documentElement.scrollWidth, win: innerWidth}"""
+# Opens Add a key and fills its pop-up: name, value, address, what it is for; then Save.
+FILL = """document.querySelector('#run-keys [data-part=run-keys-add]').click();
+  const pop = await until(() => document.querySelector('[data-part=run-key-pop]'), 5000);
+  const set = (p, v) => { const i = pop.querySelector('[data-part=' + p + ']'); i.value = v; i.dispatchEvent(new Event('input')); };
   set('run-key-name', %s); set('run-key-value', %s); set('run-key-hosts', %s); set('run-key-about', %s);
-  c.querySelector('[data-part=run-key-save]').click();
+  pop.querySelector('[data-part=run-key-save]').click();
   await new Promise(r => setTimeout(r, 600)); return 1"""
 
 
@@ -43,18 +46,19 @@ def test_a_key_is_added_shown_masked_and_removed(journey, tmp_path):
         empty = page.js(CARD)
         page.js(FILL % (json.dumps("lower"), json.dumps(KEY), json.dumps("api.openai.com"), json.dumps("")))
         refused = page.js(CARD)
-        page.js("const c = document.getElementById('run-keys');"
-                " c.querySelector('.rk-form .row button:not(.primary)').click(); return 1")
+        assert refused["type"] == "password", refused
+        page.js("document.querySelector('[data-part=run-key-pop] [data-part=dialog-actions] button.ghost').click();"
+                " await until(() => !document.querySelector('[data-part=run-key-pop]'), 5000); return 1")
         page.js(FILL % (json.dumps("OPENAI_API_KEY"), json.dumps(KEY), json.dumps("api.openai.com"),
                         json.dumps("Sorts the scraped reviews")))
         saved = page.js(CARD)
-        page.js("""const c = document.getElementById('run-keys');
-          c.querySelector('[data-part=run-key-edit]').click();
-          const about = c.querySelector('[data-part=run-key-about]');
-          if (c.querySelector('[data-part=run-key-name]').value !== 'OPENAI_API_KEY') throw new Error('not filled');
-          about.value = 'Sorts reviews, test project only';
-          c.querySelector('[data-part=run-key-save]').click();
-          await new Promise(r => setTimeout(r, 600)); return 1""")
+        page.js("""document.querySelector('#run-keys [data-part=run-key-edit]').click();
+          const pop = await until(() => document.querySelector('[data-part=run-key-pop]'), 5000);
+          if (pop.querySelector('[data-part=run-key-name]').value !== 'OPENAI_API_KEY') throw new Error('not filled');
+          if (!pop.querySelector('[data-part=run-key-name]').readOnly) throw new Error('name not fixed');
+          pop.querySelector('[data-part=run-key-about]').value = 'Sorts reviews, test project only';
+          pop.querySelector('[data-part=run-key-save]').click();
+          await until(() => !document.querySelector('[data-part=run-key-pop]'), 5000); return 1""")
         edited = page.js(CARD)
         kept = run_keys.values(["OPENAI_API_KEY"])
         page.size(390, 844)
@@ -68,12 +72,13 @@ def test_a_key_is_added_shown_masked_and_removed(journey, tmp_path):
         page.close()
         run_keys.remove("OPENAI_API_KEY")
     assert "Keys for runs" in empty["text"] and "No keys yet." in empty["text"], empty
-    assert refused["form"] and "capital letters" in refused["text"] and not refused["rows"], refused
+    assert empty["pop"] is None, empty
+    assert "capital letters" in refused["pop"] and not refused["rows"], refused
     assert saved["rows"] == [("OPENAI_API_KEY api.openai.com · AI provider · …uvwx Edit Remove "
                               "Sorts the scraped reviews")], saved
     assert edited["rows"][0].endswith("Sorts reviews, test project only"), edited
     assert kept == {"OPENAI_API_KEY": KEY}
-    assert not saved["form"] and saved["value"] == "" and saved["type"] == "password", saved
+    assert saved["pop"] is None, saved
     assert KEY not in saved["text"]
     assert phone["wide"] <= phone["win"] + 1, phone
     assert gone["rows"] == [] and "No keys yet." in gone["text"], gone
