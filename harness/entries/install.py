@@ -1366,34 +1366,113 @@ def _fetch(url: str, sha256: str, dest: Path, index_url: str, size_pin: int = 0)
 
 
 # Downloads ``url`` to ``dest`` and checks it as ``_fetch`` describes (no mirror).
+# A download that stops early is kept beside dest (``name.part``) and the next try continues
+# it with a Range request. The whole file is still checked against ``sha256`` and ``size_pin``;
+# a file that does not match is deleted, and a server that ignores Range is read from the start.
 # Errors: InstallError as ``_fetch``.
 def _fetch_one(url: str, sha256: str, dest: Path, size_pin: int = 0) -> None:
-    h, size = hashlib.sha256(), 0
-    # A plain client name (some hosts, DuckDB's extension host among them, refuse Python's
-    # default one); nothing about the person.
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    try:
-        with urllib.request.urlopen(request, timeout=300) as resp, dest.open("wb") as out:
-            try:
-                total = size_pin or int(resp.headers.get("Content-Length") or 0)
-            except (TypeError, ValueError):
-                total = size_pin
-            for chunk in iter(lambda: resp.read(1 << 20), b""):
-                size += len(chunk)
-                _say("", size, total)
-                if size_pin and size > size_pin:
-                    _refuse(f"refused: {url} is larger than its pinned {size_pin} bytes")
-                if size > (size_pin or MAX_DOWNLOAD) or size > MAX_PINNED_DOWNLOAD:
-                    _refuse(f"refused: {url} is larger than "
-                            f"{(size_pin or MAX_DOWNLOAD) >> 20} MB")
-                h.update(chunk)
-                out.write(chunk)
-    except (OSError, ValueError) as exc:
-        _refuse(f"refused: {url} could not be downloaded: {exc}")
+    part = dest.with_name(dest.name + ".part")
+    if dest.is_symlink() or part.is_symlink():
+        _refuse(f"refused: {url} would be saved through a link")
+    if dest.is_file() and not part.exists():
+        size, digest = _hash_file(dest)
+        if (not size_pin or size == size_pin) and digest == sha256:
+            return
+        if size_pin and size >= size_pin:
+            dest.unlink()
+        else:
+            dest.replace(part)
+    restart = False
+    hasher, size = hashlib.sha256(), 0
+    for _attempt in (1, 2):
+        if restart and part.exists():
+            part.unlink()
+        hasher, size = _resume_hash(part, size_pin) if not restart else (hashlib.sha256(), 0)
+        if size_pin and size == size_pin:
+            break
+        headers = {"User-Agent": USER_AGENT}
+        if size:
+            headers["Range"] = f"bytes={size}-"
+        request = urllib.request.Request(url, headers=headers)
+        try:
+            resp = urllib.request.urlopen(request, timeout=300)
+        except (OSError, ValueError) as exc:
+            _refuse(f"refused: {url} could not be downloaded: {exc}")
+        try:
+            code = int(getattr(resp, "status", 200) or 200)
+            if size and code != 206:
+                restart = True
+                continue
+            if size and _range_start(resp.headers.get("Content-Range")) != size:
+                restart = True
+                continue
+            hasher, size = _read_body(resp, part, hasher, size, size_pin, url, code)
+            restart = False
+            break
+        except InstallError:
+            raise
+        except (OSError, ValueError) as exc:
+            _refuse(f"refused: {url} could not be downloaded: {exc}")
+        finally:
+            resp.close()
     if size_pin and size != size_pin:
+        part.unlink(missing_ok=True)
         _refuse(f"refused: {url} is {size} bytes, not the pinned {size_pin}")
-    if h.hexdigest() != sha256:
-        _refuse(f"refused: {url} has sha256 {h.hexdigest()}, not the pinned {sha256}")
+    if hasher.hexdigest() != sha256:
+        part.unlink(missing_ok=True)
+        _refuse(f"refused: {url} has sha256 {hasher.hexdigest()}, not the pinned {sha256}")
+    part.replace(dest)
+
+
+def _hash_file(path: Path) -> tuple[int, str]:
+    hasher, size = _resume_hash(path, 0)
+    return size, hasher.hexdigest()
+
+
+# Returns: (hasher of the bytes already in ``part``, how many there are). A part larger than
+#   its pin is removed. A missing part is an empty hash.
+def _resume_hash(part: Path, size_pin: int) -> tuple[hashlib._Hash, int]:
+    hasher, size = hashlib.sha256(), 0
+    if not part.is_file():
+        return hasher, 0
+    if size_pin and part.stat().st_size > size_pin:
+        part.unlink()
+        return hasher, 0
+    with part.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            size += len(chunk)
+            hasher.update(chunk)
+    return hasher, size
+
+
+def _range_start(header: str | None) -> int | None:
+    match = re.match(r"bytes (\d+)-", header or "")
+    return int(match.group(1)) if match else None
+
+
+# Reads ``resp`` onto the end of ``part`` (or from the start when ``size`` is 0), hashing as
+#   it goes, and returns (hasher, size). A file past its pin or the download ceiling is removed.
+def _read_body(resp, part: Path, hasher, size: int, size_pin: int, url: str,
+               code: int) -> tuple[hashlib._Hash, int]:
+    try:
+        extra = int(resp.headers.get("Content-Length") or 0)
+    except (TypeError, ValueError):
+        extra = 0
+    total = size_pin or (size + extra if code == 206 else extra)
+    with part.open("ab" if size else "wb") as out:
+        for chunk in iter(lambda: resp.read(1 << 20), b""):
+            size += len(chunk)
+            _say("", size, total)
+            if size_pin and size > size_pin:
+                part.unlink(missing_ok=True)
+                _refuse(f"refused: {url} is larger than its pinned {size_pin} bytes")
+            if size > (size_pin or MAX_DOWNLOAD) or size > MAX_PINNED_DOWNLOAD:
+                part.unlink(missing_ok=True)
+                _refuse(f"refused: {url} is larger than "
+                        f"{(size_pin or MAX_DOWNLOAD) >> 20} MB")
+            hasher.update(chunk)
+            out.write(chunk)
+    return hasher, size
 
 
 # Places the checked download ``got`` as pinned download ``d`` says, in installation

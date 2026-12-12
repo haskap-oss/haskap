@@ -9,6 +9,9 @@ from __future__ import annotations
 
 import io
 import json
+import socket
+import ssl
+import urllib.error
 
 import pytest
 
@@ -130,7 +133,7 @@ def test_stable_skips_prereleases():
     rel = [{"tag_name": "v0.9.0-alpha.1", "prerelease": True, "html_url": "a"},
            {"tag_name": "v0.8.0", "prerelease": False, "html_url": "b"},
            {"tag_name": "v0.8.1", "prerelease": True, "html_url": "c"}]
-    assert uc.latest_release(rel, prereleases=False) == ("0.8.0", "b")
+    assert uc.latest_release(rel, prereleases=False)[:2] == ("0.8.0", "b")
     assert uc.latest_release(rel)[0] == "0.9.0-alpha.1"
 
 
@@ -165,3 +168,43 @@ def test_non_list_answer_is_an_error_not_up_to_date(monkeypatch, body):
 def test_notes_link_must_be_a_release_page(monkeypatch, url):
     serve(monkeypatch, [rel("v0.8.0", url=url)])
     assert uc.check()["notes"] == ""
+
+
+def test_the_release_name_and_a_short_summary_are_kept(monkeypatch):
+    notes = ("Fixed the sandbox.\n\n```\nnot shown\n```\n"
+             "See [the guide](https://example.com/guide) for the rest. " + ("word " * 80))
+    got = rel("v0.8.0")
+    got["name"] = "Haskap 0.8.0"
+    got["body"] = notes
+    serve(monkeypatch, [got])
+    a = uc.check()
+    assert a["title"] == "Haskap 0.8.0"
+    assert "sandbox" in a["summary"] and "not shown" not in a["summary"]
+    assert "the guide" in a["summary"] and "example.com" not in a["summary"]
+    assert len(a["summary"]) <= 321
+
+
+def test_a_rate_limit_names_itself_and_the_wait(monkeypatch):
+    def fake(req, timeout=None):
+        raise urllib.error.HTTPError(req.full_url, 403, "forbidden", None,
+                                      io.BytesIO(b'{"message": "API rate limit exceeded"}'))
+
+    monkeypatch.setattr(uc.urllib.request, "urlopen", fake)
+    a = uc.check(force=True)
+    assert a["error_kind"] == "rate_limit" and a["available"] is False
+    assert a["retry_in"] == uc.FAIL_TTL and 0 < a["force_in"] <= uc.FORCE_GAP
+
+
+def test_a_certificate_failure_and_a_dns_failure_are_named(monkeypatch):
+    def tls(req, timeout=None):
+        raise urllib.error.URLError(ssl.SSLError("CERTIFICATE_VERIFY_FAILED"))
+
+    monkeypatch.setattr(uc.urllib.request, "urlopen", tls)
+    assert uc.check()["error_kind"] == "tls"
+    uc.reset()
+
+    def dns(req, timeout=None):
+        raise urllib.error.URLError(socket.gaierror(8, "nodename nor servname provided"))
+
+    monkeypatch.setattr(uc.urllib.request, "urlopen", dns)
+    assert uc.check()["error_kind"] == "dns"
