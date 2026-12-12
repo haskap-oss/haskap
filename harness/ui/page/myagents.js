@@ -273,12 +273,11 @@ const AW_CSS = `
 .aw-roster .aw-spread-pill{display:inline-flex;align-items:center;gap:6px;height:28px;min-height:28px;margin:0;padding:0 11px;border:1px solid var(--line);
   border-radius:min(999px,var(--r-cap));background:transparent;color:var(--dim);font:inherit;font-size:12.5px;font-weight:500;white-space:nowrap;cursor:pointer;box-shadow:none}
 .aw-roster .aw-spread-pill:hover{background:var(--line-soft);color:var(--ink)}
-.aw-spread-dot{flex:none;display:inline-flex;width:12px;height:12px}
+.aw-spread-dot{flex:none;display:inline-flex;width:14px;height:14px}
 .aw-spread-dot svg{display:block;width:100%;height:100%;overflow:visible}
-.aw-spread-dot polygon{fill:none;stroke:currentColor;stroke-width:1.3;stroke-linejoin:round}
+.aw-spread-dot path{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .aw-roster .aw-spread-pill[aria-pressed=true],.aw-roster .aw-spread-pill[aria-pressed=true]:hover{background:var(--accent);color:var(--on-accent);font-weight:600;border-color:var(--accent)}
 .aw-roster .aw-spread-pill[aria-pressed=true]:hover{background:color-mix(in srgb,var(--accent) 88%,var(--ink))}
-.aw-spread-pill[aria-pressed=true] .aw-spread-dot polygon{fill:currentColor}
 .aw-roster .aw-spread-pill:focus-visible{outline:2px solid var(--link);outline-offset:2px}
 .aw-tip{position:fixed;z-index:1000;width:min(320px,calc(100vw - 16px));max-height:min(440px,calc(100vh - 16px));overflow:auto;
   padding:12px 14px;border:1px solid var(--line);border-radius:var(--r-card);background:var(--raised);color:var(--ink);
@@ -378,15 +377,45 @@ function awPillWords(a){
   return T('When on, {name} tries to use a model of a different family from every other agent in the conversation, whatever they’re on: if they’re all on Claude, it takes the first model on its list that isn’t Claude. When off, it uses the first available model on its list.', {name: a.name});
 }
 
+// Spread models' mark: a trefoil knot (MathWorld: x = sin t + 2 sin 2t, y = cos t − 2 cos 2t,
+// z = sin 3t), drawn flat on a 24×24 grid: where it crosses itself, the pass farther away (lower
+// z) is cut either side of the nearer one, so it reads as woven. Returns: its path data, worked
+// out once.
+let awSpreadD = '';
+function awSpreadPath(){
+  if (awSpreadD) return awSpreadD;
+  const n = 240, gap = 2.5, P = [];
+  for (let i = 0; i < n; i++) {
+    const t = 2 * Math.PI * i / n;
+    P.push([Math.sin(t) + 2 * Math.sin(2 * t), Math.cos(t) - 2 * Math.cos(2 * t), Math.sin(3 * t)]);
+  }
+  const xs = P.map(p => p[0]), ys = P.map(p => p[1]);
+  const lo = [Math.min(...xs), Math.min(...ys)], hi = [Math.max(...xs), Math.max(...ys)];
+  const k = (24 - 2 * 2.6) / Math.max(hi[0] - lo[0], hi[1] - lo[1]);
+  const pt = P.map(p => [12 + (p[0] - (lo[0] + hi[0]) / 2) * k, 12 - (p[1] - (lo[1] + hi[1]) / 2) * k, p[2]]);
+  // A point is cut when another pass, far along the curve and nearer the viewer, runs close by.
+  const cut = pt.map((a, i) => pt.some((b, j) => Math.min(Math.abs(i - j), n - Math.abs(i - j)) > n / 8
+    && b[2] > a[2] && Math.hypot(a[0] - b[0], a[1] - b[1]) < gap));
+  const start = cut.indexOf(true);
+  const runs = []; let cur = [];
+  for (let m = 1; m <= n; m++) {
+    const i = (start + m) % n;
+    if (cut[i]) { if (cur.length > 1) runs.push(cur); cur = []; } else cur.push(pt[i]);
+  }
+  if (cur.length > 1) runs.push(cur);
+  awSpreadD = runs.map(r => 'M' + r.map(p => p[0].toFixed(2) + ' ' + p[1].toFixed(2)).join('L')).join(' ');
+  return awSpreadD;
+}
+
 // Agent a's small "Spread models" pill (a toggle, aria-pressed), saved at once. Returns it.
 function awSpreadPill(a){
   const b = el('button', 'aw-spread-pill'); b.type = 'button'; b.dataset.part = 'agent-spread-pill'; b.dataset.agent = a.id;
   b.id = 'agent-spread-' + a.id; b.setAttribute('aria-label', T('Spread models for {name}', {name: a.name}));
-  // A triangle: an outline while off, filled while on (the pill's aria-pressed).
+  // The woven trefoil (awSpreadPath); on or off is the pill's own fill (aria-pressed).
   const dot = el('span', 'aw-spread-dot'); dot.setAttribute('aria-hidden', 'true');
-  const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg'), tri = document.createElementNS(ns, 'polygon');
-  svg.setAttribute('viewBox', '0 0 10 10'); tri.setAttribute('points', '5,1 9.4,9 0.6,9');
-  svg.append(tri); dot.append(svg);
+  const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg'), knot = document.createElementNS(ns, 'path');
+  svg.setAttribute('viewBox', '0 0 24 24'); knot.setAttribute('d', awSpreadPath());
+  svg.append(knot); dot.append(svg);
   b.append(dot, el('span', null, T('Spread models')));
   let busy = false;
   const draw = () => b.setAttribute('aria-pressed', String(a.spread !== false));
