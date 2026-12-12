@@ -88,12 +88,13 @@ BUS_VARS = ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS")
 
 
 # Returns: Those variables as this process has them (the runtime folder found by uid when
-#   it has none).
+#   it has none; Windows has neither uids nor systemd, so there only what it has).
 def bus_env() -> dict[str, str]:
     import os
 
     out = {k: os.environ[k] for k in BUS_VARS if os.environ.get(k)}
-    out.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+    if hasattr(os, "getuid"):
+        out.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
     return out
 
 

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 from dataclasses import replace
 
 import pytest
@@ -18,9 +19,17 @@ RUNTIMES = catalogue.runtimes()
 MODELS = [m for r in RUNTIMES for m in r.models]
 
 
+# The pins are read as on x64 Linux, the platform they are for, unless a test names another
+# (config/toolchains.yaml pins no local model runtime for Windows, where each says so).
+@pytest.fixture(autouse=True)
+def _on_linux(monkeypatch):
+    monkeypatch.setattr(toolchains, "platform_tag", lambda: "linux-x64")
+
+
 def test_three_runtimes_are_pinned_whole():
-    assert [r.id for r in RUNTIMES] == ["llama_cpp", "ollama", "vllm"]
-    for r in RUNTIMES:
+    runtimes = catalogue.runtimes()               # (read here, as on Linux: _on_linux)
+    assert [r.id for r in runtimes] == ["llama_cpp", "ollama", "vllm"]
+    for r in runtimes:
         assert r.version and r.licence in ("MIT", "Apache-2.0") and r.source.startswith("https://")
         assert not catalogue.licence_problem(r.licence)
         if r.id == "vllm":
@@ -104,6 +113,8 @@ def test_suits_and_fits_say_so_in_words():
     assert not hardware.fits(catalogue.model("vllm", "qwen3.5-9b"), laptop)[0]
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="a PCI device's folder is named "
+                    "like 0000:01:00.0, a name Windows does not allow")
 def test_an_nvidia_card_is_seen_from_the_pci_devices(tmp_path):
     dev = tmp_path / "0000:01:00.0"
     dev.mkdir()

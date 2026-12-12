@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -194,6 +195,8 @@ def test_the_real_commands_name_the_model_its_address_and_context(world, tmp_pat
     assert health == "/api/version"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="a systemd scope and Linux's "
+                    "confinement; Windows has neither (no local model runtime is pinned for it)")
 def test_wrap_confines_it_to_loopback_its_folders_and_a_memory_limit(world, monkeypatch, tmp_path):  # noqa: F811
     from harness.runtime import confine_check, memory_limit
 
@@ -222,6 +225,8 @@ def test_without_a_memory_limit_it_does_not_start(world, monkeypatch, tmp_path):
         server.wrap(["prog"], memory_mb=1, unit="u", scratch=tmp_path, readable=[])
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Linux's seccomp network supervisor "
+                    "(confine_net)")
 def test_the_loopback_network_reaches_only_its_own_trees_listeners():
     import ipaddress
     import socket

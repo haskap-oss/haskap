@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import sys
 import threading
 import time
 
@@ -86,6 +87,8 @@ def test_a_model_needs_its_runtime_installed_first(world):  # noqa: F811
         install.install_model(r, r.model("small"))
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in registry serves each "
+                    "blob from a file named sha256:<digest>, a name Windows does not allow")
 def test_an_ollama_model_comes_from_its_pinned_manifest_by_digest(world):  # noqa: F811
     r = _runtime("ollama")
     install.install_runtime(r)
