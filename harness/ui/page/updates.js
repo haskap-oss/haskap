@@ -182,12 +182,13 @@ async function updatesStart(){
   try { await updAsk(false); } catch (e) { /* offline: no button */ }
 }
 
-// Settings > System: the installed version and Check for updates. In the desktop app the check
+// Settings > System: the installed version and Check for updates, as rows of card ``into`` (System's
+// This installation) when given, else a card of its own on ``page``. In the desktop app the check
 // is the host's (the answer comes back through HaskapUpdates.set); otherwise the backend's.
-async function drawUpdateSettings(page){
+async function drawUpdateSettings(page, into){
   let version = '';
   try { version = (await api('/api/meta')).version || ''; } catch (e) { /* shown without */ }
-  const card = setCard(T('Software update'), null, 'update-card');
+  const card = into || setCard(T('Software update'), null, 'update-card');
   const btn = el('button', null, T('Check for updates')); btn.type = 'button'; btn.id = 'update-check';
   const status = setStatus('update-status');
   const note = el('div', 'upd-note'); note.id = 'update-note'; note.hidden = true;
@@ -221,7 +222,10 @@ async function drawUpdateSettings(page){
     } catch (e) { status.textContent = T('Could not check for updates.'); }
     btn.disabled = false;
   };
-  card.append(setRow(T('Installed: {version}', {version: version || '?'}), null, btn), setRow(null, null, status), note);
-  page.append(card);
+  const rows = [setRow(T('Installed: {version}', {version: version || '?'}), null, btn), setRow(null, null, status), note];
+  rows[1].id = 'update-status-row'; rows[1].hidden = !status.textContent;
+  new MutationObserver(() => { rows[1].hidden = !status.textContent; }).observe(status, {childList: true, characterData: true, subtree: true});
+  card.append(...rows);
+  if (!into) page.append(card);
   if (updState.state !== 'none') say(updState);
 }

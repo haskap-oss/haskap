@@ -31,12 +31,12 @@ from tests.ui.test_model_picker import _hover, _media, pytestmark, six  # noqa: 
 SHOTS = shots_folder("spread-view-agent")
 BUILT_IN = ["critic", "red-team", "assumptions", "reviewer", "explainer", "researcher"]
 
-TOP = """await until(() => document.getElementById('aw-spread-all') && document.querySelector('#agent-card-critic'), 30000);
-const b = document.getElementById('aw-spread-all'), head = document.querySelector('.aw-head');
+TOP = """await until(() => document.getElementById('aw-together') && document.querySelector('#agent-card-critic'), 30000);
+const b = document.getElementById('aw-together'), head = document.querySelector('.aw-head');
 const tabs = head.querySelector('.tabs'), main = document.getElementById('agents-new-main');
 const mid = e => { const r = e.getBoundingClientRect(); return (r.top + r.bottom) / 2; };
-return {text: b.innerText.trim(), pressed: b.getAttribute('aria-pressed'), ghost: b.classList.contains('ghost'),
-  inHead: b.closest('.aw-head') === head, besideNew: b.parentElement === main.closest('.aw-split').parentElement,
+return {text: b.innerText.trim(), label: b.getAttribute('aria-label'), expanded: b.getAttribute('aria-expanded'), ghost: b.classList.contains('ghost'),
+  inHead: b.closest('.aw-head') === head, besideNew: b.closest('.aw-tools') === main.closest('.aw-tools'),
   sameRow: Math.abs(mid(b) - mid(main)) < 4, rowWithTabs: Math.abs(mid(b) - mid(tabs)) < 12,
   height: Math.round(b.getBoundingClientRect().height), newHeight: Math.round(main.getBoundingClientRect().height),
   cardPills: document.querySelectorAll('.aw-card [data-part=agent-spread], .aw-card .aw-pill, .aw-card [data-part=agent-spread-pill], .aw-card .aw-spread-pill').length,
@@ -93,69 +93,84 @@ def _close(page):
             " await until(() => !document.querySelector('.modal.aw-doc'), 5000); return 1")
 
 
+# Opens How agents work together. Returns: its panel: the Spread models switch's label and state,
+#   the group chats' level marked, and whether it is within the window.
+PANEL = """document.getElementById('aw-together').click();
+const p = await until(() => document.querySelector('[data-part=agents-together-panel] #aw-spread-all') && document.querySelector('[data-part=agents-together-panel]'), 10000);
+await new Promise(r => setTimeout(r, 200));
+const sw = p.querySelector('#aw-spread-all'), r = p.getBoundingClientRect();
+return {label: sw.querySelector('.switch-label').innerText.trim(), checked: sw.getAttribute('aria-checked'), role: sw.getAttribute('role'),
+  level: (p.querySelector('[data-part=acting-all] [aria-checked=true]') || {dataset: {}}).dataset.level || '',
+  text: p.innerText, inside: r.left >= 0 && r.right <= innerWidth + 1}"""
+
+
+def _panel(page):
+    page.js("const p = document.querySelector('[data-part=agents-together-panel]'); if (p) document.getElementById('aw-together').click();"
+            " await until(() => !document.querySelector('[data-part=agents-together-panel]'), 5000); return 1")
+    return page.js(PANEL)
+
+
 def _view(page, aid):
     page.click(f"#agent-card-{aid} [data-part=view-agent]")
     return page.js(SHEET)
 
 
-# The page's top: no switch card and no pill on any card; one button in the toolbar row, styled
-# as the page's buttons, saying the pills' state, with a short description on hover and focus;
-# it turns every pill off, on, and from mixed all on.
+# The page's top: no switch card and no pill on any card; one button in the toolbar row, How agents
+# work together, styled as the page's buttons, beside New agent; it opens a panel with Spread
+# models' switch for every agent (On for all, Off for all, On for 5 of 7: mixed, then all on) and
+# the group chats' level for every agent; each change said in the Saved line.
 @pytest.mark.parametrize("width,height", [(1280, 900), (390, 844)])
 def test_the_toolbar_button_for_all_and_no_pills_on_the_cards(six, tmp_path, width, height):  # noqa: F811
+    from harness.haskap_agents import acting
+
     page = Page(tmp_path / f"chrome-{width}", width=width, height=height)
     try:
         got = _open(page, six)
         assert got["cardPills"] == 0 and not got["switchCard"], got
         assert "spread" not in got["above"].lower(), "nothing about Spread above the toolbar row"
-        assert got["text"] == "Spread models: On for all" and got["pressed"] == "true", got
+        # (At phone width only its icons show; its name is its accessible name.)
+        assert got["text"] == ("How agents work together" if width >= 1280 else ""), got
+        assert got["label"] == "How agents work together" and got["expanded"] == "false", got
         assert got["ghost"] and got["inHead"] and got["besideNew"] and got["sameRow"], got
         assert got["height"] == got["newHeight"] and not got["side"], got
         if width >= 1280:
             assert got["rowWithTabs"], got
+        panel = _panel(page)
+        assert (panel["label"], panel["checked"], panel["role"]) == ("On for all", "true", "switch"), panel
+        assert "Spread models" in panel["text"] and "In group chats" in panel["text"] and panel["inside"], panel
+        assert panel["level"] == "ask", panel
         for scheme in ("light", "dark"):
             _media(page, scheme)
             _shot(page, f"page-top-{width}-{scheme}.png")
         _media(page, "light")
-        # Hover and focus: a short description; Escape hides it.
-        _hover(page, "#aw-spread-all")
-        tip = _tip(page)
-        assert tip["text"].startswith("Turns Spread models on or off for every agent at once."), tip
-        assert tip["n"] == 1 and tip["paras"] == 1 and tip["role"] == "tooltip" and tip["inside"], tip
-        if width >= 1280:
-            for scheme in ("light", "dark"):
-                _media(page, scheme)
-                _shot(page, f"button-tip-{width}-{scheme}.png")
-            _media(page, "light")
-        _away(page)
-        assert page.js(TIP) is None
-        page.js("document.getElementById('aw-spread-all').focus(); return 1")
-        assert _tip(page)["text"].startswith("Turns Spread models on or off")
-        page.press("Escape")
-        assert page.js(TIP) is None
-        _away(page)
         # All on: off for all.
         page.click("#aw-spread-all")
-        page.js("await until(() => document.getElementById('aw-spread-all').innerText.trim() === 'Spread models: Off for all', 10000); return 1")
+        page.js("await until(() => document.querySelector('#aw-spread-all .switch-label').innerText.trim() === 'Off for all', 10000); return 1")
         assert not any(spread.state()["agents"].values())
-        assert page.js("return document.getElementById('aw-spread-all').getAttribute('aria-pressed')") == "false"
+        assert page.js("return document.getElementById('aw-spread-all').getAttribute('aria-checked')") == "false"
         # Said in the Saved line, as other changes on the page are.
         assert page.js("return (await until(() => document.querySelector('[data-part=custom-note] .saved-words'), 5000)).innerText") \
             == "Spread models is off for all agents."
         # All off: on for all.
         page.click("#aw-spread-all")
-        page.js("await until(() => document.getElementById('aw-spread-all').innerText.trim() === 'Spread models: On for all', 10000); return 1")
+        page.js("await until(() => document.querySelector('#aw-spread-all .switch-label').innerText.trim() === 'On for all', 10000); return 1")
         assert all(spread.state()["agents"].values())
+        # Group chats for every agent: Works with others (Haskap's: replies on its own).
+        page.click("[data-part=acting-all-team]")
+        page.js("await until(() => document.querySelector('[data-part=acting-all-team]').getAttribute('aria-checked') === 'true', 10000); return 1")
+        levels = acting.state()["agents"]
+        assert levels["haskap"] == "join" and {v for k, v in levels.items() if k != "haskap"} == {"team"}, levels
         # Mixed: the count, then all on.
         spread.set_takes_part("critic", False)
         spread.set_takes_part("reviewer", False)
         n = len(spread.state()["agents"])
-        got = _open(page, six)
-        assert got["text"] == f"Spread models: On for {n - 2} of {n}" and got["pressed"] == "mixed", got
+        _open(page, six)
+        panel = _panel(page)
+        assert panel["label"] == f"On for {n - 2} of {n}" and panel["checked"] == "mixed", panel
         if width >= 1280:
             _shot(page, f"page-top-mixed-{width}-light.png")
         page.click("#aw-spread-all")
-        page.js("await until(() => document.getElementById('aw-spread-all').innerText.trim() === 'Spread models: On for all', 10000); return 1")
+        page.js("await until(() => document.querySelector('#aw-spread-all .switch-label').innerText.trim() === 'On for all', 10000); return 1")
         assert all(spread.state()["agents"].values())
         assert not page.js("return document.documentElement.scrollWidth > innerWidth + 1")
         assert not page.errors, page.errors
@@ -247,8 +262,8 @@ def test_toggling_the_pill_is_saved_across_a_reload(six, tmp_path):  # noqa: F81
         page.click(".modal.aw-doc #agent-spread-critic")
         page.js("await until(() => document.querySelector('#agent-spread-critic').getAttribute('aria-pressed') === 'false', 10000); return 1")
         assert ap.spread_agent("critic") is False and ap.spread_agent("reviewer") is True
-        assert page.js("return document.getElementById('aw-spread-all').innerText.trim()") == \
-            f"Spread models: On for {n - 1} of {n}"
+        _close(page)
+        assert _panel(page)["label"] == f"On for {n - 1} of {n}"
         _away(page)
         for scheme in ("light", "dark"):
             _media(page, scheme)
@@ -347,7 +362,7 @@ THEMED = """const cv = document.createElement('canvas'); cv.width = cv.height = 
     return 'rgb(' + c.map(Math.round).join(', ') + ')'; };
   const ink = e => 'rgb(' + rgba(getComputedStyle(e).color).slice(0, 3).join(', ') + ')';
   const pill = document.querySelector('.modal.aw-doc [data-part=agent-spread-pill]');
-  const all = document.getElementById('aw-spread-all');
+  const all = document.getElementById('aw-together');
   return {pill: blend(pill), sheet: blend(pill.parentElement), pillInk: ink(pill), pressed: pill.getAttribute('aria-pressed'),
     border: getComputedStyle(pill).borderTopColor, dot: blend(pill.querySelector('.aw-spread-dot')),
     all: blend(all), allInk: ink(all)}"""

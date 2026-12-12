@@ -9,14 +9,15 @@ function requestDesktopAction(address) {
   link.href = address; link.target = '_blank'; link.rel = 'noopener';
   document.body.append(link); link.click(); link.remove();
 }
-// Settings, System: Storage (page/storage_settings.js), then This installation: installation
-// checks, the full test suite, opening this workspace in a browser (the desktop app) and removing
+// Settings, System: Storage (page/storage_settings.js), then This installation: the version
+// installed with Check for updates (page/updates.js), installation checks, the full test suite, opening this workspace in a browser (the desktop app) and removing
 // Haskap (keeping its data, or removing it too).
 async function drawSystemSettings(page) {
   await drawStorageSettings(page);
   if (typeof drawAppInstall === 'function') await drawAppInstall(page);   // the Mac app only (page/app_install.js)
-  if (typeof drawUpdateSettings === 'function') await drawUpdateSettings(page);   // page/updates.js
   const checks = setCard(T('This installation'), null, 'system-checks');
+  // Its version and Check for updates first, as rows of this card (page/updates.js).
+  if (typeof drawUpdateSettings === 'function') await drawUpdateSettings(page, checks);
   const quick = el('button', null, T('Run checks')); quick.type = 'button'; quick.id = 'system-check-quick';
   const full = el('button', null, T('Run{#a button: run the checks}')); full.type = 'button'; full.id = 'system-check-full';
   full.setAttribute('aria-label', T('Run the full test suite'));

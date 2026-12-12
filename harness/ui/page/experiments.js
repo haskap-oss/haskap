@@ -1,18 +1,36 @@
 // harness/ui/page/experiments.js
 // Purpose: Settings, System, Experiments (harness.experiments, GET/POST /api/experiments): Crews
-//   and voice calls in a group chat, still being shaped, so off unless installed. Off, it says what
-//   they are and what installing downloads, with Install (or Turn on, when everything is on this
+//   and voice calls in a group chat, still being shaped, so off unless installed. Each is a row of
+//   its own that opens to what it is (bullets); below them, off, what installing downloads, with Install (or Turn on, when everything is on this
 //   computer already); while installing, a bar and how much has arrived; on, Turn off (what was
 //   downloaded stays). A change reloads the page, which then shows them or hides them
 //   (index.html experimentsOn).
 // Used by: index.html drawSystemSection (experimentsCard).
+
+const EXPERIMENTS_CSS = `.exp-points{margin:0;padding:2px 20px 14px 40px;display:grid;gap:4px;font-size:13px;color:var(--dim)}`;
+(() => { const st = document.createElement('style'); st.id = 'experiments-css'; st.textContent = EXPERIMENTS_CSS; document.head.append(st); })();
 
 // Bytes in words ("about 420 MB").
 function expSize(n){ n = Number(n) || 0; return n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : Math.max(1, Math.round(n / 1e6)) + ' MB'; }
 
 // Returns: the Experiments card, drawn from the server's state and kept up to date while it installs.
 async function experimentsCard(){
-  const card = setCard(T('Experiments'), T('Crews (working with people you trust, each on their own Haskap) and voice calls in a group chat. They are still being shaped, so they are off unless you install them.'), 'settings-experiments');
+  const card = setCard(T('Experiments'), T('New features still being shaped. They are off unless you install them.'), 'settings-experiments');
+  // Each feature on a row of its own, opening to what it is (bullets).
+  const feature = (key, name, points) => {
+    const f = setFold([el('p', 'set-t', name)], [], {id: 'experiment-' + key});
+    f.fold.dataset.part = 'experiment-' + key;
+    const ul = el('ul', 'exp-points'); for (const p of points) ul.append(el('li', null, p));
+    f.body.append(ul); return f.fold;
+  };
+  card.append(
+    feature('crews', T('Crews'), [T('One conversation with people you trust, each on their own Haskap.'),
+      T('Your Haskaps reach each other end to end encrypted; you add each person with a link and six emoji you check together.'),
+      T('Once installed, turn it on in Settings, Crews.'), T('Nothing to download.')]),
+    feature('calls', T('Voice calls'), [T('Talk with Haskap and the agents in a group chat; your voice cuts anyone off.'),
+      T('Voices made on this computer, with captions.'),
+      T('A stage where Haskap draws and shows slides while you talk.'),
+      T('Starts from the round button by the message box, in voice mode.')]));
   const body = el('div'); card.append(body);
   let timer = null, installing = false;
   const draw = async () => {
@@ -44,12 +62,12 @@ async function experimentsCard(){
       return;
     }
     if (d.on) {
-      body.append(setRow(T('On'), T('Crews is in Settings, Crews; a voice call starts from the round button by the message box, in voice mode.'), act('off', T('Turn off'))));
+      body.append(setRow(T('On'), T('Turning them off hides them again; what was downloaded stays.'), act('off', T('Turn off'))));
       return;
     }
     if (job.state === 'failed') body.append(el('p', 'problem', T('They could not be installed: {error}', {error: job.error || ''})));
     body.append(d.download_bytes > 0
-      ? setRow(T('Off'), T('Installing downloads the voices calls speak with and the tools a call’s stage draws and shows slides with (about {size}).', {size: expSize(d.download_bytes)}), act('install', T('Install')))
+      ? setRow(T('Off'), T('Installing downloads what voice calls need: their voices and the stage’s tools (about {size}).', {size: expSize(d.download_bytes)}), act('install', T('Install')))
       : setRow(T('Off'), T('Everything they need is on this computer.'), act('on', T('Turn on'))));
   };
   await draw();

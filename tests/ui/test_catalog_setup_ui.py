@@ -242,7 +242,7 @@ def test_a_plan_card_with_a_sign_in_blocker_and_its_accounts(journey, tmp_path, 
 
 
 # Settings' Installed entries: only the accounts an entry needs are counted; the optional ones
-# are one quiet line. An optional vendor sign-in (Impeccable) says what it adds, never missing.
+# are on each entry's own page, never listed here. An optional vendor sign-in (Impeccable) says what it adds, never missing.
 def test_settings_counts_only_needed_accounts_and_an_optional_sign_in(journey, tmp_path, planned,
                                                                       monkeypatch):
     # Hermes Agent is the surviving multi-account entry that stands in for the old MoneyPrinter
@@ -264,9 +264,8 @@ def test_settings_counts_only_needed_accounts_and_an_optional_sign_in(journey, t
         got = page.js("""return {links: [...document.querySelectorAll('[data-part=installed-entry-link]')].map(b => b.textContent),
             optional: (document.querySelector('[data-part=installed-entries-optional]') || {}).textContent}""")
         assert not [x for x in got["links"] if "to connect" in x], got
-        assert got["optional"].startswith("Optional: ") and len(got["optional"]) > 12, got
-        # The quiet line names Hermes Agent's genuine optional accounts, none counted as needed.
-        assert "Nous Portal" in got["optional"] and "fal.ai" in got["optional"], got
+        # Optional accounts are not listed here: each entry's own page has them.
+        assert got.get("optional") is None, got
         for scheme in ("light", "dark"):
             _scheme(page, scheme)
             for width, height in SIZES:

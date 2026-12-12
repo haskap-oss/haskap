@@ -3581,9 +3581,9 @@ async function drawModelsSettings(page, mine, tab){
   if (typeof paidSearchRow === 'function') more.append(await paidSearchRow(tab));
 }
 // Settings, System: Conversations (asking before deleting, moving inactive ones to Trash,
-// grouping into projects, Open Trash), Language (page/language.js), Experiments
-// (page/experiments.js), Storage (the Library's use and its limit) and This
-// installation (checks, the full test suite, removal: page/system_settings.js).
+// grouping into projects, Open Trash), Language (page/language.js), Storage (the Library's use
+// and its limit), This installation (its version and Check for updates, checks, the full test
+// suite, removal: page/system_settings.js) and, last, Experiments (page/experiments.js).
 // The tab "trash" (#settings/system/trash) draws Trash instead.
 async function drawSystemSection(page, mine, tab){
   if (tab === 'trash') return drawTrash(page);
@@ -3593,15 +3593,16 @@ async function drawSystemSection(page, mine, tab){
   page.append(conv);
   // The language Haskap's agents answer in and voice listens for (page/language.js).
   if (typeof languageCard === 'function') page.append(await languageCard());
-  // The Experiments: Crews and voice calls, installed only when chosen (page/experiments.js).
-  if (typeof experimentsCard === 'function') {
-    const x = await experimentsCard(); page.append(x);
-    if (tab === 'experiments') x.scrollIntoView({block: 'start'});
-  }
   if (typeof drawSystemSettings === 'function') await drawSystemSettings(page);
   // The installed catalog entries with something to set up, each a link to its Setup
   // (page/entry_setup.js); no row when there is none.
   if (typeof drawInstalledEntriesRow === 'function') await drawInstalledEntriesRow(page);
+  // The Experiments, last, apart from the everyday settings: Crews and voice calls, installed
+  // only when chosen (page/experiments.js).
+  if (typeof experimentsCard === 'function') {
+    const x = await experimentsCard(); page.append(x);
+    if (tab === 'experiments') x.scrollIntoView({block: 'start'});
+  }
 }
 // Settings, Voice & look: Light or dark (Match the system, Light, Dark; this browser's, as the
 // theme is), one segmented choice. Returns: the row.
@@ -5142,7 +5143,7 @@ const HELP = [
     T('A proposed task holds its goal, **Done when** (what the finished work must do), **Stop if** (when to stop trying) and its assumptions. The plan card shows them under **The full task**. To change the task or its plan before **Start run**, say what to change in the conversation.'),
     T('**Agents in the chat.** Type @ and an agent’s name (or /invite Critic) to bring it in, or Haskap invites one: the Critic, the Reviewer, the Researcher, the Explainer and others. Your own saved agents can be @mentioned too (see @mention an agent). It stays until you let it go, and the strip at the top shows who is here, each with its model. Each agent runs on a model from its own list (see Spread models).'),
     T('**How the group takes turns.** One speaks at a time, in this order: you, then the agents you named, then an agent joining in because something landed in its area (a step finishing, a change to its topic, a message about its topic), at most once for each. At most two agents answer each message of yours, unless you ask for more (“everyone”). When you send a message, an agent still answering stops to let you speak, and the agents answer your new message instead.'),
-    T('**Who speaks on its own.** Each agent’s **In group chats**, in its **View agent**, says how it takes part. **Asks first**, the default: it answers when you @mention it, and when something comes up in its area it asks you first, “Critic has something to add”, with **Let it speak** and **Not now**. **Joins in**: it joins in on its own. **Works with others**: it joins in, and may @mention another agent to ask it something, and @mention you when the agents agree or you must decide, which also sends you a notification. Haskap’s is **Asks first** (it asks before it replies to the agents’ points, with **Let Haskap reply**) or **Replies on its own**. **Agents in group chats**, beside **New agent**, sets every agent at once.'),
+    T('**Who speaks on its own.** Each agent’s **In group chats**, in its **View agent**, says how it takes part. **Asks first**, the default: it answers when you @mention it, and when something comes up in its area it asks you first, “Critic has something to add”, with **Let it speak** and **Not now**. **Joins in**: it joins in on its own. **Works with others**: it joins in, and may @mention another agent to ask it something, and @mention you when the agents agree or you must decide, which also sends you a notification. Haskap’s is **Asks first** (it asks before it replies to the agents’ points, with **Let Haskap reply**) or **Replies on its own**. **How agents work together**, beside **New agent**, sets every agent at once.'),
     T('**No doubling up.** Before it works, each agent takes a topic, such as “failure modes”. Every agent sees who is on what, so another picks something else or adds to that point. Agents only suggest: a change to the run comes from Haskap as a card, and you apply it.'),
     T('**Letting an agent go.** Choose × on its chip, or say “@critic you can go” or “everyone can go”. A quiet line says it left. Typing @critic again brings it back with what it knew. An agent you haven’t used in 20 minutes gets a quiet line in the conversation, with **Remove** and **Keep**, since keeping it up to date uses your plan’s usage. The line is not a message, and nothing is told to the agents. Nothing is removed unless you choose **Remove**.'),
     T('**Workspace**, in the bar at the top of a conversation with Haskap, opens Haskap’s own workspace beside the chat: what it and its guests did, its files, its changes and its commands. It says “working” while a turn runs, then how many files there are.'),
@@ -5264,7 +5265,7 @@ const HELP = [
    links: [[T('Agents and workflows'), 'profiles', ''], [T('The proposed plan'), 'help', 'plan']]},
   {id: 'spread', sub: true, q: T('Spread models'), a: [
     T('Every agent has its own **Spread models** pill, in **Agents and workflows**: **View agent**, on the line of its models, in order. It is on unless you turn it off. Haskap’s pill is for the steps of its plans; Haskap itself keeps the model you chose.'),
-    T('The **Spread models** button beside **New agent** turns every agent’s pill on or off at once. It says **On for all**, **Off for all**, or how many are on, such as **On for 3 of 7**; with some on and some off, it turns them all on. There is no other Spread setting, and the message box has none.'),
+    T('**How agents work together**, beside **New agent**, has a **Spread models** switch that turns every agent’s pill on or off at once. It says **On for all**, **Off for all**, or how many are on, such as **On for 3 of 7**; with some on and some off, it turns them all on. There is no other Spread setting, and the message box has none.'),
     T('Every agent has its own list of models, in order: Haskap, the guests (Critic, Reviewer, Researcher, Explainer and the others) and your own agents. Change it in its **View agent**.'),
     T('**Off**: the agent uses the first model on its list that’s available. A guest with an empty list runs on another model family than Haskap’s where one is connected.'),
     T('**On**: the agent tries to use a model of a different family (Anthropic, OpenAI, Google, Moonshot and so on) from every other agent in the conversation, whatever they’re on and whether or not they spread. If all the others are on one family, even 100 of them, it takes the first model on its list from another family. An agent already on a family no one else uses keeps it. A guest that joins says which model it is on, and that it spread. Haskap’s checks then review the work with models of other families too.'),

@@ -1107,13 +1107,8 @@ async function drawInstalledEntriesRow(page){
     b.type = 'button'; b.dataset.part = 'installed-entry-link'; b.dataset.entry = x.id;
     b.onclick = () => open('catalog', x.id); links.append(b);
   }
+  // (Only the accounts an entry needs are counted; its optional ones are on its own page.)
   const box = el('div'); box.append(links);
-  // Only the accounts an entry needs are counted above; its optional ones are one quiet line.
-  const optional = [...new Set(list.flatMap(x => x.optional || []))];
-  if (optional.length) {
-    const p = el('p', 'es-optional', T('Optional: {names}', {names: optional.join(', ')})); p.dataset.part = 'installed-entries-optional';
-    box.append(p);
-  }
   card.append(setRow(T('Set up what an entry uses'), T('Accounts, services, scheduled jobs and what it keeps, on each entry’s page.'), box));
   page.append(card);
 }

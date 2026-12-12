@@ -1,7 +1,7 @@
 // harness/ui/page/myagents.js
 // Purpose: Agents and workflows (the sidebar's page, #agent-profiles): every agent and workflow as
-//   a card; the toolbar's one Spread models button for all ("Spread models: On for all", "Off for
-//   all", "On for 3 of 7"; it sets every agent's pill at once); View agent, for every agent (with
+//   a card; the toolbar's How agents work together ▾ (awTogether: Spread models and In group chats
+//   for every agent at once); View agent, for every agent (with
 //   Change for its model, its models in order to reorder, add and remove (its roster, which
 //   Spread models picks from; a built-in agent's default list, with Use the default list once
 //   changed) with its small Spread models pill on that heading's line (hover or focus: what it
@@ -151,7 +151,7 @@ async function customImportFile(file, trigger){
 //   with its Spread models pill; a quiet footer with Duplicate and Export for an agent of the
 //   person's, and Delete); a workflow's View workflow (its steps in order, Haskap's checks, what
 //   it delivers, and a quiet footer with Rename and Delete, as its card's ⋯ has them) and View graph (a wide pop-up, drawn by page/graph.js); at the top right the
-//   Spread models button for all, then one split button: New agent ▾ (New workflow ▾ on the
+//   How agents work together ▾, then one split button: New agent ▾ (New workflow ▾ on the
 //   Workflows tab), whose ▾ holds Import an agent, Export all agents, Apply recommended setup and
 //   Restore previous models (on the Workflows tab: Import a workflow and Export all workflows,
 //   POST /api/agents/import-workflows and export-workflows). Reads GET /api/agents/library
@@ -266,12 +266,24 @@ const AW_CSS = `
 /* Spread models: the toolbar's one button for all, and each View agent's small pill on its
    models' heading line. */
 .aw-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-.aw-tools > .aw-spread-all{height:36px;min-height:36px;margin:0;padding:0 14px;white-space:nowrap}
 .aw-roster-head{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap}
 .aw-roster-head > h4{flex:1;min-width:0;overflow-wrap:anywhere}
 .aw-roster-head > .aw-spread-pill{flex:none}
-.aw-tools > .aw-acting-all{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--dim);white-space:nowrap}
-.aw-tools > .aw-acting-all select{height:36px;min-height:36px;width:auto;padding-block:0;font-size:13px}
+.aw-together > button{display:inline-flex;align-items:center;gap:7px;height:36px;min-height:36px;margin:0;padding:0 12px 0 14px;white-space:nowrap}
+@media(max-width:480px){.aw-together > button > span{display:none}.aw-together > button{padding:0 10px;gap:4px}
+  .aw-together > .aw-tg-panel{inset-inline-start:0;inset-inline-end:auto}}
+.aw-tg-ic{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.aw-tg-panel{width:min(360px,calc(100vw - 24px));padding:14px 16px;gap:14px;text-align:start}
+.aw-tg-sec{display:grid;gap:6px;justify-items:start}
+.aw-tg-sec + .aw-tg-sec{border-top:1px solid var(--line-soft);padding-top:14px}
+.aw-tg-t{display:flex;align-items:center;gap:7px;font-weight:600;font-size:13.5px}
+.aw-tg-d{margin:0;color:var(--dim);font-size:12.5px;line-height:1.45}
+.aw-tg-foot{margin:0;color:var(--faint);font-size:12px}
+.aw-tg-panel .aw-seg{margin-top:2px}
+.aw-tg-panel .switch[aria-checked=mixed] .switch-track{background:color-mix(in srgb,var(--accent) 45%,var(--line))}
+/* Its switch says how many are on ("On for all", "On for 3 of 7"), not the settings' On and Off. */
+.aw-tg-panel button.set-sw .switch-label{display:inline;font-size:13px;font-weight:600;color:var(--ink)}
+.aw-tg-panel button.set-sw[aria-checked]::after{content:none}
 /* In group chats: a segmented control of its levels, and what the chosen one does. */
 .aw-acting{display:grid;gap:8px;min-width:0}
 .aw-seg{display:inline-flex;flex-wrap:wrap;justify-self:start;max-width:100%;border:1px solid var(--line);border-radius:min(10px,var(--r-cap));overflow:hidden}
@@ -314,9 +326,10 @@ const awState = {tab: 'agents', login: null, show: null, agents: []};
 
 // ------------------------------------------------------------------ Spread models
 // Each agent's own Spread models pill sits on its View agent's "X’s models, in order" line
-// (awSpreadPill; POST /api/agents/<id>/spread, default on). The toolbar's one button sets every
-// agent's pill at once (awSpreadAll; POST /api/agents/spread): "Spread models: On for all", "Off
-// for all" or "On for 3 of 7". There is no other Spread setting (the message box has none).
+// (awSpreadPill; POST /api/agents/<id>/spread, default on). The toolbar's How agents work together
+// panel has one switch for every agent's pill at once (awTogether; POST /api/agents/spread): "On
+// for all", "Off for all" or "On for 3 of 7". There is no other Spread setting (the message box
+// has none).
 // Hovering or focusing either shows what it does (a tooltip, .aw-tip).
 
 let awTipId = 0, awTipOpen = null;
@@ -545,60 +558,94 @@ function awActing(a){
   return sec;
 }
 
-// The toolbar's control for all: how every agent takes part in group chats, set at once (Mixed
-// while they differ). Returns it.
-function awActingAll(){
-  const lab = el('label', 'aw-acting-all'); lab.dataset.part = 'acting-all';
-  const pick = el('select'); pick.id = 'aw-acting-all';
-  const opts = [['mixed', T('Mixed')], ['ask', T('Asks first')], ['join', T('Joins in')], ['team', T('Works with others')]];
-  for (const [v, w] of opts) { const o = el('option', null, w); o.value = v; pick.append(o); }
-  lab.append(el('span', null, T('Agents in group chats')), pick);
+// The toolbar's "How agents work together ▾": one button opening a panel of what every agent does
+// in a conversation, each set for all at once (each agent's own is in its View agent):
+//   Spread models   a switch, on when every agent spreads ("On for all", "Off for all", "On for 3
+//                   of 7": mixed), turning every agent's pill on, or off when all are on;
+//   In group chats  Asks first, Joins in or Works with others (none marked while they differ).
+// Each change is saved at once and said in the Saved line. Returns the control.
+function awTogether(){
+  const wrap = el('div', 'aw-split aw-together'); wrap.dataset.part = 'agents-together';
+  const b = el('button', 'ghost small'); b.type = 'button'; b.id = 'aw-together';
+  b.setAttribute('aria-haspopup', 'dialog'); b.setAttribute('aria-expanded', 'false');
+  // (At phone width only its icons show: its name stays its accessible name and its title.)
+  b.setAttribute('aria-label', T('How agents work together')); b.title = T('How agents work together');
+  const ns = 'http://www.w3.org/2000/svg';
+  const icon = d => { const v = document.createElementNS(ns, 'svg'); v.setAttribute('viewBox', '0 0 24 24'); v.setAttribute('aria-hidden', 'true'); v.classList.add('aw-tg-ic');
+    for (const x of d) { const p = document.createElementNS(ns, 'path'); p.setAttribute('d', x); v.append(p); } return v; };
+  b.append(icon(['M4 7h10M18 7h2M4 17h4M12 17h8', 'M14 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0', 'M8 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0']),
+    el('span', null, T('How agents work together')), icon(['M7 10l5 5 5-5']));
+  let panel = null;
+  const shut = () => { if (panel) { uiMenuClose(panel); panel = null; b.setAttribute('aria-expanded', 'false'); } };
+  const spreadCount = () => { const all = awState.agents; return [all.filter(a => a.spread !== false).length, all.length]; };
+  const actingNow = () => { const all = awState.agents.filter(a => a.id !== 'haskap').map(a => a.acting || 'ask');
+    return all.length && all.every(x => x === all[0]) ? all[0] : 'mixed'; };
+  const levels = [['ask', T('Asks first')], ['join', T('Joins in')], ['team', T('Works with others')]];
+  const levelLine = {ask: T('It asks you before it joins in.'), join: T('It joins in on its own when its area comes up.'),
+    team: T('It joins in, and may @mention the other agents and you.'), mixed: T('Mixed: each agent has its own.')};
   const draw = () => {
-    const all = awState.agents.filter(a => a.id !== 'haskap').map(a => a.acting || 'ask');
-    const same = all.length && all.every(x => x === all[0]) ? all[0] : 'mixed';
-    pick.value = same; pick.options[0].hidden = same !== 'mixed';
+    if (!panel) return;
+    const [n, of] = spreadCount();
+    const sw = panel.querySelector('#aw-spread-all');
+    sw.setAttribute('aria-checked', n === of ? 'true' : n === 0 ? 'false' : 'mixed');
+    sw.querySelector('.switch-label').textContent = n === of ? T('On for all') : n === 0 ? T('Off for all') : T('On for {n} of {of}', {n, of});
+    const now = actingNow();
+    for (const x of panel.querySelectorAll('[data-part=acting-all] button')) {
+      const on = x.dataset.level === now; x.setAttribute('aria-checked', String(on)); x.tabIndex = on || (now === 'mixed' && x.dataset.level === 'ask') ? 0 : -1; }
+    panel.querySelector('[data-part=acting-all-said]').textContent = levelLine[now];
   };
-  awTip(lab, t => t.append(el('p', null, T('How every agent takes part in group chats, set at once: Asks first (it asks you before joining in), Joins in, or Works with others (it may also @mention the other agents and you). Haskap replies on its own with Joins in or Works with others. Each agent’s own is in its View agent.'))));
-  pick.onchange = async () => {
-    const lv = pick.value; if (lv === 'mixed') return;
-    pick.disabled = true;
-    const r = await customSend('/api/agents/acting', 'POST', {level: lv});
-    pick.disabled = false;
-    if (!r || !r.ok) { customNote(T('Not changed: {error}', {error: customWhy(r) || T('try again.')})); draw(); return; }
-    awActingSet((r.acting && r.acting.agents) || {});
-    customNote(T('Every agent in group chats: {level}.', {level: (opts.find(o => o[0] === lv) || ['', lv])[1]}));
+  const open = () => {
+    panel = el('div', 'aw-menu aw-tg-panel'); panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', T('How agents work together'));
+    panel.dataset.part = 'agents-together-panel';
+    const knot = document.createElementNS(ns, 'svg'); knot.setAttribute('viewBox', '0 0 24 24'); knot.setAttribute('aria-hidden', 'true'); knot.classList.add('aw-tg-ic');
+    const kp = document.createElementNS(ns, 'path'); kp.setAttribute('d', awSpreadPath()); knot.append(kp);
+    // Spread models: one switch for all.
+    const sp = el('section', 'aw-tg-sec');
+    const st = el('div', 'aw-tg-t'); st.append(knot, el('span', null, T('Spread models')));
+    const sw = setSwitch(false, T('Spread models for every agent'), async () => {
+      const [n, of] = spreadCount(), on = n !== of;
+      const r = await customSend('/api/agents/spread', 'POST', {on});
+      if (!r || !r.ok) { customNote(T('Not changed: {error}', {error: customWhy(r) || T('try again.')})); draw(); return false; }
+      awSpreadSet((r.spread && r.spread.agents) || {});
+      customNote(on ? T('Spread models is on for all agents.') : T('Spread models is off for all agents.'));
+      draw(); return true;
+    }, 'aw-spread-all');
+    sw.dataset.part = 'spread-all'; sw.awRedraw = draw;
+    sp.append(st, el('p', 'aw-tg-d', T('Each agent tries to use a model of a different family from the other agents in the conversation.')), sw);
+    // In group chats: three levels for all.
+    const gc = el('section', 'aw-tg-sec');
+    const gt = el('div', 'aw-tg-t'); gt.append(icon(['M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H10l-4 3.5V16H6.5A2.5 2.5 0 0 1 4 13.5z']), el('span', null, T('In group chats')));
+    const seg = el('div', 'aw-seg'); seg.setAttribute('role', 'radiogroup'); seg.setAttribute('aria-label', T('In group chats')); seg.dataset.part = 'acting-all'; seg.awRedraw = draw;
+    for (const [lv, name] of levels) {
+      const o = el('button', null, name); o.type = 'button'; o.setAttribute('role', 'radio'); o.dataset.level = lv; o.dataset.part = 'acting-all-' + lv;
+      o.onclick = async () => {
+        if (actingNow() === lv) return;
+        for (const x of seg.children) x.disabled = true;
+        const r = await customSend('/api/agents/acting', 'POST', {level: lv});
+        for (const x of seg.children) x.disabled = false;
+        if (!r || !r.ok) { customNote(T('Not changed: {error}', {error: customWhy(r) || T('try again.')})); return; }
+        awActingSet((r.acting && r.acting.agents) || {});
+        customNote(T('Every agent in group chats: {level}.', {level: name})); draw();
+      };
+      seg.append(o);
+    }
+    seg.onkeydown = e => {
+      const d = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+      if (!d) return; e.preventDefault();
+      const i = [...seg.children].indexOf(document.activeElement); const next = seg.children[(i + d + seg.children.length) % seg.children.length]; next.focus();
+    };
+    const said = el('p', 'aw-tg-d'); said.dataset.part = 'acting-all-said';
+    gc.append(gt, el('p', 'aw-tg-d', T('Whether agents speak on their own in a group chat, or ask you first. An agent you @mention always answers.')), seg, said);
+    panel.append(sp, gc, el('p', 'aw-tg-foot', T('Each agent’s own is in its View agent.')));
+    wrap.append(panel); b.setAttribute('aria-expanded', 'true'); uiMenuOpen(panel, b);
+    draw();
+    sw.focus();
+    panel.addEventListener('keydown', e => { if (e.key === 'Escape') { shut(); b.focus(); } });
   };
-  lab.awRedraw = draw;
-  draw();
-  return lab;
-}
-
-// The toolbar's button for all: says how many agents spread, and sets every pill at once (all
-// on: all off; otherwise all on). Returns it.
-function awSpreadAll(){
-  const b = el('button', 'ghost small aw-spread-all'); b.type = 'button'; b.id = 'aw-spread-all'; b.dataset.part = 'spread-all';
-  let busy = false;
-  const count = () => { const all = awState.agents; return [all.filter(a => a.spread !== false).length, all.length]; };
-  const draw = () => {
-    const [n, of] = count();
-    b.textContent = n === of ? T('Spread models: On for all') : n === 0 ? T('Spread models: Off for all') : T('Spread models: On for {n} of {of}', {n, of});
-    b.setAttribute('aria-pressed', n === of ? 'true' : n === 0 ? 'false' : 'mixed');
-  };
-  awTip(b, t => t.append(el('p', null, T('Turns Spread models on or off for every agent at once. With it on, an agent tries to use a model of a different family from the other agents in the conversation. Each agent’s own pill is in its View agent.'))));
-  b.onclick = async () => {
-    if (busy) return;
-    busy = true;
-    const [n, of] = count(), on = n !== of;
-    const r = await customSend('/api/agents/spread', 'POST', {on});
-    busy = false;
-    if (!r || !r.ok) { customNote(T('Not changed: {error}', {error: customWhy(r) || T('try again.')})); return; }
-    awSpreadSet((r.spread && r.spread.agents) || {});
-    // Said in the Saved line (customNote: notifySaved, announced too).
-    customNote(on ? T('Spread models is on for all agents.') : T('Spread models is off for all agents.'));
-  };
-  b.awRedraw = draw;
-  draw();
-  return b;
+  b.onclick = e => { if (uiMenuRepeat(e)) return; if (panel) shut(); else open(); };
+  document.addEventListener('mousedown', e => { if (panel && !wrap.contains(e.target)) shut(); }, true);
+  wrap.append(b);
+  return wrap;
 }
 
 // Returns: "@you" made the person's GitHub @handle when GitHub is connected.
@@ -1641,7 +1688,8 @@ async function drawAgentsAndWorkflows(page, rerender){
   tabs.addEventListener('keydown', e => { if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return; e.preventDefault();
     const to = awState.tab === 'agents' ? 'workflows' : 'agents'; show(to); document.getElementById('aw-tab-' + to).focus(); });
   // The toolbar's right end: the button for all Spread models pills, then New agent.
-  const tools = el('div', 'aw-tools'); tools.append(awSpreadAll(), split.el, awActingAll());
+  // What every agent does in a conversation (Spread models, group chats), in one place; then New.
+  const tools = el('div', 'aw-tools'); tools.append(awTogether(), split.el);
   head.append(tabs, tools); page.append(head);
   for (const a of lib.agents) panels.agents.append(awCard(a, 'agent'));
   awWorkflowsInto(panels.workflows, lib.workflows);
