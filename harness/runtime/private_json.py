@@ -28,6 +28,9 @@ def config_dir() -> Path:
 # Returns: v as a float (a saved time stamp, a version), or 0.0 when v is missing, not a
 #   number, or not finite. A settings file edited by hand cannot make a reader raise.
 def number(v: object) -> float:
+    # A JSON boolean is not a number (True would otherwise become 1.0).
+    if isinstance(v, bool):
+        return 0.0
     try:
         f = float(v)  # type: ignore[arg-type]
     except (TypeError, ValueError):

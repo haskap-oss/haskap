@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import re
 import shutil
+import stat
 from pathlib import Path
 
 from harness.entries import install, registry, vendor_signins
@@ -72,9 +73,14 @@ def _bytes(folder: Path) -> int:
     total = 0
     for p in folder.rglob("*"):
         try:
-            total += 0 if p.is_symlink() else p.lstat().st_blocks * 512
+            info = p.lstat()
         except OSError:
             continue
+        # One stat: a second is_symlink() call doubled the lookups on a large install.
+        blocks = info.st_blocks
+        if stat.S_ISLNK(info.st_mode) or not blocks:
+            continue
+        total += blocks * 512
     return total
 
 

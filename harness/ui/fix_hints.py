@@ -50,9 +50,13 @@ def _common(f: dict) -> list[str]:
     if re.search(r"exited with status 127|command not found|No such file or directory", t):
         out.append("A program the step runs is missing: install it (Settings > System > Tools, "
                    "or the entry's install), or change the plan's test or build command.")
-    if re.search(r"x509|certificate|CERTIFICATE_VERIFY_FAILED", t):
+    if "OSStatus -26276" in t:
         out.append("The step could not verify a website's certificate: this is fixed in the "
                    "current Haskap build; update Haskap, then try again.")
+    elif re.search(r"x509|CERTIFICATE_VERIFY_FAILED|certificate verify failed", t):
+        out.append("The step could not verify a website's certificate. A network that inspects "
+                   "HTTPS, such as a school or office network, does this, and so does a site "
+                   "whose certificate is wrong. Try another network, then try again.")
     if re.search(r"not reachable through the entry's allow-list|not on its allow-list", t):
         out.append("The step needed a host its entry may not reach: choose an entry that lists "
                    "that host, or a step that works without it.")

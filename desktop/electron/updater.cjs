@@ -158,7 +158,7 @@ function newerReleases(list,current){
     .sort((a,b)=>compareVersions(b.tag_name,a.tag_name));
 }
 // A release's own page: .../releases/tag/<tag> and nothing else (no ".." segment, query or fragment).
-function isReleasePage(url){return typeof url==='string'&&/^https:\/\/github\.com\/haskap-oss\/Haskap\/releases\/tag\/(?!\.+$)[A-Za-z0-9._+-]+$/.test(url);}
+function isReleasePage(url){return typeof url==='string'&&/^https:\/\/github\.com\/haskap-oss\/[Hh]askap\/releases\/tag\/(?!\.+$)[A-Za-z0-9._+-]+$/.test(url);}
 function releasePage(release){const url=isReleasePage(release.html_url)?release.html_url:RELEASE_PAGE+'tag/'+encodeURIComponent(release.tag_name);return url;}
 function assetURL(release,name){const a=Array.isArray(release.assets)&&release.assets.find(x=>x&&x.name===name);return a&&typeof a.browser_download_url==='string'?a.browser_download_url:null;}
 
