@@ -65,6 +65,39 @@ def threads() -> int:
     return max(1, min(8, (os.cpu_count() or 2) // 2))
 
 
+# The record of the running worker (its pid, the start time /proc gives it, and the Haskap
+# process that owns it), so harness.install.busy, run by another process, can tell this idle
+# helper from work under way: an upgrade then replaces an idle Haskap that searched before.
+def record_path() -> Path:
+    from harness.paths import state_dir
+
+    return state_dir() / "tool-search-worker.json"
+
+
+# Returns: The start time of process ``pid`` (/proc's field 22), or "" when it cannot be read.
+def _start_time(pid: int) -> str:
+    try:
+        raw = Path(f"/proc/{pid}/stat").read_text()
+    except OSError:
+        return ""
+    fields = raw.rsplit(")", 1)[-1].split()
+    return fields[19] if len(fields) > 19 else ""
+
+
+# Returns: The pid of the worker owner ``owner`` (a Haskap process's pid) keeps now, by its record
+#   and while that same process (same start time) runs; None otherwise.
+def idle_helper(owner: int) -> int | None:
+    try:
+        rec = json.loads(record_path().read_text())
+        pid = int(rec.get("pid") or 0)
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
+    if pid > 1 and rec.get("owner") == owner and rec.get("start_time") \
+            and _start_time(pid) == rec["start_time"]:
+        return pid
+    return None
+
+
 # One confined worker process with the model loaded.
 class Worker:
     # Keeps rt; nothing starts until the first call.
@@ -77,6 +110,25 @@ class Worker:
         self.lines: queue.Queue = queue.Queue()
         self.err = bytearray()
         self.lock = threading.Lock()
+
+    # Writes the record of worker ``pid`` (record_path), or with None removes the record of
+    # ``gone`` when it is still that worker's. Never a reason the worker does not run.
+    @staticmethod
+    def _record(pid: int | None, gone: int | None = None) -> None:
+        try:
+            path = record_path()
+            if pid is None:
+                rec = json.loads(path.read_text())
+                if rec.get("pid") == gone:
+                    path.unlink()
+                return
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"pid": pid, "owner": os.getpid(),
+                                       "start_time": _start_time(pid)}))
+            os.replace(tmp, path)
+        except (OSError, ValueError, AttributeError):
+            pass
 
     # Returns: Whether the worker process is running.
     def alive(self) -> bool:
@@ -111,6 +163,7 @@ class Worker:
                                      stderr=subprocess.PIPE, start_new_session=True)
         pinned = run_control.pin_child(self.proc)
         self.pin = pinned[0] if pinned is not None else None
+        self._record(self.proc.pid)
         self.lines = queue.Queue()
         self.err = bytearray()
         threading.Thread(target=self._read_out, args=(self.proc.stdout, self.lines), daemon=True,
@@ -199,6 +252,7 @@ class Worker:
 
         proc, self.proc = self.proc, None
         if proc is not None:
+            self._record(None, proc.pid)
             try:
                 proc.stdin.close()
             except (OSError, ValueError):
