@@ -264,5 +264,6 @@
  "This release has no package Haskap can install itself. Download it from its release page.": "Для этого выпуска нет пакета, который Haskap может установить сам. Скачайте его на странице релиза.",
  "Also install the Experiments: Crews and voice calls (about {size})": "Установить и экспериментальные функции: Crews и голосовые звонки (около {size})",
  "Working with people you trust, each on their own Haskap, and voice calls in a group chat. They are still being shaped. You can add them later in Settings, System.": "Работа с людьми, которым вы доверяете, каждый на своём Haskap, и голосовые звонки в групповом чате. Они ещё дорабатываются. Их можно добавить позже в «Настройках», «Система».",
- "Experiments: Crews and voice calls": "Экспериментальные функции: Crews и голосовые звонки"
+ "Experiments: Crews and voice calls": "Экспериментальные функции: Crews и голосовые звонки",
+ "An open-source software factory": "Фабрика программного обеспечения с открытым исходным кодом"
 }

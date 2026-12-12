@@ -264,5 +264,6 @@
  "This release has no package Haskap can install itself. Download it from its release page.": "לגרסה הזו אין חבילה ש-Haskap יכול להתקין בעצמו. הורידו אותה מדף השחרור שלה.",
  "Also install the Experiments: Crews and voice calls (about {size})": "להתקין גם את הניסויים: צוותים ושיחות קוליות (כ-{size})",
  "Working with people you trust, each on their own Haskap, and voice calls in a group chat. They are still being shaped. You can add them later in Settings, System.": "עבודה עם אנשים שסומכים עליהם, כל אחד ב-Haskap משלו, ושיחות קוליות בצ'אט קבוצתי. הם עדיין בעיצוב. אפשר להוסיף אותם מאוחר יותר בהגדרות, מערכת.",
- "Experiments: Crews and voice calls": "ניסויים: צוותים ושיחות קוליות"
+ "Experiments: Crews and voice calls": "ניסויים: צוותים ושיחות קוליות",
+ "An open-source software factory": "מפעל תוכנה בקוד פתוח"
 }

@@ -62,16 +62,16 @@ function loading(words){loader.hidden=!words;loaderText.replaceChildren(String(w
 function stepView(n,heading,words){
   steps.hidden=n==null;
   if(n!=null)steps.replaceChildren(...STEPS.map((name,i)=>{const pill=el('li',null,(i+1)+'. '+T(name));pill.dataset.on=String(i===n);pill.dataset.done=String(i<n);if(i===n)pill.setAttribute('aria-current','step');return pill;}));
-  card.className='welcome-card flow-card';title.hidden=false;
+  card.className='welcome-card flow-card';title.hidden=false;title.className='';
   title.textContent=heading;lead.textContent=words||'';lead.hidden=!words;
   state.hidden=true;firstNote.hidden=true;flow.hidden=false;requirementsToggle.hidden=true;footer.hidden=true;
   document.getElementById('requirements-panel').hidden=true;requirementsToggle.setAttribute('aria-expanded','false');
   flow.replaceChildren();loading('');
 }
 // The Start card as the page was written (another platform, or a later start).
-// The Start card shows no heading of its own: its one button says it (Start Haskap OSS). The
-// hidden heading still names the card for a screen reader (aria-labelledby).
-function classicTitle(){title.hidden=true;title.textContent=T('Start Haskap OSS');}
+// The Start card's heading is what Haskap is (as the README says it), in the tagline's smaller
+// size; its one button starts it (Start Haskap OSS).
+function classicTitle(){title.hidden=false;title.className='tagline';title.textContent=T('An open-source software factory');}
 function showClassic(){
   view='classic';steps.hidden=true;card.className='welcome-card';classicTitle();lead.hidden=true;
   state.hidden=false;flow.hidden=true;flow.replaceChildren();requirementsToggle.hidden=false;footer.hidden=false;firstNote.hidden=true;loading('');

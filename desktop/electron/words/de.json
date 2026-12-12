@@ -264,5 +264,6 @@
  "This release has no package Haskap can install itself. Download it from its release page.": "Für diese Version gibt es kein Paket, das Haskap selbst installieren kann. Lade sie von ihrer Release-Seite herunter.",
  "Also install the Experiments: Crews and voice calls (about {size})": "Auch die Experimente installieren: Crews und Sprachanrufe (etwa {size})",
  "Working with people you trust, each on their own Haskap, and voice calls in a group chat. They are still being shaped. You can add them later in Settings, System.": "Mit Menschen arbeiten, denen du vertraust, jede Person auf ihrem eigenen Haskap, und Sprachanrufe im Gruppenchat. Sie sind noch in Arbeit. Du kannst sie später unter Einstellungen, System hinzufügen.",
- "Experiments: Crews and voice calls": "Experimente: Crews und Sprachanrufe"
+ "Experiments: Crews and voice calls": "Experimente: Crews und Sprachanrufe",
+ "An open-source software factory": "Eine Open-Source-Softwarefabrik"
 }

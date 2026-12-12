@@ -264,5 +264,6 @@
  "This release has no package Haskap can install itself. Download it from its release page.": "Bu sürümde Haskap'ın kendi başına kurabileceği bir paket yok. Sürüm sayfasından indirin.",
  "Also install the Experiments: Crews and voice calls (about {size})": "Deneyleri de kur: Ekipler ve sesli aramalar (yaklaşık {size})",
  "Working with people you trust, each on their own Haskap, and voice calls in a group chat. They are still being shaped. You can add them later in Settings, System.": "Güvendiğiniz kişilerle, herkes kendi Haskap'inde çalışmak ve grup sohbetinde sesli aramalar. Hâlâ şekilleniyorlar. Onları daha sonra Ayarlar, Sistem bölümünden ekleyebilirsiniz.",
- "Experiments: Crews and voice calls": "Deneyler: Ekipler ve sesli aramalar"
+ "Experiments: Crews and voice calls": "Deneyler: Ekipler ve sesli aramalar",
+ "An open-source software factory": "Açık kaynaklı bir yazılım fabrikası"
 }
