@@ -34,7 +34,7 @@ def mac(tmp_path, monkeypatch):
         home, scratch, tmp = (tmp_path / n for n in ("home", "scratch", "tmp"))
         for d in (inst, src, work, out, home, scratch, tmp):
             d.mkdir(exist_ok=True)
-        (inst / "python3").write_text("#!/bin/sh\n")
+        (inst / "python3").write_text("#!/bin/sh\n", encoding="utf-8")
         entry = SimpleNamespace(id="echo-agent",
                                 manifest=EntryManifest.model_validate(_m(**changes)),
                                 adapter_dir=src, source_dir=src)
@@ -194,7 +194,7 @@ def test_hidden_and_sealed_places(mac):
     hidden = world.work / "skills"
     sealed = world.work / "links"
     sealed.mkdir()
-    (sealed / "a.md").write_text("x")
+    (sealed / "a.md").write_text("x", encoding="utf-8")
     plan = {**world.request["plan"], "hidden": [str(hidden)], "sealed": [str(sealed)]}
     got = world.broker._launch({**world.request, "plan": plan})
     got.cmd()
@@ -214,7 +214,7 @@ def test_no_system_build_tools_on_a_mac(mac, monkeypatch, tmp_path):
 
     clt = tmp_path / "CommandLineTools"
     (clt / "usr" / "bin").mkdir(parents=True)
-    (clt / "usr" / "bin" / "clang").write_text("#!/bin/sh\n")
+    (clt / "usr" / "bin" / "clang").write_text("#!/bin/sh\n", encoding="utf-8")
     (clt / "SDKs").mkdir()
     monkeypatch.setattr(macos_seatbelt, "developer_readable", lambda: [str(clt)])
     world = mac()                      # this Linux machine as a Mac, from here on

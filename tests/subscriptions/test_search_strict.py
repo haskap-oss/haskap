@@ -144,16 +144,16 @@ def test_under_strict_limits_a_codex_hook_failing_mid_session_stops_the_turn_and
         real = codex_runtime.GATE_HOOK
         hook_dir = codex["tmp"] / "hook"
         hook_dir.mkdir()
-        (hook_dir / "real_gate_hook.py").write_text(real.read_text())
+        (hook_dir / "real_gate_hook.py").write_text(real.read_text(encoding="utf-8"), encoding="utf-8")
         dying = hook_dir / "search_gate_hook.py"
-        dying.write_text(DYING_HOOK)
+        dying.write_text(DYING_HOOK, encoding="utf-8")
         monkeypatch.setattr(codex_runtime, "GATE_HOOK", dying)
 
         # Copies the real hook into the runtime's home beside the dying one.
         def patch(a):
             # The real hook beside the dying one, in the runtime's home.
             a.home.mkdir(parents=True, exist_ok=True)
-            (a.home / "real_gate_hook.py").write_text(real.read_text())
+            (a.home / "real_gate_hook.py").write_text(real.read_text(encoding="utf-8"), encoding="utf-8")
     else:
         monkeypatch.setattr(codex_runtime, "GATE_HOOK_TIMEOUT", 1)
         monkeypatch.setattr(codex_runtime.AppServer, "_gate", lambda self, here, stop: None)

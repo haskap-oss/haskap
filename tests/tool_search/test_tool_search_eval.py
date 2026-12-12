@@ -44,7 +44,7 @@ def test_the_right_skill_is_in_the_top_20(tmp_path, capsys):
 
     skills = ts.library_skills()
     names = {s.name for s in skills}
-    queries = [q for q in json.loads(QUERIES.read_text())
+    queries = [q for q in json.loads(QUERIES.read_text(encoding="utf-8"))
                if q["id"].split("/", 1)[1].split("#")[0] in names]
     assert len(queries) >= 180
     where = tmp_path / "index.json"

@@ -34,9 +34,9 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setattr(accounts, "config_dir", lambda: tmp_path / "config")
     h = homes.home("hermes-agent")
     (h / "memories").mkdir()
-    (h / "memories" / "MEMORY.md").write_text("# Notes\nIt keeps its greeting in hello.txt.\n")
+    (h / "memories" / "MEMORY.md").write_text("# Notes\nIt keeps its greeting in hello.txt.\n", encoding="utf-8")
     (h / "skills" / "greet").mkdir(parents=True)
-    (h / "skills" / "greet" / "SKILL.md").write_text("---\nname: greet\n---\nSay hello.\n")
+    (h / "skills" / "greet" / "SKILL.md").write_text("---\nname: greet\n---\nSay hello.\n", encoding="utf-8")
     (h / "cron").mkdir()
     (h / "cron" / "jobs.json").write_text(json.dumps({"jobs": [
         {"id": "j1", "name": "Morning summary", "schedule": {"display": "every day at 08:00"},
@@ -44,10 +44,10 @@ def home(tmp_path, monkeypatch):
         {"id": "j2", "name": "Later", "schedule": {"display": "every week"},
          "next_run_at": "2999-01-01T08:00:00+00:00", "enabled": True},
         {"id": "j3", "name": "Off", "next_run_at": "2026-01-01T07:00:00+00:00",
-         "enabled": False}]}))
+         "enabled": False}]}), encoding="utf-8")
     (h / "packages").mkdir()
     (h / "packages" / "facts.json").write_text(json.dumps({
-        "ripgrep": {"version": "14.1.1", "sha256": "ab" * 32}}))
+        "ripgrep": {"version": "14.1.1", "sha256": "ab" * 32}}), encoding="utf-8")
     return h
 
 

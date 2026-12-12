@@ -74,7 +74,7 @@ def _engine(root: Path) -> Path:
     for rel in ("Engine/Binaries/Linux/UnrealEditor-Cmd", "Engine/Binaries/Linux/UnrealEditor",
                 "Engine/Build/BatchFiles/RunUAT.sh"):
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
-        (root / rel).write_text(f"#!/bin/sh\necho stand-in {Path(rel).name} \"$@\"\n")
+        (root / rel).write_text(f"#!/bin/sh\necho stand-in {Path(rel).name} \"$@\"\n", encoding="utf-8")
         (root / rel).chmod(0o755)
     (root / "Engine" / "Saved").mkdir()
     return root
@@ -84,7 +84,7 @@ def _engine(root: Path) -> Path:
 def _editors(root: Path) -> Path:
     ed = root / "6000.3.7f1" / "Editor" / "Unity"
     ed.parent.mkdir(parents=True)
-    ed.write_text("#!/bin/sh\n")
+    ed.write_text("#!/bin/sh\n", encoding="utf-8")
     ed.chmod(0o755)
     return root
 
@@ -116,12 +116,12 @@ def test_the_entries_are_non_free_under_their_vendors_terms():
     assert _e(UNITY).manifest.upstream.licence_files == ("TERMS.txt",)
     unity_text = _e(UNITY).source_dir / "TERMS.txt"
     if unity_text.is_file():
-        text = unity_text.read_text()
+        text = unity_text.read_text(encoding="utf-8")
         assert text.startswith("Last updated: November 16, 2026\n")
         assert "Authorized Agentic Access" in text and "(ff) Access, invoke, query" in text
     unreal_text = _e(UNREAL).source_dir / "TERMS.txt"
     if unreal_text.is_file():
-        text = unreal_text.read_text()
+        text = unreal_text.read_text(encoding="utf-8")
         assert text.startswith("This Unreal Engine End User License Agreement")
         assert "prompt-based input where the Generative AI Program trains" in text
 
@@ -156,7 +156,7 @@ def test_the_unity_cli_is_pinned_and_drives_unity_only_through_itself():
     assert prog.account == "unity-editors" and prog.field == "UNITY_EDITORS_FOLDER"
     assert prog.bin == () and prog.marks == ("*/Editor/Unity",)
     assert not accounts.ACCOUNTS["unity-editors"].fields[0].secret
-    brief = (_e(UNITY).adapter_dir / "brief.md").read_text()
+    brief = (_e(UNITY).adapter_dir / "brief.md").read_text(encoding="utf-8")
     assert "Never start the editor program yourself" in brief and "--editor-path" in brief
     acct = m.pack.account
     assert ".config/unity3d" in acct.home and ".local/share/unity3d" in acct.home
@@ -183,7 +183,7 @@ def _build(inst: Path, unity: str) -> None:
 
     [build] = _e(UNITY).manifest.install.builds["linux-x64"]
     (inst / "unity-cli").mkdir(parents=True)
-    (inst / "unity-cli" / "unity").write_text(unity)
+    (inst / "unity-cli" / "unity").write_text(unity, encoding="utf-8")
     subprocess.run(["sh", "-c", build.steps[0][2].replace("{install}", str(inst))],
                    cwd=inst / "unity-cli", check=True)
 
@@ -218,7 +218,7 @@ def test_the_unity_sign_in_offers_the_browser_a_service_account_a_serial_or_pers
         # Unity Personal's terms are accepted only by the person's own yes.
         assert ("--accept-eula" in out) == answers.endswith("yes\n"), (answers, out)
     # Its secret prompts are hidden in the guided terminal (they say "password").
-    script = (inst / "bin" / "unity-signin").read_text()
+    script = (inst / "bin" / "unity-signin").read_text(encoding="utf-8")
     assert "secret key (password)" in script and "serial (password)" in script
 
 
@@ -307,7 +307,7 @@ def test_the_browser_sign_in_reaches_its_callback_from_the_sandbox(tmp_path, mon
         assert v["state"] == "ended" and v["signed_in"] is True, v
         assert "unity license activate --personal --accept-eula" in "\n".join(v["lines"])
         store = vendor_signins.folder(UNITY) / "home" / ".local" / "share" / "unity-keyring"
-        saved = json.loads((store / "credentials.json").read_text())
+        saved = json.loads((store / "credentials.json").read_text(encoding="utf-8"))
         assert saved["code"] == "c0de" and saved["keyring"] == [-1, 38]
     finally:
         for s in list(sessions._SESSIONS.values()):
@@ -393,7 +393,7 @@ def test_an_own_program_folder_is_checked(tmp_path, monkeypatch):
     link.symlink_to(eng)
     with pytest.raises(own_programs.Refused, match="link"):
         own_programs.checked(prog, link)
-    (tmp_path / "plain").write_text("x")
+    (tmp_path / "plain").write_text("x", encoding="utf-8")
     with pytest.raises(own_programs.Refused, match="not a folder"):
         own_programs.checked(prog, tmp_path / "plain")
     empty = tmp_path / "empty"
@@ -426,7 +426,7 @@ def test_the_broker_gives_a_companions_own_programs(tmp_path, monkeypatch, accep
         **real_read(), "unity-editors": {"UNITY_EDITORS_FOLDER": str(eds)}})
     inst = tmp_path / "unity-inst"
     (inst / "bin").mkdir(parents=True)
-    (inst / "bin" / "unity").write_text("#!/bin/sh\n")
+    (inst / "bin" / "unity").write_text("#!/bin/sh\n", encoding="utf-8")
     (inst / "bin" / "unity").chmod(0o755)
     real = install.installed
     monkeypatch.setattr(install, "installed", lambda e: inst if e.id == UNITY else (
@@ -474,7 +474,7 @@ def test_a_machines_run_is_given_the_own_programs_folders_there(tmp_path, monkey
         "unity-editors": {"UNITY_EDITORS_FOLDER": str(eds)}})
     inst = tmp_path / "unity-inst"
     (inst / "bin").mkdir(parents=True)
-    (inst / "bin" / "unity").write_text("#!/bin/sh\n")
+    (inst / "bin" / "unity").write_text("#!/bin/sh\n", encoding="utf-8")
     (inst / "bin" / "unity").chmod(0o755)
     real = install.installed
     monkeypatch.setattr(install, "installed", lambda e: inst if e.id == UNITY else (
@@ -522,7 +522,7 @@ def test_a_game_dev_skills_jail_sees_the_persons_own_engines(tmp_path, monkeypat
         "unity-editors": {"UNITY_EDITORS_FOLDER": str(eds)}})
     inst = tmp_path / "unity-inst"
     (inst / "bin").mkdir(parents=True)
-    (inst / "bin" / "unity").write_text("#!/bin/sh\necho stand-in unity \"$@\"\n")
+    (inst / "bin" / "unity").write_text("#!/bin/sh\necho stand-in unity \"$@\"\n", encoding="utf-8")
     (inst / "bin" / "unity").chmod(0o755)
     real = install.installed
     monkeypatch.setattr(install, "installed", lambda e: inst if e.id == UNITY else (

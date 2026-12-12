@@ -158,7 +158,7 @@ def test_its_playbook_runs_its_own_script_with_the_persons_keys(tmp_path, monkey
 
     def runner(argv, **kw):
         at = next(a for a in argv if a.startswith("@"))[1:]
-        seen.update(argv=argv, vars=json.loads(Path(at).read_text()), env=kw["env"])
+        seen.update(argv=argv, vars=json.loads(Path(at).read_text(encoding="utf-8")), env=kw["env"])
         return subprocess.CompletedProcess(argv, 0, stdout="ok: Haskap's user is ready",
                                            stderr="")
 
@@ -184,7 +184,7 @@ def test_its_playbook_runs_its_own_script_with_the_persons_keys(tmp_path, monkey
 def test_its_script_is_sound_shell_and_weakens_nothing():
     path = ROOT / ssh_machine.SCRIPT
     subprocess.run(["sh", "-n", str(path)], check=True)
-    s = path.read_text()
+    s = path.read_text(encoding="utf-8")
     # (nftables and iproute2: a jail's own network, harness.runtime.netjail's nft and ip, which
     # DuckDB's UI step lacked on a real machine.)
     for must in ("[ ! -d /run/systemd/system ]", "bubblewrap", "dbus-user-session", "nftables",
@@ -196,7 +196,7 @@ def test_its_script_is_sound_shell_and_weakens_nothing():
     for never in ("sysctl", "apparmor", "chmod u+s", "sudoers", "usermod -aG"):
         assert never not in code, never
     assert os.access(path, os.X_OK)
-    book = yaml.safe_load((ROOT / ssh_machine.PLAYBOOK).read_text())
+    book = yaml.safe_load((ROOT / ssh_machine.PLAYBOOK).read_text(encoding="utf-8"))
     assert book[0]["become"] is True and book[0]["gather_facts"] is False
     assert "ansible.builtin.raw" in book[0]["tasks"][0]
     assert "ansible.builtin.script" in book[0]["tasks"][1]
@@ -208,7 +208,7 @@ def test_its_script_is_sound_shell_and_weakens_nothing():
 # otherwise be written through on the next setup), and sshd reads the user's keys only from
 # the file root keeps, by a drop-in it checks before telling sshd.
 def test_its_script_keeps_the_keys_out_of_the_users_home():
-    s = (ROOT / ssh_machine.SCRIPT).read_text()
+    s = (ROOT / ssh_machine.SCRIPT).read_text(encoding="utf-8")
     code = "\n".join(ln for ln in s.splitlines() if not ln.lstrip().startswith("#"))
     assert "$home" not in code and ".ssh/" not in code.replace("/etc/ssh/", "")
     assert "runuser" not in code and "chown \"$STEPS" not in code
@@ -229,7 +229,7 @@ def test_adding_one_pins_its_keys_sets_it_up_and_probes_it_as_haskaps_user(tmp_p
 
     def playbook(admin, keys, ask_sudo=False):
         # Its host keys are pinned before the playbook's first login.
-        assert "[box.example.org]:2222" in tunnel.known_hosts().read_text()
+        assert "[box.example.org]:2222" in tunnel.known_hosts().read_text(encoding="utf-8")
         setups.append((admin["ssh"]["user"], keys))
 
     m = ssh_machine.add("Bare box", "ray", "box.example.org", 2222, theirs=theirs,
@@ -267,7 +267,7 @@ def test_a_machine_that_cannot_keep_a_step_in_its_sandbox_is_refused_and_nothing
     # A container is refused before anything is installed there.
     assert ran == ([] if probe is None else [1])
     assert registry.load() == []
-    assert "box.example.org" not in tunnel.known_hosts().read_text()
+    assert "box.example.org" not in tunnel.known_hosts().read_text(encoding="utf-8")
 
 
 def test_adding_one_with_no_saved_host_key_or_no_agent_key_says_what_to_do(tmp_path,
@@ -292,7 +292,7 @@ def test_an_incus_machine_that_is_a_container_is_refused_before_its_setup(tmp_pa
                           playbook=lambda *a, **k: ran.append(1),
                           ssh_run=_ssh_run("pid1=python3\n"))
     assert ran == [] and registry.joins() == []
-    assert "box.example.org" not in tunnel.known_hosts().read_text()
+    assert "box.example.org" not in tunnel.known_hosts().read_text(encoding="utf-8")
 
 
 # ---------------------------------------------------------------- keeping it
@@ -311,7 +311,7 @@ def test_its_check_and_removal_use_no_incus(monkeypatch):
     assert got["state"] == "unreachable" and "user namespaces" in got["detail"]
     said = join.remove("m-55aa55aa55", call=never)
     assert "userdel -r haskap-steps" in said and registry.load() == []
-    assert "box.example.org" not in tunnel.known_hosts().read_text()
+    assert "box.example.org" not in tunnel.known_hosts().read_text(encoding="utf-8")
 
 
 def test_a_step_placed_on_it_runs_in_its_sandbox_with_no_instance(monkeypatch):
@@ -362,7 +362,7 @@ def test_the_cli_and_the_page_add_one_without_incus(monkeypatch, capsys):
                                                         "port": 22})
     assert got["ok"] and got["machine"]["machine_kind"] == "ssh"
     assert got["machine"]["capabilities"] == ["bubblewrap"]
-    js = (ROOT / "harness/ui/page/machines.js").read_text()
+    js = (ROOT / "harness/ui/page/machines.js").read_text(encoding="utf-8")
     assert "'add-ssh'" in js and "RunPod pods, Vast.ai, Modal" in js
 
 
@@ -422,7 +422,7 @@ def test_a_machine_made_from_the_snippet_is_added_by_address_with_nothing_instal
     assert m["kind"] == "ssh" and m["owner"] == "" and m["state"] == "ready"
     assert m["ssh"] == {"user": "haskap-steps", "host": "box.example.org", "port": 2222}
     # Its host keys pinned from the person's own login; only Haskap's user ever logs in.
-    assert "[box.example.org]:2222" in tunnel.known_hosts().read_text()
+    assert "[box.example.org]:2222" in tunnel.known_hosts().read_text(encoding="utf-8")
     assert {u for u, _ in seen} == {"haskap-steps"}
 
 
@@ -437,7 +437,7 @@ def test_a_machine_still_on_its_first_boot_says_to_try_again_and_keeps_nothing(
         ssh_machine.add("", "", "box.example.org", 2222, theirs=theirs, ssh_run=refused,
                         prepared=True)
     assert registry.load() == []
-    assert "box.example.org" not in tunnel.known_hosts().read_text()
+    assert "box.example.org" not in tunnel.known_hosts().read_text(encoding="utf-8")
     with pytest.raises(registry.MachineError, match="first boot"):
         ssh_machine.add("", "", "box.example.org", 2222, theirs=theirs,
                         ssh_run=_ssh_run("pid1=bash\n"), prepared=True)
@@ -476,7 +476,7 @@ def test_the_cli_and_the_page_make_a_snippet_and_add_a_prepared_machine(monkeypa
                                                              "box.example.org", "port": 22})
     assert got["ok"] and got["machine"]["machine_kind"] == "ssh"
     assert asked[-1] == ("Lab", "", "box.example.org", 22, True)
-    js = (ROOT / "harness/ui/page/machines.js").read_text()
+    js = (ROOT / "harness/ui/page/machines.js").read_text(encoding="utf-8")
     assert "'new-ssh'" in js and "'add-prepared'" in js and "Lighter sandbox, without Incus" in js
 
 

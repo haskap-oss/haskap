@@ -487,7 +487,7 @@ def test_a_targets_run_reaches_the_registries_with_its_own_brief(tmp_path, monke
         raise Stop
 
     def prepare(ctx):
-        seen["task"] = Path(ctx.inputs["task"]).read_text()
+        seen["task"] = Path(ctx.inputs["task"]).read_text(encoding="utf-8")
         return LaunchPlan(argv=("/bin/true",), env={}, chdir=tmp_path)
 
     monkeypatch.setattr(entry_run, "_way_out", way_out)
@@ -512,7 +512,7 @@ def test_a_targets_run_reaches_the_registries_with_its_own_brief(tmp_path, monke
     monkeypatch.setattr(install, "fetch_optional",
                         lambda entry, name, data_url="": fetched.append(name))
     task = tmp_path / "task.md"
-    task.write_text("Make a tiny game.\n")
+    task.write_text("Make a tiny game.\n", encoding="utf-8")
     with pytest.raises(Stop):
         entry_run.run_entry(
             "godogen", point_id, proxy_state=proxy.ProxyState({}, generations={}),
@@ -577,7 +577,7 @@ def _workdir(tmp_path: Path, files: dict[str, str]) -> Path:
     ws = tmp_path / "run" / "ws"
     for name, text in files.items():
         (ws / name).parent.mkdir(parents=True, exist_ok=True)
-        (ws / name).write_text(text)
+        (ws / name).write_text(text, encoding="utf-8")
     (tmp_path / "run" / "home").mkdir(parents=True)
     return ws
 
@@ -702,7 +702,7 @@ def test_its_asset_gen_runs_on_haskaps_gemini_route_and_the_persons_accounts():
     assert m.network.gemini and m.network.web == "public"
     assert m.accounts == ("xai", "tripo", "huggingface")
     assert not any(u.required for u in m.account_use.values())
-    lock = (m and _godogen().adapter_dir / "requirements.lock").read_text()
+    lock = (m and _godogen().adapter_dir / "requirements.lock").read_text(encoding="utf-8")
     for pkg in ("xai-sdk==", "google-genai==", "rembg==", "pymatting==", "onnxruntime=="):
         assert pkg in lock, pkg
     # onnxruntime-gpu with NVIDIA's CUDA and cuDNN wheels is its GPU layer, installed only on a
@@ -710,13 +710,13 @@ def test_its_asset_gen_runs_on_haskaps_gemini_route_and_the_persons_accounts():
     assert "onnxruntime-gpu==" not in lock and "nvidia-" not in lock
     cuda = m.install.environments["cuda"]
     assert cuda.gpu == "nvidia" and cuda.layered and cuda.platforms == ("linux-x64",)
-    layer = (_godogen().adapter_dir / cuda.lockfile).read_text()
+    layer = (_godogen().adapter_dir / cuda.lockfile).read_text(encoding="utf-8")
     version = next(ln for ln in lock.splitlines() if ln.startswith("onnxruntime=="))
     assert f"onnxruntime-gpu=={version.split('==')[1].split()[0]}" in layer
     assert "nvidia-cudnn-cu13==" in layer
     # The briefs say how it works here, and none of them says it does not.
     for f in sorted(_godogen().adapter_dir.glob("brief*.md")):
-        text = f.read_text()
+        text = f.read_text(encoding="utf-8")
         assert "asset-gen" in text and "video.mp4" in text, f.name
         assert "not available" not in text and "do not try" not in text, f.name
         # godogen_assets' CPU parts are named for any computer, its GPU ones for an NVIDIA GPU.
@@ -780,7 +780,7 @@ RENDER_CPU=1 lipsync out/rig/obama_rigged.glb line.wav -t line.txt --no-render -
     out = proc.stdout + proc.stderr
     # (lipsync's own errors first and whole enough to say why, then the rig's, then the output:
     # a failure under a busy computer's load must say what failed.)
-    tails = "".join(f"--- {f}\n" + (ws / f).read_text()[-4000:] for f in ("talk.err", "rig.err")
+    tails = "".join(f"--- {f}\n" + (ws / f).read_text(encoding="utf-8")[-4000:] for f in ("talk.err", "rig.err")
                     if (ws / f).is_file())
     assert proc.returncode == 0, (tails + "--- output\n" + out[-2000:])[:8000]
     assert "audio-devices 0" in proc.stdout

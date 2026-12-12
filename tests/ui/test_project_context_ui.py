@@ -119,7 +119,7 @@ def test_the_project_context_routes(journey, hosts):
     assert conv.read_all(root)["projects"][pid]["share_context"] is False
 
     audit = hosts / "host-20261019-080000-0000a1" / "audit.jsonl"
-    before = audit.read_text()
+    before = audit.read_text(encoding="utf-8")
     url = f"/api/project/{pid}/knowledge"
     assert api(ui, "POST", url, {"key": goal["key"], "action": "delete"})[0] == 400
     assert api(ui, "POST", url, {"key": goal["key"], "action": "correct", "text": " "})[0] == 400
@@ -133,7 +133,7 @@ def test_the_project_context_routes(journey, hosts):
     status, got = api(ui, "POST", url, {"key": goal["key"], "action": "restore"})
     assert status == 200 and got["override"] is None
     assert goal["key"] not in project_knowledge.read(root)["overrides"]
-    assert audit.read_text() == before
+    assert audit.read_text(encoding="utf-8") == before
 
 
 # The index is woken after a write that succeeded (a new project) and never by a read (the list,
@@ -219,7 +219,7 @@ def test_the_project_sheet_in_chrome(journey, hosts, tmp_path):
     cid = "planner-0123456789abcdef"
     (folder / f"{cid}.json").write_text(json.dumps({
         "id": cid, "kind": "planner", "version": 1, "request": "Write a client for the CSV export.",
-        "messages": [], "runs": [], "created": 1.0, "updated": 1.0, "state": "open"}))
+        "messages": [], "runs": [], "created": 1.0, "updated": 1.0, "state": "open"}), encoding="utf-8")
     conv.set_project(root, cid, pid, kind="planner")
     _context_with(ui, pid, "CSV export endpoint")
     page = Page(tmp_path / "chrome", width=1440, height=900)

@@ -80,8 +80,8 @@ def test_the_glm_turn_never_touches_the_anthropic_connection(glm, tmp_path, monk
     claude_world = ClaudeWorld(tmp_path / "claude-world")
     fake_home = tmp_path / "home"
     (fake_home / ".claude").mkdir(parents=True)
-    (fake_home / ".claude" / ".credentials.json").write_text('{"claudeAiOauth":"sk-ant-oat01-HOME"}')
-    (fake_home / ".claude.json").write_text('{"oauthAccount":"HOME"}')
+    (fake_home / ".claude" / ".credentials.json").write_text('{"claudeAiOauth":"sk-ant-oat01-HOME"}', encoding="utf-8")
+    (fake_home / ".claude.json").write_text('{"oauthAccount":"HOME"}', encoding="utf-8")
     try:
         monkeypatch.setenv("HOME", str(fake_home))
         for k, v in claude_world.env().items():

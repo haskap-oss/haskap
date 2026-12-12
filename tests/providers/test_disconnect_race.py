@@ -111,18 +111,18 @@ def test_a_stale_process_with_an_exported_and_saved_key_cannot_revive_the_connec
         time.sleep(0.2)
         t_req, t_ack, body = _disconnect(w, "anthropic")
         time.sleep(0.3)
-        (out / "burst").write_text("1")
+        (out / "burst").write_text("1", encoding="utf-8")
         assert proc.wait(120) == 0
     finally:
         if proc.poll() is None:
             proc.kill()
             proc.wait(10)
-    res = json.loads((out / "results.json").read_text())
+    res = json.loads((out / "results.json").read_text(encoding="utf-8"))
     arrivals = [r["mono"] for r in _lines(standin["log"])]
     assert [a for a in arrivals if a >= t_ack] == []
     assert {r["status"] for r in res["burst"]} == {403}
     assert res["retry"][1]["status"] == 403 and res["retry"][1]["t0"] >= t_ack
-    assert json.loads((out / "held-at-start.json").read_text())["secret_for"] is True
+    assert json.loads((out / "held-at-start.json").read_text(encoding="utf-8"))["secret_for"] is True
     held = res["held"]
     assert held["proxy"] is False and held["secret_for"] is False and held["environ"] is False
     assert held["dropped"] == ["anthropic"]

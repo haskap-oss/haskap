@@ -86,6 +86,6 @@ def test_coverage_names_what_is_missing_forbidden_and_undeclared():
 
 def test_a_broken_line_is_skipped(tmp_path):
     f = tmp_path / "e.jsonl"
-    f.write_text(json.dumps({"ev": "arm"}) + "\nnot json\n[1]\n")
+    f.write_text(json.dumps({"ev": "arm"}) + "\nnot json\n[1]\n", encoding="utf-8")
     assert recorder.read(f) == [{"ev": "arm"}]
     assert recorder.read(tmp_path / "absent") == []

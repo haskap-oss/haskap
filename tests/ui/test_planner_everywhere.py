@@ -152,12 +152,12 @@ def test_the_run_page_resumes_on_a_saved_machine(ui, world, monkeypatch):  # noq
     rid = "host-20261114-000000-abcdef"
     d = root / rid / "host"
     d.mkdir(parents=True)
-    (d / "run.json").write_text(json.dumps({"run_id": rid, "model": CLAUDE, "max_usd": 1.0}))
+    (d / "run.json").write_text(json.dumps({"run_id": rid, "model": CLAUDE, "max_usd": 1.0}), encoding="utf-8")
     (d / "workflow.json").write_text(json.dumps({
         "format": "haskap-host/1", "name": "x", "start": "run",
         "nodes": [{"id": "run", "type": "entry", "entry": "gitleaks", "entry_point": "scan"},
-                  {"id": "end2", "type": "end"}], "edges": []}))
-    (d / "status.json").write_text(json.dumps({"status": "paused", "reason": "person"}))
+                  {"id": "end2", "type": "end"}], "edges": []}), encoding="utf-8")
+    (d / "status.json").write_text(json.dumps({"status": "paused", "reason": "person"}), encoding="utf-8")
     status, v = call(ui, "GET", f"/api/entry-runs/{rid}")
     assert status == 200 and v["state"] == "paused" and v["can"]["resume"], v
     assert [c["id"] for c in v["compute"]] == ["local", "m1"] and v["where"] is None
@@ -168,7 +168,7 @@ def test_the_run_page_resumes_on_a_saved_machine(ui, world, monkeypatch):  # noq
     argv = world["started"][-1]
     assert argv[argv.index("resume") + 1] == rid and _arg(argv, "--machine") == "m1"
     # Where it runs now is said on the page.
-    (d / "run.json").write_text(json.dumps({"run_id": rid, "model": CLAUDE, "machine": "m1"}))
+    (d / "run.json").write_text(json.dumps({"run_id": rid, "model": CLAUDE, "machine": "m1"}), encoding="utf-8")
     host_runs._PROCS.clear()
     assert call(ui, "GET", f"/api/entry-runs/{rid}")[1]["where"]["id"] == "m1"
 

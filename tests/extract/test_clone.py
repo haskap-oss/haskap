@@ -33,15 +33,15 @@ def test_the_clone_is_upstream_plus_exactly_its_patches(made):
         "src/minisweagent/models/utils/actions_toolcall.py"]
     assert clone.verify_clone(CFG, made) == []
     assert "import hx_observe as _hx" in (
-        made.root / "src/minisweagent/agents/default.py").read_text()
+        made.root / "src/minisweagent/agents/default.py").read_text(encoding="utf-8")
     assert clone.upstream_untouched(CFG) == ""
 
 
 def test_any_other_difference_is_reported(made):
-    (made.root / "README.md").write_text("changed")
-    (made.root / "extra.py").write_text("x = 1\n")
+    (made.root / "README.md").write_text("changed", encoding="utf-8")
+    (made.root / "extra.py").write_text("x = 1\n", encoding="utf-8")
     local = made.root / "src/minisweagent/environments/local.py"
-    local.write_text(local.read_text().replace("returncode\"] == 0", "returncode\"] == 1"))
+    local.write_text(local.read_text(encoding="utf-8").replace("returncode\"] == 0", "returncode\"] == 1"), encoding="utf-8")
     (made.root / "LICENSE.md").unlink()
     problems = clone.verify_clone(CFG, made)
     assert problems == ["extra.py: only in the clone", "LICENSE.md: missing from the clone",
@@ -56,13 +56,13 @@ def test_a_patch_that_could_change_behaviour_or_does_not_apply_is_refused(tmp_pa
     (bad / "01.patch").write_text(
         "--- a/src/minisweagent/environments/local.py\n"
         "+++ b/src/minisweagent/environments/local.py\n"
-        "@@ -1,1 +1,1 @@\n-import os\n+import os, sys\n")
+        "@@ -1,1 +1,1 @@\n-import os\n+import os, sys\n", encoding="utf-8")
     with pytest.raises(clone.ExtractionError, match="not observe-only"):
         clone.make_clone(dataclasses.replace(CFG, patches_dir=bad), tmp_path / "c1")
     (bad / "01.patch").write_text(
         "--- a/src/minisweagent/environments/local.py\n"
         "+++ b/src/minisweagent/environments/local.py\n"
-        "@@ -1,1 +1,2 @@\n import sys\n+_hx.arm('x', 'y')\n")
+        "@@ -1,1 +1,2 @@\n import sys\n+_hx.arm('x', 'y')\n", encoding="utf-8")
     with pytest.raises(clone.ExtractionError, match="expected 'import sys'"):
         clone.make_clone(dataclasses.replace(CFG, patches_dir=bad), tmp_path / "c2")
     empty = tmp_path / "empty"
@@ -93,9 +93,9 @@ def test_the_comparison_catches_a_real_change(made, tmp_path):
     changed = tmp_path / "changed"
     shutil.copytree(made.root, changed)
     local = changed / "src/minisweagent/environments/local.py"
-    text = local.read_text()
+    text = local.read_text(encoding="utf-8")
     assert '"submission": submission' in text
-    local.write_text(text.replace('"submission": submission', '"submission": ""'))
+    local.write_text(text.replace('"submission": submission', '"submission": ""'), encoding="utf-8")
     python = clone.entry_python(CFG.entry)
     paths = ("tests/agents/test_default.py",)
     a = clone.run_upstream_tests(made.root, python, paths, tmp_path / "a")

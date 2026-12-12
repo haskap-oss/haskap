@@ -17,7 +17,7 @@ from tests.ui.test_entry_start import _waiting, ready  # noqa: F401 - the fixtur
 
 
 def _wf(d) -> dict:
-    return json.loads((d / "host" / "workflow.json").read_text())
+    return json.loads((d / "host" / "workflow.json").read_text(encoding="utf-8"))
 
 
 def test_the_live_graph_has_each_steps_state(ui, ready):  # noqa: F811
@@ -77,15 +77,15 @@ def test_no_agent_goes_in_while_running_or_after_a_step_that_ran(ui, ready, monk
     d = _waiting(state.host_runs_root, "host-p2")
     before = _wf(d)
     first = before["nodes"][0]["id"]
-    st = json.loads((d / "host" / "status.json").read_text())
-    (d / "host" / "status.json").write_text(json.dumps({**st, "trail": [first, "check"]}))
+    st = json.loads((d / "host" / "status.json").read_text(encoding="utf-8"))
+    (d / "host" / "status.json").write_text(json.dumps({**st, "trail": [first, "check"]}), encoding="utf-8")
     _, out = call(ui, "POST", "/api/entry-runs/host-p2/propose", {"handle": "critic"})
     status, out = call(ui, "POST", "/api/entry-runs/host-p2/proposal",
                        {"id": out["proposal"]["id"], "decision": "approve"})
     assert status == 200 and out["proposal"]["status"] == "refused", out
     assert "has run already" in out["proposal"]["why"] and _wf(d) == before
     # While it runs (its process alive, the host driving it): pause it first.
-    (d / "host" / "live.json").write_text(json.dumps({"pid": os.getpid()}))
+    (d / "host" / "live.json").write_text(json.dumps({"pid": os.getpid()}), encoding="utf-8")
     monkeypatch.setattr(host_runs, "_drives", lambda pid, run_id: True)
     _, out = call(ui, "POST", "/api/entry-runs/host-p2/propose", {"handle": "critic"})
     status, out = call(ui, "POST", "/api/entry-runs/host-p2/proposal",
@@ -103,7 +103,7 @@ def test_a_note_goes_to_a_step_of_the_run_never_to_a_check(ui, ready):  # noqa: 
     for step in ("", "check-security-review", "check", first):
         status, out = call(ui, "POST", "/api/entry-runs/host-n1/steer", {"text": "Mind the tests.", "step": step})
         assert status == 202 and out["note"]["step"] == first, (step, out)
-    st = json.loads((d / "host" / "status.json").read_text())
-    (d / "host" / "status.json").write_text(json.dumps({**st, "trail": [first, "check"]}))
+    st = json.loads((d / "host" / "status.json").read_text(encoding="utf-8"))
+    (d / "host" / "status.json").write_text(json.dumps({**st, "trail": [first, "check"]}), encoding="utf-8")
     status, out = call(ui, "POST", "/api/entry-runs/host-n1/steer", {"text": "Mind the tests."})
     assert status == 409 and "no step is left" in out["error"]

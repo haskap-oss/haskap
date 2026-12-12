@@ -132,12 +132,12 @@ def test_a_format_it_does_not_write_or_a_template_outside_the_working_copy_is_re
     ctx = _ctx("trivy", tmp_path, task="formats: pdf\n")
     with pytest.raises(ValueError, match="no report pdf"):
         trivy.RUNNER.prepare(ctx)
-    (tmp_path / "outside.tpl").write_text("{{ . }}")
-    (tmp_path / "task.md").write_text("template: ../outside.tpl\n")
+    (tmp_path / "outside.tpl").write_text("{{ . }}", encoding="utf-8")
+    (tmp_path / "task.md").write_text("template: ../outside.tpl\n", encoding="utf-8")
     with pytest.raises(ValueError, match="not a file of the working copy"):
         trivy.RUNNER.prepare(ctx)
-    (ctx.workspace / "mine.html.tpl").write_text("<p>{{ len . }}</p>")
-    (tmp_path / "task.md").write_text("template: mine.html.tpl\n")
+    (ctx.workspace / "mine.html.tpl").write_text("<p>{{ len . }}</p>", encoding="utf-8")
+    (tmp_path / "task.md").write_text("template: mine.html.tpl\n", encoding="utf-8")
     argv = list(trivy.RUNNER.prepare(ctx).argv)
     assert _each(argv) == [("template", str((ctx.workspace / "mine.html.tpl").resolve()), "",
                             str(ctx.outputs_dir / "reports" / "trivy-template.html"))]
@@ -167,14 +167,14 @@ def test_its_repo_scan_clones_the_url_the_task_names(tmp_path, monkeypatch):
     assert _after(argv, "--branch") == "main" and _after(argv, "--db-repository") == trivy.DB
     # The person's GitHub token, for github.com alone.
     assert plan.env["GITHUB_TOKEN"] == "ghp_test"
-    (tmp_path / "task.md").write_text("url: https://gitlab.com/group/project.git\n")
+    (tmp_path / "task.md").write_text("url: https://gitlab.com/group/project.git\n", encoding="utf-8")
     assert "GITHUB_TOKEN" not in trivy.RUNNER.prepare(ctx).env
     for bad in ("git@github.com:owner/repo.git", "ssh://git@github.com/owner/repo",
                 "--config=x"):
-        (tmp_path / "task.md").write_text(f"url: {bad}\n")
+        (tmp_path / "task.md").write_text(f"url: {bad}\n", encoding="utf-8")
         with pytest.raises(ValueError, match="https://"):
             trivy.RUNNER.prepare(ctx)
-    (tmp_path / "task.md").write_text("trivy: --branch main\n")
+    (tmp_path / "task.md").write_text("trivy: --branch main\n", encoding="utf-8")
     with pytest.raises(ValueError, match="url: line"):
         trivy.RUNNER.prepare(ctx)
 
@@ -193,25 +193,25 @@ def test_an_image_line_pulls_from_its_registry_on_the_persons_login_for_it_alone
     assert "--input" not in argv and _after(argv, "--platform") == "linux/arm64"
     config = Path(plan.env["DOCKER_CONFIG"]) / "config.json"
     assert config.parent.is_relative_to(ctx.scratch) and config.stat().st_mode & 0o777 == 0o600
-    login = json.loads(config.read_text())["auths"]
+    login = json.loads(config.read_text(encoding="utf-8"))["auths"]
     assert list(login) == ["registry.example.com"]
     assert base64.b64decode(login["registry.example.com"]["auth"]) == b"me:s3cret"
     # Its login is not kept past the run.
     trivy.RUNNER.interpret(ctx, 0, (), ())
     assert not config.exists()
     # Another registry's image is not given it.
-    (tmp_path / "task.md").write_text("image: alpine:3.19\n")
+    (tmp_path / "task.md").write_text("image: alpine:3.19\n", encoding="utf-8")
     assert "DOCKER_CONFIG" not in trivy.RUNNER.prepare(ctx).env
     # Docker Hub's login is kept under Docker's own key.
     saved["SYFT_REGISTRY_AUTH_AUTHORITY"] = "docker.io"
     env = trivy.RUNNER.prepare(ctx).env
-    assert list(json.loads((Path(env["DOCKER_CONFIG"]) / "config.json").read_text())["auths"]) \
+    assert list(json.loads((Path(env["DOCKER_CONFIG"]) / "config.json").read_text(encoding="utf-8"))["auths"]) \
         == [trivy.DOCKER_HUB_KEY]
     for ref, registry in (("alpine", "index.docker.io"), ("library/alpine:3", "index.docker.io"),
                           ("ghcr.io/o/i:1", "ghcr.io"), ("localhost:5000/i", "localhost:5000"),
                           ("quay.io/prometheus/busybox", "quay.io")):
         assert trivy.registry_of(ref) == registry, ref
-    (tmp_path / "task.md").write_text("image: --help\n")
+    (tmp_path / "task.md").write_text("image: --help\n", encoding="utf-8")
     with pytest.raises(ValueError, match="not an image's name"):
         trivy.RUNNER.prepare(ctx)
 
@@ -221,7 +221,7 @@ def test_a_ghcr_image_is_pulled_on_the_persons_github_token(tmp_path, monkeypatc
     monkeypatch.setattr(accounts, "env_for", lambda _m: {"GH_TOKEN": "ghp_test"})
     ctx = _ctx("trivy", tmp_path, point="image", task="image: ghcr.io/me/app:1\n")
     assert trivy.RUNNER.prepare(ctx).env["GITHUB_TOKEN"] == "ghp_test"
-    (tmp_path / "task.md").write_text("image: quay.io/me/app:1\n")
+    (tmp_path / "task.md").write_text("image: quay.io/me/app:1\n", encoding="utf-8")
     assert "GITHUB_TOKEN" not in trivy.RUNNER.prepare(ctx).env
 
 
@@ -250,21 +250,21 @@ def test_its_scans_use_the_persons_own_trivy_server_in_client_mode(tmp_path, mon
     # Its config scan has no client mode.
     ctx = _ctx("trivy", tmp_path, task="")
     assert "TRIVY_SERVER" not in trivy.RUNNER.prepare(ctx).env
-    (tmp_path / "task.md").write_text("server: on\n")
+    (tmp_path / "task.md").write_text("server: on\n", encoding="utf-8")
     with pytest.raises(ValueError, match="no client mode"):
         trivy.RUNNER.prepare(ctx)
     # The server's address and its credentials come from the account, never the task.
     ctx = _ctx("trivy", tmp_path, point="fs")
     for line in ("trivy: --server http://10.0.0.1:4954", "trivy: --token x",
                  "trivy: --custom-headers Authorization:x", "server: http://10.0.0.1:4954"):
-        (tmp_path / "task.md").write_text(line + "\n")
+        (tmp_path / "task.md").write_text(line + "\n", encoding="utf-8")
         ctx = dataclasses.replace(ctx, inputs={"task": tmp_path / "task.md"})
         with pytest.raises(ValueError):
             trivy.RUNNER.prepare(ctx)
     # Only the address is needed (a server without a token).
     monkeypatch.setattr(accounts, "env_for",
                         lambda _m: {"TRIVY_SERVER_URL": "http://127.0.0.1:4954"})
-    (tmp_path / "task.md").write_text("server: on\n")
+    (tmp_path / "task.md").write_text("server: on\n", encoding="utf-8")
     env = trivy.RUNNER.prepare(ctx).env
     assert env["TRIVY_SERVER"] == "http://127.0.0.1:4954" and "TRIVY_TOKEN" not in env
     # An address Trivy's client cannot use is said so.
@@ -276,7 +276,7 @@ def test_its_scans_use_the_persons_own_trivy_server_in_client_mode(tmp_path, mon
     monkeypatch.setattr(accounts, "env_for", lambda _m: {})
     with pytest.raises(ValueError, match="connect your Trivy server"):
         trivy.RUNNER.prepare(ctx)
-    (tmp_path / "task.md").write_text("")
+    (tmp_path / "task.md").write_text("", encoding="utf-8")
     assert "TRIVY_SERVER" not in trivy.RUNNER.prepare(ctx).env
 
 
@@ -287,7 +287,7 @@ def test_its_sbom_scan_is_given_only_the_options_its_command_has(tmp_path, monke
     monkeypatch.setattr(accounts, "env_for", lambda _m: dict(SERVER))
     lib = tmp_path / "library"
     lib.mkdir()
-    (lib / "bom.cdx.json").write_text("{}")
+    (lib / "bom.cdx.json").write_text("{}", encoding="utf-8")
     ctx = dataclasses.replace(_ctx("trivy", tmp_path, point="sbom", task=""),
                               inputs={"task": tmp_path / "task.md", "library": lib})
     plan = trivy.RUNNER.prepare(ctx)
@@ -318,15 +318,15 @@ def test_its_way_out_reaches_the_servers_host_on_its_port(monkeypatch):
 def test_its_reports_are_made_from_one_scan_by_trivy_itself(tmp_path):
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "Dockerfile").write_text(DOCKERFILE)
+    (ws / "Dockerfile").write_text(DOCKERFILE, encoding="utf-8")
     (ws / "mine.md.tpl").write_text("{{ range . }}{{ .Target }}: "
-                                    "{{ len .Misconfigurations }}\n{{ end }}")
+                                    "{{ len .Misconfigurations }}\n{{ end }}", encoding="utf-8")
     task = tmp_path / "task.md"
     task.write_text("formats: json, table, html, junit, gitlab-codequality, asff, sarif\n"
-                    "template: mine.md.tpl\n")
+                    "template: mine.md.tpl\n", encoding="utf-8")
     library = tmp_path / "library"
     library.mkdir()
-    (library / "Dockerfile").write_text(DOCKERFILE)
+    (library / "Dockerfile").write_text(DOCKERFILE, encoding="utf-8")
     before = _tree(ws)
     outcome, out, _gate = scan("trivy", ws, tmp_path, inputs={"task": task, "library": library})
     assert outcome.status == "completed", outcome
@@ -337,14 +337,14 @@ def test_its_reports_are_made_from_one_scan_by_trivy_itself(tmp_path):
         assert {f"trivy{tag}.json", f"trivy{tag}.table.txt", f"trivy{tag}.html",
                 f"trivy{tag}.junit.xml", f"trivy{tag}.gitlab-codequality.json",
                 f"trivy{tag}.asff.json", f"trivy{tag}-template.md"} <= names, names
-    report = json.loads((reports / "trivy.json").read_text())
+    report = json.loads((reports / "trivy.json").read_text(encoding="utf-8"))
     assert report["ArtifactType"] == "filesystem" and any(
         m["ID"] == "DS-0002" for r in report["Results"] for m in r.get("Misconfigurations", []))
-    assert "DS-0002" in (reports / "trivy.html").read_text()
-    assert "<testsuites" in (reports / "trivy.junit.xml").read_text()
-    assert isinstance(json.loads((reports / "trivy.gitlab-codequality.json").read_text()), list)
-    assert "Dockerfile: " in (reports / "trivy-template.md").read_text()
-    assert "Report Summary" in (reports / "trivy.table.txt").read_text()
+    assert "DS-0002" in (reports / "trivy.html").read_text(encoding="utf-8")
+    assert "<testsuites" in (reports / "trivy.junit.xml").read_text(encoding="utf-8")
+    assert isinstance(json.loads((reports / "trivy.gitlab-codequality.json").read_text(encoding="utf-8")), list)
+    assert "Dockerfile: " in (reports / "trivy-template.md").read_text(encoding="utf-8")
+    assert "Report Summary" in (reports / "trivy.table.txt").read_text(encoding="utf-8")
     assert _tree(ws) == before
 
 
@@ -384,7 +384,7 @@ def _live(tmp_path, monkeypatch, db_home, point: str, task: str, ws: Path | None
     if ws is None:
         ws = tmp_path / "ws"
         ws.mkdir()
-    (tmp_path / "task.md").write_text(task)
+    (tmp_path / "task.md").write_text(task, encoding="utf-8")
     hosts = _entry("trivy").manifest.network.hosts
     return scan("trivy", ws, tmp_path, point_id=point, inputs={"task": tmp_path / "task.md"},
                 make_gate=lambda ptmp: way_out.HostsGate(hosts, parent=ptmp, web=True,
@@ -397,19 +397,19 @@ def test_live_its_fs_scan_writes_the_working_copys_sbom_beside_its_findings(
         tmp_path, monkeypatch, db_home):
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "requirements.txt").write_text("requests==2.19.0\n")
+    (ws / "requirements.txt").write_text("requests==2.19.0\n", encoding="utf-8")
     outcome, out, gate = _live(tmp_path, monkeypatch, db_home, "fs",
                                "formats: cyclonedx, spdx-json, html\n", ws)
     assert outcome.status == "completed", outcome
-    assert "CVE-2018-18074" in (out / scanner.FINDINGS).read_text()
-    cdx = json.loads((out / "reports" / "trivy.cdx.json").read_text())
+    assert "CVE-2018-18074" in (out / scanner.FINDINGS).read_text(encoding="utf-8")
+    cdx = json.loads((out / "reports" / "trivy.cdx.json").read_text(encoding="utf-8"))
     assert cdx["bomFormat"] == "CycloneDX"
     assert ("requests", "2.19.0") in {(c["name"], c.get("version"))
                                       for c in cdx.get("components", [])}
     assert any(v["id"] == "CVE-2018-18074" for v in cdx.get("vulnerabilities", []))
-    spdx = json.loads((out / "reports" / "trivy.spdx.json").read_text())
+    spdx = json.loads((out / "reports" / "trivy.spdx.json").read_text(encoding="utf-8"))
     assert "requests" in {p["name"] for p in spdx["packages"]}
-    assert "CVE-2018-18074" in (out / "reports" / "trivy.html").read_text()
+    assert "CVE-2018-18074" in (out / "reports" / "trivy.html").read_text(encoding="utf-8")
     assert "ghcr.io:443" in gate.reached()
     assert (db_home / "cache" / "db" / "trivy.db").is_file()
 
@@ -421,7 +421,7 @@ def test_live_its_repo_scan_clones_a_github_repository(tmp_path, monkeypatch, db
     outcome, out, gate = _live(tmp_path, monkeypatch, db_home, "repo",
                                "url: https://github.com/knqyf263/trivy-ci-test\n")
     assert outcome.status == "completed", outcome
-    log = json.loads((out / scanner.FINDINGS).read_text())
+    log = json.loads((out / scanner.FINDINGS).read_text(encoding="utf-8"))
     assert _rules(out) and "Cargo.lock" in json.dumps(log)
     assert "github.com:443" in gate.reached()
 
@@ -433,9 +433,9 @@ def test_live_its_image_scan_pulls_an_image_from_its_registry(tmp_path, monkeypa
                                "image: ghcr.io/aquasecurity/trivy-test-images:alpine-310\n"
                                "formats: cosign-vuln\n")
     assert outcome.status == "completed", outcome
-    text = (out / scanner.FINDINGS).read_text()
+    text = (out / scanner.FINDINGS).read_text(encoding="utf-8")
     assert "alpine" in text and _rules(out)
-    assert json.loads((out / "reports" / "trivy.cosign-vuln.json").read_text())["scanner"]
+    assert json.loads((out / "reports" / "trivy.cosign-vuln.json").read_text(encoding="utf-8"))["scanner"]
     assert "pkg-containers.githubusercontent.com:443" in gate.reached()
     assert install.installed(_entry("trivy")) is not None
 
@@ -489,7 +489,7 @@ def trivy_server(tmp_path):
             except OSError:
                 time.sleep(0.1)
         else:
-            raise AssertionError((tmp_path / "server.log").read_text())
+            raise AssertionError((tmp_path / "server.log").read_text(encoding="utf-8"))
         yield f"http://127.0.0.1:{port}", cache
     finally:
         proc.terminate()
@@ -513,8 +513,8 @@ def _against_server(tmp_path, monkeypatch, saved: dict[str, str]):
     run = tmp_path / "run"
     lib = run / "library"
     lib.mkdir(parents=True)
-    (lib / "bom.cdx.json").write_text(json.dumps(SBOM))
-    (run / "task.md").write_text("formats: json\n")
+    (lib / "bom.cdx.json").write_text(json.dumps(SBOM), encoding="utf-8")
+    (run / "task.md").write_text("formats: json\n", encoding="utf-8")
     ws = run / "ws"
     ws.mkdir()
     out = run / "out"
@@ -540,13 +540,13 @@ def test_its_sbom_scan_is_matched_by_the_persons_own_trivy_server(
     outcome, out = _against_server(tmp_path, monkeypatch,
                                    {"TRIVY_SERVER_URL": url, "TRIVY_TOKEN": "srv-token"})
     assert outcome.status == "completed", outcome
-    report = json.loads((out / "reports" / "trivy.json").read_text())
+    report = json.loads((out / "reports" / "trivy.json").read_text(encoding="utf-8"))
     # The vulnerabilities were matched by the server, with its database.
     assert report["Trivy"]["Server"]["VulnerabilityDB"]["Version"] == 2, report["Trivy"]
     assert report["ArtifactType"] == "cyclonedx"
     assert ("requests", "2.19.0") in {(p["Name"], p["Version"]) for r in report["Results"]
                                       for p in r.get("Packages", [])}
-    json.loads((out / scanner.FINDINGS).read_text())
+    json.loads((out / scanner.FINDINGS).read_text(encoding="utf-8"))
     # What the client found was stored in the server's own cache; no database was downloaded
     # for the run.
     assert (server_cache / "fanal" / "fanal.db").is_file()
@@ -694,7 +694,7 @@ def test_its_image_scan_pulls_from_a_registry_on_a_private_address(tmp_path, mon
     run = tmp_path / "run"
     (run / "ws").mkdir(parents=True)
     (run / "task.md").write_text(f"image: {authority}/team/app:1\n"
-                                 "trivy: --insecure --scanners secret\n")
+                                 "trivy: --insecure --scanners secret\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxt-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run]).start()
     try:
@@ -707,7 +707,7 @@ def test_its_image_scan_pulls_from_a_registry_on_a_private_address(tmp_path, mon
         b.stop()
         shutil.rmtree(ptmp, ignore_errors=True)
     assert outcome.status == "completed", outcome
-    rules = {r["ruleId"] for r in json.loads((run / "out" / scanner.FINDINGS).read_text())
+    rules = {r["ruleId"] for r in json.loads((run / "out" / scanner.FINDINGS).read_text(encoding="utf-8"))
              ["runs"][0]["results"]}
     assert "aws-access-key-id" in rules, rules
     assert "Basic " + base64.b64encode(b"me:s3cret").decode() in logins

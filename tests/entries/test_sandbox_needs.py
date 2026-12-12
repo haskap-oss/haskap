@@ -199,7 +199,7 @@ def test_no_gpu_is_refused_by_name(tmp_path):
     assert "no /dev/dri render node" in gpu.problem(found)
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root may open any node")
+@pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="root may open any node")
 def test_a_gpu_node_this_user_cannot_open_is_not_shown(tmp_path):
     (tmp_path / "dev").mkdir()
     node = tmp_path / "dev" / "kfd"

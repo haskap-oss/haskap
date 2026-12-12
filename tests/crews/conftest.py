@@ -49,11 +49,11 @@ class Haskap:
                "updated": time.time(), "connection": "claude-code/x", "host": "claude-code",
                "state": "open", "messages": [], "guests": [], "cards": [], "suggestions": [],
                "request": request, "usage": {"turns": 0, "input_tokens": 0, "output_tokens": 0}}
-        (self.conversations / f"{cid}.json").write_text(json.dumps(doc))
+        (self.conversations / f"{cid}.json").write_text(json.dumps(doc), encoding="utf-8")
         return cid
 
     def conv(self, cid):
-        return json.loads((self.conversations / f"{cid}.json").read_text())
+        return json.loads((self.conversations / f"{cid}.json").read_text(encoding="utf-8"))
 
     def crew(self, crew_id):
         return self.place.crew_doc(crew_id)

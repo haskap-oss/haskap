@@ -30,6 +30,10 @@ GOOD = {
 }
 
 
+if not hasattr(os, "uname"):
+    import pytest
+
+    pytest.skip("fakes macOS through os.uname, which Windows does not have", allow_module_level=True)
 _REAL_UNAME = os.uname()
 
 
@@ -42,12 +46,12 @@ def _bundle(at: Path) -> Path:
     """A fixture app bundle laid out like Chrome's (its contents are not Chrome)."""
     exe = at / "Contents/MacOS/Google Chrome"
     exe.parent.mkdir(parents=True)
-    exe.write_text("#!/bin/sh\necho fixture\n")
+    exe.write_text("#!/bin/sh\necho fixture\n", encoding="utf-8")
     exe.chmod(0o755)
-    (at / "Contents/Info.plist").write_text("<plist/>")
+    (at / "Contents/Info.plist").write_text("<plist/>", encoding="utf-8")
     seal = at / "Contents/_CodeSignature/CodeResources"
     seal.parent.mkdir(parents=True)
-    seal.write_text("<plist/>")
+    seal.write_text("<plist/>", encoding="utf-8")
     return at
 
 
@@ -84,7 +88,7 @@ class _Base(unittest.TestCase):
         app = _bundle(home / "Google Chrome.app")
         if marker:
             decl = toolchains.declared()["browser"]
-            (home / toolchains.MARKER).write_text(ti._chrome_marker(decl) + "\n")
+            (home / toolchains.MARKER).write_text(ti._chrome_marker(decl) + "\n", encoding="utf-8")
         return app
 
     def system_copy(self) -> Path:
@@ -124,7 +128,7 @@ class MacResolutionTests(_Base):
         ti.resolve_chrome_app()
         self.assertEqual(len(self.verified()), 1)
         exe = app / "Contents/MacOS/Google Chrome"
-        exe.write_text("#!/bin/sh\necho replaced\n")
+        exe.write_text("#!/bin/sh\necho replaced\n", encoding="utf-8")
         self.replies["codesign --verify"] = (1, "a sealed resource is missing or invalid")
         self.assertIsNone(ti.resolve_chrome_app())
         self.assertEqual(len(self.verified()), 2)
@@ -179,7 +183,7 @@ class MacRefusalTests(_Base):
         exe = app / "Contents/MacOS/Google Chrome"
         exe.unlink()
         outside = self.tmp / "evil"
-        outside.write_text("#!/bin/sh\n")
+        outside.write_text("#!/bin/sh\n", encoding="utf-8")
         outside.chmod(0o755)
         exe.symlink_to(outside)
         self.assertRefused()
@@ -196,7 +200,7 @@ class MacRefusalTests(_Base):
         bin_dir = self.tmp / "bin"
         bin_dir.mkdir()
         for name in ("google-chrome", "google-chrome-stable"):
-            (bin_dir / name).write_text("#!/bin/sh\n")
+            (bin_dir / name).write_text("#!/bin/sh\n", encoding="utf-8")
             (bin_dir / name).chmod(0o755)
         with mock.patch.dict(os.environ, {"PATH": f"{bin_dir}:/usr/bin:/bin"}), \
                 mock.patch("harness.runtime.sandbox.available", return_value=(False, "")):
@@ -217,7 +221,7 @@ class LinuxUnchangedTests(_Base):
     def test_chrome_on_path_is_the_capability_as_before(self):
         bin_dir = self.tmp / "bin"
         bin_dir.mkdir()
-        (bin_dir / "google-chrome").write_text("#!/bin/sh\n")
+        (bin_dir / "google-chrome").write_text("#!/bin/sh\n", encoding="utf-8")
         (bin_dir / "google-chrome").chmod(0o755)
         with mock.patch.dict(os.environ, {"PATH": f"{bin_dir}:/usr/bin:/bin"}), \
                 mock.patch("harness.runtime.sandbox.available", return_value=(False, "")):

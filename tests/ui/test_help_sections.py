@@ -34,7 +34,7 @@ SHOTS = shots_folder("help-sections")
 def _linked_ids() -> set[str]:
     ids: set[str] = set()
     for f in [UI / "index.html", UI / "server.py", *sorted((UI / "page").glob("*.js"))]:
-        s = f.read_text()
+        s = f.read_text(encoding="utf-8")
         ids |= set(re.findall(r"#help/([a-z0-9]+(?:-[a-z0-9]+)*)(?![-<\w])", s))
         ids |= set(re.findall(r"helpLink\('([a-z0-9-]+)'", s))
         for m in re.finditer(r"NOTE_HELP\s*=\s*\{([^}]*)\}", s):

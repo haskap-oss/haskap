@@ -101,7 +101,7 @@ def test_a_built_in_guest_is_removed_for_this_person_and_restored():
     assert agent_trash.items()[0]["kind"] == "guest"
     with pytest.raises(agent_trash.TrashRefused, match="stays in Trash until you restore it"):
         agent_trash.purge("critic")
-    saved = json.loads(agent_trash._path().read_text())
+    saved = json.loads(agent_trash._path().read_text(encoding="utf-8"))
     assert set(saved["items"]) == {"critic"}
     agent_trash.restore("critic")
     assert agent_trash.removed_guests() == set()

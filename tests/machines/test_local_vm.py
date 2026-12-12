@@ -118,7 +118,7 @@ def test_settings_outside_the_limits_are_refused_and_nothing_is_saved(values, wo
 
 
 def _declared() -> dict:
-    return yaml.safe_load((ROOT / "config" / "toolchains.yaml").read_text())
+    return yaml.safe_load((ROOT / "config" / "toolchains.yaml").read_text(encoding="utf-8"))
 
 
 def test_the_vm_is_declared_and_never_set_up_from_an_incomplete_pin(monkeypatch):
@@ -169,7 +169,7 @@ def test_the_pin_script_writes_complete_pins_between_the_markers():
                       digests=lambda url: (sha, "f" * 128, 1))
     assert pin.debian_latest(lambda url: b'<a href="20261001-9/">x</a><a href="20261110-1/">')\
         == "20261110-1"
-    text = pin.replaced((ROOT / "config" / "toolchains.yaml").read_text(),
+    text = pin.replaced((ROOT / "config" / "toolchains.yaml").read_text(encoding="utf-8"),
                         pin.block(v, {"darwin-arm64": img}, "2026-11-23"))
     doc = yaml.safe_load(text)
     arm = toolchains.resolve(doc["mac_vm_image"], "darwin-arm64")
@@ -228,7 +228,7 @@ def test_the_runner_must_carry_the_virtualization_entitlement(tmp_path):
     assert local_vm.check_signature(binary, tool) == "ad-hoc"
     sign = next(c for c in calls if "--sign" in c)
     assert sign[:4] == ["/usr/bin/codesign", "--force", "--sign", "-"] and "sudo" not in sign
-    assert local_vm.ENTITLEMENT in (tmp_path / "vz.entitlements").read_text()
+    assert local_vm.ENTITLEMENT in (tmp_path / "vz.entitlements").read_text(encoding="utf-8")
     tool, _ = tool_for(99)
     with pytest.raises(MachineError, match="entitlement"):
         local_vm.check_signature(binary, tool)
@@ -257,8 +257,8 @@ def test_the_disk_is_written_sparse_and_grown(tmp_path):
 
 def _keys(tmp_path) -> dict:
     def keygen(path: Path, comment: str) -> None:
-        path.write_text(f"PRIVATE {comment}\n")
-        path.with_name(path.name + ".pub").write_text(f"ssh-ed25519 AAAA{comment} {comment}\n")
+        path.write_text(f"PRIVATE {comment}\n", encoding="utf-8")
+        path.with_name(path.name + ".pub").write_text(f"ssh-ed25519 AAAA{comment} {comment}\n", encoding="utf-8")
 
     return local_vm.keys(keygen)
 
@@ -273,7 +273,7 @@ def test_first_boot_gives_one_user_no_sudo_and_ssh_on_the_vms_own_socket(tmp_pat
     assert "sudo" not in user and "default" not in doc["users"]
     # The guest's host key is the one made (and pinned) here, before it ever boots.
     assert doc["ssh_keys"]["ed25519_public"] == k["host_pub"]
-    kh = (local_vm.secrets_dir() / "known_hosts").read_text()
+    kh = (local_vm.secrets_dir() / "known_hosts").read_text(encoding="utf-8")
     assert kh == "haskap-vm ssh-ed25519 AAAAhaskap-vm-host\n"
     assert {"bubblewrap", "xvfb", "python3", "nftables"} <= set(doc["packages"])
     assert "incus" not in doc["packages"]
@@ -344,7 +344,7 @@ def test_start_waits_for_ssh_and_forgets_the_first_boot_data(tmp_path, monkeypat
     monkeypatch.setattr(local_vm, "host_facts", lambda read=None: _mac(16, 4))
     p = local_vm._paths()
     p["disk"].write_bytes(b"")
-    p["user_data"].write_text("#cloud-config\nssh_keys: secret\n")
+    p["user_data"].write_text("#cloud-config\nssh_keys: secret\n", encoding="utf-8")
     local_vm._save(created=1.0, mac="52:54:00:00:00:01", booted=False)
     monkeypatch.setattr(local_vm, "runner", lambda: Path("/t/vfkit"))
     monkeypatch.setattr(local_vm, "pid", lambda: 0)
@@ -359,7 +359,7 @@ def test_start_waits_for_ssh_and_forgets_the_first_boot_data(tmp_path, monkeypat
     cmd, kw = started[0]
     assert "--cloud-init" in cmd and kw["start_new_session"] is True
     assert set(kw["env"]) == {"PATH", "HOME"}
-    assert "secret" not in p["user_data"].read_text() and local_vm.state()["booted"] is True
+    assert "secret" not in p["user_data"].read_text(encoding="utf-8") and local_vm.state()["booted"] is True
     local_vm.start(popen=popen, wait=lambda seconds, proc: waited.append(seconds))
     assert "--cloud-init" not in started[1][0] and waited[1] == local_vm.BOOT_WAIT
 
@@ -370,9 +370,9 @@ def test_the_guest_gets_haskaps_own_files_and_its_linux_setup_without_sudo(monke
 
     src = tmp_path / "Haskap App"
     (src / "harness").mkdir(parents=True)
-    (src / "setup.sh").write_text("#!/bin/sh\n")
+    (src / "setup.sh").write_text("#!/bin/sh\n", encoding="utf-8")
     (src / ".venv").mkdir()
-    (src / ".venv" / "big").write_text("x")
+    (src / ".venv" / "big").write_text("x", encoding="utf-8")
     monkeypatch.setattr(harness.paths, "harness_root", lambda: src)
     calls = []
 
@@ -406,14 +406,14 @@ def test_the_guest_never_gets_the_persons_data_or_dotenv_files(monkeypatch, tmp_
 
     src = tmp_path / "haskap"
     (src / "harness").mkdir(parents=True)
-    (src / "harness" / "x.py").write_text("")
-    (src / "setup.sh").write_text("#!/bin/sh\n")
-    (src / ".env").write_text("OPENAI_API_KEY=sk-secret\n")
-    (src / ".env.example").write_text("OPENAI_API_KEY=\n")
+    (src / "harness" / "x.py").write_text("", encoding="utf-8")
+    (src / "setup.sh").write_text("#!/bin/sh\n", encoding="utf-8")
+    (src / ".env").write_text("OPENAI_API_KEY=sk-secret\n", encoding="utf-8")
+    (src / ".env.example").write_text("OPENAI_API_KEY=\n", encoding="utf-8")
     (src / "mydata" / "config").mkdir(parents=True)
-    (src / "mydata" / "config" / "keys.json").write_text("{}")
+    (src / "mydata" / "config" / "keys.json").write_text("{}", encoding="utf-8")
     (src / "haskap-data.before-move" / "config").mkdir(parents=True)
-    (src / "haskap-data.before-move" / "config" / "keys.json").write_text("{}")
+    (src / "haskap-data.before-move" / "config" / "keys.json").write_text("{}", encoding="utf-8")
     monkeypatch.setattr(harness.paths, "harness_root", lambda: src)
     monkeypatch.setattr(harness.paths, "haskap_home", lambda: src / "mydata")
     monkeypatch.setattr(harness.paths, "config_dir", lambda: src / "mydata" / "config")

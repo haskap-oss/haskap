@@ -99,7 +99,7 @@ def test_every_account_free_skill_is_offered_and_each_left_out_says_why():
     # manifest with the reason. The three not free are not on disk at all.
     assert len(kept) == 174 and offered == kept
     assert not kept & {"rowan", "what-if-oracle", "deepspot-m"}
-    header = (e.adapter_dir / "manifest.yaml").read_text()
+    header = (e.adapter_dir / "manifest.yaml").read_text(encoding="utf-8")
     for name in kept - offered:
         assert f"# * {name}:" in header or f" {name}," in header or f", {name}:" in header, name
     # Those that ask OpenRouter themselves go through the proxy on the run's grant.
@@ -125,7 +125,7 @@ def test_every_account_free_skill_is_offered_and_each_left_out_says_why():
         assert gone not in offered and f" {gone}" in header, gone
     # Every offered skill's own licence (its front matter) is an open one.
     for s in m.pack.skills:
-        front = (e.source_dir / s.path / "SKILL.md").read_text()[:3000]
+        front = (e.source_dir / s.path / "SKILL.md").read_text(encoding="utf-8")[:3000]
         lic = re.search(r"^license:\s*(.*)$", front, re.MULTILINE)
         assert lic is None or not re.search(r"(?i)noncommercial|NC-SA|proprietary",
                                             lic.group(1)), s.name
@@ -134,7 +134,7 @@ def test_every_account_free_skill_is_offered_and_each_left_out_says_why():
 
 
 def test_its_environment_is_hash_locked_wheels_with_cpu_torch():
-    lock = (_entry().adapter_dir / "requirements.lock").read_text()
+    lock = (_entry().adapter_dir / "requirements.lock").read_text(encoding="utf-8")
     pins = [ln for ln in lock.splitlines() if ln and not ln[0].isspace() and ln[0] != "#"]
     names = {re.split(r"==| @ ", ln)[0].lower() for ln in pins}
     assert len(names) == len(pins) > 400
@@ -160,7 +160,7 @@ def test_its_service_sdks_are_hash_locked_environments_installed_with_it():
     assert envs["extras"].layered and not any(e.layered for n, e in envs.items()
                                               if n != "extras")
     for name, env in envs.items():
-        text = (e.adapter_dir / env.lockfile).read_text()
+        text = (e.adapter_dir / env.lockfile).read_text(encoding="utf-8")
         pins = [ln for ln in text.splitlines() if ln and not ln[0].isspace() and ln[0] != "#"]
         assert pins and all(("==" in ln or " @ https://download-r2.pytorch.org/whl/cpu/" in ln
                              or (name == "diffdock-cuda"
@@ -172,16 +172,16 @@ def test_its_service_sdks_are_hash_locked_environments_installed_with_it():
             from harness.entries import py_source_build
 
             assert py_source_build.read_builds(e.adapter_dir / env.builds), name
-    pins = {n: (e.adapter_dir / envs[n].lockfile).read_text() for n in envs}
+    pins = {n: (e.adapter_dir / envs[n].lockfile).read_text(encoding="utf-8") for n in envs}
     assert "\nbenchling-sdk==1.25.0 " in pins["benchling"]
     assert "\nmodal==1.6.0 " in pins["modal"] and "\nhypogenic==0.3.5 " in pins["hypogenic"]
     assert "\nlamindb==2.10.0 " in pins["lamindb"] and "\nesm==3.4.1.post1 " in pins["esm"]
     assert "\ntransformers==5.18.0 " in pins["transformers"]
     assert "\nwaypoint-bio==1.0.2 " in pins["waypoint"]
-    assert "dxpy-0.415.0.tar.gz" in (e.adapter_dir / envs["dnanexus"].builds).read_text()
+    assert "dxpy-0.415.0.tar.gz" in (e.adapter_dir / envs["dnanexus"].builds).read_text(encoding="utf-8")
     assert "cdf207819ed5a58e0c127453626d2bce125c8064" in (
-        e.adapter_dir / envs["adaptyv"].builds).read_text()
-    brief = (e.adapter_dir / e.manifest.pack.brief).read_text()
+        e.adapter_dir / envs["adaptyv"].builds).read_text(encoding="utf-8")
+    brief = (e.adapter_dir / e.manifest.pack.brief).read_text(encoding="utf-8")
     assert "uv pip install --python python3 --target" not in brief
     for skill, (name, _mod) in SERVICE_ENVS.items():
         assert f"| {skill} | `{{install}}/envs/{name}/bin/" in brief, skill
@@ -205,7 +205,7 @@ def test_its_skills_model_weights_are_pinned_and_installed():
         d = data[f"models/all-MiniLM-L6-v2/{f}"]
         assert d.url == ("https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/"
                          f"resolve/{rev}/{f}") and d.size and len(d.sha256) == 64
-    brief = (e.adapter_dir / e.manifest.pack.brief).read_text()
+    brief = (e.adapter_dir / e.manifest.pack.brief).read_text(encoding="utf-8")
     assert "{install}/models/timesfm-2.5-200m-pytorch" in brief
     assert "{install}/models/all-MiniLM-L6-v2" in brief
     inst = install.installed(e)
@@ -271,7 +271,7 @@ def _jailed_python(tmp_path: Path, code: str, timeout: int = 900, ro: tuple = ()
     ptmp = Path(tempfile.mkdtemp(prefix="hxsp-", dir="/tmp"))
     ws = run / "ws"
     ws.mkdir(parents=True, exist_ok=True)
-    (ws / "probe.py").write_text(code)
+    (ws / "probe.py").write_text(code, encoding="utf-8")
     relay = socket.socket(socket.AF_UNIX)
     relay.bind(str(ptmp / "relay.sock"))
     b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
@@ -373,7 +373,7 @@ def test_its_public_databases_are_read_through_the_public_web_way_out(tmp_path, 
     (ws / "probe.py").write_text(
         "import requests\n"
         f"r = requests.get('https://{name}/ols4/api/ontologies/go', timeout=30)\n"
-        "print(r.json()['ontologyId'])\n")
+        "print(r.json()['ontologyId'])\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxs-", dir="/tmp"))
     gate = way_out.HostsGate((), parent=ptmp, record=run / way_out.RECORD,
                              entry_id="claude-code", web=True, web_limit=10, local=False)
@@ -464,7 +464,7 @@ def test_the_programs_its_later_skills_run_are_pinned():
     assert bcf.source == "bcftools-src" and bcf.toolchains == ("zig",) \
         and bcf.path == ("make/usr/bin",) and "bcftools/bin/bcftools" in bcf.makes
     assert m.install.node_packages == "node-packages/package-lock.json"
-    lock = (_entry().adapter_dir / m.install.node_packages).read_text()
+    lock = (_entry().adapter_dir / m.install.node_packages).read_text(encoding="utf-8")
     assert '"node_modules/@earendil-works/pi-coding-agent"' in lock and '"integrity"' in lock
     t = m.pack.tools
     assert t["java"] == "jdk/bin/java" and t["nextflow"] == "nextflow/nextflow"
@@ -477,7 +477,7 @@ def test_the_programs_its_later_skills_run_are_pinned():
     assert "container-daemon" in m.sandbox.optional_needs and "container-daemon" not in m.sandbox.needs
     assert m.pack.account is not None and m.pack.account.vendor == "Paperzilla"
     assert "PZ_TOKENS_PATH" in m.pack.account.env
-    brief = (_entry().adapter_dir / m.pack.brief).read_text()
+    brief = (_entry().adapter_dir / m.pack.brief).read_text(encoding="utf-8")
     assert "quay.io/qiime2/qiime2:2026.7@sha256:" in brief and "cellprofiler/cellprofiler:4.2.8" \
         in brief and "tiledbvcf-py:0.40.3@sha256:" in brief
     data = {d.to for d in m.install.data}
@@ -598,10 +598,10 @@ def test_autoskill_reads_the_persons_local_servers_from_its_jail(tmp_path):
     run_dir = tmp_path / "run"
     ws = run_dir / "ws"
     ws.mkdir(parents=True)
-    config = (skill / "config.yaml").read_text().replace(
+    config = (skill / "config.yaml").read_text(encoding="utf-8").replace(
         "model: sentence-transformers/all-MiniLM-L6-v2", f"model: {model}").replace(
         "local_files_only: false", "local_files_only: true")
-    (ws / "config.yaml").write_text(config)
+    (ws / "config.yaml").write_text(config, encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxas-", dir="/tmp"))
     services = entry_run.run_services(registry.get("claude-code").manifest, e)
     gate = way_out.HostsGate((), parent=ptmp, services=services, local=False)
@@ -636,8 +636,8 @@ def test_autoskill_reads_the_persons_local_servers_from_its_jail(tmp_path):
     assert exited.get("event") == "exited" and exited["returncode"] == 0, (exited, got[-20:])
     assert seen[0] == "3030 GET /search Bearer sp-token" and "1234 POST /v1/chat/completions" in seen
     drafts = list((ws / "proposed").glob("*/new-skills/imagej-particle-counts/SKILL.md"))
-    assert drafts and "ImageJ" in drafts[0].read_text()
-    report = next((ws / "proposed").glob("*/report.md")).read_text()
+    assert drafts and "ImageJ" in drafts[0].read_text(encoding="utf-8")
+    report = next((ws / "proposed").glob("*/report.md")).read_text(encoding="utf-8")
     assert "verdict: **novel**" in report
 
 
@@ -668,7 +668,7 @@ def test_fictiv_and_ginkgo_work_the_persons_accounts_in_the_relay_browser(tmp_pa
     for name, note in notes.items():
         assert "live view" in note and "Allow" in note and "own browser" not in note, name
     brief = packs.brief(e, tmp_path / "out") if install.installed(e) is not None else \
-        (e.adapter_dir / "brief.md").read_text()
+        (e.adapter_dir / "brief.md").read_text(encoding="utf-8")
     assert "browser_handover" in brief and "Never ask for, or type, a password" in brief
     assert "no browser holds" not in brief
     assert any("fictiv and ginkgo-cloud-lab" in r for r in m.risk.reasons)

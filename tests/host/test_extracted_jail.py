@@ -88,7 +88,7 @@ def test_the_extracted_agent_runs_in_its_entrys_jail_under_the_runs_controls(tmp
     run_dir = root / "host-extracted"
     ws = run_dir / graph.HOST_DIR / "workspace"
     ws.mkdir(parents=True)
-    (ws / "app.py").write_text("def greet():\n    return 'hello'\n")
+    (ws / "app.py").write_text("def greet():\n    return 'hello'\n", encoding="utf-8")
     audit = AuditLog(root, "host-extracted")
     b = broker.Broker(Path(tempfile.mkdtemp(prefix="hxb-", dir="/tmp")) / broker.SOCKET_NAME,
                       private_tmp=Path("/tmp"), writable=[run_dir]).start()
@@ -129,7 +129,7 @@ def test_the_extracted_agent_runs_in_its_entrys_jail_under_the_runs_controls(tmp
     assert status["outcome"] == "completed", (status, result)
     assert result["status"] == "completed" and result["shared"] is True
     # The change, made in the run's copy by the jailed command.
-    assert (ws / "app.py").read_text() == "def greet():\n    return 'hello, world'\n"
+    assert (ws / "app.py").read_text(encoding="utf-8") == "def greet():\n    return 'hello, world'\n"
     # Its model requests went out on a grant of the run's proxy, the extracted prompts and
     # tool unmodified.
     assert len(requests) == len(SCRIPT)
@@ -146,7 +146,7 @@ def test_the_extracted_agent_runs_in_its_entrys_jail_under_the_runs_controls(tmp
     assert requests[0]["tools"] == [doc["$referenced_components"]["bash"]["metadata"][
         "haskap"]["wire_schema"]]
     # The refused command: decided by Haskap's risk check, recorded, never run, the model told.
-    checks = [json.loads(line) for line in (run_dir / "risk-checks.jsonl").read_text()
+    checks = [json.loads(line) for line in (run_dir / "risk-checks.jsonl").read_text(encoding="utf-8")
               .splitlines()]
     blocked = [c["action"]["command"] for c in checks if c["decision"] != "allow"]
     assert blocked == [REFUSED_COMMAND], checks
@@ -165,7 +165,7 @@ def test_the_extracted_agent_runs_in_its_entrys_jail_under_the_runs_controls(tmp
     assert result["credit"]["prompts"] == "extracted, unmodified"
     assert result["credit"]["commit"] == "a83fcae82d2a08f0ee0c688f9d137b3566c097f8"
     traj_out = next(o for o in result["outputs"] if o["name"] == "trajectory")
-    traj = json.loads((run_dir / traj_out["path"]).read_text())
+    traj = json.loads((run_dir / traj_out["path"]).read_text(encoding="utf-8"))
     evs = events.parse_all(
         [events.RunStart(objective="o", ticket_path="", config="",
                          resumed_from="").to_record("host-extracted"), *audit.entries()])
@@ -181,11 +181,11 @@ def test_the_extracted_agent_runs_in_its_entrys_jail_under_the_runs_controls(tmp
     # The same messages the reference executor gives for the same script.
     ref_ws = tmp_path / "ref"
     ref_ws.mkdir()
-    (ref_ws / "app.py").write_text("def greet():\n    return 'hello'\n")
+    (ref_ws / "app.py").write_text("def greet():\n    return 'hello'\n", encoding="utf-8")
     reason = next(c for c in checks if c["decision"] != "allow")["reason"]
     ref = executor.run(doc, standin.ScriptedModel(SCRIPT, "openai/gpt-x"), {"task": TASK},
                        ref_ws, settings={"step_limit": 6}, shell=_RefusingShell(reason),
                        process_env={})
     assert ref.exit_status == traj["info"]["exit_status"] == "Submitted"
     assert fidelity.normalize(traj["messages"]) == fidelity.normalize(ref.messages)
-    assert (ref_ws / "app.py").read_text() == (ws / "app.py").read_text()
+    assert (ref_ws / "app.py").read_text(encoding="utf-8") == (ws / "app.py").read_text(encoding="utf-8")

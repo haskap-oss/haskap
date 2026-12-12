@@ -226,7 +226,7 @@ def test_the_host_agents_are_given_it_with_their_limits_past_the_longest_wait(tm
     cc = runner("claude_code")
     args, _code = cc._mcp(full, {"hooks": {"PreToolUse": []}}, "hook")
     assert "mcp__haskap-ask__ask_person" in args
-    assert "haskap-ask" in json.loads(Path(args[1]).read_text())["mcpServers"]
+    assert "haskap-ask" in json.loads(Path(args[1]).read_text(encoding="utf-8"))["mcpServers"]
     assert cc._ask_timeout_ms() == 5120 * 1000
     over, _e, _c = runner("codex")._mcp(full, "hook")
     assert "mcp_servers.haskap-ask.tool_timeout_sec=5120" in over
@@ -321,12 +321,12 @@ def jailed(tmp_path, monkeypatch):
     ad = co / "adapters" / "echo_agent_adapter"
     ad.mkdir(parents=True)
     shutil.copytree(harness_root() / "adapters" / "_shared", co / "adapters" / "_shared")
-    (co / "adapters" / "index.yaml").write_text(yaml.safe_dump({"entries": ["echo-agent"]}))
-    (ad / "manifest.yaml").write_text(yaml.safe_dump(_m()))
-    (ad / "runner.py").write_text(RUNNER)
+    (co / "adapters" / "index.yaml").write_text(yaml.safe_dump({"entries": ["echo-agent"]}), encoding="utf-8")
+    (ad / "manifest.yaml").write_text(yaml.safe_dump(_m()), encoding="utf-8")
+    (ad / "runner.py").write_text(RUNNER, encoding="utf-8")
     src = co / "catalog_upstream" / "echo-agent"
     src.mkdir(parents=True)
-    (src / "asker.py").write_text(ASKER)
+    (src / "asker.py").write_text(ASKER, encoding="utf-8")
     upstream.write_record(src, repo="https://github.com/e/e", commit=COMMIT, tag="v1",
                           licence="MIT", imported="2026-11-13")
     inst = tmp_path / "inst"
@@ -336,7 +336,7 @@ def jailed(tmp_path, monkeypatch):
     (run_dir / "ws").mkdir(parents=True)
     task = run_dir / "inputs" / "task.md"
     task.parent.mkdir()
-    task.write_text("Ask.")
+    task.write_text("Ask.", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxa-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir],
                       base=co).start()
@@ -367,7 +367,7 @@ def _states(marker: str) -> list[str]:
         try:
             with open(f"/proc/{name}/cmdline", "rb") as fh:
                 cmd = fh.read().replace(b"\0", b" ").decode()
-            with open(f"/proc/{name}/stat") as fh:
+            with open(f"/proc/{name}/stat", encoding="utf-8") as fh:
                 st = fh.read().rpartition(")")[2].split()[0]
         except OSError:
             continue
@@ -393,7 +393,7 @@ def test_the_jail_is_held_while_it_waits_and_the_answer_reaches_it(jailed):
     threading.Thread(target=person, daemon=True).start()
     outcome = _run(jailed, on_event=events.append)
     assert outcome.status == "completed", outcome
-    report = (jailed["run"] / "out" / "report.md").read_text()
+    report = (jailed["run"] / "out" / "report.md").read_text(encoding="utf-8")
     assert "rc: 0" in report and "answer: Blue" in report and "please" in report
     # Its whole jail stopped while the question waited, its grant still alive.
     assert seen["states"] and set(seen["states"]) == {"T"}, seen
@@ -424,7 +424,7 @@ def test_a_pause_asked_while_it_waits_is_honoured_after_the_answer(jailed):
     outcome = _run(jailed, controls=controls)
     assert outcome.status == "completed", outcome
     assert seen["report"] is False and set(seen["states"]) <= {"T"}, seen
-    assert "answer: Red" in (jailed["run"] / "out" / "report.md").read_text()
+    assert "answer: Red" in (jailed["run"] / "out" / "report.md").read_text(encoding="utf-8")
 
 
 @needs_jail

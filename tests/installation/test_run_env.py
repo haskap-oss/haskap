@@ -36,7 +36,7 @@ BARE_ENV: dict[str, str] = {}
 @pytest.fixture
 def foreign_project(tmp_path):
     (tmp_path / "test_thing.py").write_text(
-        "def test_ok():\n    assert True\n"
+        "def test_ok():\n    assert True\n", encoding="utf-8"
     )
     return tmp_path
 
@@ -197,11 +197,11 @@ def test_an_existing_pythonpath_is_kept(tmp_path):
 def test_without_the_cwd_on_pythonpath_that_project_fails(tmp_path):
     project = tmp_path / "copy"
     (project / "mypkg").mkdir(parents=True)
-    (project / "mypkg" / "__init__.py").write_text("VALUE = 7\n")
+    (project / "mypkg" / "__init__.py").write_text("VALUE = 7\n", encoding="utf-8")
     (project / "tests").mkdir()
-    (project / "tests" / "conftest.py").write_text("from mypkg import VALUE\n")
+    (project / "tests" / "conftest.py").write_text("from mypkg import VALUE\n", encoding="utf-8")
     (project / "tests" / "test_it.py").write_text(
-        "from mypkg import VALUE\n\ndef test_v():\n    assert VALUE == 7\n"
+        "from mypkg import VALUE\n\ndef test_v():\n    assert VALUE == 7\n", encoding="utf-8"
     )
     proc = subprocess.run(
         "pytest -q", shell=True, cwd=str(project), capture_output=True, text=True,
@@ -242,7 +242,7 @@ def test_the_only_uncovered_spawner_is_the_one_with_no_python_process():
         path = ROOT / name
         assert path.exists(), f"{name} is excluded but does not exist"
         assert path.suffix != ".py", f"{name} is Python; it cannot be excluded"
-        assert "python" not in path.read_text().lower(), (
+        assert "python" not in path.read_text(encoding="utf-8").lower(), (
             f"{name} starts a Python process, so it is no longer out of scope")
 
     shell_scripts = {str(p.relative_to(ROOT))
@@ -261,7 +261,7 @@ def test_anything_that_loads_credentials_also_hardens_them():
 
     checked = 0
     for path in _every_spawning_source():
-        src = path.read_text()
+        src = path.read_text(encoding="utf-8")
         calls = {ast.unparse(c.func) for c in ast.walk(ast.parse(src))
                  if isinstance(c, ast.Call)}
         if not calls & {"apply_saved_provider_keys", "credentials.apply_saved_provider_keys"}:
@@ -421,7 +421,7 @@ def test_no_subprocess_anywhere_inherits_a_raw_environment():
     SPAWNS = {"run", "Popen", "check_output", "check_call", "call"}
     seen = 0
     for path in _every_spawning_source():
-        tree = ast.parse(path.read_text())
+        tree = ast.parse(path.read_text(encoding="utf-8"))
         rel = path.relative_to(ROOT).as_posix()
         for call in ast.walk(tree):
             if not (isinstance(call, ast.Call)

@@ -35,10 +35,10 @@ def test_the_settings_pages_name_damaged_values_and_an_environment_override(
     cfg = paths.config_dir()
     cfg.mkdir(parents=True, exist_ok=True)
     (cfg / rs.NAME).write_text(json.dumps({"version": 1, "ceiling": "500", "planning": 80,
-                                           "tokens": {"task_limit": -1}}))
-    (cfg / kc.NAME).write_text(json.dumps({"version": 1, "usd_per_day": "twenty"}))
+                                           "tokens": {"task_limit": -1}}), encoding="utf-8")
+    (cfg / kc.NAME).write_text(json.dumps({"version": 1, "usd_per_day": "twenty"}), encoding="utf-8")
     (cfg / ss.NAME).write_text(json.dumps({"version": 1, "enabled": "false",
-                                           "limit_per_run": 1e9}))
+                                           "limit_per_run": 1e9}), encoding="utf-8")
     page = _page(world, tmp_path, "desktop", "/#settings/models")
     try:
         page.js("await until(() => document.getElementById('key-cap'), 30000); return 1", timeout=60)

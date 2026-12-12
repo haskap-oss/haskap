@@ -38,7 +38,7 @@ def world(tmp_path, monkeypatch):
                       "cwd_writable": cwd_writable})
         target = Path(argv[argv.index("--target") + 1])
         (target / "humanize").mkdir(parents=True, exist_ok=True)
-        (target / "humanize" / "__init__.py").write_text("NAME = 'from the project'\n")
+        (target / "humanize" / "__init__.py").write_text("NAME = 'from the project'\n", encoding="utf-8")
         return subprocess.CompletedProcess(argv, result["code"], "", "no such package")
 
     monkeypatch.setattr(untrusted, "run", fake_run)
@@ -54,7 +54,7 @@ def test_what_a_project_declares_is_installed_once_confined_and_reused(world, tm
     ctx, project, asked, _result = world
     assert project_deps.install(ctx, Path("/entry/python"), project).folder is None
     assert asked == []
-    (project / "requirements.txt").write_text("humanize>=4\n# a comment\n")
+    (project / "requirements.txt").write_text("humanize>=4\n# a comment\n", encoding="utf-8")
     deps = project_deps.install(ctx, Path("/entry/python"), project)
     assert deps.folder is not None and "humanize" in deps.packages
     assert "were installed" in deps.note
@@ -68,17 +68,17 @@ def test_what_a_project_declares_is_installed_once_confined_and_reused(world, tm
     again = project_deps.install(ctx, Path("/entry/python"), project)
     assert again.folder == deps.folder and len(asked) == 1 and "before" in again.note
     # Another set of declarations: another install.
-    (project / "requirements.txt").write_text("humanize>=4\nsix\n")
+    (project / "requirements.txt").write_text("humanize>=4\nsix\n", encoding="utf-8")
     assert project_deps.install(ctx, Path("/entry/python"), project).folder != deps.folder
     assert len(asked) == 2
 
 
 def test_a_lockfile_s_exact_pins_are_installed_instead(world):
     ctx, project, asked, _result = world
-    (project / "requirements.txt").write_text("humanize\n")
+    (project / "requirements.txt").write_text("humanize\n", encoding="utf-8")
     (project / "uv.lock").write_text(
         'version = 1\n\n[[package]]\nname = "humanize"\nversion = "4.9.0"\n'
-        'source = { registry = "https://pypi.org/simple" }\n')
+        'source = { registry = "https://pypi.org/simple" }\n', encoding="utf-8")
     from harness.runtime import dep_set
 
     _lock, pins = dep_set.lock_pins(project)
@@ -91,7 +91,7 @@ def test_a_lockfile_s_exact_pins_are_installed_instead(world):
 
 def test_a_failed_install_leaves_the_entry_without_them(world):
     ctx, project, _asked, result = world
-    (project / "requirements.txt").write_text("not-a-real-package-xyz\n")
+    (project / "requirements.txt").write_text("not-a-real-package-xyz\n", encoding="utf-8")
     result["code"] = 1
     deps = project_deps.install(ctx, Path("/entry/python"), project)
     assert deps.folder is None and "were not installed" in deps.note
@@ -102,7 +102,7 @@ def test_a_failed_install_leaves_the_entry_without_them(world):
 
 def test_a_python_started_with_them_finds_them_after_its_own(world, tmp_path):
     ctx, project, _asked, _result = world
-    (project / "requirements.txt").write_text("humanize\n")
+    (project / "requirements.txt").write_text("humanize\n", encoding="utf-8")
     deps = project_deps.install(ctx, Path(sys.executable), project)
     env = project_deps.env(deps, "/shim")
     assert env["PYTHONPATH"].split(":")[0] == "/shim"

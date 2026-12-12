@@ -38,9 +38,9 @@ def test_signed_in_is_read_from_the_vendors_marker_only(tmp_path):
     assert not accounts.signed_in(a, tmp_path / "none")
     state = tmp_path / "account" / "0123456789abcdef" / "state.json"
     state.parent.mkdir(parents=True)
-    state.write_text(json.dumps({"signed_in": False}))
+    state.write_text(json.dumps({"signed_in": False}), encoding="utf-8")
     assert not accounts.signed_in(a, tmp_path)
-    state.write_text(json.dumps({"signed_in": True, "issuer": "https://api.impeccable.style"}))
+    state.write_text(json.dumps({"signed_in": True, "issuer": "https://api.impeccable.style"}), encoding="utf-8")
     assert accounts.signed_in(a, tmp_path)
 
 

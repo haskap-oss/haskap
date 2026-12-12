@@ -57,9 +57,9 @@ def catalogue(tmp_path, monkeypatch):
 # the page as written.
 def test_the_page_carries_its_languages_words(catalogue):
     (catalogue / "fr.json").write_text(json.dumps({"Catalog": "Catalogue",
-                                                   "End </script> here": "Fin </script> ici"}))
-    (catalogue / "ar.json").write_text(json.dumps({"Catalog": "الفهرس"}))
-    (catalogue / "de.json").write_text("not json")
+                                                   "End </script> here": "Fin </script> ici"}), encoding="utf-8")
+    (catalogue / "ar.json").write_text(json.dumps({"Catalog": "الفهرس"}), encoding="utf-8")
+    (catalogue / "de.json").write_text("not json", encoding="utf-8")
     injected = b"<script>window.HASKAP_WORDS = "
     english = server.page_bytes()
     assert server.page_bytes(lang="en") == english and injected not in english

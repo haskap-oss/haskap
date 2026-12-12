@@ -119,7 +119,7 @@ def test_a_fresh_clone_installs_everything_and_a_rerun_finds_it_done(tmp_path):
         assert _status(port, token) == 200
         # Everything Haskap keeps is in the clone's haskap-data; nothing in the home.
         assert (clone / "haskap-data/state" / f"ui-{port}.log").exists()
-        assert json.loads((clone / "haskap-data/config/install.json").read_text())["port"] == port
+        assert json.loads((clone / "haskap-data/config/install.json").read_text(encoding="utf-8"))["port"] == port
         assert not (home / ".config/haskap").exists() and not (home / ".local/state/haskap").exists()
 
         # Again: everything found done, the same Haskap, a new link.

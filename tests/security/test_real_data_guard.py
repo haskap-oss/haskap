@@ -100,16 +100,16 @@ def _snapshot(root: Path) -> dict:
 # Returns: root.
 def _lay_out(root: Path) -> Path:
     (root / "config").mkdir(parents=True)
-    (root / "config" / "github-token").write_text(OLD_TOKEN + "\n")
+    (root / "config" / "github-token").write_text(OLD_TOKEN + "\n", encoding="utf-8")
     (root / "config" / "provider-keys.json").write_text(json.dumps(
-        {"keys": {"ANTHROPIC_API_KEY": {"value": "sk-ant-api03-" + "o" * 40}}}))
+        {"keys": {"ANTHROPIC_API_KEY": {"value": "sk-ant-api03-" + "o" * 40}}}), encoding="utf-8")
     (root / "config" / "access-sessions.json").write_text(json.dumps(
         {"version": 1, "sessions": {"k" * 64: {"label": "Chrome on Linux", "created": 1.0,
-                                                "last_seen": 1.0, "client": "", "subject": "s"}}}))
+                                                "last_seen": 1.0, "client": "", "subject": "s"}}}), encoding="utf-8")
     (root / "runs" / "run-1").mkdir(parents=True)
-    (root / "runs" / "run-1" / "audit.jsonl").write_text('{"event": "run_start"}\n')
+    (root / "runs" / "run-1" / "audit.jsonl").write_text('{"event": "run_start"}\n', encoding="utf-8")
     (root / "runs-archive" / "run-0").mkdir(parents=True)
-    (root / "runs-archive" / "run-0" / "archive.json").write_text("{}\n")
+    (root / "runs-archive" / "run-0" / "archive.json").write_text("{}\n", encoding="utf-8")
     return root
 
 
@@ -203,13 +203,13 @@ def test_a_test_cannot_overwrite_a_real_roots_credentials_sessions_or_runs(fake_
         with pytest.raises(RealDataRefused, match="outside every test root"):
             attempt()
     assert _snapshot(fake_real) == before
-    assert (fake_real / "config" / "github-token").read_text() == OLD_TOKEN + "\n"
+    assert (fake_real / "config" / "github-token").read_text(encoding="utf-8") == OLD_TOKEN + "\n"
 
 
 # Checks that a default root (a place of real_roots) is refused as a root and to every write of
 #   this process, even holding a forged test marker.
 def test_the_default_root_is_refused_even_with_a_forged_marker(fake_real, monkeypatch):
-    (fake_real / paths.TEST_OWNER_FILE).write_text(json.dumps({"uuid": "x", "root": str(fake_real)}))
+    (fake_real / paths.TEST_OWNER_FILE).write_text(json.dumps({"uuid": "x", "root": str(fake_real)}), encoding="utf-8")
     monkeypatch.delenv("HASKAP_LAYOUT", raising=False)
     monkeypatch.setenv("HASKAP_HOME", str(fake_real))
     before = _snapshot(fake_real)
@@ -230,7 +230,7 @@ def _refused_as_default(fake_real: Path) -> None:
     with pytest.raises(RealDataRefused):
         auth.save_token(NEW_TOKEN)
     target = fake_real / "config" / "github-token"
-    for write in (lambda: target.write_text(NEW_TOKEN), lambda: os.unlink(target),
+    for write in (lambda: target.write_text(NEW_TOKEN, encoding="utf-8"), lambda: os.unlink(target),
                   lambda: os.replace(fake_real / "runs" / "run-1" / "audit.jsonl", target),
                   lambda: (fake_real / "runs" / "new").mkdir()):
         with pytest.raises(RealDataRefused):
@@ -243,7 +243,7 @@ def _refused_as_default(fake_real: Path) -> None:
     with paths.reference_only():
         assert paths.config_dir() == fake_real / "config"
         with pytest.raises(RealDataRefused):
-            target.write_text(NEW_TOKEN)
+            target.write_text(NEW_TOKEN, encoding="utf-8")
 
 
 # Checks the signals of test mode one by one: pytest loaded is enough on its own (an
@@ -309,8 +309,8 @@ def test_a_probe_outside_a_test_is_refused_the_checkouts_data_unless_it_says_so(
     data = fake_co / "haskap-data"
     before = _snapshot(data)
     (fake_co / "scripts").mkdir(exist_ok=True)
-    (fake_co / "scripts" / "probe.py").write_text(ROOTS)
-    (tmp_path / "probe.py").write_text(ROOTS)
+    (fake_co / "scripts" / "probe.py").write_text(ROOTS, encoding="utf-8")
+    (tmp_path / "probe.py").write_text(ROOTS, encoding="utf-8")
     scratch = {k: str(tmp_path / "s" / k.lower()) for k in (
         "HASKAP_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME")}
 
@@ -371,7 +371,7 @@ def test_a_link_from_a_test_root_cannot_redirect_writes(fake_real, tmp_path, mon
         with pytest.raises(RealDataRefused):
             paths.config_dir()
         with pytest.raises(RealDataRefused):
-            (own / "haskap" / "github-token").write_text(NEW_TOKEN)
+            (own / "haskap" / "github-token").write_text(NEW_TOKEN, encoding="utf-8")
         os.unlink(own / "haskap" / "github-token")          # the link itself may go
     assert _snapshot(fake_real) == before
 
@@ -427,7 +427,7 @@ def test_pytest_with_rootdir_elsewhere_still_refuses_the_default_root(fake_co, t
         "from harness import paths\n"
         "from harness.github import auth\n\n\n"
         "def test_saves_a_token():\n"
-        f"    auth.save_token({NEW_TOKEN!r})\n")
+        f"    auth.save_token({NEW_TOKEN!r})\n", encoding="utf-8")
     data = fake_co / "haskap-data"
     before = _snapshot(data)
     out = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
@@ -450,7 +450,7 @@ def test_a_misconfigured_session_stops_before_any_change(fake_co):
         f"open({str(ran)!r}, 'w').close()\n"
         "from harness.github import auth\n\n\n"
         "def test_saves_a_token():\n"
-        f"    auth.save_token({NEW_TOKEN!r})\n")
+        f"    auth.save_token({NEW_TOKEN!r})\n", encoding="utf-8")
     data = fake_co / "haskap-data"
     before = _snapshot(data)
     try:
@@ -482,7 +482,7 @@ def test_github_reconnects_in_a_test_root_without_the_token_in_logs_or_records(u
     answers.append(post(ui, "/api/github/connect", {"token": TOKEN}))
     assert answers[-1][1]["connected"] is True, answers[-1]
     answers.append((200, get(ui, "/api/github")))
-    assert where.read_text().strip() == TOKEN and (where.stat().st_mode & 0o777) == 0o600
+    assert where.read_text(encoding="utf-8").strip() == TOKEN and (where.stat().st_mode & 0o777) == 0o600
     assert auth.disconnected() is None
     assert TOKEN not in json.dumps(answers)
     said = capsys.readouterr()

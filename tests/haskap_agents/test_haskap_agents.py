@@ -635,7 +635,7 @@ def test_the_explainer_runs_the_catalogs_explain_simply_skill(tmp_path):
     assert all(g.entry and (g.skill or k == "researcher") for k, g in groupchat.GUESTS.items())
     skills = Path(groupchat.__file__).parent / "skills"
     assert not (skills / "placeholder_explainer.md").exists()
-    assert not [f.name for f in skills.iterdir() if "PLACEHOLDER" in f.read_text()]
+    assert not [f.name for f in skills.iterdir() if "PLACEHOLDER" in f.read_text(encoding="utf-8")]
 
 
 def test_a_mention_brings_a_guest_in_before_and_after_there_is_a_task(tmp_path, monkeypatch,

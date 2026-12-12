@@ -108,25 +108,25 @@ def _world(tmp_path, monkeypatch, *, script: str = ECHO, transport=None, hook: b
     ad.mkdir(parents=True)
     shutil.copytree(harness_root() / "adapters" / "_shared", co / "adapters" / "_shared",
                     ignore=shutil.ignore_patterns("__pycache__"))
-    (co / "adapters" / "index.yaml").write_text(yaml.safe_dump({"entries": ["echo-agent"]}))
+    (co / "adapters" / "index.yaml").write_text(yaml.safe_dump({"entries": ["echo-agent"]}), encoding="utf-8")
     changes = {"compute": {"local": True, "machine": True}, **changes}
-    (ad / "manifest.yaml").write_text(yaml.safe_dump(_m(**changes)))
-    (ad / "runner.py").write_text(RUNNER)
+    (ad / "manifest.yaml").write_text(yaml.safe_dump(_m(**changes)), encoding="utf-8")
+    (ad / "runner.py").write_text(RUNNER, encoding="utf-8")
     src = co / "catalog_upstream" / "echo-agent"
     src.mkdir(parents=True)
-    (src / "echo_agent.py").write_text(script)
+    (src / "echo_agent.py").write_text(script, encoding="utf-8")
     upstream.write_record(src, repo="https://github.com/e/e", commit=COMMIT, tag="v1",
                           licence="MIT", imported="2026-11-13")
     inst = tmp_path / "inst"
     inst.mkdir()
-    (inst / "marker.txt").write_text("installed\n")
+    (inst / "marker.txt").write_text("installed\n", encoding="utf-8")
     monkeypatch.setattr(install, "installed", lambda entry: inst)
     run_dir = tmp_path / "run"
     (run_dir / "ws").mkdir(parents=True)
-    (run_dir / "ws" / "old.txt").write_text("to be removed by the entry\n")
+    (run_dir / "ws" / "old.txt").write_text("to be removed by the entry\n", encoding="utf-8")
     task = run_dir / "inputs" / "task.md"
     task.parent.mkdir()
-    task.write_text("Say hello.")
+    task.write_text("Say hello.", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxt-", dir="/tmp"))
     # The machine's folder: short, for its sockets' paths.
     rroot = Path(tempfile.mkdtemp(prefix="hxr-", dir="/tmp"))
@@ -200,7 +200,7 @@ def test_an_entry_runs_on_a_saved_machine_through_the_tunnels(tmp_path, monkeypa
         close()
     assert outcome.status == "completed", outcome
     # Its outputs were written there, brought back and checked here.
-    report = (w["run"] / "out" / "report.md").read_text()
+    report = (w["run"] / "out" / "report.md").read_text(encoding="utf-8")
     assert "answer: hello from model" in report
     # The risk check is the service here, through the tunnel.
     assert "rm: False" in report and "ls: True" in report
@@ -209,7 +209,7 @@ def test_an_entry_runs_on_a_saved_machine_through_the_tunnels(tmp_path, monkeypa
     # The workspace is synced: a removal, a new file, a link.
     ws = w["run"] / "ws"
     assert not (ws / "old.txt").exists()
-    assert (ws / "pkg" / "new.py").read_text() == "x = 1\n"
+    assert (ws / "pkg" / "new.py").read_text(encoding="utf-8") == "x = 1\n"
     assert os.readlink(ws / "link.py") == "pkg/new.py"
     # The model request was admitted and charged here, on the run's grant, then revoked.
     seen = _Model.seen
@@ -286,18 +286,18 @@ def test_on_a_machine_no_command_can_read_the_runs_grant(tmp_path, monkeypatch):
     if confine.abi() < confine.MIN_ABI:
         pytest.skip("this kernel cannot confine a command with Landlock")
     w, close = _world(tmp_path, monkeypatch, script=_guarded_script())
-    (w["co"] / "adapters" / "echo_agent_adapter" / "runner.py").write_text(GUARDED_RUNNER)
+    (w["co"] / "adapters" / "echo_agent_adapter" / "runner.py").write_text(GUARDED_RUNNER, encoding="utf-8")
     try:
         events = []
         outcome = _run(w, on_event=events.append)
     finally:
         close()
     assert outcome.status == "completed", outcome
-    report = (w["run"] / "out" / "report.md").read_text()
+    report = (w["run"] / "out" / "report.md").read_text(encoding="utf-8")
     # Its login shell there is Haskap's confined shell, named for the machine's own user.
     shell = w["run"] / "scratch" / "confined-shell" / "bash"
     assert f"shell: {shell}\n" in report, report
-    assert shell.read_text() == host_agents.confined_shell_text(
+    assert shell.read_text(encoding="utf-8") == host_agents.confined_shell_text(
         w["co"] / "adapters" / "_shared" / "injail")
     # A command it runs finds the grant nowhere: not in its environment, nor in the program's
     # or any other process's (each in a Landlock domain of its own).
@@ -342,9 +342,9 @@ def test_a_copy_changed_on_the_machine_is_shipped_again(world):
     assert _run(world).status == "completed"
     src = world["co"] / "catalog_upstream" / "echo-agent"
     copy = world["root"] / "trees" / remote_agent.tree_digest(src)
-    (copy / "echo_agent.py").write_text("raise SystemExit('changed on the machine')\n")
+    (copy / "echo_agent.py").write_text("raise SystemExit('changed on the machine')\n", encoding="utf-8")
     assert _run(world).status == "completed"
-    assert (copy / "echo_agent.py").read_text() == (src / "echo_agent.py").read_text()
+    assert (copy / "echo_agent.py").read_text(encoding="utf-8") == (src / "echo_agent.py").read_text(encoding="utf-8")
 
 
 # ---------------------------------------------------------------------------------------
@@ -381,7 +381,7 @@ def _fake_emulator(into: Path) -> Path | None:
     src = into / "fe.c"
     src.write_text('#include <stdio.h>\nint main(int c, char **v) { printf("emulated"); '
                    'for (int i = 0; i < c; i++) printf(" [%s]", v[i]); printf("\\n"); '
-                   'return 0; }\n')
+                   'return 0; }\n', encoding="utf-8")
     out = into / "qemu-aarch64"
     p = subprocess.run([cc, "-static", "-O2", "-o", str(out), str(src)], capture_output=True,
                        check=False)
@@ -412,7 +412,7 @@ def test_another_machines_programs_run_through_its_shipped_emulator_there(tmp_pa
         sent = b"".join(w["transport"].sent)
     finally:
         close()
-    said = (w["run"] / "out" / "emulated.txt").read_text()
+    said = (w["run"] / "out" / "emulated.txt").read_text(encoding="utf-8")
     assert outcome.status == "completed", (outcome, said)
     code, line = said.split("\n", 1)
     assert code == "0" and line.startswith("emulated ["), said
@@ -521,7 +521,7 @@ def test_an_entry_that_needs_a_display_gets_an_x_server_of_its_own_there(tmp_pat
         watching.join(10)
         close()
     assert outcome.status == "completed", outcome
-    assert (w["run"] / "out" / "x11.txt").read_text() == "display :99 answered True\n"
+    assert (w["run"] / "out" / "x11.txt").read_text(encoding="utf-8") == "display :99 answered True\n"
     # The X server was its own, there: the pinned one shipped (this machine has no Xvfb of
     # its own), and no X server is left running.
     from harness.runtime import display
@@ -583,10 +583,10 @@ def test_an_entry_that_needs_the_container_daemon_gets_one_of_its_own_there(tmp_
         stores = sorted(p.name for p in (w["root"] / "container-storage").iterdir())
     finally:
         close()
-    said = (w["run"] / "out" / "docker.txt").read_text()
+    said = (w["run"] / "out" / "docker.txt").read_text(encoding="utf-8")
     assert outcome.status == "completed", (outcome, said)
     assert said.startswith("build 0") and "\nrun 0" in said, said
-    assert (w["run"] / "out" / "c.txt").read_text() == "from-a-container\n"
+    assert (w["run"] / "out" / "c.txt").read_text(encoding="utf-8") == "from-a-container\n"
     # Its image store is the machine's own for this entry, kept there between its runs.
     assert stores == ["echo-agent"]
 
@@ -641,7 +641,7 @@ def test_a_machines_daemon_serves_its_published_ports_to_the_jail(tmp_path, monk
         outcome = _run(w)
     finally:
         close()
-    said = (w["run"] / "out" / "ports.txt").read_text()
+    said = (w["run"] / "out" / "ports.txt").read_text(encoding="utf-8")
     assert outcome.status == "completed", (outcome, said)
     assert said.startswith("build 0") and "\nrun 0" in said, said
     assert f"socket {DAEMON_PORTS_INSIDE}\n" in said and "answer b'HTTP/1.1 200" in said, said
@@ -682,7 +682,7 @@ def test_a_machines_daemons_containers_trust_the_runs_authority(tmp_path, monkey
     finally:
         close()
         svc.close()
-    said = (w["run"] / "out" / "trust.txt").read_text()
+    said = (w["run"] / "out" / "trust.txt").read_text(encoding="utf-8")
     assert outcome.status == "completed", (outcome, said)
     assert said.startswith("build 0") and "\nrun 0" in said, said
     lines = said.splitlines()
@@ -706,7 +706,7 @@ def test_a_memory_and_process_limit_is_set_on_the_machine(tmp_path, monkeypatch)
         close()
     assert outcome.status == "completed", outcome
     # Its jail ran in a scope of its own there, held to its limits; the run records them.
-    assert "haskap-entry-remote-" in (w["run"] / "out" / "cgroup.txt").read_text()
+    assert "haskap-entry-remote-" in (w["run"] / "out" / "cgroup.txt").read_text(encoding="utf-8")
     used = [e for e in events if e.get("control") == "memory_used"]
     assert used and used[0]["limit_mb"] == 512 and not used[0]["exceeded"], events
 
@@ -833,7 +833,7 @@ def test_an_entry_that_needs_the_container_engine_runs_its_pinned_image_there(tm
                       compute={"local": True, "machine": True, "memory_mb": 512})
     try:
         outcome = _run(w)
-        said = json.loads((w["run"] / "out" / "engine.txt").read_text())
+        said = json.loads((w["run"] / "out" / "engine.txt").read_text(encoding="utf-8"))
         pulled = len(reg.calls)
         again = _run(w)
         store = w["root"] / "container-images" / "echo-agent"
@@ -899,7 +899,7 @@ def test_an_assembled_image_is_assembled_on_the_machine(tmp_path, monkeypatch):
         "platform": install.platform_key(), "snapshot": "20261122T203011Z",
         "base": {"ref": "docker.io/library/haskap-test", "digest": base_digest},
         "debs": [{"package": "melt", "version": "1", "url": f"{SNAPSHOT}pool/main/melt.deb",
-                  "sha256": sha, "size": len(data)}], "links": {}}))
+                  "sha256": sha, "size": len(data)}], "links": {}}), encoding="utf-8")
     real_lock_for = deb_image.lock_for
     monkeypatch.setattr(deb_image, "lock_for", lambda img, platform=None: (
         lock if img.ref.endswith("haskap-melt") else real_lock_for(img, platform)))
@@ -915,7 +915,7 @@ def test_an_assembled_image_is_assembled_on_the_machine(tmp_path, monkeypatch):
                       compute={"local": True, "machine": True, "memory_mb": 512})
     try:
         outcome = _run(w)
-        said = json.loads((w["run"] / "out" / "engine.txt").read_text())
+        said = json.loads((w["run"] / "out" / "engine.txt").read_text(encoding="utf-8"))
         kept = sorted(p.name for p in (w["root"] / "container-images" / "echo-agent").iterdir())
     finally:
         close()
@@ -1021,7 +1021,7 @@ def test_a_skill_packs_service_stack_runs_there(tmp_path, monkeypatch):
     ws, out, src = run_dir / "ws", run_dir / "out", tmp_path / "src"
     for d in (ws, out, src):
         d.mkdir(parents=True)
-    (src / "check.py").write_text(STACK_CHECK)
+    (src / "check.py").write_text(STACK_CHECK, encoding="utf-8")
     rroot = Path(tempfile.mkdtemp(prefix="hxr-", dir="/tmp"))
     stand = str(tmp_path / "stack-gate.sock")
     bb = "/usr/bin/busybox"
@@ -1074,11 +1074,11 @@ def test_a_skill_packs_service_stack_runs_there(tmp_path, monkeypatch):
     started = next(e for e in events if e["event"] == "started")
     exited = next(e for e in events if e["event"] == "exited")
     assert exited["returncode"] == 0, exited
-    said = json.loads((out / "gate.json").read_text())
+    said = json.loads((out / "gate.json").read_text(encoding="utf-8"))
     assert "Haskap does not offer the tool 'rm'" in said["stray"], said
     assert "no safety check is connected" in said["code"], said
     # Its end job's export came home with the run's outputs.
-    assert (out / "exported.txt").read_text() == "made\n"
+    assert (out / "exported.txt").read_text(encoding="utf-8") == "made\n"
     controls = [e.get("control") for e in started["stack_events"]]
     assert "stack_started" in controls, started
     ended = [e.get("control") for e in exited.get("stack_events") or []]
@@ -1116,7 +1116,7 @@ def test_the_support_matrix_names_the_missing_machine(world, monkeypatch):
 def test_unpack_checks_the_archive_and_the_tree(tmp_path):
     src = tmp_path / "src"
     (src / "d").mkdir(parents=True)
-    (src / "d" / "f").write_text("hello")
+    (src / "d" / "f").write_text("hello", encoding="utf-8")
     (src / "__pycache__").mkdir()
     (src / "__pycache__" / "x.pyc").write_bytes(b"cache")
     os.symlink("d/f", src / "l")
@@ -1174,17 +1174,17 @@ def test_an_unsafe_archive_from_the_machine_is_refused(tmp_path, member):
 def test_mirror_makes_the_place_what_the_copy_is(tmp_path):
     src, dst = tmp_path / "src", tmp_path / "dst"
     (src / "a").mkdir(parents=True)
-    (src / "a" / "f").write_text("new")
+    (src / "a" / "f").write_text("new", encoding="utf-8")
     os.symlink("a/f", src / "l")
     (dst / "a").mkdir(parents=True)
-    (dst / "a" / "f").write_text("old")
-    (dst / "gone").write_text("x")
+    (dst / "a" / "f").write_text("old", encoding="utf-8")
+    (dst / "gone").write_text("x", encoding="utf-8")
     (dst / "__pycache__").mkdir()
     outside = tmp_path / "outside"
     outside.mkdir()
     os.symlink(outside, dst / "l")
     remote.mirror(src, dst)
-    assert (dst / "a" / "f").read_text() == "new"
+    assert (dst / "a" / "f").read_text(encoding="utf-8") == "new"
     assert not (dst / "gone").exists()
     assert (dst / "__pycache__").is_dir()
     assert os.readlink(dst / "l") == "a/f"
@@ -1205,13 +1205,13 @@ def test_mirror_makes_the_place_what_the_copy_is(tmp_path):
 def test_a_link_out_of_the_place_is_not_put_back(tmp_path, links):
     home = tmp_path / "home"
     (home / ".ssh").mkdir(parents=True)
-    (home / ".ssh" / "id_ed25519").write_text("PRIVATE KEY\n")
+    (home / ".ssh" / "id_ed25519").write_text("PRIVATE KEY\n", encoding="utf-8")
     here = home / "project"
     here.mkdir()
-    (here / "work.txt").write_text("mine")
+    (here / "work.txt").write_text("mine", encoding="utf-8")
     got = tmp_path / "into" / "0"
     (got / "sub").mkdir(parents=True)
-    (got / "work.txt").write_text("changed")
+    (got / "work.txt").write_text("changed", encoding="utf-8")
     for name, target in links.items():
         if name:
             os.symlink(target, got / name)
@@ -1221,7 +1221,7 @@ def test_a_link_out_of_the_place_is_not_put_back(tmp_path, links):
     with pytest.raises(remote.RemoteRefused, match="link"):
         remote.mirror(got, here)
     assert here.is_dir() and not here.is_symlink()
-    assert sorted(os.listdir(here)) == ["work.txt"] and (here / "work.txt").read_text() == "mine"
+    assert sorted(os.listdir(here)) == ["work.txt"] and (here / "work.txt").read_text(encoding="utf-8") == "mine"
 
 
 def test_a_link_out_of_its_own_place_is_refused_when_brought_back(tmp_path):
@@ -1247,14 +1247,14 @@ def test_a_link_out_of_its_own_place_is_refused_when_brought_back(tmp_path):
 def test_a_link_inside_the_place_is_put_back(tmp_path):
     got, here = tmp_path / "got", tmp_path / "here"
     (got / "a").mkdir(parents=True)
-    (got / "a" / "f").write_text("x")
+    (got / "a" / "f").write_text("x", encoding="utf-8")
     (got / "b" / "c").mkdir(parents=True)
     os.symlink("../../a/f", got / "b" / "c" / "l")
     os.symlink("b/c/../../a", got / "up")
     os.symlink("dangling", got / "d")
     here.mkdir()
     remote.mirror(got, here)
-    assert (here / "b" / "c" / "l").read_text() == "x"
+    assert (here / "b" / "c" / "l").read_text(encoding="utf-8") == "x"
     assert os.readlink(here / "up") == "b/c/../../a" and os.readlink(here / "d") == "dangling"
 
 
@@ -1288,7 +1288,7 @@ def _private_sshd(where: Path):
         f"Port {port}\nListenAddress 127.0.0.1\nHostKey {where / 'hostkey'}\n"
         f"AuthorizedKeysFile {where / 'authorized_keys'}\nPidFile {where / 'sshd.pid'}\n"
         "UsePAM no\nStrictModes no\nPasswordAuthentication no\n"
-        "KbdInteractiveAuthentication no\nAllowStreamLocalForwarding yes\n" + extra)
+        "KbdInteractiveAuthentication no\nAllowStreamLocalForwarding yes\n" + extra, encoding="utf-8")
     proc = subprocess.Popen([sshd, "-D", "-e", "-f", str(where / "sshd_config")],
                             stderr=subprocess.DEVNULL)
     try:
@@ -1298,7 +1298,7 @@ def _private_sshd(where: Path):
                 if s.connect_ex(("127.0.0.1", port)) == 0:
                     break
             time.sleep(0.1)
-        line = (where / "hostkey.pub").read_text().split()
+        line = (where / "hostkey.pub").read_text(encoding="utf-8").split()
         yield port, f"[127.0.0.1]:{port} {line[0]} {line[1]}\n", where / "clientkey"
     finally:
         proc.terminate()
@@ -1352,7 +1352,7 @@ def _incus_world(tmp_path, monkeypatch, *, script=WRITER, ssh=None, reverse=None
 
 
 def _asked(state: Path) -> list[list[str]]:
-    return [json.loads(ln) for ln in (state / "log.jsonl").read_text().splitlines()]
+    return [json.loads(ln) for ln in (state / "log.jsonl").read_text(encoding="utf-8").splitlines()]
 
 
 def test_an_entry_runs_in_an_incus_instance_on_a_machine(tmp_path, monkeypatch):
@@ -1360,11 +1360,11 @@ def test_an_entry_runs_in_an_incus_instance_on_a_machine(tmp_path, monkeypatch):
     with _incus_world(tmp_path, monkeypatch) as (w, state):
         outcome = _run(w)
     assert outcome.status == "completed", outcome
-    report = (w["run"] / "out" / "report.md").read_text()
+    report = (w["run"] / "out" / "report.md").read_text(encoding="utf-8")
     assert "answer: hello from model" in report and "rm: False" in report
     assert "direct: blocked" in report
     ws = w["run"] / "ws"
-    assert not (ws / "old.txt").exists() and (ws / "pkg" / "new.py").read_text() == "x = 1\n"
+    assert not (ws / "old.txt").exists() and (ws / "pkg" / "new.py").read_text(encoding="utf-8") == "x = 1\n"
     assert len(_Model.seen) == 1
     asked = _asked(state)
     create = next(a for a in asked if a[0] == "create")
@@ -1388,7 +1388,7 @@ def test_an_entry_runs_in_an_incus_instance_on_a_machine(tmp_path, monkeypatch):
     # Every exec runs as the instance's unprivileged user, with no key from here.
     execs = [a for a in asked if a[0] == "exec"]
     assert execs and all(a[a.index("--user") + 1] == "1000" for a in execs)
-    assert SECRET not in (state / "log.jsonl").read_text()
+    assert SECRET not in (state / "log.jsonl").read_text(encoding="utf-8")
 
 
 def test_on_this_pcs_own_incus_the_image_is_made_once_and_steps_have_no_network(tmp_path,
@@ -1439,7 +1439,7 @@ def test_an_entry_runs_in_an_instance_with_real_ssh_reverse_tunnels(tmp_path, mo
     agent = None
     try:
         with _private_sshd(keys) as (port, known, key):
-            (keys / "known_hosts").write_text(known)
+            (keys / "known_hosts").write_text(known, encoding="utf-8")
             monkeypatch.setattr(tunnel, "known_hosts", lambda: keys / "known_hosts")
             agent = subprocess.Popen(["ssh-agent", "-D", "-a", str(keys / "agent.sock")],
                                      stdout=subprocess.DEVNULL)
@@ -1472,11 +1472,11 @@ def test_an_entry_runs_in_an_instance_with_real_ssh_reverse_tunnels(tmp_path, mo
         shutil.rmtree(keys, ignore_errors=True)
     assert outcome.status == "completed", outcome
     if kind == "execs":
-        report = (w["run"] / "out" / "report.md").read_text()
+        report = (w["run"] / "out" / "report.md").read_text(encoding="utf-8")
         assert "benign: benign-ran" in report and "EPERM" in report
         assert "pip-ran" not in report
         return
-    report = (w["run"] / "out" / "report.md").read_text()
+    report = (w["run"] / "out" / "report.md").read_text(encoding="utf-8")
     assert "answer: hello from model" in report and "rm: False" in report
     assert (w["run"] / "ws" / "pkg" / "new.py").exists()
 
@@ -1532,7 +1532,7 @@ def test_an_execve_audit_entry_has_its_refused_program_never_run(tmp_path, monke
     finally:
         close()
     assert outcome.status == "completed", outcome
-    report = (w["run"] / "out" / "report.md").read_text()
+    report = (w["run"] / "out" / "report.md").read_text(encoding="utf-8")
     assert "benign: benign-ran" in report
     assert "EPERM" in report and "pip-ran" not in report
     from harness.runtime import execve_guard
@@ -1555,7 +1555,7 @@ def test_a_hooks_entry_is_only_recorded_at_exec(tmp_path, monkeypatch):
     finally:
         close()
     assert outcome.status == "completed", outcome
-    report = (w["run"] / "out" / "report.md").read_text()
+    report = (w["run"] / "out" / "report.md").read_text(encoding="utf-8")
     # Nothing refused at exec (its hooks check commands): the shell ran.
     assert "EPERM" not in report and "rc=" in report
     from harness.runtime import execve_guard
@@ -1600,7 +1600,7 @@ def test_a_launchs_marked_processes_are_checked_at_exec(tmp_path, monkeypatch, w
     runner = w["co"] / "adapters" / "echo_agent_adapter" / "runner.py"
     runner.write_text(RUNNER.replace("rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch))",
                                      "rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch),\n"
-                                     "                          exec_check_marked=True)"))
+                                     "                          exec_check_marked=True)"), encoding="utf-8")
     checker = _NoInstalls()
     checker.run_dir = w["run"]
     try:
@@ -1608,7 +1608,7 @@ def test_a_launchs_marked_processes_are_checked_at_exec(tmp_path, monkeypatch, w
     finally:
         close()
     assert outcome.status == "completed", outcome
-    report = (w["run"] / "out" / "report.md").read_text()
+    report = (w["run"] / "out" / "report.md").read_text(encoding="utf-8")
     # Its own pip ran (only recorded); the marked process's was refused at exec.
     assert "plain-rc=" in report and "plain-rc=126" not in report, report
     assert "marked-benign" in report and "marked-EPERM" in report, report
@@ -1661,7 +1661,7 @@ def test_a_persons_own_program_is_the_machines_folder_at_its_path(tmp_path, monk
 
     monkeypatch.setattr(broker.Broker, "_launch", launch)
     w, close = _world(tmp_path, monkeypatch, script=OWN_CHECK)
-    (w["run"] / "ws" / "engine.txt").write_text(str(eng))
+    (w["run"] / "ws" / "engine.txt").write_text(str(eng), encoding="utf-8")
     try:
         outcome = _run(w)
         sent = b"".join(w["transport"].sent)
@@ -1672,9 +1672,9 @@ def test_a_persons_own_program_is_the_machines_folder_at_its_path(tmp_path, monk
         assert "Unreal Engine" in outcome.detail
         return
     assert outcome.status == "completed", outcome
-    said = (w["run"] / "out" / "own.txt").read_text()
+    said = (w["run"] / "out" / "own.txt").read_text(encoding="utf-8")
     assert said == "True engine-read-only saved-writable", said
-    assert (eng / "Engine" / "Saved" / "log").read_text() == "saved\n"
+    assert (eng / "Engine" / "Saved" / "log").read_text(encoding="utf-8") == "saved\n"
     assert not (eng / "Engine" / "x").exists()
     # Never shipped: no tree of it was sent.
     assert b"stand-in UnrealEditor" not in sent
@@ -1878,11 +1878,11 @@ def test_an_entrys_own_account_key_is_put_in_its_requests_here(tmp_path, monkeyp
     svc = _key_service(tmp_path, monkeypatch)
     w, close = _world(tmp_path, monkeypatch, script=KEY_CHECK, accounts=["rowan", "definite"],
                       network={"models": "proxy-only", "search": "none", "hosts": [SVC]})
-    (w["co"] / "adapters" / "echo_agent_adapter" / "runner.py").write_text(KEY_RUNNER)
+    (w["co"] / "adapters" / "echo_agent_adapter" / "runner.py").write_text(KEY_RUNNER, encoding="utf-8")
     try:
         events = []
         outcome = _run(w, on_event=events.append)
-        said = json.loads((w["run"] / "out" / "keys.json").read_text())
+        said = json.loads((w["run"] / "out" / "keys.json").read_text(encoding="utf-8"))
     finally:
         close()
         svc.close()
@@ -1893,7 +1893,7 @@ def test_an_entrys_own_account_key_is_put_in_its_requests_here(tmp_path, monkeyp
     # The machine did not change it, so its copy is not brought back over the one here, which
     # keeps the keys the adapter wrote (test_a_scrubbed_place_does_not_rewrite_the_persons_files
     # _on_return): the keys never went there, and the placeholder never came back over them.
-    here = (w["run"] / "scratch" / ".svc" / ".env").read_text()
+    here = (w["run"] / "scratch" / ".svc" / ".env").read_text(encoding="utf-8")
     assert f"ROWAN_API_KEY={KEY}\n" in here and f"DEFINITE_API_KEY={OTHER_KEY}\n" in here
     assert said["key"] not in here and KEY not in dotenv and OTHER_KEY not in dotenv
 
@@ -1933,11 +1933,11 @@ def _add_key_pack(w) -> None:
     host.mkdir(parents=True)
     (host / "manifest.yaml").write_text(yaml.safe_dump(_m(
         id="codex", name="Codex", kind="host-agent", source={"path": "catalog_upstream/codex"},
-        compute={"local": True, "machine": True})))
-    (host / "runner.py").write_text(HOST_RUNNER)
+        compute={"local": True, "machine": True})), encoding="utf-8")
+    (host / "runner.py").write_text(HOST_RUNNER, encoding="utf-8")
     src = co / "catalog_upstream" / "codex"
     src.mkdir(parents=True)
-    (src / "echo_agent.py").write_text(KEY_CHECK)
+    (src / "echo_agent.py").write_text(KEY_CHECK, encoding="utf-8")
     upstream.write_record(src, repo="https://github.com/e/codex", commit=C, tag="v1",
                           licence="MIT", imported="2026-11-13")
     pack = co / "adapters" / "key_pack_adapter"
@@ -1961,15 +1961,15 @@ def _add_key_pack(w) -> None:
         "controls": {"pause": "proxy-hold-and-stop", "resume": "restart", "search": "blocked",
                      "risky_commands": "environment-shim", "result_checks": "by-output-kind",
                      "approval": "settings-mode", "credit": "graph-node"},
-        "risk": {"tier": "R1", "reasons": ["It reaches its service with the person's key."]}}))
+        "risk": {"tier": "R1", "reasons": ["It reaches its service with the person's key."]}}), encoding="utf-8")
     psrc = co / "catalog_upstream" / "key-pack"
     (psrc / "skills" / "svc").mkdir(parents=True)
     (psrc / "skills" / "svc" / "SKILL.md").write_text(
-        "---\nname: svc\ndescription: Uses the service.\n---\nCall the service.\n")
+        "---\nname: svc\ndescription: Uses the service.\n---\nCall the service.\n", encoding="utf-8")
     upstream.write_record(psrc, repo="https://github.com/e/keypack", commit=C, tag="v1",
                           licence="MIT", imported="2026-11-13")
     (co / "adapters" / "index.yaml").write_text(yaml.safe_dump(
-        {"entries": ["echo-agent", "codex", "key-pack"]}))
+        {"entries": ["echo-agent", "codex", "key-pack"]}), encoding="utf-8")
 
 
 # A skill pack's account on a machine: its host's jail there is given a placeholder for the key
@@ -1988,7 +1988,7 @@ def test_a_skill_packs_account_key_is_put_in_its_requests_here(tmp_path, monkeyp
                 "broker_path": str(w["ptmp"] / broker.SOCKET_NAME), "tmp": w["ptmp"],
                 "base": w["co"], "machine": "m1", "on_event": events.append}
         outcome = entry_run.run_entry("key-pack", "use", **args)
-        said = json.loads((w["run"] / "out" / "keys.json").read_text())
+        said = json.loads((w["run"] / "out" / "keys.json").read_text(encoding="utf-8"))
     finally:
         close()
         svc.close()
@@ -2049,13 +2049,13 @@ def test_a_presigned_url_that_cannot_be_signed_again_is_said_in_the_outcome(tmp_
     saved = {"aws-sagemaker": {"AWS_ACCESS_KEY_ID": aws_id, "AWS_SECRET_ACCESS_KEY": aws_secret}}
     monkeypatch.setattr(accounts, "_read", lambda: json.loads(json.dumps(saved)))
     w, close = _world(tmp_path, monkeypatch, script=PRESIGN, accounts=["aws-sagemaker"])
-    (w["co"] / "adapters" / "echo_agent_adapter" / "runner.py").write_text(KEY_RUNNER)
+    (w["co"] / "adapters" / "echo_agent_adapter" / "runner.py").write_text(KEY_RUNNER, encoding="utf-8")
     try:
         events = []
         outcome = _run(w, on_event=events.append)
     finally:
         close()
-    report = (w["run"] / "out" / "report.md").read_text()
+    report = (w["run"] / "out" / "report.md").read_text(encoding="utf-8")
     get, put = (line.split(": ", 1)[1] for line in report.splitlines())
     # The GET's signature is the real secret's now (checked as the gate checks one).
     q = dict(p.split("=", 1) for p in get.split("?", 1)[1].split("&"))
@@ -2140,7 +2140,7 @@ def test_an_exposed_port_is_carried_to_its_jail_on_a_machine(tmp_path, monkeypat
              "outputs": [{"name": "report", "kind": "report", "glob": "report.md"}]}
     w, close = _world(tmp_path, monkeypatch, script=EXPOSE_SERVER, entry_points=[point],
                       sandbox={"preview": True})
-    (w["co"] / "adapters" / "echo_agent_adapter" / "runner.py").write_text(EXPOSE_RUNNER)
+    (w["co"] / "adapters" / "echo_agent_adapter" / "runner.py").write_text(EXPOSE_RUNNER, encoding="utf-8")
     got: list = []
     events: list = []
 
@@ -2280,17 +2280,17 @@ def test_a_scrubbed_place_does_not_rewrite_the_persons_files_on_return(tmp_path)
 
     place = tmp_path / "work"
     place.mkdir()
-    (place / ".env").write_text("OPENAI_API_KEY=sk-REALkey0123456789\n")
-    (place / "other.txt").write_text("a note\n")
+    (place / ".env").write_text("OPENAI_API_KEY=sk-REALkey0123456789\n", encoding="utf-8")
+    (place / "other.txt").write_text("a note\n", encoding="utf-8")
     keys = KeyPlan(withheld={"sk-REALkey0123456789": ""})
     machine = tmp_path / "machine"
     with remote._without_keys(place, keys) as sent:
         remote.mirror(sent, machine)
-    (machine / "other.txt").write_text("a changed note\n")
+    (machine / "other.txt").write_text("a changed note\n", encoding="utf-8")
     remote._unscrub(machine, place, keys)
     remote.mirror(machine, place)
-    assert (place / ".env").read_text() == "OPENAI_API_KEY=sk-REALkey0123456789\n"
-    assert (place / "other.txt").read_text() == "a changed note\n"
+    assert (place / ".env").read_text(encoding="utf-8") == "OPENAI_API_KEY=sk-REALkey0123456789\n"
+    assert (place / "other.txt").read_text(encoding="utf-8") == "a changed note\n"
 
 
 # A placeholder goes back to its key only in a file that held that key when shipped: a
@@ -2302,27 +2302,27 @@ def test_a_placeholder_is_the_key_again_only_where_the_key_was(tmp_path):
 
     place = tmp_path / "work"
     place.mkdir()
-    (place / "a.txt").write_text("k=sk-REALkey0123456789\n")
-    (place / "c.txt").write_text("other=sk-OTHERkey987654321\n")
-    (place / "d.txt").write_text("no key\n")
+    (place / "a.txt").write_text("k=sk-REALkey0123456789\n", encoding="utf-8")
+    (place / "c.txt").write_text("other=sk-OTHERkey987654321\n", encoding="utf-8")
+    (place / "d.txt").write_text("no key\n", encoding="utf-8")
     keys = KeyPlan(shaped={"sk-REALkey0123456789": "sk-STANDINxxxxxxxxxxx",
                            "sk-OTHERkey987654321": "sk-STANDINyyyyyyyyyyy"})
     machine = tmp_path / "machine"
     with remote._without_keys(place, keys) as sent:
         remote.mirror(sent, machine)
-    (machine / "a.txt").write_text("k=sk-STANDINxxxxxxxxxxx\nalso sk-STANDINyyyyyyyyyyy\n")
-    (machine / "b.txt").write_text("use sk-STANDINxxxxxxxxxxx\n")
-    (machine / "c.txt").write_text("other=sk-STANDINyyyyyyyyyyy sk-STANDINxxxxxxxxxxx\n")
-    (machine / "d.txt").write_text("leak sk-STANDINxxxxxxxxxxx\n")
+    (machine / "a.txt").write_text("k=sk-STANDINxxxxxxxxxxx\nalso sk-STANDINyyyyyyyyyyy\n", encoding="utf-8")
+    (machine / "b.txt").write_text("use sk-STANDINxxxxxxxxxxx\n", encoding="utf-8")
+    (machine / "c.txt").write_text("other=sk-STANDINyyyyyyyyyyy sk-STANDINxxxxxxxxxxx\n", encoding="utf-8")
+    (machine / "d.txt").write_text("leak sk-STANDINxxxxxxxxxxx\n", encoding="utf-8")
     (machine / "new").mkdir()
-    (machine / "new" / "e.txt").write_text("sk-STANDINxxxxxxxxxxx\n")
+    (machine / "new" / "e.txt").write_text("sk-STANDINxxxxxxxxxxx\n", encoding="utf-8")
     remote._unscrub(machine, place, keys)
     remote.mirror(machine, place)
-    assert (place / "a.txt").read_text() == "k=sk-REALkey0123456789\nalso sk-STANDINyyyyyyyyyyy\n"
-    assert (place / "b.txt").read_text() == "use sk-STANDINxxxxxxxxxxx\n"
-    assert (place / "c.txt").read_text() == "other=sk-OTHERkey987654321 sk-STANDINxxxxxxxxxxx\n"
-    assert (place / "d.txt").read_text() == "leak sk-STANDINxxxxxxxxxxx\n"
-    assert (place / "new" / "e.txt").read_text() == "sk-STANDINxxxxxxxxxxx\n"
+    assert (place / "a.txt").read_text(encoding="utf-8") == "k=sk-REALkey0123456789\nalso sk-STANDINyyyyyyyyyyy\n"
+    assert (place / "b.txt").read_text(encoding="utf-8") == "use sk-STANDINxxxxxxxxxxx\n"
+    assert (place / "c.txt").read_text(encoding="utf-8") == "other=sk-OTHERkey987654321 sk-STANDINxxxxxxxxxxx\n"
+    assert (place / "d.txt").read_text(encoding="utf-8") == "leak sk-STANDINxxxxxxxxxxx\n"
+    assert (place / "new" / "e.txt").read_text(encoding="utf-8") == "sk-STANDINxxxxxxxxxxx\n"
 
 
 def test_a_short_withheld_key_is_refused_not_cut_out_of_text(tmp_path):
@@ -2331,11 +2331,11 @@ def test_a_short_withheld_key_is_refused_not_cut_out_of_text(tmp_path):
 
     place = tmp_path / "work"
     place.mkdir()
-    (place / "notes.txt").write_text("hello world, pass1 is in the docs\n")
+    (place / "notes.txt").write_text("hello world, pass1 is in the docs\n", encoding="utf-8")
     with pytest.raises(remote.RemoteRefused, match="short enough"), \
             remote._without_keys(place, KeyPlan(withheld={"pass1": ""})):
         pass
-    assert (place / "notes.txt").read_text() == "hello world, pass1 is in the docs\n"
+    assert (place / "notes.txt").read_text(encoding="utf-8") == "hello world, pass1 is in the docs\n"
 
 
 # A place the jail binds read-only over a place it writes (a sealed configuration folder with a
@@ -2345,8 +2345,8 @@ def test_a_place_the_jail_binds_read_only_is_not_brought_back(tmp_path):
     here = tmp_path / "scratch"
     (here / "conf").mkdir(parents=True)
     os.symlink("/proc/self/cwd/.opencode/plugins", here / "conf" / "plugins")
-    (here / "conf" / "opencode.json").write_text("{}")
-    (here / "out.txt").write_text("old")
+    (here / "conf" / "opencode.json").write_text("{}", encoding="utf-8")
+    (here / "out.txt").write_text("old", encoding="utf-8")
     launch = SimpleNamespace(
         spec=SimpleNamespace(mounts=[("--bind", str(here), str(here)),
                                      ("--ro-bind", str(here / "conf"), str(here / "conf"))]),
@@ -2377,7 +2377,7 @@ def test_a_place_the_jail_binds_read_only_is_not_brought_back(tmp_path):
     mach.fetch(["/nowhere/a"], into, plan.covered)
     assert not (into / "0" / "conf").exists()
     remote.mirror(into / "0", here, tuple(plan.covered[0]))
-    assert (here / "out.txt").read_text() == "new"
+    assert (here / "out.txt").read_text(encoding="utf-8") == "new"
     assert os.readlink(here / "conf" / "plugins") == "/proc/self/cwd/.opencode/plugins"
     assert (here / "conf" / "opencode.json").is_file()
 
@@ -2431,8 +2431,8 @@ def test_a_link_into_a_place_the_jail_binds_read_only_is_refused(tmp_path, targe
 def test_a_folder_holding_a_read_only_place_swapped_for_a_link_is_refused(tmp_path):
     here = tmp_path / "scratch"
     (here / "a" / "b").mkdir(parents=True)
-    (here / "a" / "b" / "keep.txt").write_text("mine")
-    (here / "a" / "other.txt").write_text("old")
+    (here / "a" / "b" / "keep.txt").write_text("mine", encoding="utf-8")
+    (here / "a" / "other.txt").write_text("old", encoding="utf-8")
     archive = _archive([("0", tarfile.DIRTYPE, ""), ("0/a2", tarfile.DIRTYPE, ""),
                         ("0/a2/b", tarfile.DIRTYPE, ""), ("0/a2/b/keep.txt", tarfile.REGTYPE, "x"),
                         ("0/a", tarfile.SYMTYPE, "a2")])
@@ -2448,8 +2448,8 @@ def test_a_folder_holding_a_read_only_place_swapped_for_a_link_is_refused(tmp_pa
         if how == "link":
             os.symlink("a2", got / "a")
         elif how == "file":
-            (got / "a").write_text("x")
+            (got / "a").write_text("x", encoding="utf-8")
         with pytest.raises(remote.RemoteRefused, match="holds a/b"):
             remote.mirror(got, here, ("a/b",))
-        assert (here / "a" / "b" / "keep.txt").read_text() == "mine"
-        assert (here / "a" / "other.txt").read_text() == "old"
+        assert (here / "a" / "b" / "keep.txt").read_text(encoding="utf-8") == "mine"
+        assert (here / "a" / "other.txt").read_text(encoding="utf-8") == "old"

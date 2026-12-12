@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 # Returns the lower-cased package names pinned with "==" in requirements.lock.
 def _pinned() -> set[str]:
-    lock = (ROOT / "requirements.lock").read_text()
+    lock = (ROOT / "requirements.lock").read_text(encoding="utf-8")
     pins = re.finditer(r"^([A-Za-z0-9._-]+)==", lock, re.MULTILINE)
     return {m.group(1).lower() for m in pins}
 
@@ -33,16 +33,16 @@ def _pinned() -> set[str]:
 # Checks the Apache-2.0 licence in pyproject.toml (PEP 639 expression, no licence
 # classifier), LICENSE, THIRD_PARTY_NOTICES.md.
 def test_the_licence_is_apache_2_0_everywhere_it_is_stated():
-    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     assert project["license"] == "Apache-2.0" and project["license-files"] == ["LICENSE"]
     # PEP 639: a licence expression and a licence classifier must not both be set.
     assert not [c for c in project["classifiers"] if c.startswith("License ::")]
     assert "Development Status :: 3 - Alpha" in project["classifiers"]
-    licence = (ROOT / "LICENSE").read_text()
+    licence = (ROOT / "LICENSE").read_text(encoding="utf-8")
     assert licence.splitlines()[0].strip() == "Apache License"
     assert "Version 2.0, January 2004" in licence and "http://www.apache.org/licenses/" in licence
     assert "Copyright 2026 Haskap OSS" in licence
-    assert "Apache License 2.0 ([`LICENSE`](LICENSE))" in (ROOT / "THIRD_PARTY_NOTICES.md").read_text()
+    assert "Apache License 2.0 ([`LICENSE`](LICENSE))" in (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
 
 
 # Checks that Haskap's environment holds no catalog entry: the OpenHands SDK's packages (the
@@ -50,7 +50,7 @@ def test_the_licence_is_apache_2_0_everywhere_it_is_stated():
 # the packages only they needed are neither declared nor locked.
 def test_the_lock_holds_no_catalog_entrys_packages():
     pinned = _pinned()
-    project = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     extras = project["project"]["optional-dependencies"].values()
     declared = " ".join([*project["project"]["dependencies"], *(r for e in extras for r in e)])
     for name in ("openhands-sdk", "openhands-tools", "openhands-workspace",
@@ -62,7 +62,7 @@ def test_the_lock_holds_no_catalog_entrys_packages():
 
 # Returns {name: requirement} of config/lock-overrides.txt's lines (no comments).
 def _overrides() -> dict[str, str]:
-    lines = (ROOT / "config/lock-overrides.txt").read_text().splitlines()
+    lines = (ROOT / "config/lock-overrides.txt").read_text(encoding="utf-8").splitlines()
     reqs = [ln.strip() for ln in lines if ln.strip() and not ln.lstrip().startswith("#")]
     return {re.split(r"[\[=<>!~ ]", r, maxsplit=1)[0].lower(): r for r in reqs}
 
@@ -75,8 +75,8 @@ def _overrides() -> dict[str, str]:
 def test_the_lock_holds_its_overrides_and_setup_installs_it_as_it_is():
     overrides = _overrides()
     assert overrides, "config/lock-overrides.txt holds no override"
-    lock = (ROOT / "requirements.lock").read_text()
-    declared = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["dependencies"]
+    lock = (ROOT / "requirements.lock").read_text(encoding="utf-8")
+    declared = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["dependencies"]
     for name, req in overrides.items():
         version = req.split("==", 1)[1].strip()
         assert re.fullmatch(r"[0-9][0-9A-Za-z.]*", version), req
@@ -84,9 +84,9 @@ def test_the_lock_holds_its_overrides_and_setup_installs_it_as_it_is():
         assert f"{name}=={version}" in declared, req
     header = lock.splitlines()[1]
     assert "--overrides config/lock-overrides.txt" in header
-    lock_target = (ROOT / "Makefile").read_text().split("\nlock:", 1)[1].split("\n\n", 1)[0]
+    lock_target = (ROOT / "Makefile").read_text(encoding="utf-8").split("\nlock:", 1)[1].split("\n\n", 1)[0]
     assert "--overrides config/lock-overrides.txt" in lock_target
-    script = (ROOT / "setup.sh").read_text()
+    script = (ROOT / "setup.sh").read_text(encoding="utf-8")
     assert re.search(r'"\$UV" pip sync --quiet --python "\$PY" --require-hashes requirements\.lock',
                      script)
     assert re.search(r'"\$UV" pip install --quiet --python "\$PY" --no-deps --no-build-isolation -e \.',
@@ -113,11 +113,11 @@ def test_the_release_archive_carries_a_pinned_copys_record_only(tmp_path):
     repo = _checkout(tmp_path)
     pinned = repo / "system_upstream/langmem"
     (pinned / "pkg").mkdir(parents=True)
-    (pinned / "LICENSE").write_text("MIT\n")
-    (pinned / "pkg/a.py").write_text("print('a')\n")
+    (pinned / "LICENSE").write_text("MIT\n", encoding="utf-8")
+    (pinned / "pkg/a.py").write_text("print('a')\n", encoding="utf-8")
     upstream.write_record(pinned, repo="https://example.invalid/langmem", commit="a" * 40,
                           tag="", licence="MIT", imported="2026-11-19")
-    (repo / ".gitignore").write_text("/system_upstream/*/\n")
+    (repo / ".gitignore").write_text("/system_upstream/*/\n", encoding="utf-8")
     _git(repo, "add", ".gitignore")
     _git(repo, "add", "-f", f"system_upstream/langmem/{upstream.RECORD}")
     _git(repo, "commit", "-q", "-m", "pin langmem")
@@ -139,8 +139,8 @@ def _git(repo: Path, *args: str) -> str:
 def _checkout(tmp: Path) -> Path:
     repo = tmp / "repo"
     (repo / "harness").mkdir(parents=True)
-    (repo / "setup.sh").write_text("#!/bin/sh\n")
-    (repo / "harness/cli.py").write_text("# harness/cli.py\n")
+    (repo / "setup.sh").write_text("#!/bin/sh\n", encoding="utf-8")
+    (repo / "harness/cli.py").write_text("# harness/cli.py\n", encoding="utf-8")
     _git(repo, "init", "-q", "-b", "main")
     _git(repo, "add", "-A")
     _git(repo, "commit", "-q", "-m", "base")
@@ -157,7 +157,7 @@ def _packed(path: Path) -> list[str]:
 # every build; without --strict it is packed.
 def test_an_untracked_file_is_listed_and_packed_without_strict(tmp_path, capsys):
     repo = _checkout(tmp_path)
-    (repo / "s0.js").write_text("scratch\n")
+    (repo / "s0.js").write_text("scratch\n", encoding="utf-8")
     archive = _release_archive().build(tmp_path / "out", root=repo)
     out = capsys.readouterr().out
     assert "not tracked by git, packed from the working tree:\n  s0.js" in out
@@ -170,17 +170,17 @@ def test_an_untracked_file_is_listed_and_packed_without_strict(tmp_path, capsys)
 def test_strict_refuses_an_untracked_file_the_allow_list_does_not_name(tmp_path, capsys):
     ra = _release_archive()
     repo = _checkout(tmp_path)
-    (repo / "s0.js").write_text("scratch\n")
-    (repo / "harness/new.py").write_text("# harness/new.py\n")
+    (repo / "s0.js").write_text("scratch\n", encoding="utf-8")
+    (repo / "harness/new.py").write_text("# harness/new.py\n", encoding="utf-8")
     out_dir = tmp_path / "out"
     listed = tmp_path / "allow.txt"
-    listed.write_text("# new modules of this release\n\nharness/new.py\n")
+    listed.write_text("# new modules of this release\n\nharness/new.py\n", encoding="utf-8")
     with pytest.raises(SystemExit) as refused:
         ra.build(out_dir, root=repo, strict=True, allowed=ra.allow_list(listed))
     assert "not named in --allow-untracked:\n  s0.js" in str(refused.value)
     assert "harness/new.py" not in str(refused.value)
     assert not out_dir.exists(), "nothing is written when the build is refused"
-    listed.write_text("harness/new.py\ns0.js\n")
+    listed.write_text("harness/new.py\ns0.js\n", encoding="utf-8")
     archive = ra.build(out_dir, root=repo, strict=True, allowed=ra.allow_list(listed))
     assert _packed(archive) == ["harness/cli.py", "harness/new.py", "s0.js", "setup.sh"]
     (repo / "s0.js").unlink()
@@ -199,11 +199,11 @@ def test_tracked_only_refuses_a_dirty_tree_and_packs_exactly_the_commit(tmp_path
 
     # A staged change: the working tree equals the index, not the commit.
     def staged():
-        (repo / "harness/cli.py").write_text("# staged\n")
+        (repo / "harness/cli.py").write_text("# staged\n", encoding="utf-8")
         _git(repo, "add", "harness/cli.py")
 
-    for make, shown in ((lambda: (repo / "s0.js").write_text("x\n"), "s0.js"),
-                        (lambda: (repo / "setup.sh").write_text("#!/bin/sh\nedited\n"),
+    for make, shown in ((lambda: (repo / "s0.js").write_text("x\n", encoding="utf-8"), "s0.js"),
+                        (lambda: (repo / "setup.sh").write_text("#!/bin/sh\nedited\n", encoding="utf-8"),
                          "setup.sh"),
                         (staged, "harness/cli.py")):
         make()
@@ -214,8 +214,8 @@ def test_tracked_only_refuses_a_dirty_tree_and_packs_exactly_the_commit(tmp_path
         assert not (tmp_path / "out").exists()
         _git(repo, "reset", "-q", "--hard")
         _git(repo, "clean", "-q", "-fd")
-    (repo / "ignored.log").write_text("ignored by .gitignore\n")
-    (repo / ".gitignore").write_text("*.log\n")
+    (repo / "ignored.log").write_text("ignored by .gitignore\n", encoding="utf-8")
+    (repo / ".gitignore").write_text("*.log\n", encoding="utf-8")
     _git(repo, "add", ".gitignore")
     _git(repo, "commit", "-q", "-m", "ignore logs")
     head = _git(repo, "rev-parse", "HEAD").strip()

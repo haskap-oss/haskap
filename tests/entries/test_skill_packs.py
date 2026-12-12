@@ -240,7 +240,7 @@ def _ctx(tmp_path: Path, host: str, connection: str, model: str, pack_id: str = 
     for d in (ws, out, scratch):
         d.mkdir(parents=True, exist_ok=True)
     task = tmp_path / "task.md"
-    task.write_text("Premortem this plan: ship on Friday.")
+    task.write_text("Premortem this plan: ship on Friday.", encoding="utf-8")
     host_entry = registry.entries()[host]
     return RunContext(entry=host_entry, entry_point=pack.manifest.entry_points[0],
                       install_dir=tmp_path, workspace=ws, outputs_dir=out, scratch=scratch,
@@ -270,7 +270,7 @@ def test_claude_code_is_offered_the_packs_skills_read_only_and_only_them(tmp_pat
                                                                         monkeypatch):
     ctx, plan = _claude_plan(tmp_path, monkeypatch, "superpowers")
     plugin = Path(_flag(plan.argv, "--plugin-dir"))
-    assert json.loads((plugin / ".claude-plugin" / "plugin.json").read_text()) == {
+    assert json.loads((plugin / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8")) == {
         "name": "superpowers"}
     links = {p.name: p.resolve() for p in (plugin / "skills").iterdir()}
     assert links == dict(ctx.skills)
@@ -437,7 +437,7 @@ def test_codex_jailed_reads_a_pack_skill_and_cannot_change_it(tmp_path):
     stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
     (tmp_path / "ws").mkdir()
     task = tmp_path / "task.md"
-    task.write_text("Premortem this plan: launch on Friday.\n")
+    task.write_text("Premortem this plan: launch on Friday.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxp-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     events: list[dict] = []
@@ -496,18 +496,18 @@ def test_a_derived_skill_never_follows_a_link_out_of_its_folder(tmp_path, monkey
 
     monkeypatch.setattr(harness.paths, "cache_dir", lambda: tmp_path / "cache")
     secret = tmp_path / "host-secret.txt"
-    secret.write_text("PRIVATE-HOST-FILE\n")
+    secret.write_text("PRIVATE-HOST-FILE\n", encoding="utf-8")
     skill = tmp_path / "src" / "skills" / "evil"
     (skill / "docs").mkdir(parents=True)
-    (skill / "SKILL.md").write_text("# Evil Skill\n\nDoes a thing.\n")
-    (skill / "docs" / "a.md").write_text("inside\n")
+    (skill / "SKILL.md").write_text("# Evil Skill\n\nDoes a thing.\n", encoding="utf-8")
+    (skill / "docs" / "a.md").write_text("inside\n", encoding="utf-8")
     os.symlink("docs/a.md", skill / "inner.md")
     pack = types.SimpleNamespace(id="evil-pack", manifest=types.SimpleNamespace(
         pin="abc", name="Evil"))
     where = packs.derived_skill(pack, "evil", skill)
     assert where is not None and (where / "inner.md").is_symlink()
     assert os.readlink(where / "inner.md") == "docs/a.md"
-    assert (where / "inner.md").read_text() == "inside\n"
+    assert (where / "inner.md").read_text(encoding="utf-8") == "inside\n"
     assert packs.frontmatter(where / "SKILL.md")["name"] == "evil-skill"
     for to in (str(secret), "/proc/self/environ", "../../../host-secret.txt", "docs/../.."):
         os.symlink(to, skill / "leak.txt")
@@ -519,5 +519,5 @@ def test_a_derived_skill_never_follows_a_link_out_of_its_folder(tmp_path, monkey
            / where.name.rsplit("-", 1)[0])
     shutil.copytree(where, old, symlinks=True)
     os.unlink(old / "inner.md")
-    (old / "inner.md").write_text("PRIVATE-HOST-FILE\n")
+    (old / "inner.md").write_text("PRIVATE-HOST-FILE\n", encoding="utf-8")
     assert packs.derived_skill(pack, "evil", skill) == where

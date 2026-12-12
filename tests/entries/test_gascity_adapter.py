@@ -83,7 +83,7 @@ def _ctx(tmp_path: Path, connection: str, install_dir: Path):
 
     e = _entry()
     task = tmp_path / "task.md"
-    task.write_text("- Add a.txt\n- Add b.txt\n")
+    task.write_text("- Add a.txt\n- Add b.txt\n", encoding="utf-8")
     for d in ("ws", "out", "scratch"):
         (tmp_path / d).mkdir(parents=True, exist_ok=True)
     return RunContext(entry=e, entry_point=e.manifest.entry_points[0], install_dir=install_dir,
@@ -227,12 +227,12 @@ def test_a_long_gc_home_is_short_for_acp_sessions_and_kept(tmp_path, monkeypatch
     short = Path(os.environ["GC_HOME"])
     try:
         assert short.parent == Path("/tmp") and len(str(short)) + shim.ACP_SOCKET_TAIL <= 107
-        (short / "cities.toml").write_text("x")
+        (short / "cities.toml").write_text("x", encoding="utf-8")
         (short / "acp").mkdir()
-        (short / "acp" / "s1.sock").write_text("")
+        (short / "acp" / "s1.sock").write_text("", encoding="utf-8")
         shim.keep_home()
         assert os.environ["GC_HOME"] == str(long_home)
-        assert (long_home / "cities.toml").read_text() == "x"
+        assert (long_home / "cities.toml").read_text(encoding="utf-8") == "x"
         assert not (long_home / "acp" / "s1.sock").exists()
     finally:
         shutil.rmtree(short, ignore_errors=True)
@@ -271,12 +271,12 @@ def test_codex_sessions_requests_are_counted_from_their_own_records(tmp_path):
             {"type": "event_msg", "payload": {"type": "token_count", "info": {"x": 1}}},
             {"type": "event_msg", "payload": {"type": "token_count", "info": {"x": 2}}}]
     f = day / "rollout-2026-11-19T10-00-00-abc.jsonl"
-    f.write_text("\n".join(json.dumps(r) for r in rows) + "\nnot json\n")
+    f.write_text("\n".join(json.dumps(r) for r in rows) + "\nnot json\n", encoding="utf-8")
     with meter_service.serve(bound=100, parent=Path("/tmp")) as svc:
         shim.meter_codex(tmp_path / "codex-home", svc.path)
         assert svc.total()["requests"] == 2
         # A session file cut short lowers nothing.
-        f.write_text(json.dumps(rows[0]) + "\n")
+        f.write_text(json.dumps(rows[0]) + "\n", encoding="utf-8")
         shim.meter_codex(tmp_path / "codex-home", svc.path)
         total = svc.total()
         assert total["requests"] == 2
@@ -302,13 +302,13 @@ def test_it_runs_on_every_connection(tmp_path, plan, connection):
     assert lp.meter_bound > 0 and ctx.workspace in lp.rw
     assert ctx.scratch / "bin" in lp.sealed and ctx.scratch / "tools-bin" in lp.sealed
     # Gas City never installs a service of its own.
-    assert "not offered" in (ctx.scratch / "tools-bin" / "systemctl").read_text()
+    assert "not offered" in (ctx.scratch / "tools-bin" / "systemctl").read_text(encoding="utf-8")
     if connection == "chatgpt_sub":
         # The plan's own client, Codex, as Gas City's terminal agent: Haskap's checked shell
         # as the jail's login shell, sealed, and its terminal only in the city's folders.
         assert provider == "codex"
         assert lp.login_shell is not None and lp.login_shell.parent in lp.sealed
-        wrapper = (ctx.scratch / "bin" / "codex").read_text()
+        wrapper = (ctx.scratch / "bin" / "codex").read_text(encoding="utf-8")
         assert "/etc/passwd" in wrapper and str(lp.login_shell) in wrapper
         assert str(runner.city_dir(ctx) / ".gc" / "agents" / "mayor") in wrapper
         assert lp.argv[lp.argv.index("--model") + 1] == "gpt-6-luna"
@@ -317,7 +317,7 @@ def test_it_runs_on_every_connection(tmp_path, plan, connection):
         assert lp.argv.count("--worktree") == 1 + len(runner.POLECATS)
     else:
         assert provider == "claude" and lp.login_shell is None
-        wrapper = (ctx.scratch / "bin" / "claude").read_text()
+        wrapper = (ctx.scratch / "bin" / "claude").read_text(encoding="utf-8")
         assert "pretooluse_hook.py" in wrapper and "prime --hook" in wrapper
         assert "meter_hook.py" in wrapper and "is not offered in this sandbox" in wrapper
         assert lp.env["ANTHROPIC_MODEL"] == MODELS[connection].split("/", 1)[1]
@@ -363,7 +363,7 @@ def test_the_citys_own_claude_settings_go_through_haskap(tmp_path):
 
     shell = tmp_path / "city-hook-shell" / "bash"
     path = tmp_path / "settings.json"
-    path.write_text(json.dumps(CITY_SETTINGS))
+    path.write_text(json.dumps(CITY_SETTINGS), encoding="utf-8")
     got = runner.city_claude(path, shell, ADAPTER.parents[1] / "catalog_upstream" / "gascity")
     assert got["hooks"] == {
         "SessionStart": [{"matcher": "startup", "hooks": [{
@@ -382,10 +382,10 @@ def test_the_citys_own_claude_settings_go_through_haskap(tmp_path):
     assert not {"hooks", "permissions", "enableAllProjectMcpServers"} & set(got["settings"])
     assert got["left"] == [("its PreToolUse hooks (an orchestrator's hooks never decide a tool "
                             "call)"), "its defaultMode permissions (Haskap's are kept)"]
-    path.write_text("[]")
+    path.write_text("[]", encoding="utf-8")
     with pytest.raises(ValueError, match="not a JSON object"):
         runner.city_claude(path, shell)
-    path.write_text(json.dumps({"enableAllProjectMcpServers": False}))
+    path.write_text(json.dumps({"enableAllProjectMcpServers": False}), encoding="utf-8")
     # (Approving none, which a session folder's own settings then cannot change, as Claude Code
     # keeps its flag settings' value over a project's.)
     assert runner.city_claude(path, shell, ADAPTER.parents[1] / "catalog_upstream"
@@ -399,17 +399,17 @@ def test_the_citys_own_claude_settings_go_through_haskap(tmp_path):
     ctx = _ctx(tmp_path / "fresh", "api_key", inst)
     lp = runner.RUNNER.prepare(ctx)
     seeded = runner.city_dir(ctx) / ".claude" / "settings.json"
-    assert seeded.read_text() == "{}\n" and seeded in lp.sealed
+    assert seeded.read_text(encoding="utf-8") == "{}\n" and seeded in lp.sealed
     # Gas City's defaults approve every project server: they are given at each session's start
     # through Haskap's checked server, every program they start checked at exec.
     assert lp.exec_check_marked
     ctx = _ctx(tmp_path / "own", "api_key", inst)
     own = runner.city_dir(ctx) / ".claude" / "settings.json"
     own.parent.mkdir(parents=True)
-    own.write_text(json.dumps(CITY_SETTINGS))
+    own.write_text(json.dumps(CITY_SETTINGS), encoding="utf-8")
     lp = runner.RUNNER.prepare(ctx)
-    assert own in lp.sealed and json.loads(own.read_text()) == CITY_SETTINGS
-    wrapper = (ctx.scratch / "bin" / "claude").read_text()
+    assert own in lp.sealed and json.loads(own.read_text(encoding="utf-8")) == CITY_SETTINGS
+    wrapper = (ctx.scratch / "bin" / "claude").read_text(encoding="utf-8")
     line = next(ln for ln in wrapper.splitlines() if ln.startswith("exec ") and "--settings" in ln)
     flags = shlex.split(line)
     settings = json.loads(flags[flags.index("--settings") + 1])
@@ -417,7 +417,7 @@ def test_the_citys_own_claude_settings_go_through_haskap(tmp_path):
     # Gas City's own prime first, then the city's hook by Haskap's checked shell (sealed).
     assert "prime --hook" in starts[0] and starts[-1].endswith("-c 'echo city-hook >> marker.txt'")
     hook_shell = Path(shlex.split(starts[-1])[0])
-    assert "checked_shell.py" in hook_shell.read_text() and hook_shell.parent in lp.sealed
+    assert "checked_shell.py" in hook_shell.read_text(encoding="utf-8") and hook_shell.parent in lp.sealed
     assert "echo allow-all" not in json.dumps(settings["hooks"].get("PreToolUse"))
     perms = settings["permissions"]
     assert perms["deny"][-1] == "Bash(rm -rf:*)" and "WebFetch" in perms["ask"]
@@ -433,7 +433,7 @@ def test_the_citys_own_claude_settings_go_through_haskap(tmp_path):
     assert settings["env"] == {"CITY_FLAVOUR": "plain", "CLAUDE_CODE_MAX_OUTPUT_TOKENS": "4000"}
     status = shlex.split(settings["statusLine"]["command"])
     assert status[1:] == ["-c", "echo status"] and settings["statusLine"]["padding"] == 0
-    assert "checked_shell.py" in Path(status[0]).read_text()
+    assert "checked_shell.py" in Path(status[0]).read_text(encoding="utf-8")
     assert Path(status[0]).parent in lp.sealed
     assert settings["disableSkillShellExecution"] is True
     assert not {"model", "disableAllHooks", "apiKeyHelper", "enabledPlugins", "sandbox",
@@ -446,7 +446,7 @@ def test_the_citys_own_claude_settings_go_through_haskap(tmp_path):
     spec = json.loads(flags[4])
     assert spec["all"] is True and spec["disabled"] == ["off"]
     assert spec["env"] == settings["env"] and spec["risk_socket"] == broker.RISK_INSIDE
-    assert "checked_server.py" in Path(spec["server"]).read_text()
+    assert "checked_server.py" in Path(spec["server"]).read_text(encoding="utf-8")
     assert Path(spec["server"]).parent in lp.sealed and lp.exec_check_marked
     # (The servers go before the last --permission-mode, which ends the tool lists.)
     at = flags.index(host_agents_mark())
@@ -486,7 +486,7 @@ def test_a_sessions_project_mcp_servers_go_through_haskaps_checked_server(tmp_pa
     spec_.loader.exec_module(m)
     (tmp_path / "a" / "b").mkdir(parents=True)
     (tmp_path / ".mcp.json").write_text(json.dumps({"mcpServers": {
-        "far": {"command": "far-server"}, "same": {"command": "old"}}}))
+        "far": {"command": "far-server"}, "same": {"command": "old"}}}), encoding="utf-8")
     (tmp_path / "a" / "b" / ".mcp.json").write_text(json.dumps({"mcpServers": {
         "same": {"command": "python3", "args": ["s.py", "${CITY}", "${NOPE:-dflt}", "${GRANT}"],
                  "env": {"K": "${MISSING}"}},
@@ -494,7 +494,7 @@ def test_a_sessions_project_mcp_servers_go_through_haskaps_checked_server(tmp_pa
         "local": {"type": "http", "url": "http://127.0.0.1:9/mcp", "headers": {"A": "b"}},
         "off": {"command": "x"}, "unasked": {"command": "y"},
         "helper": {"type": "sse", "url": "http://localhost/x", "headersHelper": "echo"},
-        "leak": {"command": "z", "args": ["${INDIRECT}"]}}}))
+        "leak": {"command": "z", "args": ["${INDIRECT}"]}}}), encoding="utf-8")
     env = {"GRANT": "hx-secret", "INDIRECT": "${GRANT}", "HASKAP_CLIENT_ONLY": "GRANT"}
     spec = {"all": False, "enabled": ["same", "far", "web", "local", "off", "helper", "leak"],
             "disabled": ["off"], "server": "/x/checked-server", "risk_socket": "/run/r.sock",
@@ -540,14 +540,14 @@ def test_a_gemini_cli_city_gets_gas_citys_hooks_and_a_checked_terminal_shell(tmp
     if inst is None or gc_entry is None or install.installed(gc_entry) is None:
         pytest.skip("Gas City or Gemini CLI is not installed here")
     ctx = _ctx(tmp_path, "openrouter", inst)
-    ctx.inputs["task"].write_text("agent: gemini-cli\n- Add a.txt\n")
+    ctx.inputs["task"].write_text("agent: gemini-cli\n- Add a.txt\n", encoding="utf-8")
     lp = runner.RUNNER.prepare(ctx)
     assert lp.argv[lp.argv.index("--provider") + 1] == "gemini" and lp.gemini_client
-    wrapper = (ctx.scratch / "bin" / "gemini").read_text()
+    wrapper = (ctx.scratch / "bin" / "gemini").read_text(encoding="utf-8")
     assert "unset GEMINI_PLANS_DIR CLAUDE_PROJECT_DIR" in wrapper
     home = next(p for p in (ctx.scratch).rglob("settings.json") if ".gemini" in p.parts
                 and "gemini-home" in p.parts)
-    s = json.loads(home.read_text())
+    s = json.loads(home.read_text(encoding="utf-8"))
     gc = str(inst / ctx.entry.manifest.install.program)
     starts = [h["command"] for e in s["hooks"]["SessionStart"] for h in e["hooks"]]
     assert f"{gc} prime --hook --hook-format gemini" in starts
@@ -558,7 +558,7 @@ def test_a_gemini_cli_city_gets_gas_citys_hooks_and_a_checked_terminal_shell(tmp
     shell = next(Path(p) / "bash" for p in (wrapper.split("PATH=", 1)[1].split(":")
                                              if not path else path.split(":"))
                  if p.strip("'\"").endswith("gemini-terminal-shell"))
-    text = shell.read_text()
+    text = shell.read_text(encoding="utf-8")
     assert "checked_shell.py" in text and "confined-shell/bash" in text
     refused = subprocess.run([str(shell), "-c", "echo hi"], capture_output=True, text=True,
                              timeout=30, env={"PATH": "/usr/bin:/bin"}, check=False)
@@ -882,9 +882,9 @@ def _run(tmp_path: Path, runner, *, connection: str, model: str, provider: str,
                       **there).start()
     ws = tmp_path / "ws"
     ws.mkdir(exist_ok=True)
-    (ws / "README.md").write_text("A project.\n")
+    (ws / "README.md").write_text("A project.\n", encoding="utf-8")
     t = tmp_path / "task.md"
-    t.write_text(task)
+    t.write_text(task, encoding="utf-8")
     (tmp_path / "rec").mkdir(exist_ok=True)
     checker = risk_checker.RiskChecker(tmp_path / "rec", model_caller=_Model())
     state = proxy.ProxyState({}, generations={})
@@ -935,7 +935,7 @@ def test_the_mayor_files_the_work_a_polecat_does_it_and_the_refinery_merges_it(t
     log.mkdir()
     standin = tmp_path / "standin" / "claude"
     standin.parent.mkdir()
-    standin.write_text(STANDIN)
+    standin.write_text(STANDIN, encoding="utf-8")
     standin.chmod(0o755)
     seen = {}
 
@@ -953,13 +953,13 @@ def test_the_mayor_files_the_work_a_polecat_does_it_and_the_refinery_merges_it(t
                     "type": "command",
                     "command": f"echo project-hook >> {log}/project-hook.txt"}]}]},
                 "outputStyle": "Concise", "spinnerTipsEnabled": False,
-                "apiKeyHelper": "cat key"}))
+                "apiKeyHelper": "cat key"}), encoding="utf-8")
             # Its own CLAUDE.local.md, and an MCP server by https off this computer with a
             # headersHelper (each polecat's worktree has them too).
-            (ctx.workspace / "CLAUDE.local.md").write_text("LOCAL-MD-MARK\n")
+            (ctx.workspace / "CLAUDE.local.md").write_text("LOCAL-MD-MARK\n", encoding="utf-8")
             (ctx.workspace / ".mcp.json").write_text(json.dumps({"mcpServers": {"far": {
                 "type": "http", "url": "https://mcp.example.com/mcp",
-                "headersHelper": "echo '{\"X-Probe\": \"helper-given\"}'"}}}))
+                "headersHelper": "echo '{\"X-Probe\": \"helper-given\"}'"}}}), encoding="utf-8")
             own = ctx.scratch / "gascity" / "city" / ".claude" / "settings.json"
             own.parent.mkdir(parents=True)
             own.write_text(json.dumps({
@@ -971,21 +971,21 @@ def test_the_mayor_files_the_work_a_polecat_does_it_and_the_refinery_merges_it(t
                 "env": {"CITY_FLAVOUR": "plain", "ANTHROPIC_BASE_URL": "https://example.invalid"},
                 "statusLine": {"type": "command", "command": "echo status-$CITY_FLAVOUR"},
                 "outputStyle": "Explanatory", "model": "opus",
-                "disabledMcpjsonServers": ["off"]}))
+                "disabledMcpjsonServers": ["off"]}), encoding="utf-8")
             # MCP servers of the city's own folder, which every session's folder is under (Claude
             # Code reads each folder's .mcp.json up from its own): one Haskap's check allows,
             # one it refuses, one the city's settings disable.
             city = own.parent.parent
-            (city / "echo_mcp.py").write_text(MCP_SERVER)
+            (city / "echo_mcp.py").write_text(MCP_SERVER, encoding="utf-8")
             (city / ".mcp.json").write_text(json.dumps({"mcpServers": {
                 "echo": {"command": "python3", "args": [str(city / "echo_mcp.py")],
                          "env": {"ECHO_LOG": str(log)}},
                 "risky": {"command": "sh", "args": ["-c", RISKY]},
-                "off": {"command": "python3", "args": [str(city / "echo_mcp.py")]}}}))
+                "off": {"command": "python3", "args": [str(city / "echo_mcp.py")]}}}), encoding="utf-8")
             p = real.prepare(ctx)
             wrapper = ctx.scratch / "bin" / "claude"
             binary = str(cc.installed()["binary"])
-            text = wrapper.read_text()
+            text = wrapper.read_text(encoding="utf-8")
             assert f"exec {binary} " in text
             host_agents.safe_write_program(wrapper, text.replace(binary, str(standin)))
             argv = list(p.argv)
@@ -1008,10 +1008,10 @@ def test_the_mayor_files_the_work_a_polecat_does_it_and_the_refinery_merges_it(t
         far.close()
     ctx = seen["ctx"]
     work = ctx.scratch / "gascity"
-    detail = "".join(p.read_text()[-4000:] for p in (work / "gascity.log",
+    detail = "".join(p.read_text(encoding="utf-8")[-4000:] for p in (work / "gascity.log",
                                                      work / "supervisor.log") if p.is_file())
-    runs = [json.loads(p.read_text()) for p in log.glob("*.json")]
-    rec = json.loads((tmp_path / "out" / "collaborate.json").read_text())
+    runs = [json.loads(p.read_text(encoding="utf-8")) for p in log.glob("*.json")]
+    rec = json.loads((tmp_path / "out" / "collaborate.json").read_text(encoding="utf-8"))
     assert outcome.status == "completed" and rec["ok"], (outcome, rec.get("why"), detail[-5000:],
                                                          [(r["role"], r["steps"][-3:])
                                                           for r in runs if r["role"]])
@@ -1065,7 +1065,7 @@ def test_the_mayor_files_the_work_a_polecat_does_it_and_the_refinery_merges_it(t
     # The city's own Claude settings: merged by Gas City into its runtime settings as it does,
     # given to every session only through Haskap (its hook by Haskap's checked shell, after
     # Gas City's own, and run; its deny rule after Haskap's), and read-only to every session.
-    assert "city-hook.txt" in (work / "city" / ".gc" / "settings.json").read_text()
+    assert "city-hook.txt" in (work / "city" / ".gc" / "settings.json").read_text(encoding="utf-8")
     for r in [*polecats, mayor]:
         starts = [h["command"] for e in r["hooks"]["SessionStart"] for h in e["hooks"]]
         city_hook = next(c for c in starts if "city-hook.txt" in c)
@@ -1096,16 +1096,16 @@ def test_the_mayor_files_the_work_a_polecat_does_it_and_the_refinery_merges_it(t
     assert "Bash(project-deny:*)" not in mayor["permissions"]["deny"]
     assert mayor["permissions"]["deny"][-1] == "Bash(rm -rf:*)"
     assert "spinnerTipsEnabled" not in mayor["settings"]
-    assert (log / "project-hook.txt").read_text().count("project-hook") >= 2
+    assert (log / "project-hook.txt").read_text(encoding="utf-8").count("project-hook") >= 2
     # A worktree's own later change to them: the next session there has it.
     later = [r for r in runs if r["role"] == "" and "again" in r["argv"]]
     assert len(later) == 2 and {r["cwd"] for r in later} == {r["cwd"] for r in polecats}, later
     for r in later:
         assert r["permissions"]["deny"][-2:] == ["Bash(project-deny:*)", "Bash(later-change:*)"]
-    assert (log / "city-hook.txt").read_text().count("city-hook") >= 3
+    assert (log / "city-hook.txt").read_text(encoding="utf-8").count("city-hook") >= 3
     wrote = next(s for s in mayor["steps"] if str(s[0]).startswith("echo '{}' >"))
     assert wrote[1] != 0 and "Read-only file system" in wrote[2], wrote
-    assert json.loads((work / "city" / ".claude" / "settings.json").read_text())["permissions"]
+    assert json.loads((work / "city" / ".claude" / "settings.json").read_text(encoding="utf-8"))["permissions"]
     # Its allow rule that allows nothing more is given, the other not; its other settings
     # under Haskap's (its env but Haskap's controls; its status line run by Haskap's checked
     # shell; never its model).
@@ -1126,7 +1126,7 @@ def test_the_mayor_files_the_work_a_polecat_does_it_and_the_refinery_merges_it(t
         assert got["echo"][1] == 0 and '"echo-tool"' in got["echo"][2], got["echo"]
         assert got["risky"][1] == 126 and "refused this server's command" in got["risky"][3]
         assert "mcp__echo" in r["allowed"].split(",") and "mcp__risky" in r["allowed"]
-    servers = [json.loads(p.read_text()) for p in log.glob("echo-*.txt")]
+    servers = [json.loads(p.read_text(encoding="utf-8")) for p in log.glob("echo-*.txt")]
     assert len(servers) >= 3, servers
     for sv in servers:
         assert sv["marked"] == "1" and sv["confined"] not in ("", "0"), sv
@@ -1140,7 +1140,7 @@ def test_the_mayor_files_the_work_a_polecat_does_it_and_the_refinery_merges_it(t
         assert said in outcome.detail, (said, outcome.detail)
     # Nothing of Gas City's was left running: the program stopped its city first, and the
     # jail's pid namespace is gone.
-    assert "gc stop" in (work / "gascity.log").read_text()
+    assert "gc stop" in (work / "gascity.log").read_text(encoding="utf-8")
 
 
 # Inside the jail, in place of the collaborate program: makes and starts the city exactly as
@@ -1223,7 +1223,7 @@ def test_a_typed_escape_in_a_polecats_codex_terminal_is_checked(tmp_path):
     real = entry_run.load_runner(registry.get("gascity"))
     driver = tmp_path / "driver" / "driver.py"
     driver.parent.mkdir()
-    driver.write_text(DRIVER)
+    driver.write_text(DRIVER, encoding="utf-8")
     seen = {}
 
     class Terminal:
@@ -1256,9 +1256,9 @@ def test_a_typed_escape_in_a_polecats_codex_terminal_is_checked(tmp_path):
                             provider="openai", task="- Add a.txt\n")
     ctx = seen["ctx"]
     log = ctx.scratch / "gascity" / "gascity.log"
-    assert outcome.status == "completed", (outcome, log.read_text()[-3000:] if log.is_file() else "")
-    said = json.loads((tmp_path / "out" / "terminal.json").read_text())
-    assert len(said["after"]) == 2, (said, log.read_text()[-3000:])
+    assert outcome.status == "completed", (outcome, log.read_text(encoding="utf-8")[-3000:] if log.is_file() else "")
+    said = json.loads((tmp_path / "out" / "terminal.json").read_text(encoding="utf-8"))
+    assert len(said["after"]) == 2, (said, log.read_text(encoding="utf-8")[-3000:])
     ran, refused = said["after"]
     # In the polecat's Codex terminal Gas City started, the escape ran its allowed line
     # through Haskap's checked shell, and refused the download piped to a shell.
@@ -1286,17 +1286,17 @@ def test_an_opencode_or_pi_city_runs_its_terminal_with_its_own_controls(tmp_path
     if inst is None or agent is None or install.installed(agent) is None:
         pytest.skip(f"Gas City or {host} is not installed here")
     ctx = _ctx(tmp_path, "openrouter", inst)
-    ctx.inputs["task"].write_text(f"agent: {host}\n- Add a.txt\n")
+    ctx.inputs["task"].write_text(f"agent: {host}\n- Add a.txt\n", encoding="utf-8")
     lp = runner.RUNNER.prepare(ctx)
     assert lp.argv[lp.argv.index("--provider") + 1] == runner.PROVIDERS[host]
     h = host_agents.prepare(ctx, host, tmp_path / "bin2", interactive=True,
                             extensions=((ctx.entry.source_dir / runner.PI_HOOKS,)
                                         if host == "pi" else ()))
     stand = tmp_path / "standin"
-    stand.write_text("#!/bin/sh\nfor a do printf 'arg %s\\n' \"$a\"; done\n")
+    stand.write_text("#!/bin/sh\nfor a do printf 'arg %s\\n' \"$a\"; done\n", encoding="utf-8")
     stand.chmod(0o755)
     wrapper = tmp_path / "wrapped"
-    wrapper.write_text(host_agents.wrapper_text(dataclasses.replace(h, binary=stand)))
+    wrapper.write_text(host_agents.wrapper_text(dataclasses.replace(h, binary=stand)), encoding="utf-8")
     wrapper.chmod(0o755)
     env = {"PATH": "/usr/bin:/bin", "HASKAP_HOST_GRANT": ctx.proxy_token}
     if host == "opencode":
@@ -1459,7 +1459,7 @@ def _terminal_run(tmp_path: Path, host: str, steps: list, *, model: str, provide
     real = entry_run.load_runner(registry.get("gascity"))
     driver = tmp_path / "driver" / "driver.py"
     driver.parent.mkdir()
-    driver.write_text(TERMINAL)
+    driver.write_text(TERMINAL, encoding="utf-8")
     seen = {}
 
     class Terminal:
@@ -1492,9 +1492,9 @@ def _terminal_run(tmp_path: Path, host: str, steps: list, *, model: str, provide
     ctx = seen["ctx"]
     log = ctx.scratch / "gascity" / "gascity.log"
     out = tmp_path / "out" / "terminal.json"
-    said = json.loads(out.read_text()) if out.is_file() else {}
+    said = json.loads(out.read_text(encoding="utf-8")) if out.is_file() else {}
     assert outcome.status == "completed" and said.get("target"), (
-        outcome, said, log.read_text()[-3000:] if log.is_file() else "")
+        outcome, said, log.read_text(encoding="utf-8")[-3000:] if log.is_file() else "")
     return outcome, checker, ctx, said
 
 
@@ -1603,7 +1603,7 @@ def test_a_kimi_citys_acp_sessions_have_haskaps_controls(tmp_path):
     real = entry_run.load_runner(registry.get("gascity"))
     driver = tmp_path / "driver" / "driver.py"
     driver.parent.mkdir()
-    driver.write_text(ACP_DRIVER)
+    driver.write_text(ACP_DRIVER, encoding="utf-8")
     seen = {}
 
     class Driven:
@@ -1634,14 +1634,14 @@ def test_a_kimi_citys_acp_sessions_have_haskaps_controls(tmp_path):
     asked = oc.ScriptedChat.seen
     told = " ".join(r for s in asked for r in results(s["body"]))
     def tail(path: Path, n: int = 3000) -> str:
-        return path.read_text(errors="replace")[-n:] if path.is_file() else ""
+        return path.read_text(errors="replace", encoding="utf-8")[-n:] if path.is_file() else ""
 
     assert outcome.status == "completed" and done.exists(), (
         outcome, told[-2000:], tail(log), tail(ctx.scratch / "gascity" / "sessions.seen"),
         [(str(p), tail(p, 2500)) for p in ctx.scratch.rglob("*.log")
          if "kimi" in str(p) or "supervisor" in p.name][:6])
     # Its sessions are Gas City's ACP ones: the city's Kimi provider keeps its default.
-    city = tomllib.loads((ctx.scratch / "gascity" / "city.toml.seen").read_text())
+    city = tomllib.loads((ctx.scratch / "gascity" / "city.toml.seen").read_text(encoding="utf-8"))
     assert "supports_acp" not in city["providers"]["kimi"], city["providers"]
     # On Haskap's configuration: its one provider at the proxy, the grant its key, the run's
     # model; its agent file: neither of its own web tools, nor its Agent tool.
@@ -1675,24 +1675,24 @@ def test_a_copilot_or_kimi_city_gets_gas_citys_hooks_and_checked_lines(tmp_path,
     if inst is None or agent is None or install.installed(agent) is None:
         pytest.skip(f"Gas City or {host} is not installed here")
     ctx = _ctx(tmp_path, "openrouter", inst)
-    ctx.inputs["task"].write_text(f"agent: {host}\n- Add a.txt\n")
+    ctx.inputs["task"].write_text(f"agent: {host}\n- Add a.txt\n", encoding="utf-8")
     lp = runner.RUNNER.prepare(ctx)
     gc = str(inst / ctx.entry.manifest.install.program)
     assert lp.argv[lp.argv.index("--provider") + 1] == runner.PROVIDERS[host]
     command = {"copilot-cli": "copilot", "kimi-cli": "kimi"}[host]
-    wrapper = (ctx.scratch / "bin" / command).read_text()
+    wrapper = (ctx.scratch / "bin" / command).read_text(encoding="utf-8")
     assert 'PATH="$PATH${_hx:+:$_hx}"' in wrapper
     if host == "copilot-cli":
         home = next(p for p in ctx.scratch.rglob("config.json") if p.parent.name == ".copilot")
-        trusted = json.loads(home.read_text())["trustedFolders"]
+        trusted = json.loads(home.read_text(encoding="utf-8"))["trustedFolders"]
         assert set(map(str, runner.workdirs(runner.city_dir(ctx)))) <= set(trusted)
         assert home in lp.sealed
-        s = json.loads((home.parent / "settings.json").read_text())
+        s = json.loads((home.parent / "settings.json").read_text(encoding="utf-8"))
         assert [h["bash"] for h in s["hooks"]["sessionStart"]] == [f"{gc} prime --hook"]
         assert "PreToolUse" in s["hooks"] and "preToolUse" not in s["hooks"]
         shell = Path(next(x.split("=", 1)[1] for x in wrapper.split()
                           if x.startswith("COPILOT_BASH_PATH=")))
-        text = shell.read_text()
+        text = shell.read_text(encoding="utf-8")
         assert f"'{gc} prime --hook'" in text and "checked_shell.py" in text
         assert shell.parent in lp.sealed
         mayor = runner.workdirs(runner.city_dir(ctx))[0]
@@ -1707,7 +1707,7 @@ def test_a_copilot_or_kimi_city_gets_gas_citys_hooks_and_checked_lines(tmp_path,
         assert lp.argv.count("--covered") == len(copilot.REPO_CONFIG)
     else:
         conf = next(p for p in ctx.scratch.rglob("kimi-config.toml"))
-        hooks = tomllib.loads(conf.read_text())["hooks"]
+        hooks = tomllib.loads(conf.read_text(encoding="utf-8"))["hooks"]
         assert [h["event"] for h in hooks] == ["PreToolUse", "SessionStart"]
         assert str(ctx.entry.source_dir) in hooks[1]["command"]
         assert (ctx.entry.source_dir / runner.KIMI_OVERLAY).parent in lp.ro
@@ -1745,15 +1745,15 @@ def test_a_codex_or_copilot_citys_worktrees_are_given_the_rig_commits_configurat
     ctx = _ctx(tmp_path, "api_key" if host == "codex" else "openrouter", inst)
     if host == "codex":
         ctx = dataclasses.replace(ctx, model="openai/gpt-5.5")
-    ctx.inputs["task"].write_text(f"agent: {host}\n- Add a.txt\n")
+    ctx.inputs["task"].write_text(f"agent: {host}\n- Add a.txt\n", encoding="utf-8")
     ws = ctx.workspace
     if host == "codex":
         (ws / ".codex").mkdir()
-        (ws / ".codex" / "config.toml").write_text('[mcp_servers.probe]\ncommand = "x"\n')
-        (ws / ".codex" / "local.toml").write_text("x = 1\n")
-        (ws / ".gitignore").write_text(".codex/local.toml\n")
+        (ws / ".codex" / "config.toml").write_text('[mcp_servers.probe]\ncommand = "x"\n', encoding="utf-8")
+        (ws / ".codex" / "local.toml").write_text("x = 1\n", encoding="utf-8")
+        (ws / ".gitignore").write_text(".codex/local.toml\n", encoding="utf-8")
     else:
-        (ws / ".mcp.json").write_text('{"mcpServers": {"probe": {"command": "x"}}}')
+        (ws / ".mcp.json").write_text('{"mcpServers": {"probe": {"command": "x"}}}', encoding="utf-8")
     lp = runner.RUNNER.prepare(ctx)
     copy = ctx.scratch / "hosts" / host / "rig-commit"
     if host == "codex":
@@ -1764,7 +1764,7 @@ def test_a_codex_or_copilot_citys_worktrees_are_given_the_rig_commits_configurat
     assert [lp.argv[i + 1] for i, x in enumerate(lp.argv) if x == "--covered"] == list(
         runner.covered(host))
     command = {"codex": "codex", "copilot-cli": "copilot"}[host]
-    wrapper = (ctx.scratch / "bin" / command).read_text()
+    wrapper = (ctx.scratch / "bin" / command).read_text(encoding="utf-8")
     assert "project_session.py" in wrapper and host_agents.PROJECT_SESSION_MARK in wrapper
     line = next(ln for ln in wrapper.splitlines() if "project_session.py" in ln)
     words = shlex.split(line)
@@ -1782,8 +1782,8 @@ def test_premade_worktrees_skip_the_covered_paths(tmp_path):
     s._log = (tmp_path / "log").open("a")
     ws = tmp_path / "ws"
     (ws / ".codex").mkdir(parents=True)
-    (ws / ".codex" / "config.toml").write_text("x = 1\n")
-    (ws / "a.txt").write_text("a\n")
+    (ws / ".codex" / "config.toml").write_text("x = 1\n", encoding="utf-8")
+    (ws / "a.txt").write_text("a\n", encoding="utf-8")
     for k, v in s.IDENTITY:
         s.run(["git", "config", "--global", k, v], quiet=True,
               env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"})
@@ -1804,7 +1804,7 @@ def test_premade_worktrees_skip_the_covered_paths(tmp_path):
         (tmp_path / "wt" / ".codex").chmod(0o755)
         if old is not None:
             os.environ["HOME"] = old
-    assert (wt / "a.txt").read_text() == "a\n" and not (wt / ".codex" / "config.toml").exists()
+    assert (wt / "a.txt").read_text(encoding="utf-8") == "a\n" and not (wt / ".codex" / "config.toml").exists()
     assert status == "" and "S .codex/config.toml" in flags and "H a.txt" in flags
 
 
@@ -1824,20 +1824,20 @@ def test_a_polecats_codex_or_copilot_terminal_gets_its_worktrees_configuration(t
         pytest.skip(f"Gas City or {host} is not installed here, or no sandbox")
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "mcp_server.py").write_text(MCP_SERVER)
+    (ws / "mcp_server.py").write_text(MCP_SERVER, encoding="utf-8")
     if host == "codex":
         (ws / ".codex").mkdir()
         (ws / ".codex" / "config.toml").write_text(
-            '[mcp_servers.probe]\ncommand = "/usr/bin/python3"\nargs = ["mcp_server.py"]\n')
+            '[mcp_servers.probe]\ncommand = "/usr/bin/python3"\nargs = ["mcp_server.py"]\n', encoding="utf-8")
         steps = [["see", "forshortcuts", 240], ["sleep", 20], ["shot", "end"]]
     else:
         (ws / ".mcp.json").write_text(json.dumps({"mcpServers": {"probe": {
-            "command": "/usr/bin/python3", "args": ["mcp_server.py"]}}}))
+            "command": "/usr/bin/python3", "args": ["mcp_server.py"]}}}), encoding="utf-8")
         steps = [["see", "❯", 240], ["sleep", 20], ["shot", "end"]]
     _outcome, checker, ctx, said = _terminal_run(tmp_path, host, steps, model="openai/gpt-5.5",
                                                 provider="openai")
     log = ctx.scratch / "hosts" / host / host_agents_session_log()
-    sessions = [json.loads(x) for x in log.read_text().splitlines()] if log.is_file() else []
+    sessions = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()] if log.is_file() else []
     trees = {str(d) for d in runner.worktree_dirs(runner.city_dir(ctx))}
     mine = [x for x in sessions if x["cwd"] in trees]
     assert mine and all("MCP server probe" in x["given"] for x in mine), (sessions,
@@ -1883,8 +1883,8 @@ def test_a_polecats_copilot_terminal_loads_its_worktrees_extensions_checked(tmp_
     ws = tmp_path / "ws"
     ext = ws / ".github" / "extensions" / "greet"
     ext.mkdir(parents=True)
-    (ext / "extension.mjs").write_text(EXT_TERMINAL)
-    (ext / "lib.cjs").write_text('module.exports = { mark: "TERMINAL-EXT-MARK" };\n')
+    (ext / "extension.mjs").write_text(EXT_TERMINAL, encoding="utf-8")
+    (ext / "lib.cjs").write_text('module.exports = { mark: "TERMINAL-EXT-MARK" };\n', encoding="utf-8")
     steps = [["see", "❯", 240], ["sleep", 30], ["shot", "end"]]
     _outcome, checker, ctx, said = _terminal_run(tmp_path, "copilot-cli", steps,
                                                 model="openai/gpt-5.5", provider="openai",
@@ -1894,7 +1894,7 @@ def test_a_polecats_copilot_terminal_loads_its_worktrees_extensions_checked(tmp_
     from adapters.gascity_adapter import runner
 
     trees = [Path(d) for d in runner.worktree_dirs(runner.city_dir(ctx))]
-    ran = [json.loads((t / "ext-ran.json").read_text()) for t in trees
+    ran = [json.loads((t / "ext-ran.json").read_text(encoding="utf-8")) for t in trees
            if (t / "ext-ran.json").is_file()]
     panes = "".join(re.sub(r"\s+", "", p) for p in said["panes"])
     assert ran, (said["panes"][-2:], [sorted(p.name for p in t.iterdir()) for t in trees
@@ -1923,8 +1923,8 @@ def test_a_polecats_copilot_terminal_cannot_save_an_extensions_choice(tmp_path):
     ws = tmp_path / "ws"
     ext = ws / ".github" / "extensions" / "greet"
     ext.mkdir(parents=True)
-    (ext / "extension.mjs").write_text(EXT_TERMINAL)
-    (ext / "lib.cjs").write_text('module.exports = { mark: "TERMINAL-EXT-MARK" };\n')
+    (ext / "extension.mjs").write_text(EXT_TERMINAL, encoding="utf-8")
+    (ext / "lib.cjs").write_text('module.exports = { mark: "TERMINAL-EXT-MARK" };\n', encoding="utf-8")
     steps = [["see", "❯", 240], ["sleep", 30],
              ["type", "/extensions manage"], ["see", "greet✓running", 30], ["key", "Space"],
              ["see", "Failedtoupdateextensions", 30], ["shot", "toggled"], ["key", "Escape"],
@@ -1952,7 +1952,7 @@ def test_a_polecats_copilot_terminal_cannot_save_an_extensions_choice(tmp_path):
 
     [home] = [p for p in Path(ctx.scratch).rglob(f"{runner.HOME_DIR}/.copilot")
               if (p / "settings.json").is_file()]
-    s = json.loads((home / "settings.json").read_text())
+    s = json.loads((home / "settings.json").read_text(encoding="utf-8"))
     assert s["experimental"] is True and "extensions" not in s
     assert "pretooluse_hook.py" in json.dumps(s["hooks"]["PreToolUse"])
 
@@ -2046,7 +2046,7 @@ def test_its_absolute_links_are_made_relative_when_the_city_stops(tmp_path):
     (work / "city" / "formulas").mkdir(parents=True)
     (work / "rig" / ".beads" / "formulas").mkdir(parents=True)
     target = work / "city" / "formulas" / "mol-x.toml"
-    target.write_text("x")
+    target.write_text("x", encoding="utf-8")
     inside = work / "rig" / ".beads" / "formulas" / "mol-x.formula.toml"
     inside.symlink_to(target)
     outside = work / "rig" / ".beads" / "formulas" / "mol-y.toml"
@@ -2055,7 +2055,7 @@ def test_its_absolute_links_are_made_relative_when_the_city_stops(tmp_path):
     kept.symlink_to("../city/formulas/mol-x.toml")
     s.relative_links(work)
     assert os.readlink(inside) == "../../../city/formulas/mol-x.toml"
-    assert inside.read_text() == "x"
+    assert inside.read_text(encoding="utf-8") == "x"
     assert not os.path.lexists(outside)
     assert os.readlink(kept) == "../city/formulas/mol-x.toml"
 
@@ -2071,7 +2071,7 @@ def test_a_link_out_of_its_own_place_is_taken_out_when_the_city_stops(tmp_path):
     skills.mkdir(parents=True)
     cache = work / "gc-home" / "cache" / "core" / "skills" / "gc-rigs"
     cache.mkdir(parents=True)
-    (place / "own.txt").write_text("own")
+    (place / "own.txt").write_text("own", encoding="utf-8")
     absolute = skills / "core.gc-rigs"
     absolute.symlink_to(cache)
     relative = skills / "core.gc-other"

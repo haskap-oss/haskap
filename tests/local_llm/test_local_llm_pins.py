@@ -24,7 +24,7 @@ def test_three_runtimes_are_pinned_whole():
         assert r.version and r.licence in ("MIT", "Apache-2.0") and r.source.startswith("https://")
         assert not catalogue.licence_problem(r.licence)
         if r.id == "vllm":
-            text = (harness_root() / r.requirements).read_text()
+            text = (harness_root() / r.requirements).read_text(encoding="utf-8")
             assert f"vllm=={r.version}" in text and f"sha256:{r.wheel['sha256']}" in text
             assert r.needs == "nvidia" and r.area == "contrib" and r.nonfree
         else:
@@ -107,10 +107,10 @@ def test_suits_and_fits_say_so_in_words():
 def test_an_nvidia_card_is_seen_from_the_pci_devices(tmp_path):
     dev = tmp_path / "0000:01:00.0"
     dev.mkdir()
-    (dev / "vendor").write_text("0x10de\n")
-    (dev / "class").write_text("0x030000\n")
+    (dev / "vendor").write_text("0x10de\n", encoding="utf-8")
+    (dev / "class").write_text("0x030000\n", encoding="utf-8")
     assert hardware._nvidia_listed(tmp_path)
-    (dev / "vendor").write_text("0x1002\n")
+    (dev / "vendor").write_text("0x1002\n", encoding="utf-8")
     assert not hardware._nvidia_listed(tmp_path)
 
 

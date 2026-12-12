@@ -75,10 +75,10 @@ def _secrets(world) -> list[str]:
 # .claude.json) `seconds` older.
 def _age_claude_codes_snapshot(seconds: float) -> None:
     p = cc.config_dir() / ".claude.json"
-    data = json.loads(p.read_text())
+    data = json.loads(p.read_text(encoding="utf-8"))
     snap = data["cachedUsageUtilization"]
     snap["fetchedAtMs"] -= int(seconds * 1000)
-    p.write_text(json.dumps(data))
+    p.write_text(json.dumps(data), encoding="utf-8")
 
 
 # Records the argv of every subprocess.Popen started in this test process while
@@ -143,7 +143,7 @@ def test_refresh_reads_windows_tier_and_credits_with_no_model_request(claude):
     [setting] = v["settings"]
     assert (setting["id"], setting["state"], setting["verified"]) == ("usage_credits", "on", True)
     # The token and the address are nowhere in what is kept or shown.
-    kept = quota._path(ROUTE).read_text() + json.dumps(v) + json.dumps(quota.view(ROUTE))
+    kept = quota._path(ROUTE).read_text(encoding="utf-8") + json.dumps(v) + json.dumps(quota.view(ROUTE))
     for secret in _secrets(world):
         assert secret not in kept and secret[:24] not in kept
     assert world.email not in kept

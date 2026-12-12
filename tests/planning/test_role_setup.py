@@ -119,7 +119,7 @@ MINE = {"route": "claude-code", "model": "anthropic/claude-opus-5-5"}
 # Returns: the profiles in the agent profiles file, or {} when the file does not exist.
 def _store() -> dict:
     p = ap._path()
-    return json.loads(p.read_text())["profiles"] if p.exists() else {}
+    return json.loads(p.read_text(encoding="utf-8"))["profiles"] if p.exists() else {}
 
 
 # Provides the default world's routes (accounts.routes patched to return them) with every

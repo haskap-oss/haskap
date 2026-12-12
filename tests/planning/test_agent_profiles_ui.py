@@ -64,7 +64,7 @@ def call(ui, method, path, body=None):
 # Returns: {profile id: what it holds}; {} when there is no file.
 def stored() -> dict:
     path = agent_profiles._path()
-    return json.loads(path.read_text()).get("profiles", {}) if path.exists() else {}
+    return json.loads(path.read_text(encoding="utf-8")).get("profiles", {}) if path.exists() else {}
 
 
 # Returns: each connection's connected, usable and status values by id, as the server reports them.

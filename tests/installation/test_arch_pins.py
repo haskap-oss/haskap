@@ -23,7 +23,7 @@ import yaml
 from harness.runtime import toolchain_install, toolchains
 
 ROOT = Path(__file__).resolve().parents[2]
-RAW = yaml.safe_load((ROOT / "config/toolchains.yaml").read_text())
+RAW = yaml.safe_load((ROOT / "config/toolchains.yaml").read_text(encoding="utf-8"))
 ARM_SECTIONS = sorted(k for k, v in RAW.items() if isinstance(v, dict) and "aarch64" in v)
 MAC_TAGS = ("darwin-arm64", "darwin-x64")
 MAC_SECTIONS = sorted(k for k, v in RAW.items() if isinstance(v, dict) and set(MAC_TAGS) & set(v))
@@ -261,7 +261,7 @@ def test_running_claude_code_without_proc(monkeypatch, tmp_path):
 
 # Returns what setup.sh's pin function prints for `section key` with MACHINE set to `machine`.
 def _pin(machine: str, section: str, key: str) -> str:
-    text = (ROOT / "setup.sh").read_text()
+    text = (ROOT / "setup.sh").read_text(encoding="utf-8")
     start = text.index("pin() {")
     end = text.index("\n}\n", start) + 3
     script = f'MACHINE={machine}\n{text[start:end]}\npin {section} {key}\n'

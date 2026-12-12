@@ -110,7 +110,7 @@ def test_the_real_client_runs_translated(tmp_path, monkeypatch, risk, entry_id, 
             for d in ("ws", "outputs", "scratch"):
                 (tmp_path / d).mkdir()
             task = tmp_path / "task.md"
-            task.write_text("Write the proof file with your shell tool, then say you are done.\n")
+            task.write_text("Write the proof file with your shell tool, then say you are done.\n", encoding="utf-8")
             ctx = RunContext(entry=entry, entry_point=entry.manifest.entry_points[0],
                              install_dir=install.installed(entry), workspace=tmp_path / "ws",
                              outputs_dir=tmp_path / "outputs", scratch=tmp_path / "scratch",
@@ -132,6 +132,6 @@ def test_the_real_client_runs_translated(tmp_path, monkeypatch, risk, entry_id, 
     assert r.returncode == 0, said
     assert sp.SEEN and not [s["refused"] for s in sp.SEEN if s["refused"]], said
     assert risk.asked == [f"echo {sp.PROOF} > proof.txt"], (risk.asked, said)
-    assert (tmp_path / "ws" / "proof.txt").read_text().strip() == sp.PROOF, said
+    assert (tmp_path / "ws" / "proof.txt").read_text(encoding="utf-8").strip() == sp.PROOF, said
     assert all(c.status == 200 and c.provider == provider for c in calls), calls
     assert token not in json.dumps(sp.SEEN)

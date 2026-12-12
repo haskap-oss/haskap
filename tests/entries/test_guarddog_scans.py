@@ -32,7 +32,7 @@ live = pytest.mark.skipif(os.environ.get("HASKAP_LIVE_PROVIDER_TESTS") != "1",
 
 def _ctx(tmp_path: Path, task: str) -> RunContext:
     e = registry.get("guarddog")
-    (tmp_path / "task.md").write_text(task)
+    (tmp_path / "task.md").write_text(task, encoding="utf-8")
     return RunContext(entry=e, entry_point=e.manifest.entry_points[0],
                       install_dir=tmp_path / "inst", workspace=tmp_path,
                       outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch",
@@ -80,7 +80,7 @@ def test_guarddog_lines_give_its_metadata_and_zip_password(tmp_path):
     with pytest.raises(ValueError, match="standard input"):
         mod.guarddog_options(["--zip-password", "-"])
     # Its metadata is one package's: a file of the working copy, with one package scanned.
-    (tmp_path / "m.json").write_text('{"info": {"name": "x"}}')
+    (tmp_path / "m.json").write_text('{"info": {"name": "x"}}', encoding="utf-8")
     one = [{"ecosystem": "pypi", "path": str(tmp_path / "x.whl"), "uri": "x.whl"}]
     assert mod.metadata_file(tmp_path, None, "m.json", one, []) == str(tmp_path / "m.json")
     with pytest.raises(ValueError, match="2 packages"):
@@ -95,7 +95,7 @@ def _encrypted(ws: Path, password: str) -> None:
     src = ws.parent / "pkg"
     (src / "sneaky").mkdir(parents=True)
     (src / "sneaky" / "__init__.py").write_text(
-        "import base64\n" + "ex" + "ec(base64.b64decode('cHJpbnQoMSk='))\n")
+        "import base64\n" + "ex" + "ec(base64.b64decode('cHJpbnQoMSk='))\n", encoding="utf-8")
     ws.mkdir()
     subprocess.run(["zip", "-q", "-r", "-P", password, str(ws / "sneaky-1.0.zip"), "sneaky"],
                    cwd=src, check=True)
@@ -106,7 +106,7 @@ def test_an_encrypted_archive_is_scanned_with_its_zip_password(tmp_path):
     ws = tmp_path / "ws"
     _encrypted(ws, "s3cret")
     task = tmp_path / "task.md"
-    task.write_text("guarddog: --zip-password s3cret\n")
+    task.write_text("guarddog: --zip-password s3cret\n", encoding="utf-8")
     outcome, out, _gate = scan("guarddog", ws, tmp_path, inputs={"task": task})
     assert outcome.status == "completed", outcome
     errors = [r for r in _results(out) if r["level"] == "error"]
@@ -118,7 +118,7 @@ def test_an_encrypted_archive_is_scanned_with_its_zip_password(tmp_path):
     plain = tmp_path / "plain"
     shutil.copytree(ws, plain / "ws")
     outcome, out, _gate = scan("guarddog", plain / "ws", plain)
-    report = json.loads((out / "guarddog.json").read_text())
+    report = json.loads((out / "guarddog.json").read_text(encoding="utf-8"))
     [row] = report["packages"]
     assert row["result"].get("errors"), row
 
@@ -130,12 +130,12 @@ def test_its_metadata_file_turns_its_metadata_rules_on_for_a_local_scan(tmp_path
     # A name one letter from a top package's (its typosquatting rule, a metadata rule).
     (ws / "meta.json").write_text(json.dumps({"info": {
         "name": "reqeusts", "version": "1.0", "author_email": "a@example.org"},
-        "releases": {"1.0": []}}))
+        "releases": {"1.0": []}}), encoding="utf-8")
     task = tmp_path / "task.md"
-    task.write_text("guarddog: --zip-password pw --metadata meta.json -r typosquatting\n")
+    task.write_text("guarddog: --zip-password pw --metadata meta.json -r typosquatting\n", encoding="utf-8")
     outcome, out, _gate = scan("guarddog", ws, tmp_path, inputs={"task": task})
     assert outcome.status == "completed", outcome
-    report = json.loads((out / "guarddog.json").read_text())
+    report = json.loads((out / "guarddog.json").read_text(encoding="utf-8"))
     [row] = report["packages"]
     # Its metadata rule ran on the metadata given.
     assert row["result"]["results"].get("typosquatting"), row
@@ -144,10 +144,10 @@ def test_its_metadata_file_turns_its_metadata_rules_on_for_a_local_scan(tmp_path
 
     plain = tmp_path / "plain"
     shutil.copytree(ws, plain / "ws")
-    (plain / "task.md").write_text("guarddog: --zip-password pw -r typosquatting\n")
+    (plain / "task.md").write_text("guarddog: --zip-password pw -r typosquatting\n", encoding="utf-8")
     outcome, out, _gate = scan("guarddog", plain / "ws", plain,
                                inputs={"task": plain / "task.md"})
-    [row] = json.loads((out / "guarddog.json").read_text())["packages"]
+    [row] = json.loads((out / "guarddog.json").read_text(encoding="utf-8"))["packages"]
     assert not row["result"]["results"].get("typosquatting"), row
 
 
@@ -159,14 +159,14 @@ def test_it_scans_crates_and_rubygems_packages_by_name(tmp_path, line):
     from harness.entries import way_out
 
     task = tmp_path / "task.md"
-    task.write_text(line + "\n")
+    task.write_text(line + "\n", encoding="utf-8")
     (tmp_path / "ws").mkdir()
     hosts = registry.get("guarddog").manifest.network.hosts
     outcome, out, gate = scan("guarddog", tmp_path / "ws", tmp_path,
                               inputs={"task": task},
                               make_gate=lambda ptmp: way_out.HostsGate(hosts, parent=ptmp))
     assert outcome.status == "completed", outcome
-    report = json.loads((out / "guarddog.json").read_text())
+    report = json.loads((out / "guarddog.json").read_text(encoding="utf-8"))
     [row] = report["packages"]
     assert not row["result"].get("errors"), row
     assert "results" in row["result"] and gate.reached(), (row, gate.reached())
@@ -181,14 +181,14 @@ def test_it_scans_an_archive_by_its_url(tmp_path):
            "149a00dd41f10bc29e5921b496af8b574d8413afcd5e30dfa0ed46c2cc5e/six-1.17.0-py2.py3-"
            "none-any.whl")
     task = tmp_path / "task.md"
-    task.write_text(f"package: pypi {url}\n")
+    task.write_text(f"package: pypi {url}\n", encoding="utf-8")
     (tmp_path / "ws").mkdir()
     hosts = registry.get("guarddog").manifest.network.hosts
     outcome, out, gate = scan("guarddog", tmp_path / "ws", tmp_path,
                               inputs={"task": task},
                               make_gate=lambda ptmp: way_out.HostsGate(hosts, parent=ptmp))
     assert outcome.status == "completed", outcome
-    report = json.loads((out / "guarddog.json").read_text())
+    report = json.loads((out / "guarddog.json").read_text(encoding="utf-8"))
     [row] = report["packages"]
     assert row["uri"] == url and not row["result"].get("errors"), row
     assert "files.pythonhosted.org:443" in gate.reached(), gate.reached()
@@ -208,15 +208,15 @@ def test_its_popular_package_lists_are_kept_in_its_home(tmp_path, monkeypatch):
     kept = tmp_path / "home" / "top-packages"
     kept.mkdir(parents=True)
     fresh = {"downloaded_timestamp": int(time.time()), "packages": ["left-pad"]}
-    (kept / "top_npm_packages.json").write_text(json.dumps(fresh))
+    (kept / "top_npm_packages.json").write_text(json.dumps(fresh), encoding="utf-8")
     (kept / "top_pypi_packages.json").write_text(json.dumps(
-        {"downloaded_timestamp": 1, "packages": []}))
+        {"downloaded_timestamp": 1, "packages": []}), encoding="utf-8")
     ctx = _ctx(tmp_path, "")
     ctx = dataclasses.replace(ctx, install_dir=install.installed(e))
     (tmp_path / "scratch").mkdir()
     plan = mod.RUNNER.prepare(ctx)
     assert plan.env["GUARDDOG_TOP_PACKAGES_CACHE_LOCATION"] == str(kept) and kept in plan.rw
-    assert json.loads((kept / "top_npm_packages.json").read_text()) == fresh
+    assert json.loads((kept / "top_npm_packages.json").read_text(encoding="utf-8")) == fresh
     shipped = e.source_dir / "guarddog/analyzer/metadata/resources"
     assert (kept / "top_pypi_packages.json").read_bytes() == (
         shipped / "top_pypi_packages.json").read_bytes()
@@ -236,13 +236,13 @@ def test_a_run_with_fresh_lists_reaches_none_of_their_hosts(tmp_path, monkeypatc
     kept.mkdir(parents=True)
     shipped = registry.get("guarddog").source_dir / "guarddog/analyzer/metadata/resources"
     for f in shipped.glob("*.json"):
-        doc = json.loads(f.read_text())
+        doc = json.loads(f.read_text(encoding="utf-8"))
         if isinstance(doc, dict) and "downloaded_timestamp" in doc:
             doc["downloaded_timestamp"] = int(time.time())
-        (kept / f.name).write_text(json.dumps(doc))
+        (kept / f.name).write_text(json.dumps(doc), encoding="utf-8")
     ws = tmp_path / "ws"
     (ws / "node_modules" / "ok").mkdir(parents=True)
-    (ws / "node_modules" / "ok" / "package.json").write_text('{"name": "ok"}\n')
+    (ws / "node_modules" / "ok" / "package.json").write_text('{"name": "ok"}\n', encoding="utf-8")
     hosts = registry.get("guarddog").manifest.network.hosts
     outcome, _out, gate = scan("guarddog", ws, tmp_path,
                               make_gate=lambda ptmp: way_out.HostsGate(hosts, parent=ptmp))
@@ -409,7 +409,7 @@ def _s3_scan(tmp_path, monkeypatch, saved: dict, server, names, bundle):
                         lambda e: Runner() if e.id == "guarddog" else load(e))
     run = tmp_path / "run"
     (run / "ws").mkdir(parents=True)
-    (run / "task.md").write_text(f"package: npm s3://{BUCKET}/{S3_KEY}\n")
+    (run / "task.md").write_text(f"package: npm s3://{BUCKET}/{S3_KEY}\n", encoding="utf-8")
 
     class Checker:
         run_dir = run
@@ -430,7 +430,7 @@ def _s3_scan(tmp_path, monkeypatch, saved: dict, server, names, bundle):
         b.stop()
         shutil.rmtree(ptmp, ignore_errors=True)
         server.shutdown()
-    rows = json.loads((run / "out" / "guarddog.json").read_text())["packages"] \
+    rows = json.loads((run / "out" / "guarddog.json").read_text(encoding="utf-8"))["packages"] \
         if (run / "out" / "guarddog.json").is_file() else []
     return outcome, (rows[0] if len(rows) == 1 else rows), gates
 

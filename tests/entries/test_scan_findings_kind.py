@@ -20,11 +20,11 @@ from harness.entries import kinds as artifacts
 ])
 def test_only_a_sarif_2_1_0_log_is_scan_findings(tmp_path, doc, ok):
     f = tmp_path / "findings.sarif.json"
-    f.write_text(json.dumps(doc))
+    f.write_text(json.dumps(doc), encoding="utf-8")
     assert (artifacts.check_file("scan-findings", f) == "") is ok
 
 
 def test_scan_findings_must_be_json(tmp_path):
     f = tmp_path / "findings.sarif.json"
-    f.write_text("not json")
+    f.write_text("not json", encoding="utf-8")
     assert "not valid JSON" in artifacts.check_file("scan-findings", f)

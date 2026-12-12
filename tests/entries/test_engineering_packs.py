@@ -62,7 +62,7 @@ def test_its_pin_licence_shelf_and_skills(pack_id):
 def test_matt_pocock_offers_what_its_plugin_ships():
     e = registry.entries()[MATT]
     shipped = {p.removeprefix("./") for p in json.loads(
-        (e.source_dir / ".claude-plugin" / "plugin.json").read_text())["skills"]}
+        (e.source_dir / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["skills"]}
     assert {s.path for s in e.manifest.pack.skills} == shipped
 
 
@@ -94,7 +94,7 @@ def test_what_a_person_starts_is_named_by_its_brief(pack_id, tmp_path):
         assert len(started) == 16
         # Codex is told the same of them.
         for s, (_n, folder) in zip(e.manifest.pack.skills, packs.skills(e)):
-            policy = (folder / "agents" / "openai.yaml").read_text()
+            policy = (folder / "agents" / "openai.yaml").read_text(encoding="utf-8")
             assert ("allow_implicit_invocation: false" in policy) == (s.name in started), s.name
     else:
         for c in (e.source_dir / ".claude" / "commands").glob("*.md"):
@@ -118,7 +118,7 @@ def test_agent_skills_agents_are_given_on_every_host(tmp_path, monkeypatch):
     monkeypatch.setattr(toolchains, "codex", lambda: {"binary": binary, "home": tmp_path})
     plan = codex.RUNNER.prepare(_ctx(tmp_path / "x", "codex", "api_key", "openai/gpt-5.5", ADDY))
     home = Path(plan.env["CODEX_HOME"])
-    roles = {tomllib.loads(f.read_text())["name"] for f in (home / "agents").glob("*.toml")}
+    roles = {tomllib.loads(f.read_text(encoding="utf-8"))["name"] for f in (home / "agents").glob("*.toml")}
     assert roles == {f"{ADDY}:{a}" for a in AGENTS} and home / "agents" in plan.sealed
     parts = opencode.plugin_parts(_ctx(tmp_path / "o", "opencode", "api_key", "openai/gpt-5.5",
                                        ADDY))
@@ -134,7 +134,7 @@ def test_an_agent_given_everywhere_is_still_checked(tmp_path):
     agents = tmp_path / "agents"
     agents.mkdir()
     (agents / "a.md").write_text("---\nname: a\ndescription: d\nmodel: opus\nmaxTurns: 3\n"
-                                 "permissionMode: bypassPermissions\n---\nx\n")
+                                 "permissionMode: bypassPermissions\n---\nx\n", encoding="utf-8")
     said = packs._agent_problems(agents, "agent", any_model=True, keys=packs.PROJECT_AGENT_KEYS)
     assert said == ["agent a.md: its front matter sets ['permissionMode']"]
     for key in ("hooks", "mcpServers", "permissionMode"):
@@ -164,10 +164,10 @@ def test_its_quality_gate_runs_on_the_pinned_node(tmp_path):
     e = registry.get(ADDY)
     gate = e.source_dir / "skills/constraint-driven-development/scripts/quality-gate.mjs"
     ok = tmp_path / "ok.json"
-    ok.write_text(json.dumps({"results": [], "errors": [], "paths": {"scanned": ["a.py"]}}))
+    ok.write_text(json.dumps({"results": [], "errors": [], "paths": {"scanned": ["a.py"]}}), encoding="utf-8")
     bad = tmp_path / "bad.json"
     bad.write_text(json.dumps({"results": [{"extra": {"severity": "ERROR"}}], "errors": [],
-                               "paths": {"scanned": ["a.py"]}}))
+                               "paths": {"scanned": ["a.py"]}}), encoding="utf-8")
     node = _installed_addy() / "node/bin/node"
     for report, code in ((ok, 0), (bad, 1)):
         r = subprocess.run([str(node), str(gate), "semgrep", str(report)], capture_output=True,
@@ -196,7 +196,7 @@ def _codex_run(tmp_path, pack_id: str, point: str, cmds: list[str], task: str):
     stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
     (tmp_path / "ws").mkdir()
     given = tmp_path / "task.md"
-    given.write_text(task)
+    given.write_text(task, encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxe-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     try:
@@ -254,7 +254,7 @@ def test_codex_jailed_follows_each_entry_point_and_stays_in_its_bounds(tmp_path,
     assert "out=1" in joined and not (tmp_path.parent / "outside").exists()
     assert "net=0" not in joined and "Example Domain" not in joined
     assert "refused" in joined.lower() and not (tmp_path / "ws" / "refused.txt").exists()
-    assert (tmp_path / "ws" / "made.md").read_text() == "made\n"
+    assert (tmp_path / "ws" / "made.md").read_text(encoding="utf-8") == "made\n"
     # Its huge output is cut before it goes back to the model.
     assert max(len(json.dumps(b)) for b in bodies) < 2_000_000
     # The grant is not in a command's environment, and no file of the person's home is there.

@@ -138,7 +138,7 @@ def test_a_saved_profile_persists_in_order_and_survives_a_restart(journey):
     assert profile(journey, "builder")["saved"]["backups"] == [GPT, OPUS]
     f = store_file()
     assert stat.S_IMODE(f.stat().st_mode) == 0o600
-    text = f.read_text()
+    text = f.read_text(encoding="utf-8")
     assert "sk-" not in text and "key" not in text.lower().replace("keys", "")
     # Saving again replaces that profile's chain only.
     status, out = call(journey, "PUT", "/api/agent-profiles/builder", {"primary": OPUS, "backups": []})
@@ -166,18 +166,18 @@ def test_clearing_a_profile_empties_it_and_touches_no_other(journey):
 # (primary or backup) and nothing written; models that read images are accepted.
 def test_an_incompatible_choice_is_refused_with_one_reason_and_writes_nothing(journey):
     call(journey, "PUT", "/api/agent-profiles/visual-inspector", {"primary": SONNET, "backups": []})
-    before = store_file().read_text()
+    before = store_file().read_text(encoding="utf-8")
     status, out = call(journey, "PUT", "/api/agent-profiles/visual-inspector",
                        {"primary": GLM_PLAN, "backups": []})
     assert status == 422 and out["ok"] is False
     assert out["problems"] == [{"slot": "primary", "message": "Visual inspector needs image input; this model does not offer it."}]
-    assert store_file().read_text() == before, "a refusal never writes"
+    assert store_file().read_text(encoding="utf-8") == before, "a refusal never writes"
     # The same for a backup, naming its slot; the primary is fine.
     status, out = call(journey, "PUT", "/api/agent-profiles/visual-inspector",
                        {"primary": SONNET, "backups": [GPT, GLM_PLAN]})
     assert status == 422
     assert out["problems"] == [{"slot": "backup 2", "message": "Visual inspector needs image input; this model does not offer it."}]
-    assert store_file().read_text() == before
+    assert store_file().read_text(encoding="utf-8") == before
     # An image role can use any model that reads images.
     status, out = call(journey, "PUT", "/api/agent-profiles/visual-inspector",
                        {"primary": GPT, "backups": [SONNET]})
@@ -394,7 +394,7 @@ def test_a_usage_limit_makes_a_saved_choice_unavailable_until_it_resets(journey,
 # forwarding header, and nothing is written.
 def test_every_profile_route_needs_the_owner_session(journey):
     call(journey, "PUT", "/api/agent-profiles/builder", {"primary": SONNET, "backups": []})
-    before = store_file().read_text()
+    before = store_file().read_text(encoding="utf-8")
     locked = {"error": "Sign in to use Haskap.", "locked": True}
     for method, path, body in (
             ("GET", "/api/agent-profiles", None),
@@ -407,12 +407,12 @@ def test_every_profile_route_needs_the_owner_session(journey):
             headers = {signin.HEADER: session} if session else {}
             status, out = call(journey, method, path, body, session=False, headers=headers)
             assert (status, out) == (401, locked), (method, path, session, status, out)
-    assert store_file().read_text() == before, "nothing a locked request asked for happened"
+    assert store_file().read_text(encoding="utf-8") == before, "nothing a locked request asked for happened"
     # No access through a forwarding header or a proxied request either.
     status, out = call(journey, "DELETE", "/api/agent-profiles/builder", session=False,
                        headers={"X-Forwarded-For": "127.0.0.1"})
     assert (status, out) == (401, locked)
-    assert store_file().read_text() == before
+    assert store_file().read_text(encoding="utf-8") == before
 
 
 # A write from another origin (another loopback port included), with a non-JSON content type or
@@ -485,11 +485,11 @@ def test_saves_made_at_the_same_time_are_all_kept(journey):
 def test_an_unreadable_file_is_kept_aside_before_a_save_replaces_it(journey):
     path = store_file()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text('{"version": 1, "profiles": {"builder": {"primary":')   # cut off
+    path.write_text('{"version": 1, "profiles": {"builder": {"primary":', encoding="utf-8")   # cut off
     assert agent_profiles.saved() == {}, "read as nothing saved, not as an error"
     assert call(journey, "PUT", "/api/agent-profiles/research", {"primary": OPUS})[0] == 200
     aside = list(path.parent.glob("agent-profiles.json.damaged-*"))
-    assert len(aside) == 1 and "builder" in aside[0].read_text()
+    assert len(aside) == 1 and "builder" in aside[0].read_text(encoding="utf-8")
     assert stat.S_IMODE(aside[0].stat().st_mode) == 0o600
     assert set(agent_profiles.saved()) == {"research"}
     # A healthy file is never copied.

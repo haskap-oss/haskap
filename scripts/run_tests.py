@@ -63,7 +63,6 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import fcntl
 import json
 import math
 import os
@@ -73,6 +72,8 @@ import sys
 import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
+
+from harness.runtime import file_lock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -99,7 +100,7 @@ def _workers() -> int:
 #   object.
 def _load(path: Path) -> dict:
     try:
-        data = json.loads(path.read_text())
+        data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}
@@ -110,7 +111,7 @@ def _load(path: Path) -> dict:
 #   of seconds), what is usable, with a warning. Timings only order the work.
 def _load_weights(path: Path) -> dict[str, float]:
     try:
-        text = path.read_text()
+        text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
         return {}
     except OSError as e:
@@ -141,7 +142,7 @@ def _load_weights(path: Path) -> dict[str, float]:
 def _write_atomic(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    tmp.write_text(text)
+    tmp.write_text(text, encoding="utf-8")
     os.replace(tmp, path)
 
 
@@ -150,8 +151,8 @@ def _write_atomic(path: Path, text: str) -> None:
 @contextlib.contextmanager
 def _locked():
     CACHE.mkdir(parents=True, exist_ok=True)
-    with open(CACHE / "haskap-cache.lock", "w") as fh:
-        fcntl.flock(fh, fcntl.LOCK_EX)
+    with open(CACHE / "haskap-cache.lock", "w", encoding="utf-8") as fh:
+        file_lock.flock(fh, file_lock.LOCK_EX)
         yield
 
 
@@ -256,7 +257,7 @@ def _call(cmd: list[str]) -> int:
         told.append(signum)
         raise KeyboardInterrupt
 
-    old = [signal.signal(s, on_term) for s in (signal.SIGTERM, signal.SIGHUP)]
+    old = [signal.signal(s, on_term) for s in _HANGUPS]
     try:
         return proc.wait()
     except KeyboardInterrupt:
@@ -269,7 +270,7 @@ def _call(cmd: list[str]) -> int:
             proc.wait()
         return 2
     finally:
-        for sig, handler in zip((signal.SIGTERM, signal.SIGHUP), old, strict=True):
+        for sig, handler in zip(_HANGUPS, old, strict=True):
             signal.signal(sig, handler)
 
 
@@ -344,6 +345,12 @@ def _guarded(cmd: list[str], guard: dict) -> list[str]:
     return readguard.command(cmd, guard) if guard else cmd
 
 
+# The signals that ask the run to end besides Ctrl-C, and the one that kills a worker: Windows
+# has neither SIGHUP nor SIGKILL (there a worker is ended outright, _signal_worker).
+_HANGUPS = tuple(getattr(signal, name) for name in ("SIGTERM", "SIGHUP") if hasattr(signal, name))
+_KILL = getattr(signal, "SIGKILL", signal.SIGTERM)
+
+
 # Signal handler: raises KeyboardInterrupt.
 def _raise_interrupt(signum, frame):
     raise KeyboardInterrupt
@@ -365,20 +372,23 @@ def _parallel(opts, args: list[str], junit: str, base: Path, guard: dict) -> int
     (root / "tmp").mkdir()
     procs: list[tuple[subprocess.Popen, object]] = []
     pins: dict[int, int] = {}                  # worker pid -> its pidfd
-    old = {s: signal.getsignal(s) for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
+    # Windows: every worker, and all it starts, in one job that ends them when it is closed
+    # (below): what each worker's own process group is elsewhere.
+    job = run_control.kill_on_close_job() if sys.platform == "win32" else None
+    old = {s: signal.getsignal(s) for s in (signal.SIGINT, *_HANGUPS)}
     # SIGINT too, though it is the default: started in the background of a script
     # it is ignored, and so would be the workers' (they inherit what is ignored).
-    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+    for sig in (signal.SIGINT, *_HANGUPS):
         signal.signal(sig, _raise_interrupt)
     outcome, rc, keep_args = "interrupted", 2, {}
     try:
         weights = {**_load_weights(SEED), **_load_weights(DURATIONS)}
-        (queue / "weights.json").write_text(json.dumps(weights))
+        (queue / "weights.json").write_text(json.dumps(weights), encoding="utf-8")
         env = {**os.environ, "HASKAP_TEST_QUEUE": str(queue), "PYTHONUNBUFFERED": "1",
                testroot.ENV_ROOT: str(root), "TMPDIR": str(root / "tmp")}
         start = time.monotonic()
         for i in range(opts.n):
-            log = open(logs / f"w{i}.log", "w")  # noqa: SIM115 - the worker's, closed below
+            log = open(logs / f"w{i}.log", "w", encoding="utf-8")  # noqa: SIM115 - the worker's, closed below
             cmd = [sys.executable, "-m", "pytest", "-p", "tests.support.parallel_plugin", "-p", "no:cacheprovider",
                    "-o", "console_output_style=classic", f"--basetemp={root / f'w{i}'}",
                    f"--junitxml={logs / f'w{i}.xml'}", *args]
@@ -387,6 +397,8 @@ def _parallel(opts, args: list[str], junit: str, base: Path, guard: dict) -> int
                                  stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                  start_new_session=True)
             procs.append((p, log))
+            if job is not None:
+                run_control.join_job(job, p)
             pinned = run_control.pin_child(p)
             if pinned is not None:
                 pins[p.pid] = pinned[0]
@@ -434,12 +446,14 @@ def _parallel(opts, args: list[str], junit: str, base: Path, guard: dict) -> int
         rc, outcome, keep_args = 2, "interrupted", {}
     finally:
         # Whatever ended the run, it leaves nothing running and nothing of its own.
-        for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        for sig in (signal.SIGINT, *_HANGUPS):
             signal.signal(sig, signal.SIG_IGN)
         for p, log in procs:
-            _signal_worker(p, pins, signal.SIGKILL)
+            _signal_worker(p, pins, _KILL)
             p.wait()
             log.close()
+        if job is not None:
+            run_control.close_job(job)         # and what the tests left running with them
         for fd in pins.values():
             os.close(fd)
         left = testroot.finish(root, outcome, **keep_args)
@@ -462,7 +476,12 @@ def _signal_worker(p: subprocess.Popen, pins: dict[int, int], sig: int) -> None:
         run_control.signal_group(fd, p.pid, sig)
     elif p.poll() is None:
         with contextlib.suppress(OSError):
-            p.send_signal(sig)
+            if sys.platform == "win32":
+                # A Windows process takes no signal but its end (TerminateProcess); what the
+                # worker started is stopped by testroot.stop_recorded.
+                p.kill()
+            else:
+                p.send_signal(sig)
 
 
 # On Ctrl-C or SIGTERM, asks each worker to end as a Ctrl-C ends a pytest, and
@@ -475,7 +494,7 @@ def _stop_workers(procs, pins: dict[int, int]) -> None:
         try:
             p.wait(timeout=60)
         except subprocess.TimeoutExpired:
-            _signal_worker(p, pins, signal.SIGKILL)
+            _signal_worker(p, pins, _KILL)
 
 
 # Merges the run's times into the cache (a damaged cache is replaced). A test
@@ -542,12 +561,12 @@ def _report(procs, wall: float, queue: Path, logs: Path, junit: str) -> tuple[in
             # Every worker deselects the same tests; the rest are its own.
             counts[k] = max(counts.get(k, 0), v) if k == "deselected" else counts.get(k, 0) + v
         failed.extend(s.get("failed", []))
-        text = (logs / f"w{i}.log").read_text(errors="replace")
+        text = (logs / f"w{i}.log").read_text(errors="replace", encoding="utf-8")
         marks = [text.find(m) for m in ("= FAILURES =", "= ERRORS =") if m in text]
         if marks and not (i and "during collection" in text):
             print(text[text.rfind("\n", 0, min(marks)) + 1:])
     for i in broken:
-        tail = (logs / f"w{i}.log").read_text(errors="replace")[-3000:]
+        tail = (logs / f"w{i}.log").read_text(errors="replace", encoding="utf-8")[-3000:]
         print(f"run_tests: worker {i} ended with {procs[i][0].returncode}; its log ends:\n{tail}")
 
     ordered = _load(queue / "order.json")

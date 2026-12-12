@@ -274,8 +274,8 @@ def inside(world: World, tmp: Path, monkeypatch, keys: dict, *, point: str, prov
         b.stop()
         shutil.rmtree(ptmp, ignore_errors=True)
     got = next((o for o in outcome.outputs if o.name == "sources"), None)
-    log = "".join(f.read_text(errors="replace") for f in runs.rglob("*.jsonl"))
-    return {"outcome": outcome, "doc": json.loads(got.path.read_text()) if got else {},
+    log = "".join(f.read_text(errors="replace", encoding="utf-8") for f in runs.rglob("*.jsonl"))
+    return {"outcome": outcome, "doc": json.loads(got.path.read_text(encoding="utf-8")) if got else {},
             "rows": search_service.searches(runs), "calls": calls, "log": log, "events": events,
             "seconds": time.monotonic() - t0}
 
@@ -327,7 +327,7 @@ def test_the_report_on_every_key_and_the_local_model(tmp_path, monkeypatch, prov
     held(got, world, provider)
     assert not [w for w in world.refused if w], world.refused
     report = next(o for o in got["outcome"].outputs if o.name == "report")
-    assert WIKI in report.path.read_text()
+    assert WIKI in report.path.read_text(encoding="utf-8")
 
 
 # ------------------------------------------------------------------ what a search can do
@@ -635,7 +635,7 @@ out["private"] = [d for d in (".ssh", ".claude", ".config", ".gnupg", ".codex")
 out["keys"] = [k for k, v in os.environ.items() if v.startswith("sk-")]
 json.dump(out, open(os.environ["HASKAP_QUICK_OUT"] + "/answer.json", "w"))
 open(os.environ["HASKAP_QUICK_OUT"] + "/answer.md", "w").write("x")
-""")
+""", encoding="utf-8")
     real = entry_run.load_runner(registry.entries()[ENTRY])
 
     class Probe:
@@ -691,7 +691,7 @@ def _ctx(tmp_path, search="hx-s", text=QUESTION):
     for d in ("ws", "out", "scratch"):
         (tmp_path / d).mkdir(exist_ok=True)
     task = tmp_path / "task.md"
-    task.write_text(text + "\n")
+    task.write_text(text + "\n", encoding="utf-8")
     return SimpleNamespace(entry=e, entry_point=next(p for p in e.manifest.entry_points
                                                      if p.id == "quick"),
                            install_dir=tmp_path / "install", workspace=tmp_path / "ws",
@@ -718,16 +718,16 @@ def test_its_launch_names_only_haskap(tmp_path, monkeypatch):
     assert plan.env["OPENAI_BASE_URL"] == "http://127.0.0.1:4321"
     assert "sk-should-never-appear" not in json.dumps(dict(plan.env))
     # The whole task is the question: it has no settings lines.
-    assert (tmp_path / "scratch/question.txt").read_text() == "pdf: off\nWhat is haskap?\n"
+    assert (tmp_path / "scratch/question.txt").read_text(encoding="utf-8") == "pdf: off\nWhat is haskap?\n"
     assert plan.hosts == ()
 
 
 def _judge(tmp_path, doc, searched=(WIKI, GROW), code=0):
     ctx = _ctx(tmp_path)
     (ctx.scratch / runner.SEARCH_NOTES).write_text(
-        json.dumps({"query": "q", "results": list(searched)}) + "\n")
+        json.dumps({"query": "q", "results": list(searched)}) + "\n", encoding="utf-8")
     out = ctx.outputs_dir / "answer.json"
-    out.write_text(json.dumps(doc))
+    out.write_text(json.dumps(doc), encoding="utf-8")
     return runner.RUNNER.interpret(
         ctx, code, (OutputFile(name="sources", kind="data", path=out, sha256=""),), ())
 

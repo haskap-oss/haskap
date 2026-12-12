@@ -26,7 +26,7 @@ class ImageRevisionTests(unittest.TestCase):
             execute=lambda args, **kwargs: calls.append((args, kwargs)))
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / 'pyproject.toml').write_text('')
+            (root / 'pyproject.toml').write_text('', encoding="utf-8")
             (root / 'harness').mkdir()
             with patch.object(runtime, 'ROOT', root), patch.object(runtime, 'DockerBackend', return_value=backend), patch.object(runtime, '_running', return_value=True):
                 self.assertEqual(runtime.main(['stop']), 0)
@@ -41,7 +41,7 @@ class ImageRevisionTests(unittest.TestCase):
             execute=lambda arguments, **kwargs: (calls.append(arguments) or SimpleNamespace(returncode=0, stdout='old-source')))
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary); (root / 'desktop').mkdir()
-            (root / 'desktop/package-revision.txt').write_text('new-source\n')
+            (root / 'desktop/package-revision.txt').write_text('new-source\n', encoding="utf-8")
             with patch.object(runtime, 'ROOT', root), self.assertRaisesRegex(runtime.DesktopError, 'Finish any active runs'):
                 runtime.verify_packaged_image(backend)
         self.assertEqual(len(calls), 1)
@@ -53,7 +53,7 @@ class ImageRevisionTests(unittest.TestCase):
             execute=lambda arguments, **kwargs: SimpleNamespace(returncode=0, stdout='same-source\n'))
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary); (root / 'desktop').mkdir()
-            (root / 'desktop/package-revision.txt').write_text('same-source\n')
+            (root / 'desktop/package-revision.txt').write_text('same-source\n', encoding="utf-8")
             with patch.object(runtime, 'ROOT', root):
                 runtime.verify_packaged_image(backend)
 

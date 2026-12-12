@@ -381,7 +381,7 @@ def _sources() -> dict[str, str]:
 # through what it hides alike: only this tells them apart); "" when it cannot be opened.
 def _mount_id(path: str) -> str:
     try:
-        fd = os.open(path, os.O_PATH)
+        fd = os.open(path, os.O_PATH | getattr(os, "O_BINARY", 0))
     except OSError:
         return ""
     try:
@@ -489,16 +489,16 @@ def _launch(spec: dict, argv: list[str]) -> None:
     cwd = os.getcwd()
     os.unshare(os.CLONE_NEWUSER | os.CLONE_NEWNS)
     for name, text in (("setgroups", "deny"), ("uid_map", f"{uid} {uid} 1"), ("gid_map", f"{gid} {gid} 1")):
-        with open(f"/proc/self/{name}", "w") as f:
+        with open(f"/proc/self/{name}", "w", encoding="utf-8") as f:
             f.write(text)
     # Nothing made here reaches the host's namespace.
     if pm._libc.mount(b"none", b"/", None, pm._MS_REC | (1 << 18), None) != 0:   # MS_PRIVATE
         raise pm._err("making the mounts private")
-    keep = {k: os.open(k, os.O_PATH | os.O_DIRECTORY | os.O_CLOEXEC) for k in spec.get("keep", [])}
+    keep = {k: os.open(k, os.O_PATH | os.O_DIRECTORY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0)) for k in spec.get("keep", [])}
     home = spec.get("home") or ""
     if home:
         # The home directory, whole: what is bound back is opened first, as it is now.
-        back = [(k, mode, os.open(k, os.O_PATH | os.O_DIRECTORY | os.O_CLOEXEC))
+        back = [(k, mode, os.open(k, os.O_PATH | os.O_DIRECTORY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0)))
                 for k, mode in spec.get("home_keep", [])]
         if pm._libc.mount(HOME_TAG.encode(), home.encode(), b"tmpfs", pm._MS_NOSUID | pm._MS_NODEV,
                           b"mode=0700,size=256m") != 0:

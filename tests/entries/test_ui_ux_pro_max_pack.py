@@ -98,7 +98,7 @@ def test_its_node_and_python_run_its_scripts_in_the_jail(tmp_path):
         relay.close()
     out = proc.stdout
     assert "v24.21.0" in out and "rc=0" in out and "py-ok" in out, (out, proc.stderr[-2000:])
-    assert "--" in (ws / "tokens.css").read_text()
+    assert "--" in (ws / "tokens.css").read_text(encoding="utf-8")
 
 
 def _ready() -> bool:
@@ -119,13 +119,13 @@ def test_codex_runs_its_search_tool_in_the_jail(tmp_path):
 
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "index.html").write_text("<button>Pay</button>\n")
+    (ws / "index.html").write_text("<button>Pay</button>\n", encoding="utf-8")
     cmd = (f"python3 {_search()} 'fintech checkout' --domain color > palette.txt; "
            "printf '<button class=\"primary\">Pay</button>\\n' > index.html; echo ok")
     steps = [call("exec_command", {"cmd": cmd}), text("Done: a fintech palette applied.")]
     stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
     task = tmp_path / "task.md"
-    task.write_text("Make the checkout button look professional.\n")
+    task.write_text("Make the checkout button look professional.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxu-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     Checker.asked = []
@@ -141,7 +141,7 @@ def test_codex_runs_its_search_tool_in_the_jail(tmp_path):
         stand.close()
         shutil.rmtree(ptmp, ignore_errors=True)
     assert outcome.status == "completed", outcome
-    assert "#" in (ws / "palette.txt").read_text()
-    assert 'class="primary"' in (ws / "index.html").read_text()
+    assert "#" in (ws / "palette.txt").read_text(encoding="utf-8")
+    assert 'class="primary"' in (ws / "index.html").read_text(encoding="utf-8")
     assert any("search.py" in c for c in Checker.asked)
     assert _entry().source_refusal() == ""

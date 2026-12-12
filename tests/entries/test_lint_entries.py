@@ -100,7 +100,7 @@ def test_it_is_on_the_quality_shelf_and_listed(entry_id):
     e = _listed(entry_id)
     assert e.manifest.shelf == "quality" and e.manifest.group == "lint"
     assert shelves.problem(e.manifest.shelf, e.manifest.group) == ""
-    listed = (ROOT / "adapters" / "index.yaml").read_text().split("# quality")[1]
+    listed = (ROOT / "adapters" / "index.yaml").read_text(encoding="utf-8").split("# quality")[1]
     assert re.search(rf"^  - {entry_id}$", listed, re.MULTILINE)
 
 # The Windows builds each project publishes.
@@ -132,7 +132,7 @@ def test_its_upstream_record_is_pinned_to_the_manifests_commit(entry_id):
     assert (m.upstream.repo, m.upstream.tag, m.upstream.commit, m.upstream.licence) == (
         repo, tag, commit, licence)
     record = json.loads((ROOT / "catalog_upstream" / entry_id
-                         / ".haskap-upstream.json").read_text())
+                         / ".haskap-upstream.json").read_text(encoding="utf-8"))
     assert (record["repo"], record["tag"], record["commit"], record["licence"]) == (
         repo, tag, commit, licence)
     assert re.fullmatch(r"[0-9a-f]{64}", record["tree_sha256"])
@@ -189,16 +189,16 @@ def test_paths_in_a_sarif_log_are_made_relative_to_the_working_copy(tmp_path):
         {"locations": [{"physicalLocation": {"artifactLocation": {"uri": "./README.md"}}}]},
         {"locations": [{"physicalLocation": {"artifactLocation": {"uri": "src/c.sh"}}}]}]}]}
     path = tmp_path / "f.sarif.json"
-    path.write_text(json.dumps(log))
+    path.write_text(json.dumps(log), encoding="utf-8")
     lint.make_relative(path, ws)
-    text = json.loads(path.read_text())
+    text = json.loads(path.read_text(encoding="utf-8"))
     uris = [loc["artifactLocation"]["uri"] for r in text["runs"][0]["results"]
             for loc in (x["physicalLocation"] for x in r["locations"])]
     assert uris == ["a/b.py", "README.md", "src/c.sh"]
     assert text["runs"][0]["results"][0]["fixes"][0]["artifactChanges"][0][
         "artifactLocation"]["uri"] == "a/b.py"
     assert scanner.count_sarif(path) == (3, "")
-    path.write_text("not json")
+    path.write_text("not json", encoding="utf-8")
     with pytest.raises(ValueError):
         lint.make_relative(path, ws)
 
@@ -208,7 +208,7 @@ def test_standard_output_is_sent_to_a_file_through_exec_so_the_exit_status_is_th
     out = tmp_path / "o.txt"
     argv = lint.to_file(out, ["/bin/sh", "-c", "echo hello; exit 3"])
     assert subprocess.run(argv, check=False).returncode == 3
-    assert out.read_text() == "hello\n"
+    assert out.read_text(encoding="utf-8") == "hello\n"
 
 
 def test_shellcheck_is_given_the_shell_scripts_by_name_and_shebang_only(tmp_path):
@@ -216,27 +216,27 @@ def test_shellcheck_is_given_the_shell_scripts_by_name_and_shebang_only(tmp_path
 
     ws = tmp_path
     (ws / "bin").mkdir()
-    (ws / "a.sh").write_text("echo a\n")
-    (ws / "b.BASH").write_text("echo b\n")
-    (ws / "bin" / "tool").write_text("#!/usr/bin/env bash\necho c\n")
-    (ws / "bin" / "tool2").write_text("#! /bin/sh -e\necho d\n")
-    (ws / "bin" / "py").write_text("#!/usr/bin/env python3\nprint(1)\n")
-    (ws / "bin" / "zsh-tool").write_text("#!/bin/zsh\necho z\n")
-    (ws / "bin" / "shy").write_text("#!/usr/bin/shyness\n")
-    (ws / "notes.txt").write_text("#!/bin/sh\n")
-    (ws / "README.md").write_text("# no\n")
+    (ws / "a.sh").write_text("echo a\n", encoding="utf-8")
+    (ws / "b.BASH").write_text("echo b\n", encoding="utf-8")
+    (ws / "bin" / "tool").write_text("#!/usr/bin/env bash\necho c\n", encoding="utf-8")
+    (ws / "bin" / "tool2").write_text("#! /bin/sh -e\necho d\n", encoding="utf-8")
+    (ws / "bin" / "py").write_text("#!/usr/bin/env python3\nprint(1)\n", encoding="utf-8")
+    (ws / "bin" / "zsh-tool").write_text("#!/bin/zsh\necho z\n", encoding="utf-8")
+    (ws / "bin" / "shy").write_text("#!/usr/bin/shyness\n", encoding="utf-8")
+    (ws / "notes.txt").write_text("#!/bin/sh\n", encoding="utf-8")
+    (ws / "README.md").write_text("# no\n", encoding="utf-8")
     (ws / "node_modules" / "x").mkdir(parents=True)
-    (ws / "node_modules" / "x" / "i.sh").write_text("echo\n")
+    (ws / "node_modules" / "x" / "i.sh").write_text("echo\n", encoding="utf-8")
     (ws / ".venv").mkdir()
-    (ws / ".venv" / "v.sh").write_text("echo\n")
+    (ws / ".venv" / "v.sh").write_text("echo\n", encoding="utf-8")
     (ws / "link.sh").symlink_to(ws / "a.sh")
     # Bats test files, by extension and shebang, and the other shells ShellCheck reads.
     (ws / "test").mkdir()
-    (ws / "test" / "app.bats").write_text('@test "x" {\n  true\n}\n')
-    (ws / "test" / "run-tests").write_text("#!/usr/bin/env bats\n")
-    (ws / "bin" / "k93").write_text("#!/bin/ksh93\n")
-    (ws / "bin" / "bb").write_text("#!/bin/busybox sh\n")
-    (ws / "c.dash").write_text("echo\n")
+    (ws / "test" / "app.bats").write_text('@test "x" {\n  true\n}\n', encoding="utf-8")
+    (ws / "test" / "run-tests").write_text("#!/usr/bin/env bats\n", encoding="utf-8")
+    (ws / "bin" / "k93").write_text("#!/bin/ksh93\n", encoding="utf-8")
+    (ws / "bin" / "bb").write_text("#!/bin/busybox sh\n", encoding="utf-8")
+    (ws / "c.dash").write_text("echo\n", encoding="utf-8")
     assert find_scripts(ws) == ["a.sh", "b.BASH", "bin/bb", "bin/k93", "bin/tool", "bin/tool2",
                                 "c.dash", "test/app.bats", "test/run-tests"]
 
@@ -274,7 +274,7 @@ def test_typos_is_started_isolated_and_shellcheck_without_its_rc_file(tmp_path, 
     from adapters.typos_adapter.runner import RUNNER as TYPOS
 
     ctx = _fake_ctx(tmp_path, monkeypatch)
-    (ctx.workspace / "x.sh").write_text("echo x\n")
+    (ctx.workspace / "x.sh").write_text("echo x\n", encoding="utf-8")
     t = list(TYPOS.prepare(ctx).argv)
     assert t[:4] == ["/bin/sh", "-c", 'out=$1; shift; exec "$@" > "$out"', "sh"]
     assert t[5:] == ["/x/prog", "--isolated", "--format", "sarif", "."]
@@ -284,7 +284,7 @@ def test_typos_is_started_isolated_and_shellcheck_without_its_rc_file(tmp_path, 
     (ctx.workspace / "x.sh").unlink()
     s = list(SHELLCHECK.prepare(ctx).argv)
     assert s[-1] == str(ctx.scratch / "empty.sh")
-    assert (ctx.scratch / "empty.sh").read_text().startswith("#!/bin/sh")
+    assert (ctx.scratch / "empty.sh").read_text(encoding="utf-8").startswith("#!/bin/sh")
 
 
 @pytest.mark.parametrize("entry_id,code", [("ruff", 2), ("shellcheck", 2), ("shellcheck", 4),
@@ -314,7 +314,7 @@ def _check(mode: str, entry_id: str, workspace: Path, run_dir: Path, as_check: b
     inputs = {}
     if task is not None:
         run_dir.mkdir(parents=True, exist_ok=True)
-        (run_dir / "task.md").write_text(task)
+        (run_dir / "task.md").write_text(task, encoding="utf-8")
         inputs["task"] = run_dir / "task.md"
     if mode == "jail":
         outcome, out, _gate = scan(entry_id, workspace, run_dir, as_check=as_check,
@@ -376,13 +376,13 @@ def test_ruff_finds_each_mistake_whatever_the_repository_says(mode, tmp_path):
     ws = tmp_path / "ws"
     (ws / ".venv" / "lib").mkdir(parents=True)
     (ws / "pkg").mkdir()
-    (ws / "pkg" / "app.py").write_text(PY)
-    (ws / ".venv" / "lib" / "dep.py").write_text("import json\n")
+    (ws / "pkg" / "app.py").write_text(PY, encoding="utf-8")
+    (ws / ".venv" / "lib" / "dep.py").write_text("import json\n", encoding="utf-8")
     # The repository's own configuration tries to switch every rule off and hide the files.
     (ws / "pyproject.toml").write_text('[tool.ruff]\nexclude = ["pkg"]\n'
-                                       '[tool.ruff.lint]\nselect = []\nignore = ["ALL"]\n')
-    (ws / "ruff.toml").write_text('exclude = ["*"]\n')
-    (ws / ".ruff.toml").write_text('[lint]\nignore = ["F", "E", "B"]\n')
+                                       '[tool.ruff.lint]\nselect = []\nignore = ["ALL"]\n', encoding="utf-8")
+    (ws / "ruff.toml").write_text('exclude = ["*"]\n', encoding="utf-8")
+    (ws / ".ruff.toml").write_text('[lint]\nignore = ["F", "E", "B"]\n', encoding="utf-8")
     before = _tree(ws)
     outcome, out = _check(mode, "ruff", ws, tmp_path)
     assert outcome.status == "completed", outcome
@@ -404,7 +404,7 @@ def test_ruff_finds_each_mistake_whatever_the_repository_says(mode, tmp_path):
 def test_ruff_on_a_clean_repository_completes_with_no_findings(mode, tmp_path):
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "main.py").write_text("print('hello')\n")
+    (ws / "main.py").write_text("print('hello')\n", encoding="utf-8")
     outcome, out = _check(mode, "ruff", ws, tmp_path)
     assert outcome.status == "completed", outcome
     assert _results(out) == [] and "(none)" in outcome.detail
@@ -414,7 +414,7 @@ def test_ruff_on_a_clean_repository_completes_with_no_findings(mode, tmp_path):
 def test_ruff_on_a_repository_with_no_python_completes_with_no_findings(mode, tmp_path):
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "README.md").write_text("# Nothing\n")
+    (ws / "README.md").write_text("# Nothing\n", encoding="utf-8")
     outcome, out = _check(mode, "ruff", ws, tmp_path)
     assert outcome.status == "completed", outcome
     assert _results(out) == []
@@ -433,12 +433,12 @@ def test_shellcheck_finds_each_mistake_in_each_script_whatever_the_repository_sa
         mode, tmp_path):
     ws = tmp_path / "ws"
     (ws / "bin").mkdir(parents=True)
-    (ws / "deploy.sh").write_text("#!/bin/sh\necho $1\nrm $2\n")
-    (ws / "bin" / "tool").write_text(SH)
-    (ws / "bin" / "helper.py").write_text("#!/usr/bin/env python3\nprint('$x $y')\n")
-    (ws / "README.md").write_text("Run `echo $1`.\n")
+    (ws / "deploy.sh").write_text("#!/bin/sh\necho $1\nrm $2\n", encoding="utf-8")
+    (ws / "bin" / "tool").write_text(SH, encoding="utf-8")
+    (ws / "bin" / "helper.py").write_text("#!/usr/bin/env python3\nprint('$x $y')\n", encoding="utf-8")
+    (ws / "README.md").write_text("Run `echo $1`.\n", encoding="utf-8")
     # The repository's own configuration tries to switch the checks off.
-    (ws / ".shellcheckrc").write_text("disable=SC2086,SC2164\n")
+    (ws / ".shellcheckrc").write_text("disable=SC2086,SC2164\n", encoding="utf-8")
     before = _tree(ws)
     outcome, out = _check(mode, "shellcheck", ws, tmp_path)
     assert outcome.status == "completed", outcome
@@ -457,7 +457,7 @@ def test_shellcheck_finds_each_mistake_in_each_script_whatever_the_repository_sa
 def test_shellcheck_on_a_repository_with_no_scripts_completes_with_no_findings(mode, tmp_path):
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "main.py").write_text("print('hello')\n")
+    (ws / "main.py").write_text("print('hello')\n", encoding="utf-8")
     outcome, out = _check(mode, "shellcheck", ws, tmp_path)
     assert outcome.status == "completed", outcome
     assert _results(out) == [] and "(none)" in outcome.detail
@@ -467,13 +467,13 @@ def test_shellcheck_on_a_repository_with_no_scripts_completes_with_no_findings(m
 def test_typos_finds_each_misspelling_whatever_the_repository_says(mode, tmp_path):
     ws = tmp_path / "ws"
     (ws / "docs").mkdir(parents=True)
-    (ws / "README.md").write_text("This is teh best project.\nA fine line.\n")
-    (ws / "docs" / "guide.md").write_text("Fine.\nPlease recieve the file.\n")
-    (ws / "app.py").write_text("def calculate_totla(x):\n    return x\n")
+    (ws / "README.md").write_text("This is teh best project.\nA fine line.\n", encoding="utf-8")
+    (ws / "docs" / "guide.md").write_text("Fine.\nPlease recieve the file.\n", encoding="utf-8")
+    (ws / "app.py").write_text("def calculate_totla(x):\n    return x\n", encoding="utf-8")
     # The repository's own configuration tries to accept the words and hide the files.
     (ws / "_typos.toml").write_text('[default.extend-words]\nteh = "teh"\nrecieve = "recieve"\n'
-                                    'totla = "totla"\n[files]\nextend-exclude = ["docs/*"]\n')
-    (ws / ".typos.toml").write_text('[files]\nextend-exclude = ["*"]\n')
+                                    'totla = "totla"\n[files]\nextend-exclude = ["docs/*"]\n', encoding="utf-8")
+    (ws / ".typos.toml").write_text('[files]\nextend-exclude = ["*"]\n', encoding="utf-8")
     before = _tree(ws)
     outcome, out = _check(mode, "typos", ws, tmp_path)
     assert outcome.status == "completed", outcome
@@ -490,7 +490,7 @@ def test_typos_finds_each_misspelling_whatever_the_repository_says(mode, tmp_pat
 def test_typos_on_a_clean_repository_completes_with_no_findings(mode, tmp_path):
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "README.md").write_text("Everything is spelled correctly here.\n")
+    (ws / "README.md").write_text("Everything is spelled correctly here.\n", encoding="utf-8")
     outcome, out = _check(mode, "typos", ws, tmp_path)
     assert outcome.status == "completed", outcome
     assert _results(out) == [] and "(none)" in outcome.detail
@@ -513,8 +513,8 @@ def test_a_file_uri_with_a_space_is_made_relative_and_decoded(tmp_path):
 def test_ruff_in_a_persons_run_honours_the_projects_settings(mode, tmp_path):
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "app.py").write_text(PY)
-    (ws / "pyproject.toml").write_text('[tool.ruff.lint]\nselect = ["F401"]\n')
+    (ws / "app.py").write_text(PY, encoding="utf-8")
+    (ws / "pyproject.toml").write_text('[tool.ruff.lint]\nselect = ["F401"]\n', encoding="utf-8")
     outcome, out = _check(mode, "ruff", ws, tmp_path, as_check=False,
                           task="ruff: --line-length 100\n")
     assert outcome.status == "completed", outcome
@@ -529,10 +529,10 @@ def test_ruff_in_a_persons_run_honours_the_projects_settings(mode, tmp_path):
 def test_typos_in_a_persons_run_honours_the_projects_typos_toml(mode, tmp_path):
     ws = tmp_path / "ws"
     (ws / "docs").mkdir(parents=True)
-    (ws / "README.md").write_text("This is teh best project.\nPlease recieve the file.\n")
-    (ws / "docs" / "guide.md").write_text("Another totla mistake.\n")
+    (ws / "README.md").write_text("This is teh best project.\nPlease recieve the file.\n", encoding="utf-8")
+    (ws / "docs" / "guide.md").write_text("Another totla mistake.\n", encoding="utf-8")
     (ws / "_typos.toml").write_text('[default.extend-words]\nteh = "teh"\n'
-                                    '[files]\nextend-exclude = ["docs/*"]\n')
+                                    '[files]\nextend-exclude = ["docs/*"]\n', encoding="utf-8")
     outcome, out = _check(mode, "typos", ws, tmp_path, as_check=False)
     assert outcome.status == "completed", outcome
     got = {_where(r) for r in _results(out)}
@@ -546,24 +546,24 @@ def test_typos_in_a_persons_run_honours_the_projects_typos_toml(mode, tmp_path):
 def test_ruff_formats_and_fixes_the_working_copy(mode, tmp_path):
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "a.py").write_text("x = {  'a':1 }\n")
+    (ws / "a.py").write_text("x = {  'a':1 }\n", encoding="utf-8")
     outcome, _out = _check(mode, "ruff", ws, tmp_path, as_check=False, point="format")
     assert outcome.status == "completed", outcome
-    assert (ws / "a.py").read_text() == 'x = {"a": 1}\n'
-    (ws / "b.py").write_text("import os\nimport sys\nprint(sys.argv)\n")
+    assert (ws / "a.py").read_text(encoding="utf-8") == 'x = {"a": 1}\n'
+    (ws / "b.py").write_text("import os\nimport sys\nprint(sys.argv)\n", encoding="utf-8")
     outcome, _out = _check(mode, "ruff", ws, tmp_path, as_check=False, point="fix")
     assert outcome.status == "completed", outcome
-    assert (ws / "b.py").read_text() == "import sys\nprint(sys.argv)\n"
+    assert (ws / "b.py").read_text(encoding="utf-8") == "import sys\nprint(sys.argv)\n"
 
 
 @_modes("typos")
 def test_typos_fixes_the_working_copy(mode, tmp_path):
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "notes.md").write_text("The berries are recieved in summer.\n")
+    (ws / "notes.md").write_text("The berries are recieved in summer.\n", encoding="utf-8")
     outcome, _out = _check(mode, "typos", ws, tmp_path, as_check=False, point="fix")
     assert outcome.status == "completed", outcome
-    assert (ws / "notes.md").read_text() == "The berries are received in summer.\n"
+    assert (ws / "notes.md").read_text(encoding="utf-8") == "The berries are received in summer.\n"
 
 
 @_modes("shellcheck")
@@ -574,10 +574,10 @@ def test_shellcheck_applies_its_own_fixes(mode, tmp_path):
         pytest.skip("git is not installed here")
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "run.sh").write_text('#!/bin/sh\nname=$1\necho $name\n')
+    (ws / "run.sh").write_text('#!/bin/sh\nname=$1\necho $name\n', encoding="utf-8")
     outcome, _out = _check(mode, "shellcheck", ws, tmp_path, as_check=False, point="fix")
     assert outcome.status == "completed", outcome
-    assert (ws / "run.sh").read_text() == '#!/bin/sh\nname=$1\necho "$name"\n'
+    assert (ws / "run.sh").read_text(encoding="utf-8") == '#!/bin/sh\nname=$1\necho "$name"\n'
 
 
 # Bats test files are checked as ShellCheck reads them (Bash, with their @test blocks): its
@@ -587,8 +587,8 @@ def test_shellcheck_checks_bats_test_files(mode, tmp_path):
     ws = tmp_path / "ws"
     (ws / "test").mkdir(parents=True)
     (ws / "test" / "app.bats").write_text('#!/usr/bin/env bats\n\n@test "it runs" {\n'
-                                          '  ! true\n  echo $1\n}\n')
-    (ws / "test" / "smoke").write_text('#!/usr/bin/env bats\n@test "smoke" {\n  ! false\n}\n')
+                                          '  ! true\n  echo $1\n}\n', encoding="utf-8")
+    (ws / "test" / "smoke").write_text('#!/usr/bin/env bats\n@test "smoke" {\n  ! false\n}\n', encoding="utf-8")
     outcome, out = _check(mode, "shellcheck", ws, tmp_path)
     assert outcome.status == "completed", outcome
     got = _tags(out)
@@ -604,7 +604,7 @@ def test_ruff_writes_the_reports_the_task_asks_for_beside_its_findings(mode, tmp
 
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "app.py").write_text(PY)
+    (ws / "app.py").write_text(PY, encoding="utf-8")
     formats = ("json, json-lines, junit, gitlab, github, pylint, rdjson, azure, grouped, "
                "concise, full, sarif")
     outcome, out = _check(mode, "ruff", ws, tmp_path, task=f"formats: {formats}\n")
@@ -615,19 +615,19 @@ def test_ruff_writes_the_reports_the_task_asks_for_beside_its_findings(mode, tmp
         f"ruff.{ext}" for ext in ("json", "jsonl", "junit.xml", "gitlab.json", "github.txt",
                                   "pylint.txt", "rdjson.json", "azure.txt", "grouped.txt",
                                   "concise.txt", "full.txt"))
-    assert any(d["code"] == "F821" for d in json.loads((rep / "ruff.json").read_text()))
-    lines = (rep / "ruff.jsonl").read_text().splitlines()
+    assert any(d["code"] == "F821" for d in json.loads((rep / "ruff.json").read_text(encoding="utf-8")))
+    lines = (rep / "ruff.jsonl").read_text(encoding="utf-8").splitlines()
     assert lines and all(json.loads(x)["filename"].endswith("app.py") for x in lines)
     assert ET.parse(rep / "ruff.junit.xml").getroot().tag == "testsuites"
-    gitlab = json.loads((rep / "ruff.gitlab.json").read_text())
+    gitlab = json.loads((rep / "ruff.gitlab.json").read_text(encoding="utf-8"))
     assert any(d["check_name"] == "F821" for d in gitlab)
-    assert "::error title=ruff (F821)" in (rep / "ruff.github.txt").read_text()
-    assert "[F821]" in (rep / "ruff.pylint.txt").read_text()
-    assert json.loads((rep / "ruff.rdjson.json").read_text())["source"]["name"] == "ruff"
-    assert "code=F821" in (rep / "ruff.azure.txt").read_text()
+    assert "::error title=ruff (F821)" in (rep / "ruff.github.txt").read_text(encoding="utf-8")
+    assert "[F821]" in (rep / "ruff.pylint.txt").read_text(encoding="utf-8")
+    assert json.loads((rep / "ruff.rdjson.json").read_text(encoding="utf-8"))["source"]["name"] == "ruff"
+    assert "code=F821" in (rep / "ruff.azure.txt").read_text(encoding="utf-8")
     for name in ("grouped", "concise", "full"):
-        assert "F821" in (rep / f"ruff.{name}.txt").read_text(), name
-    assert "undefined_name" in (rep / "ruff.full.txt").read_text()
+        assert "F821" in (rep / f"ruff.{name}.txt").read_text(encoding="utf-8"), name
+    assert "undefined_name" in (rep / "ruff.full.txt").read_text(encoding="utf-8")
     with pytest.raises(ValueError, match="writes no report"):
         _check(mode, "ruff", ws, tmp_path / "bad", task="formats: html\n")
 
@@ -638,13 +638,13 @@ def test_ruff_writes_the_reports_the_task_asks_for_beside_its_findings(mode, tmp
 def test_ruff_maps_the_working_copys_imports(mode, tmp_path):
     ws = tmp_path / "ws"
     (ws / "pkg").mkdir(parents=True)
-    (ws / "pkg" / "__init__.py").write_text("")
-    (ws / "pkg" / "a.py").write_text("from pkg import b\n")
-    (ws / "pkg" / "b.py").write_text("import os\n")
+    (ws / "pkg" / "__init__.py").write_text("", encoding="utf-8")
+    (ws / "pkg" / "a.py").write_text("from pkg import b\n", encoding="utf-8")
+    (ws / "pkg" / "b.py").write_text("import os\n", encoding="utf-8")
     before = _tree(ws)
     outcome, out = _check(mode, "ruff", ws, tmp_path, as_check=False, point="graph")
     assert outcome.status == "completed", outcome
-    graph = json.loads((out / "graph.json").read_text())
+    graph = json.loads((out / "graph.json").read_text(encoding="utf-8"))
     assert graph == {"pkg/__init__.py": [], "pkg/a.py": ["pkg/b.py"], "pkg/b.py": []}, graph
     assert "3 Python files and 1 imports" in outcome.detail
     import shutil
@@ -653,5 +653,5 @@ def test_ruff_maps_the_working_copys_imports(mode, tmp_path):
     outcome, out = _check(mode, "ruff", ws, tmp_path, as_check=False, point="graph",
                           task="ruff: --direction dependents\n")
     assert outcome.status == "completed", outcome
-    assert json.loads((out / "graph.json").read_text())["pkg/b.py"] == ["pkg/a.py"]
+    assert json.loads((out / "graph.json").read_text(encoding="utf-8"))["pkg/b.py"] == ["pkg/a.py"]
     assert _tree(ws) == before

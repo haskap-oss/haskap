@@ -252,7 +252,7 @@ def test_the_relays_browser_policy_on_a_mac(monkeypatch, tmp_path):
     app = tmp_path / "Google Chrome.app"
     exe = app / "Contents" / "MacOS" / "Google Chrome"
     exe.parent.mkdir(parents=True)
-    exe.write_text("")
+    exe.write_text("", encoding="utf-8")
     monkeypatch.setattr(browser_relay, "MAC", True)
     monkeypatch.setattr(host_view, "mac_chrome", lambda: (app,))
     monkeypatch.setattr(sandbox, "secret_paths", list)

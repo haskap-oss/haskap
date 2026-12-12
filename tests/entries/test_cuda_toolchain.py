@@ -87,14 +87,14 @@ def test_a_conda_package_is_unpacked_with_its_prefix_rewritten(tmp_path):
                   ("share/notes.txt", "text")])
     dest = tmp_path / "partial"
     cuda_toolchain.unpack(pkg, dest, prefix)
-    assert (dest / "share/notes.txt").read_text() == f"prefix={prefix}\n"
+    assert (dest / "share/notes.txt").read_text(encoding="utf-8") == f"prefix={prefix}\n"
     out = (dest / "bin/x86_64-conda-linux-gnu-gcc").read_bytes()
     # The same length, the C string the new prefix plus its rest, NUL-padded; the next intact.
     assert len(out) == len(binary) and out.startswith(b"\x7fELF" + str(prefix).encode() + b"/lib\0")
     assert out.endswith(b"\0next\0")
     assert (dest / "bin/x86_64-conda-linux-gnu-gcc").stat().st_mode & 0o111
     cuda_toolchain._finish(dest)
-    specs = (dest / f"lib/gcc/{cuda_toolchain.TRIPLE}/11.4.0/specs").read_text()
+    specs = (dest / f"lib/gcc/{cuda_toolchain.TRIPLE}/11.4.0/specs").read_text(encoding="utf-8")
     assert "-rpath" not in specs and specs.startswith("*link: %(linker)")
 
 
@@ -103,7 +103,7 @@ def test_a_tar_bz2_package_gives_only_what_it_names(tmp_path):
     pkg.write_bytes(_tar({"include/cublas_v2.h": b"// cublas\n", "lib/libcublas_static.a": b"!<arch>",
                           "info/paths.json": _paths([])}, mode="w:bz2"))
     cuda_toolchain.unpack(pkg, tmp_path / "p", tmp_path / "p", ("include",))
-    assert (tmp_path / "p/include/cublas_v2.h").read_text() == "// cublas\n"
+    assert (tmp_path / "p/include/cublas_v2.h").read_text(encoding="utf-8") == "// cublas\n"
     assert not (tmp_path / "p/lib").exists() and not (tmp_path / "p/info").exists()
 
 
@@ -118,15 +118,15 @@ def test_a_member_outside_its_folder_is_refused(tmp_path):
 def test_nvidias_target_folder_is_linked_beside_bin(tmp_path):
     root = tmp_path / "p"
     (root / "targets/x86_64-linux/include/crt").mkdir(parents=True)
-    (root / "targets/x86_64-linux/include/crt/host_config.h").write_text("//\n")
+    (root / "targets/x86_64-linux/include/crt/host_config.h").write_text("//\n", encoding="utf-8")
     (root / "include").mkdir()
-    (root / "include/cublas_v2.h").write_text("own\n")
-    (root / "targets/x86_64-linux/include/cublas_v2.h").write_text("target\n")
+    (root / "include/cublas_v2.h").write_text("own\n", encoding="utf-8")
+    (root / "targets/x86_64-linux/include/cublas_v2.h").write_text("target\n", encoding="utf-8")
     cuda_toolchain._finish(root)
-    assert (root / "include/crt/host_config.h").read_text() == "//\n"
+    assert (root / "include/crt/host_config.h").read_text(encoding="utf-8") == "//\n"
     assert (root / "include/crt/host_config.h").is_symlink()
     # A file of the prefix's own is kept.
-    assert (root / "include/cublas_v2.h").read_text() == "own\n"
+    assert (root / "include/cublas_v2.h").read_text(encoding="utf-8") == "own\n"
 
 
 def test_prepare_marks_it_last_and_ready_finds_it_whole(tmp_path, monkeypatch):
@@ -158,9 +158,9 @@ def test_a_cuda_build_is_given_gcc_and_nvcc_never_zig(tmp_path):
     folders, env = cuda_toolchain.build_env(prefix, tmp_path / "build")
     assert folders == [str(tmp_path / "build/bin"), str(prefix / "bin")]
     assert env["CUDA_HOME"] == str(prefix) and env["CUDACXX"] == str(prefix / "bin/nvcc")
-    gcc = (tmp_path / "build/bin/gcc").read_text()
+    gcc = (tmp_path / "build/bin/gcc").read_text(encoding="utf-8")
     assert f"{prefix}/bin/x86_64-conda-linux-gnu-gcc" in gcc and "zig" not in gcc
-    assert "x86_64-conda-linux-gnu-g++" in (tmp_path / "build/bin/c++").read_text()
+    assert "x86_64-conda-linux-gnu-g++" in (tmp_path / "build/bin/c++").read_text(encoding="utf-8")
     assert env["LDCXXSHARED"].endswith("g++ -pthread -shared")
 
 
@@ -200,7 +200,7 @@ def test_build_into_gives_a_cuda_build_its_toolchain(tmp_path, monkeypatch):
     assert any(argv[i] == "--ro-bind" and argv[i + 1] == str(tmp_path / "cuda")
                for i in range(len(argv) - 1))
     build = Path(env["CC"]).parent
-    assert not (build / "clang").exists() and "zig" not in (build / "cc").read_text()
+    assert not (build / "clang").exists() and "zig" not in (build / "cc").read_text(encoding="utf-8")
 
 
 def test_cuda_is_only_for_a_gpu_environments_builds():

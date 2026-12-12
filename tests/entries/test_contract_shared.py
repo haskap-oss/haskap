@@ -25,11 +25,11 @@ def _entry(tmp_path: Path, **changes):
     data = _m(**changes)
     ad = tmp_path / "co" / "adapters" / "echo_agent_adapter"
     ad.mkdir(parents=True)
-    (ad.parent / "index.yaml").write_text(yaml.safe_dump({"entries": ["echo-agent"]}))
-    (ad / "manifest.yaml").write_text(yaml.safe_dump(data))
+    (ad.parent / "index.yaml").write_text(yaml.safe_dump({"entries": ["echo-agent"]}), encoding="utf-8")
+    (ad / "manifest.yaml").write_text(yaml.safe_dump(data), encoding="utf-8")
     src = tmp_path / "co" / "catalog_upstream" / "echo-agent"
     src.mkdir(parents=True)
-    (src / "x.py").write_text("x = 1\n")
+    (src / "x.py").write_text("x = 1\n", encoding="utf-8")
     upstream.write_record(src, repo="https://github.com/e/e", commit=COMMIT, tag="v1",
                           licence="MIT", imported="2026-11-13")
     return registry.entries(tmp_path / "co")["echo-agent"]
@@ -65,7 +65,7 @@ def test_litellm_model_names():
 def test_outputs_found_valid_and_hashed(tmp_path):
     e = _entry(tmp_path)
     ctx = _ctx(tmp_path, e)
-    (ctx.outputs_dir / "report.md").write_text("# Done\n")
+    (ctx.outputs_dir / "report.md").write_text("# Done\n", encoding="utf-8")
     found, problems = outputs.collect(ctx)
     assert problems == ()
     assert [(o.name, o.kind) for o in found] == [("report", "report")]
@@ -76,7 +76,7 @@ def test_missing_and_empty_outputs_are_problems(tmp_path):
     e = _entry(tmp_path)
     ctx = _ctx(tmp_path, e)
     assert outputs.collect(ctx) == ((), ("report: not produced",))
-    (ctx.outputs_dir / "report.md").write_text("")
+    (ctx.outputs_dir / "report.md").write_text("", encoding="utf-8")
     found, problems = outputs.collect(ctx)
     assert found == () and "empty" in problems[0]
 
@@ -85,7 +85,7 @@ def test_an_output_linking_outside_its_folder_is_not_taken(tmp_path):
     e = _entry(tmp_path)
     ctx = _ctx(tmp_path, e)
     secret = tmp_path / "secret.md"
-    secret.write_text("# not yours\n")
+    secret.write_text("# not yours\n", encoding="utf-8")
     (ctx.outputs_dir / "report.md").symlink_to(secret)
     found, problems = outputs.collect(ctx)
     assert found == ()

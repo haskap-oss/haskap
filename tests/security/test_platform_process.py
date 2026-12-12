@@ -54,7 +54,7 @@ def _repo(path: Path) -> Path:
     for args in (("init", "-q"), ("config", "user.email", "t@t"), ("config", "user.name", "t")):
         _git(path, *args)
     for n in (1, 2):
-        (path / "f.txt").write_text(f"version {n}\n")
+        (path / "f.txt").write_text(f"version {n}\n", encoding="utf-8")
         _git(path, "add", "f.txt")
         _git(path, "commit", "-qm", f"c{n}")
     return path
@@ -69,7 +69,7 @@ def _stand_in_git(tmp_path: Path, says: str) -> tuple[Path, Path]:
     bin_dir.mkdir()
     git = bin_dir / "git"
     git.write_text(f'#!/bin/sh\nif [ "$1" = "--version" ]; then echo "{says}"; exit 0; fi\n'
-                   f'echo "$@" >> {log}\nexec /usr/bin/git "$@"\n')
+                   f'echo "$@" >> {log}\nexec /usr/bin/git "$@"\n', encoding="utf-8")
     git.chmod(0o755)
     return bin_dir, log
 
@@ -100,7 +100,7 @@ def test_a_git_older_than_any_protection_needs_is_never_run(tmp_path, monkeypatc
     for said in (str(plain.value), str(confined.value), "; ".join(refused)):
         assert f"git {version}" in said and lacks in said and need in said, said
     assert summary == "", "a run would have started with that git"
-    assert not log.exists(), f"git ran: {log.read_text()}"
+    assert not log.exists(), f"git ran: {log.read_text(encoding="utf-8")}"
 
 
 # A git whose --version does not say a git version is refused ("did not say
@@ -122,7 +122,7 @@ def test_a_git_with_every_protection_runs(tmp_path, monkeypatch, version):
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     assert host_git.run(repo, "rev-parse", "HEAD").returncode == 0
     assert confine_check.git_problems() == []
-    assert "rev-parse HEAD" in log.read_text()
+    assert "rev-parse HEAD" in log.read_text(encoding="utf-8")
 
 
 # ---------------------------------------- 2. nothing a working copy says runs
@@ -142,11 +142,11 @@ def _poisoned(tmp_path: Path) -> tuple[Path, Path]:
     marks.mkdir()
     for key in _COMMAND_KEYS:
         _git(repo, "config", key, f"touch {marks / key}; false")
-    (repo / ".gitattributes").write_text("* filter=p diff=p merge=p\n")
+    (repo / ".gitattributes").write_text("* filter=p diff=p merge=p\n", encoding="utf-8")
     hooks = repo / ".git" / "planted-hooks"
     hooks.mkdir()
     for h in ("post-checkout", "reference-transaction", "post-index-change", "pre-auto-gc"):
-        (hooks / h).write_text(f"#!/bin/sh\ntouch {marks / h}\n")
+        (hooks / h).write_text(f"#!/bin/sh\ntouch {marks / h}\n", encoding="utf-8")
         (hooks / h).chmod(0o755)
     _git(repo, "config", "core.hooksPath", str(hooks))
     # A partial clone whose promisor fetches a missing object with a command.
@@ -290,19 +290,19 @@ def _world(tmp_path: Path, kind: str, marker: str) -> tuple[Path, Path]:
     d = tmp_path / "d"
     d.mkdir()
     tree = d / "tree.py"
-    tree.write_text(_TREE)
+    tree.write_text(_TREE, encoding="utf-8")
     if kind == "git-filter":
         for args in (("init", "-q"), ("config", "filter.p.clean",
                                       f"{sys.executable} {tree} {marker} {d} ''"),
                      ("config", "filter.p.required", "false")):
             _git(d, *args)
-        (d / ".gitattributes").write_text("f.txt filter=p\n")
-        (d / "f.txt").write_text("x\n")
+        (d / ".gitattributes").write_text("f.txt filter=p\n", encoding="utf-8")
+        (d / "f.txt").write_text("x\n", encoding="utf-8")
     for sub in ("home", "bin"):
         (d / sub).mkdir()
-    (d / "home" / "tree.py").write_text(_TREE)
+    (d / "home" / "tree.py").write_text(_TREE, encoding="utf-8")
     host = tmp_path / "host.py"
-    host.write_text(_HEAD + textwrap.dedent(_HOSTS[kind]))
+    host.write_text(_HEAD + textwrap.dedent(_HOSTS[kind]), encoding="utf-8")
     return d, host
 
 

@@ -76,7 +76,7 @@ def test_run_starts_haskap_once_then_finds_it_and_stop_stops_it():
         assert rec is not None and install.healthy(port)
         assert install.saved_port() == port, "the next ./setup.sh uses the same port"
         # The background Haskap's log holds no setup link: only this terminal shows it.
-        log = install.log_path(port).read_text()
+        log = install.log_path(port).read_text(encoding="utf-8")
         assert "Haskap UI on" in log and "#setup=" not in log and token not in log, log
 
         # Again: the same Haskap, a new link that replaces the old one.
@@ -283,7 +283,7 @@ def _path_without(tmp_path: Path, *missing: str) -> str:
         if found:
             (bin_dir / name).symlink_to(found)
         else:
-            (bin_dir / name).write_text("#!/bin/sh\nexit 0\n")
+            (bin_dir / name).write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
             (bin_dir / name).chmod(0o755)
     return str(bin_dir)
 
@@ -299,7 +299,7 @@ def test_setup_sh_installs_missing_system_packages_with_apt_and_sudo(tmp_path):
     path = _path_without(tmp_path, "bwrap", "ss")
     asked = tmp_path / "sudo-asked"
     sudo = Path(path) / "sudo"
-    sudo.write_text(f"#!/bin/sh\necho \"$*\" >> {asked}\n[ \"$1\" = -v ] && exit 0\nexit 1\n")
+    sudo.write_text(f"#!/bin/sh\necho \"$*\" >> {asked}\n[ \"$1\" = -v ] && exit 0\nexit 1\n", encoding="utf-8")
     sudo.chmod(0o755)
     out = subprocess.run(["bash", str(root / "setup.sh")], cwd=tmp_path, stdin=subprocess.DEVNULL,
                          env={"PATH": path, "HOME": str(tmp_path / "home"),
@@ -307,7 +307,7 @@ def test_setup_sh_installs_missing_system_packages_with_apt_and_sudo(tmp_path):
                          capture_output=True, text=True, timeout=60, check=False)
     assert out.returncode == 1
     assert "iproute2" in out.stdout and "bubblewrap" in out.stdout, "names what it installs"
-    assert asked.read_text().splitlines() == ["-v", "apt-get update -qq"], "it stops when apt does"
+    assert asked.read_text(encoding="utf-8").splitlines() == ["-v", "apt-get update -qq"], "it stops when apt does"
     assert "Check the connection" in out.stderr
     assert sorted(p.name for p in root.rglob("*")) == before, "nothing else changed"
     assert not (tmp_path / "home").exists()
@@ -331,7 +331,7 @@ def test_setup_sh_shows_apt_output_only_when_apt_fails(tmp_path):
         "echo 'Selecting previously unselected package bubblewrap.'\n"
         "echo 'Unpacking bubblewrap (0.9.0-1ubuntu0.1) ...'\n"
         f"[ -e {failing} ] && {{ echo 'E: Unable to locate package iproute2' >&2; exit 100; }}\n"
-        "echo 'Setting up bubblewrap (0.9.0-1ubuntu0.1) ...'\nexit 0\n")
+        "echo 'Setting up bubblewrap (0.9.0-1ubuntu0.1) ...'\nexit 0\n", encoding="utf-8")
     sudo.chmod(0o755)
     logs = tmp_path / "tmp"
     logs.mkdir()
@@ -346,7 +346,7 @@ def test_setup_sh_shows_apt_output_only_when_apt_fails(tmp_path):
 
     out = setup()
     said = out.stdout + out.stderr
-    assert any("apt-get install" in a for a in asked.read_text().splitlines()), said
+    assert any("apt-get install" in a for a in asked.read_text(encoding="utf-8").splitlines()), said
     assert "Installing" in out.stdout and "bubblewrap" in out.stdout
     for noise in ("Hit:1", "Selecting previously", "Unpacking", "Setting up bubblewrap"):
         assert noise not in said, noise
@@ -359,7 +359,7 @@ def test_setup_sh_shows_apt_output_only_when_apt_fails(tmp_path):
     assert "apt could not install" in out.stderr and "Unpacking bubblewrap" in out.stderr
     kept = list(logs.iterdir())
     assert len(kept) == 1 and f"All of apt's output: {kept[0]}" in out.stderr
-    assert "E: Unable to locate package iproute2" in kept[0].read_text()
+    assert "E: Unable to locate package iproute2" in kept[0].read_text(encoding="utf-8")
     assert "Setting up" not in out.stdout
 
 
@@ -372,13 +372,13 @@ def test_setup_sh_says_when_sudo_refuses_rather_than_blaming_the_connection(tmp_
     path = _path_without(tmp_path, "git")
     asked = tmp_path / "sudo-asked"
     sudo = Path(path) / "sudo"
-    sudo.write_text(f"#!/bin/sh\necho \"$*\" >> {asked}\nexit 1\n")
+    sudo.write_text(f"#!/bin/sh\necho \"$*\" >> {asked}\nexit 1\n", encoding="utf-8")
     sudo.chmod(0o755)
     out = subprocess.run(["bash", str(root / "setup.sh")], cwd=tmp_path, stdin=subprocess.DEVNULL,
                          env={"PATH": path, "HOME": str(tmp_path / "home")},
                          capture_output=True, text=True, timeout=60, check=False)
     assert out.returncode == 1
-    assert asked.read_text().splitlines() == ["-v"], "apt is not asked once sudo refused"
+    assert asked.read_text(encoding="utf-8").splitlines() == ["-v"], "apt is not asked once sudo refused"
     assert "sudo did not accept" in out.stderr and "apt-get install -y git" in out.stderr
     assert "Check the connection" not in out.stderr
 
@@ -420,7 +420,7 @@ def test_setup_sh_takes_its_documented_options(tmp_path, args):
 def _incus_packaged() -> bool:
     try:
         facts = dict(line.split("=", 1) for line in
-                     Path("/etc/os-release").read_text().splitlines() if "=" in line)
+                     Path("/etc/os-release").read_text(encoding="utf-8").splitlines() if "=" in line)
     except OSError:
         return False
     name = facts.get("ID", "").strip('"')
@@ -435,14 +435,14 @@ def _setup_with_sudo(tmp_path: Path, *args: str):
     path = _path_without(tmp_path, "curl")
     asked = tmp_path / "sudo-asked"
     sudo = Path(path) / "sudo"
-    sudo.write_text(f"#!/bin/sh\necho \"$*\" >> {asked}\nexit 0\n")
+    sudo.write_text(f"#!/bin/sh\necho \"$*\" >> {asked}\nexit 0\n", encoding="utf-8")
     sudo.chmod(0o755)
     out = subprocess.run(["bash", str(root / "setup.sh"), *args], cwd=tmp_path,
                          stdin=subprocess.DEVNULL,
                          env={"PATH": path, "HOME": str(tmp_path / "home"), "USER": "nobody-here",
                               "TMPDIR": str(tmp_path)},
                          capture_output=True, text=True, timeout=60, check=False)
-    return out, (asked.read_text().splitlines() if asked.exists() else [])
+    return out, (asked.read_text(encoding="utf-8").splitlines() if asked.exists() else [])
 
 
 # Checks that where the system packages Incus, setup.sh installs it with apt, initialises it

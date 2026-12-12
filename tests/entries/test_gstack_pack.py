@@ -48,7 +48,7 @@ def test_its_pin_its_licence_and_its_shelf():
     assert m.kind == "skill-pack" and (m.shelf, m.group) == ("software", "skills")
     assert m.install.method == "none" and m.pack.hosts[0] == "claude-code"
     assert m.network.models == "proxy-only" and m.network.search == "none"
-    assert "Copyright (c) 2026 Garry Tan" in (e.source_dir / "LICENSE").read_text()
+    assert "Copyright (c) 2026 Garry Tan" in (e.source_dir / "LICENSE").read_text(encoding="utf-8")
     for f in m.upstream.licence_files:
         assert (e.source_dir / f).is_file(), f
     # Its NOTICE says which files carry material derived from others' works: it and the

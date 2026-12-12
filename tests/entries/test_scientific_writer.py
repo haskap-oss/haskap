@@ -52,7 +52,7 @@ def test_its_release_and_the_skills_it_offers():
     assert m.pack.companion_uses["paper2all"]
     kept = {p.name for p in (e.source_dir / "skills").iterdir() if p.is_dir()}
     assert kept == OFFERED
-    text = (e.adapter_dir / "manifest.yaml").read_text()
+    text = (e.adapter_dir / "manifest.yaml").read_text(encoding="utf-8")
     assert "* paper-2-web runs Paper2All" in text and "has no licence" in text
     # scholar-evaluation's SKILL.md has no front matter: its host is given Haskap's copy of the
     # folder with the name and description derived from its first heading and paragraph,
@@ -64,7 +64,7 @@ def test_its_release_and_the_skills_it_offers():
     assert fm["name"] == "scholar-evaluation"
     assert fm["description"].startswith("Apply the ScholarEval framework")
     assert packs.frontmatter(original / "SKILL.md") == {}
-    assert (given / "SKILL.md").read_text().endswith((original / "SKILL.md").read_text())
+    assert (given / "SKILL.md").read_text(encoding="utf-8").endswith((original / "SKILL.md").read_text(encoding="utf-8"))
     assert (given / "scripts" / "calculate_scores.py").read_bytes() == (
         original / "scripts" / "calculate_scores.py").read_bytes()
     # Never imported: Anthropic's proprietary document skills.
@@ -98,7 +98,7 @@ def test_its_release_and_the_skills_it_offers():
     assert m.pack.env["TEXMFVAR"].startswith("~/")
     assert m.pack.env["TEXMFHOME"] == "{install}/texmf-extra"
     assert {"pdflatex", "xelatex", "lualatex", "latexmk", "pdftoppm"} <= set(m.pack.tools)
-    lock = (e.adapter_dir / "requirements.lock").read_text()
+    lock = (e.adapter_dir / "requirements.lock").read_text(encoding="utf-8")
     names = {ln.split("==")[0] for ln in lock.splitlines() if "==" in ln and not ln[0].isspace()}
     assert {"python-pptx", "pdf2image", "markitdown", "requests", "lifelines", "scholarly",
             "openai"} <= names
@@ -174,10 +174,10 @@ def test_codex_jailed_writes_a_draft_from_the_packs_skills(tmp_path):
     src = registry.entries()["scientific-writer"].source_dir / "skills"
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "poster.tex").write_text(TIKZPOSTER)
-    (ws / "bposter.tex").write_text(BEAMERPOSTER)
-    (ws / "greek.tex").write_text(GREEK)
-    (ws / "baposter.tex").write_text(BAPOSTER)
+    (ws / "poster.tex").write_text(TIKZPOSTER, encoding="utf-8")
+    (ws / "bposter.tex").write_text(BEAMERPOSTER, encoding="utf-8")
+    (ws / "greek.tex").write_text(GREEK, encoding="utf-8")
+    (ws / "baposter.tex").write_text(BAPOSTER, encoding="utf-8")
     tex = (f"cp {src}/scientific-slides/assets/beamer_template_conference.tex talk.tex && "
            "for f in poster bposter baposter talk; do "
            "pdflatex -interaction=nonstopmode -halt-on-error $f.tex > $f.stdout 2>&1; "
@@ -197,7 +197,7 @@ def test_codex_jailed_writes_a_draft_from_the_packs_skills(tmp_path):
              text("Done.")]
     stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
     task = tmp_path / "task.md"
-    task.write_text("Write the abstract of a short paper on haskap hardiness.\n")
+    task.write_text("Write the abstract of a short paper on haskap hardiness.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxw-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     events: list[dict] = []
@@ -225,12 +225,12 @@ def test_codex_jailed_writes_a_draft_from_the_packs_skills(tmp_path):
     for f in ("poster", "bposter", "baposter", "talk", "greek"):
         assert (ws / f"{f}.pdf").read_bytes()[:5] == b"%PDF-", f
     assert any(p.suffix == ".png" for p in ws.rglob("*") if "pages" in str(p))
-    assert "Words in text" in (ws / "count.txt").read_text()
+    assert "Words in text" in (ws / "count.txt").read_text(encoding="utf-8")
     assert (ws / "converted.md").stat().st_size > 100
     assert any("name: scientific-writing" in o for o in outputs)
     assert any("usage" in o.lower() for o in outputs)          # the template script ran
     assert any("Read-only file system" in o or "rc=1" in o for o in outputs)
-    assert (tmp_path / "ws" / "abstract.md").read_text().startswith("# Abstract")
+    assert (tmp_path / "ws" / "abstract.md").read_text(encoding="utf-8").startswith("# Abstract")
     e = registry.entries()["scientific-writer"]
     assert e.source_refusal() == "" and not (e.source_dir / "skills" / "peer-review" / "x"
                                              ).exists()
@@ -292,7 +292,7 @@ def test_its_citation_lookup_reaches_doi_org_through_its_hosts_alone(tmp_path, m
         doi.close()
         shutil.rmtree(ptmp, ignore_errors=True)
     assert "doi=0" in proc.stdout and "off=0" not in proc.stdout, (proc.stdout, proc.stderr)
-    assert "Haskap hardiness" in (ws / "ref.bib").read_text()
+    assert "Haskap hardiness" in (ws / "ref.bib").read_text(encoding="utf-8")
     assert doi.asked and doi.asked[0][0] == "/10.5555/haskap.1"
     rows = way_out.rows(run)
     assert any(r["allowed"] and r["target"] == "doi.org:443" for r in rows), rows

@@ -63,12 +63,12 @@ TESTS = "grep -qx 'hello from bernstein' hello.txt"
 def scenario(run_dir: Path, tests_text: str = TESTS):
     stand = Responses(script)
     task = run_dir / "task.md"
-    task.write_text("Create hello.txt containing the line 'hello from bernstein'.\n")
+    task.write_text("Create hello.txt containing the line 'hello from bernstein'.\n", encoding="utf-8")
     tests = run_dir / "tests.txt"
-    tests.write_text(tests_text + "\n")
+    tests.write_text(tests_text + "\n", encoding="utf-8")
     ws = run_dir / "ws"
     ws.mkdir(exist_ok=True)
-    (ws / "README.md").write_text("A project.\n")
+    (ws / "README.md").write_text("A project.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxb-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir]).start()
     try:
@@ -117,14 +117,14 @@ def test_its_manifest_routes_and_controls():
 def test_its_agents_must_be_host_agents():
     from harness.entries import manifest
 
-    data = manifest.yaml.safe_load((ADAPTER / "manifest.yaml").read_text())
+    data = manifest.yaml.safe_load((ADAPTER / "manifest.yaml").read_text(encoding="utf-8"))
     for bad in (["claude-code", "claude-code"], ["cursor"]):
         with pytest.raises(ValueError, match="agents must name host agents"):
             manifest.EntryManifest.model_validate({**data, "agents": bad})
 
 
 def test_the_release_it_runs_is_the_pinned_source():
-    lock = (ADAPTER / "requirements.lock").read_text()
+    lock = (ADAPTER / "requirements.lock").read_text(encoding="utf-8")
     assert "bernstein==3.24.1 \\" in lock
     e = _entry()
     inst = install.installed(e) if e is not None else None
@@ -134,9 +134,9 @@ def test_the_release_it_runs_is_the_pinned_source():
     # pinned source; the build copies templates/ into bernstein/_default_templates (its
     # force-include).
     site = next((inst / "venv" / "lib").glob("python3*/site-packages"))
-    record = (site / "bernstein-3.24.1.dist-info" / "RECORD").read_text().splitlines()
+    record = (site / "bernstein-3.24.1.dist-info" / "RECORD").read_text(encoding="utf-8").splitlines()
     names = [r.split(",")[0] for r in record if r.startswith("bernstein/")]
-    project = tomllib.loads((SOURCE / "pyproject.toml").read_text())
+    project = tomllib.loads((SOURCE / "pyproject.toml").read_text(encoding="utf-8"))
     copied = project["tool"]["hatch"]["build"]["targets"]["wheel"]["force-include"]
     for name in names:
         src = SOURCE / "src" / name
@@ -152,7 +152,7 @@ def _fake_ctx(tmp_path: Path, connection: str, model: str):
     e = _entry()
     point = e.manifest.entry_points[0]
     task = tmp_path / "task.md"
-    task.write_text("Do it.\n")
+    task.write_text("Do it.\n", encoding="utf-8")
     for d in ("ws", "out", "scratch"):
         (tmp_path / d).mkdir(exist_ok=True)
     from harness.entries.contract import RunContext
@@ -194,10 +194,10 @@ def test_a_codex_agent_gets_exactly_codexs_own_controls(tmp_path):
     # Its grant reaches it from Bernstein's environment (HASKAP_HOST_GRANT), never written into
     # its wrapper, which any program in the jail could read.
     assert h.orchestrator_env == {"HASKAP_HOST_GRANT": ctx.proxy_token}
-    assert ctx.proxy_token not in (tmp_path / "bin" / "codex").read_text()
+    assert ctx.proxy_token not in (tmp_path / "bin" / "codex").read_text(encoding="utf-8")
     assert h.env["HASKAP_CODEX_GRANT"] == ctx.proxy_token and "OPENAI_API_KEY" not in h.env
     assert h.env["HASKAP_RISK_SOCKET"] == broker.RISK_INSIDE
-    wrapper = (tmp_path / "bin" / "codex").read_text()
+    wrapper = (tmp_path / "bin" / "codex").read_text(encoding="utf-8")
     assert "hooks.PreToolUse" in wrapper and "pretooluse_hook.py" in wrapper
     assert 'web_search="disabled"' in wrapper
 
@@ -220,10 +220,10 @@ def test_an_opencode_agent_gets_exactly_opencodes_own_controls(tmp_path):
     h = host_agents.prepare(ctx, "opencode", tmp_path / "bin")
     stand = tmp_path / "opencode-standin"
     stand.write_text("#!/bin/sh\nfor a do printf 'arg %s\\n' \"$a\"; done\n"
-                     "env | grep '^OPENCODE_' | sort\n")
+                     "env | grep '^OPENCODE_' | sort\n", encoding="utf-8")
     stand.chmod(0o755)
     wrapper = tmp_path / "wrapped-opencode"
-    wrapper.write_text(host_agents.wrapper_text(dataclasses.replace(h, binary=stand)))
+    wrapper.write_text(host_agents.wrapper_text(dataclasses.replace(h, binary=stand)), encoding="utf-8")
     wrapper.chmod(0o755)
     done = subprocess.run(
         [str(wrapper), "run", "-m", "openrouter/x", "--format", "json", "--auto", "Do it."],
@@ -263,10 +263,10 @@ def test_a_gemini_cli_agent_gets_exactly_gemini_clis_own_controls(tmp_path):
     assert h.command == "gemini"
     stand = tmp_path / "gemini-standin"
     stand.write_text("#!/bin/sh\nfor a do printf 'arg %s\\n' \"$a\"; done\n"
-                     "env | grep '^GEMINI_CLI_HOME=' | sort\n")
+                     "env | grep '^GEMINI_CLI_HOME=' | sort\n", encoding="utf-8")
     stand.chmod(0o755)
     wrapper = tmp_path / "wrapped-gemini"
-    wrapper.write_text(host_agents.wrapper_text(dataclasses.replace(h, binary=stand)))
+    wrapper.write_text(host_agents.wrapper_text(dataclasses.replace(h, binary=stand)), encoding="utf-8")
     wrapper.chmod(0o755)
     done = subprocess.run(
         [str(wrapper), "-p", "Do it.", "-m", "gemini-x", "--output-format", "json", "--yolo"],
@@ -309,14 +309,14 @@ def test_a_qwen_code_agent_gets_exactly_qwen_codes_own_controls(tmp_path):
     h = host_agents.prepare(ctx, "qwen-code", tmp_path / "bin")
     assert h.command == "qwen"
     assert set(h.env["HASKAP_CLIENT_ONLY"].split(",")) >= {"OPENAI_API_KEY", "HASKAP_HOST_GRANT"}
-    settings = json.loads(Path(h.env["QWEN_CODE_SYSTEM_SETTINGS_PATH"]).read_text())
+    settings = json.loads(Path(h.env["QWEN_CODE_SYSTEM_SETTINGS_PATH"]).read_text(encoding="utf-8"))
     assert set(qwen.AGENT_TOOLS) <= set(settings["tools"]["exclude"])
     stand = tmp_path / "qwen-standin"
     stand.write_text("#!/bin/sh\nfor a do printf 'arg %s\\n' \"$a\"; done\n"
-                     "env | grep '^QWEN_CODE_SYSTEM_SETTINGS_PATH=\\|^OPENAI_API_KEY=' | sort\n")
+                     "env | grep '^QWEN_CODE_SYSTEM_SETTINGS_PATH=\\|^OPENAI_API_KEY=' | sort\n", encoding="utf-8")
     stand.chmod(0o755)
     wrapper = tmp_path / "wrapped-qwen"
-    wrapper.write_text(host_agents.wrapper_text(dataclasses.replace(h, binary=stand)))
+    wrapper.write_text(host_agents.wrapper_text(dataclasses.replace(h, binary=stand)), encoding="utf-8")
     wrapper.chmod(0o755)
     done = subprocess.run(
         [str(wrapper), "--approval-mode", "yolo", "--output-format", "stream-json", "--model",
@@ -368,10 +368,10 @@ def test_a_copilot_cli_agent_gets_exactly_copilot_clis_own_controls(tmp_path):
     assert "--excluded-tools=" + ",".join(copilot.AGENT_TOOLS) in h.flags
     stand = tmp_path / "copilot-standin"
     stand.write_text("#!/bin/sh\nfor a do printf 'arg %s\\n' \"$a\"; done\n"
-                     "env | grep '^COPILOT_' | sort\n")
+                     "env | grep '^COPILOT_' | sort\n", encoding="utf-8")
     stand.chmod(0o755)
     wrapper = tmp_path / "wrapped-copilot"
-    wrapper.write_text(host_agents.wrapper_text(dataclasses.replace(h, binary=stand)))
+    wrapper.write_text(host_agents.wrapper_text(dataclasses.replace(h, binary=stand)), encoding="utf-8")
     wrapper.chmod(0o755)
     done = subprocess.run(
         [str(wrapper), "-p", "Do it.", "-s", "--allow-all-tools", "--no-ask-user", "--model",
@@ -416,7 +416,7 @@ def test_a_kimi_cli_agent_gets_exactly_kimi_clis_own_controls(tmp_path):
     assert "kimi-cli" in e.manifest.agents
     ctx = _fake_ctx(tmp_path, "openrouter", "openrouter/qwen/qwen3-coder")
     named = tmp_path / "named.md"
-    named.write_text("agent: kimi\nDo it.\n")
+    named.write_text("agent: kimi\nDo it.\n", encoding="utf-8")
     assert host_agents.named_agent(dataclasses.replace(ctx, inputs={"task": named}),
                                    e.manifest.agents) == "kimi-cli"
     own = kimi.RUNNER.prepare(_host_ctx(ctx, "kimi-cli", tmp_path))
@@ -433,17 +433,17 @@ def test_a_kimi_cli_agent_gets_exactly_kimi_clis_own_controls(tmp_path):
     assert set(h.env["HASKAP_CLIENT_ONLY"].split(",")) >= {"OPENAI_API_KEY",
                                                            "HASKAP_HOST_GRANT"}
     assert h.env_refs == {"OPENAI_API_KEY": "HASKAP_HOST_GRANT"}
-    assert ctx.proxy_token not in (tmp_path / "bin" / "kimi").read_text()
+    assert ctx.proxy_token not in (tmp_path / "bin" / "kimi").read_text(encoding="utf-8")
     # Its sub-agents off: its Agent tool excluded and no sub-agent type offered.
-    agent = json.loads(Path(h.flags[h.flags.index("--agent-file") + 1]).read_text())["agent"]
+    agent = json.loads(Path(h.flags[h.flags.index("--agent-file") + 1]).read_text(encoding="utf-8"))["agent"]
     assert kimi.AGENT_TOOL in agent["exclude_tools"] and agent["subagents"] == {}
     assert set(kimi.WEB_TOOLS) <= set(agent["exclude_tools"])
     stand = tmp_path / "kimi-standin"
     stand.write_text("#!/bin/sh\nfor a do printf 'arg %s\\n' \"$a\"; done\n"
-                     "env | grep -E '^(KIMI_|OPENAI_)' | sort\n")
+                     "env | grep -E '^(KIMI_|OPENAI_)' | sort\n", encoding="utf-8")
     stand.chmod(0o755)
     wrapper = tmp_path / "wrapped-kimi"
-    wrapper.write_text(host_agents.wrapper_text(dataclasses.replace(h, binary=stand)))
+    wrapper.write_text(host_agents.wrapper_text(dataclasses.replace(h, binary=stand)), encoding="utf-8")
     wrapper.chmod(0o755)
     done = subprocess.run(
         [str(wrapper), "--yolo", "-c", "Do it.", "--model", "kimi-k2", "--config", "x=1",
@@ -520,7 +520,7 @@ def _host_ctx(ctx, host: str, tmp_path: Path):
     entry = registry.get(host)
     point = next(p for p in entry.manifest.entry_points if p.id == "change")
     placeholder = tmp_path / "own-task.md"
-    placeholder.write_text("x\n")
+    placeholder.write_text("x\n", encoding="utf-8")
     scratch = ctx.scratch / "hosts" / host
     return dataclasses.replace(ctx, entry=entry, entry_point=point,
                                install_dir=install.installed(entry), scratch=scratch,
@@ -571,11 +571,11 @@ def _ready() -> bool:
 def test_two_agents_compete_jailed_and_the_tested_winner_is_kept(tmp_path):
     outcome, stand = scenario(tmp_path)
     assert outcome.status == "completed", outcome
-    assert (tmp_path / "ws" / "hello.txt").read_text() == "hello from bernstein\n"
+    assert (tmp_path / "ws" / "hello.txt").read_text(encoding="utf-8") == "hello from bernstein\n"
     assert not (tmp_path / "ws" / "blocked.txt").exists()
     # Bernstein's own runtime files stay out of the change.
     assert not (tmp_path / "ws" / ".sdd").exists()
-    record = json.loads((tmp_path / "out" / "compete.json").read_text())
+    record = json.loads((tmp_path / "out" / "compete.json").read_text(encoding="utf-8"))
     assert len(record["candidates"]) == 2
     assert all(c["tests_passing"] for c in record["candidates"])
     assert all(c["files"] == ["hello.txt"] for c in record["candidates"])
@@ -623,7 +623,7 @@ def test_the_test_command_it_runs_cannot_read_the_runs_grant(tmp_path):
     outcome, _stand = scenario(tmp_path, TESTS + " && " + grant_probe.command() + " > probe.txt")
     assert outcome.status == "completed", outcome
     for n in (1, 2):
-        probed = (tmp_path / "scratch" / "compete" / f"attempt-{n}" / "probe.txt").read_text()
+        probed = (tmp_path / "scratch" / "compete" / f"attempt-{n}" / "probe.txt").read_text(encoding="utf-8")
         # Neither in its own environment nor in Bernstein's process or any other: it ran
         # through Haskap's tool shell, without the grant, in a Landlock domain of its own.
         assert grant_probe.found(probed) == "none", probed
@@ -650,7 +650,7 @@ def test_a_goose_agent_runs_in_a_jail_of_its_own_with_its_own_controls(tmp_path)
     if e is None or g is None or install.installed(g) is None:
         pytest.skip("Bernstein or goose is not listed and installed here")
     ctx = _fake_ctx(tmp_path, "api_key", "openai/gpt-5.4")
-    (tmp_path / "task.md").write_text("agent: goose\nDo it.\n")
+    (tmp_path / "task.md").write_text("agent: goose\nDo it.\n", encoding="utf-8")
     plan = runner.RUNNER.prepare(ctx)
     assert "--agent" in plan.argv and plan.argv[plan.argv.index("--agent") + 1] == "goose"
     (jail,) = plan.agent_jails
@@ -682,7 +682,7 @@ def test_an_aider_agent_runs_in_a_jail_of_its_own_with_its_own_controls(tmp_path
     if e is None or a is None or install.installed(a) is None:
         pytest.skip("Bernstein or Aider is not listed and installed here")
     ctx = _fake_ctx(tmp_path, "api_key", "openai/gpt-5.4")
-    (tmp_path / "task.md").write_text("agent: aider\nDo it.\n")
+    (tmp_path / "task.md").write_text("agent: aider\nDo it.\n", encoding="utf-8")
     plan = runner.RUNNER.prepare(ctx)
     assert plan.argv[plan.argv.index("--agent") + 1] == "aider"
     (jail,) = plan.agent_jails
@@ -749,12 +749,12 @@ def test_qwen_code_agents_compete_jailed(tmp_path):
 
     srv = oc._serve(qwen_script)
     task = tmp_path / "task.md"
-    task.write_text("agent: qwen\nCreate hello.txt containing the line 'hello from bernstein'.\n")
+    task.write_text("agent: qwen\nCreate hello.txt containing the line 'hello from bernstein'.\n", encoding="utf-8")
     tests = tmp_path / "tests.txt"
-    tests.write_text(TESTS + "\n")
+    tests.write_text(TESTS + "\n", encoding="utf-8")
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "README.md").write_text("A project.\n")
+    (ws / "README.md").write_text("A project.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxb-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     try:
@@ -770,9 +770,9 @@ def test_qwen_code_agents_compete_jailed(tmp_path):
         srv.shutdown()
         shutil.rmtree(ptmp, ignore_errors=True)
     assert outcome.status == "completed", outcome
-    assert (ws / "hello.txt").read_text() == "hello from bernstein\n"
+    assert (ws / "hello.txt").read_text(encoding="utf-8") == "hello from bernstein\n"
     assert not (ws / "blocked.txt").exists()
-    record = json.loads((tmp_path / "out" / "compete.json").read_text())
+    record = json.loads((tmp_path / "out" / "compete.json").read_text(encoding="utf-8"))
     assert record["agent"] == "qwen" and len(record["candidates"]) == 2
     assert all(c["tests_passing"] for c in record["candidates"])
     seen = oc.ScriptedChat.seen
@@ -809,12 +809,12 @@ def test_copilot_cli_agents_compete_jailed(tmp_path):
     srv = oc._serve(copilot_script)
     task = tmp_path / "task.md"
     task.write_text("agent: copilot\nCreate hello.txt containing the line 'hello from "
-                    "bernstein'.\n")
+                    "bernstein'.\n", encoding="utf-8")
     tests = tmp_path / "tests.txt"
-    tests.write_text(TESTS + "\n")
+    tests.write_text(TESTS + "\n", encoding="utf-8")
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "README.md").write_text("A project.\n")
+    (ws / "README.md").write_text("A project.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxb-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     try:
@@ -830,9 +830,9 @@ def test_copilot_cli_agents_compete_jailed(tmp_path):
         srv.shutdown()
         shutil.rmtree(ptmp, ignore_errors=True)
     assert outcome.status == "completed", outcome
-    assert (ws / "hello.txt").read_text() == "hello from bernstein\n"
+    assert (ws / "hello.txt").read_text(encoding="utf-8") == "hello from bernstein\n"
     assert not (ws / "blocked.txt").exists()
-    record = json.loads((tmp_path / "out" / "compete.json").read_text())
+    record = json.loads((tmp_path / "out" / "compete.json").read_text(encoding="utf-8"))
     assert record["agent"] == "copilot" and len(record["candidates"]) == 2
     assert all(c["tests_passing"] for c in record["candidates"])
     seen = oc.ScriptedChat.seen
@@ -870,12 +870,12 @@ def test_kimi_cli_agents_compete_jailed(tmp_path):
     srv = oc._serve(kimi_script)
     task = tmp_path / "task.md"
     task.write_text("agent: kimi\nCreate hello.txt containing the line 'hello from "
-                    "bernstein'.\n")
+                    "bernstein'.\n", encoding="utf-8")
     tests = tmp_path / "tests.txt"
-    tests.write_text(TESTS + "\n")
+    tests.write_text(TESTS + "\n", encoding="utf-8")
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "README.md").write_text("A project.\n")
+    (ws / "README.md").write_text("A project.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxb-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     try:
@@ -891,9 +891,9 @@ def test_kimi_cli_agents_compete_jailed(tmp_path):
         srv.shutdown()
         shutil.rmtree(ptmp, ignore_errors=True)
     assert outcome.status == "completed", outcome
-    assert (ws / "hello.txt").read_text() == "hello from bernstein\n"
+    assert (ws / "hello.txt").read_text(encoding="utf-8") == "hello from bernstein\n"
     assert not (ws / "blocked.txt").exists()
-    record = json.loads((tmp_path / "out" / "compete.json").read_text())
+    record = json.loads((tmp_path / "out" / "compete.json").read_text(encoding="utf-8"))
     assert record["agent"] == "kimi" and len(record["candidates"]) == 2
     assert all(c["tests_passing"] for c in record["candidates"])
     seen = oc.ScriptedChat.seen
@@ -927,12 +927,12 @@ def test_aider_agents_compete_jailed(tmp_path):
 
     srv = oc._serve(aider_script)
     task = tmp_path / "task.md"
-    task.write_text("agent: aider\nCreate hello.txt containing the line 'hello from bernstein'.\n")
+    task.write_text("agent: aider\nCreate hello.txt containing the line 'hello from bernstein'.\n", encoding="utf-8")
     tests = tmp_path / "tests.txt"
-    tests.write_text(TESTS + "\n")
+    tests.write_text(TESTS + "\n", encoding="utf-8")
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "README.md").write_text("A project.\n")
+    (ws / "README.md").write_text("A project.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxb-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     try:
@@ -948,8 +948,8 @@ def test_aider_agents_compete_jailed(tmp_path):
         srv.shutdown()
         shutil.rmtree(ptmp, ignore_errors=True)
     assert outcome.status == "completed", outcome
-    assert (ws / "hello.txt").read_text() == "hello from bernstein\n"
-    record = json.loads((tmp_path / "out" / "compete.json").read_text())
+    assert (ws / "hello.txt").read_text(encoding="utf-8") == "hello from bernstein\n"
+    record = json.loads((tmp_path / "out" / "compete.json").read_text(encoding="utf-8"))
     assert record["agent"] == "aider" and len(record["candidates"]) == 2
     assert all(c["tests_passing"] for c in record["candidates"])
     seen = oc.ScriptedChat.seen

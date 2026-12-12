@@ -62,10 +62,10 @@ def test_its_manifest_calls_no_model_and_can_act_as_a_check(eid):
 def _site(tmp_path):
     ws = tmp_path / "site"
     ws.mkdir()
-    (ws / "index.html").write_text(BAD)
-    (ws / "about.html").write_text(GOOD)
+    (ws / "index.html").write_text(BAD, encoding="utf-8")
+    (ws / "about.html").write_text(GOOD, encoding="utf-8")
     (ws / ".hidden").mkdir()
-    (ws / ".hidden" / "skip.html").write_text(BAD)
+    (ws / ".hidden" / "skip.html").write_text(BAD, encoding="utf-8")
     return ws
 
 
@@ -82,13 +82,13 @@ def test_axe_core_reaches_the_web_only_for_the_public_pages_the_task_names(tmp_p
     inst = tmp_path / "inst"
     for rel in (runner.NODE, runner.BROWSER, runner.AXE):
         (inst / rel).parent.mkdir(parents=True, exist_ok=True)
-        (inst / rel).write_text("")
+        (inst / rel).write_text("", encoding="utf-8")
     ws, out, scratch = _site(tmp_path), tmp_path / "out", tmp_path / "scratch"
     out.mkdir()
     scratch.mkdir()
     inputs = {}
     if task is not None:
-        (tmp_path / "task.md").write_text(task)
+        (tmp_path / "task.md").write_text(task, encoding="utf-8")
         inputs["task"] = tmp_path / "task.md"
     ctx = RunContext(entry=e, entry_point=e.manifest.entry_points[0], install_dir=inst,
                      workspace=ws, outputs_dir=out, scratch=scratch, inputs=inputs,
@@ -123,7 +123,7 @@ def test_lighthouse_ci_scores_the_pages_and_asserts_them_offline(tmp_path):
     assert outcome.status == "completed", outcome
     import json
 
-    scores = json.loads((out / "lighthouse.json").read_text())
+    scores = json.loads((out / "lighthouse.json").read_text(encoding="utf-8"))
     pages = {p["page"]: p["scores"] for p in scores["pages"]}
     assert {"index.html", "about.html"} <= set(pages), pages
     assert pages["about.html"]["accessibility"] > pages["index.html"]["accessibility"]
@@ -141,19 +141,19 @@ def test_axe_core_takes_its_options_from_the_task_and_keeps_what_needs_review(tm
 
     ws = _site(tmp_path)
     (ws / "css").mkdir()
-    (ws / "css" / "site.css").write_text("body { color: #777; background: #888; }\n")
+    (ws / "css" / "site.css").write_text("body { color: #777; background: #888; }\n", encoding="utf-8")
     (ws / "styled.html").write_text('<!doctype html><html lang="en"><head><title>S</title>'
                                     '<link rel="stylesheet" href="/css/site.css"></head><body>'
-                                    '<main><p>Low contrast text.</p></main></body></html>')
+                                    '<main><p>Low contrast text.</p></main></body></html>', encoding="utf-8")
     task = tmp_path / "task.md"
-    task.write_text("only-rules: color-contrast, image-alt\ninclude: body\n")
+    task.write_text("only-rules: color-contrast, image-alt\ninclude: body\n", encoding="utf-8")
     outcome, out, _gate = scan("axe-core", ws, tmp_path, inputs={"task": task})
     assert outcome.status == "completed", outcome
     found, _total = findings.read(out / "findings.sarif.json")
     rules = {f["rule"] for f in found}
     # Only the rules asked for, and the served stylesheet's contrast is seen.
     assert rules <= {"color-contrast", "image-alt"} and "color-contrast" in rules, rules
-    results = json.loads((out / "axe-results.json").read_text())
+    results = json.loads((out / "axe-results.json").read_text(encoding="utf-8"))
     assert all("needs_review" in p for p in results["pages"] if "error" not in p)
 
 
@@ -201,11 +201,11 @@ def _axe_ctx(tmp_path, task: str, *, as_check: bool = False, pages: Path | None 
     inst = tmp_path / "inst"
     for rel in (runner.NODE, runner.BROWSER, runner.AXE):
         (inst / rel).parent.mkdir(parents=True, exist_ok=True)
-        (inst / rel).write_text("")
+        (inst / rel).write_text("", encoding="utf-8")
     ws, out, scratch = _site(tmp_path), tmp_path / "out", tmp_path / "scratch"
     out.mkdir()
     scratch.mkdir()
-    (tmp_path / "task.md").write_text(task)
+    (tmp_path / "task.md").write_text(task, encoding="utf-8")
     inputs = {"task": tmp_path / "task.md", **({"pages": pages} if pages else {})}
     return RunContext(entry=e, entry_point=e.manifest.entry_points[0], install_dir=inst,
                       workspace=ws, outputs_dir=out, scratch=scratch, inputs=inputs,
@@ -220,14 +220,14 @@ def test_axe_core_gives_the_projects_own_rules_files_to_axe_configure(tmp_path):
 
     pages = tmp_path / "pages"
     pages.mkdir()
-    (pages / "index.html").write_text(BERRY_PAGE)
-    (pages / "axe-rules.json").write_text(json.dumps(AXE_RULES))
+    (pages / "index.html").write_text(BERRY_PAGE, encoding="utf-8")
+    (pages / "axe-rules.json").write_text(json.dumps(AXE_RULES), encoding="utf-8")
     ctx = _axe_ctx(tmp_path, "configure: axe-rules.json, a11y/blink.js\n", pages=pages)
     (ctx.workspace / "a11y").mkdir()
-    (ctx.workspace / "a11y" / "blink.js").write_text(AXE_SCRIPT)
+    (ctx.workspace / "a11y" / "blink.js").write_text(AXE_SCRIPT, encoding="utf-8")
     plan = runner.RUNNER.prepare(ctx)
     argv = list(plan.argv)
-    options = json.loads(Path(argv[argv.index("--options") + 1]).read_text())
+    options = json.loads(Path(argv[argv.index("--options") + 1]).read_text(encoding="utf-8"))
     # In the task's order: the pages folder's JSON object, then the working copy's script.
     assert options["configure"] == [
         {"config": AXE_RULES, "file": "axe-rules.json"},
@@ -244,7 +244,7 @@ def test_axe_core_refuses_a_rules_file_it_cannot_give_axe(tmp_path, files, why):
 
     ctx = _axe_ctx(tmp_path, f"configure: {next(iter(files), 'gone.json')}\n")
     for name, text in files.items():
-        (ctx.workspace / name).write_text(text)
+        (ctx.workspace / name).write_text(text, encoding="utf-8")
     with pytest.raises(ValueError, match=why):
         runner.RUNNER.prepare(ctx)
 
@@ -254,11 +254,11 @@ def test_axe_core_reads_no_rules_file_out_of_the_project_or_as_a_check(tmp_path)
 
     from adapters.axe_core_adapter import runner
 
-    (tmp_path / "outside.json").write_text("{}")
+    (tmp_path / "outside.json").write_text("{}", encoding="utf-8")
     with pytest.raises(ValueError, match="not a file of the pages"):
         runner.RUNNER.prepare(_axe_ctx(tmp_path, "configure: ../outside.json\n"))
     ctx = _axe_ctx(tmp_path / "c", "configure: rules.json\n", as_check=True)
-    (ctx.workspace / "rules.json").write_text(json.dumps({"disableOtherRules": True}))
+    (ctx.workspace / "rules.json").write_text(json.dumps({"disableOtherRules": True}), encoding="utf-8")
     with pytest.raises(ValueError, match="acting as a check"):
         runner.RUNNER.prepare(ctx)
 
@@ -272,11 +272,11 @@ def test_axe_core_runs_the_projects_own_rules_in_its_jail(tmp_path):
 
     ws = tmp_path / "site"
     (ws / "a11y").mkdir(parents=True)
-    (ws / "index.html").write_text(BERRY_PAGE)
-    (ws / "a11y" / "rules.json").write_text(json.dumps(AXE_RULES))
-    (ws / "a11y" / "blink.js").write_text(AXE_SCRIPT)
+    (ws / "index.html").write_text(BERRY_PAGE, encoding="utf-8")
+    (ws / "a11y" / "rules.json").write_text(json.dumps(AXE_RULES), encoding="utf-8")
+    (ws / "a11y" / "blink.js").write_text(AXE_SCRIPT, encoding="utf-8")
     task = tmp_path / "task.md"
-    task.write_text("configure: a11y/rules.json, a11y/blink.js\n")
+    task.write_text("configure: a11y/rules.json, a11y/blink.js\n", encoding="utf-8")
     before = _tree(ws)
     outcome, out, _gate = scan("axe-core", ws, tmp_path, inputs={"task": task})
     assert outcome.status == "completed", outcome
@@ -287,7 +287,7 @@ def test_axe_core_runs_the_projects_own_rules_in_its_jail(tmp_path):
     assert rules["berry-section-owner"]["level"] == "error"
     assert all(rules[r]["where"] == "index.html" for r in ("berry-section-owner",
                                                            "berry-heading-calm"))
-    results = json.loads((out / "axe-results.json").read_text())
+    results = json.loads((out / "axe-results.json").read_text(encoding="utf-8"))
     [page] = results["pages"]
     owner = next(v for v in page["results"] if v["id"] == "berry-section-owner")
     # Only the section that names no owner, and only the shouting heading.
@@ -302,7 +302,7 @@ def test_axe_core_runs_the_projects_own_rules_in_its_jail(tmp_path):
 def test_lighthouse_ci_keeps_its_full_reports_and_takes_its_options(tmp_path):
     ws = _site(tmp_path)
     task = tmp_path / "task.md"
-    task.write_text("lhci-collect: --settings.onlyCategories=accessibility\n")
+    task.write_text("lhci-collect: --settings.onlyCategories=accessibility\n", encoding="utf-8")
     outcome, out, _gate = scan("lighthouse-ci", ws, tmp_path, inputs={"task": task})
     assert outcome.status == "completed", outcome
     reports = sorted(p.name for p in (out / "reports").iterdir())
@@ -310,7 +310,7 @@ def test_lighthouse_ci_keeps_its_full_reports_and_takes_its_options(tmp_path):
                                                             for r in reports), reports
     import json
 
-    scores = json.loads((out / "lighthouse.json").read_text())
+    scores = json.loads((out / "lighthouse.json").read_text(encoding="utf-8"))
     assert all(set(p["scores"]) == {"accessibility"} for p in scores["pages"]), scores
 
 
@@ -328,11 +328,11 @@ def test_lighthouse_ci_upload_options_and_account(tmp_path, monkeypatch):
     inst = tmp_path / "inst"
     for rel in (runner.NODE, runner.BROWSER, runner.LHCI):
         (inst / rel).parent.mkdir(parents=True, exist_ok=True)
-        (inst / rel).write_text("")
+        (inst / rel).write_text("", encoding="utf-8")
     ws = _site(tmp_path)
 
     def plan(task: str, as_check: bool = False):
-        (tmp_path / "task.md").write_text(task)
+        (tmp_path / "task.md").write_text(task, encoding="utf-8")
         ctx = RunContext(entry=e, entry_point=e.manifest.entry_points[0], install_dir=inst,
                          workspace=ws, outputs_dir=tmp_path / "out", scratch=tmp_path / "s",
                          inputs={"task": tmp_path / "task.md"}, connection="api_key",
@@ -374,13 +374,13 @@ def test_lighthouse_ci_uploads_to_its_filesystem_target(tmp_path):
     subprocess.run([*git, "commit", "-qm", "site"], check=True)
     task = tmp_path / "task.md"
     task.write_text("lhci-collect: --settings.onlyCategories=accessibility\n"
-                    "lhci-upload: --target=filesystem\n")
+                    "lhci-upload: --target=filesystem\n", encoding="utf-8")
     outcome, out, _gate = scan("lighthouse-ci", ws, tmp_path, inputs={"task": task})
     assert outcome.status == "completed", outcome
-    manifest = json.loads((out / "upload" / "reports" / "manifest.json").read_text())
+    manifest = json.loads((out / "upload" / "reports" / "manifest.json").read_text(encoding="utf-8"))
     assert manifest and all((out / "upload" / "reports" / Path(m["htmlPath"]).name).is_file()
                             for m in manifest), manifest
-    assert "Done writing reports" in (out / "upload" / "upload.log").read_text()
+    assert "Done writing reports" in (out / "upload" / "upload.log").read_text(encoding="utf-8")
 
 
 # Its server entry point: `lhci server` in the jail, its SQLite database in its home, the
@@ -420,7 +420,7 @@ def test_lighthouse_ci_serves_its_server_with_the_checked_build(tmp_path, monkey
         assert app.startswith(b"HTTP/1.1 200") and b"<html" in app.lower(), app[:300]
     assert page.outcome.status in ("stopped", "completed"), page.outcome.detail
     assert (tmp_path / "home" / "lhci.db").is_file()
-    assert json.loads((tmp_path / "home" / "project.json").read_text())["token"]
+    assert json.loads((tmp_path / "home" / "project.json").read_text(encoding="utf-8"))["token"]
     assert (tmp_path / "home" / "project.json").stat().st_mode & 0o777 == 0o600
 
 
@@ -464,7 +464,7 @@ def test_lighthouse_ci_uploads_to_temporary_public_storage(tmp_path, monkeypatch
     subprocess.run([*git, "commit", "-qm", "site"], check=True)
     task = tmp_path / "task.md"
     task.write_text("lhci-collect: --settings.onlyCategories=accessibility\n"
-                    "lhci-upload: --target=temporary-public-storage\n")
+                    "lhci-upload: --target=temporary-public-storage\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxl-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
 
@@ -482,6 +482,6 @@ def test_lighthouse_ci_uploads_to_temporary_public_storage(tmp_path, monkeypatch
         b.stop()
         shutil.rmtree(ptmp, ignore_errors=True)
     assert outcome.status == "completed", outcome
-    links = json.loads((tmp_path / "out" / "upload" / "links.json").read_text())
+    links = json.loads((tmp_path / "out" / "upload" / "links.json").read_text(encoding="utf-8"))
     assert links and all(v.startswith("https://storage.googleapis.com/")
                          for v in links.values()), links

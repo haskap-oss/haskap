@@ -38,7 +38,7 @@ from tests.entries.test_routes_by_kind import (
 # The stand-in providers (each provider's own shape, every request kept), as there.
 stand_in = _routes.stand_in
 
-LISTED = (yaml.safe_load((harness_root() / "adapters" / "index.yaml").read_text())
+LISTED = (yaml.safe_load((harness_root() / "adapters" / "index.yaml").read_text(encoding="utf-8"))
           or {}).get("entries") or []
 # Every provider an entry can be given, with a model on it: each API key's, OpenRouter's, a
 # local model's, and each plan's.

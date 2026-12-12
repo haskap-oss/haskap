@@ -30,7 +30,7 @@ def _script():
 
 
 def test_every_listed_entry_has_its_stars_and_the_day_they_were_read():
-    d = json.loads(stars.DATA.read_text())
+    d = json.loads(stars.DATA.read_text(encoding="utf-8"))
     assert d["read"] and d["note"]
     rows = d["entries"]
     entry_stars = _script()
@@ -48,7 +48,7 @@ def test_a_vendor_requirement_has_no_stars_row_and_is_never_a_default():
     # The Android SDK is a vendor program an entry requires (adapters/index.yaml requirements),
     # not a card of its own, so it has no stars row, counts as unread, and setup never installs it
     # by default; no listed card is left without a repository.
-    rows = json.loads(stars.DATA.read_text())["entries"]
+    rows = json.loads(stars.DATA.read_text(encoding="utf-8"))["entries"]
     assert "android-sdk" not in rows
     assert stars.count("android-sdk") is None
     assert "android-sdk" not in stars.defaults(registry.entries())
@@ -133,7 +133,7 @@ def test_the_script_reads_only_what_is_stale_and_keeps_the_rest(tmp_path, monkey
     out = tmp_path / "stars.json"
     fresh = {"repo": s.where(listed[first].manifest.upstream.repo)[1], "forge": "github",
              "stars": 7, "read": today}
-    out.write_text(json.dumps({"entries": {first: fresh}}))
+    out.write_text(json.dumps({"entries": {first: fresh}}), encoding="utf-8")
     asked: list[str] = []
 
     def search(batch):
@@ -148,7 +148,7 @@ def test_the_script_reads_only_what_is_stale_and_keeps_the_rest(tmp_path, monkey
     monkeypatch.setattr(s, "one", one)
     monkeypatch.setattr(s.time, "sleep", lambda _s: None)
     assert s.main(["--out", str(out)]) == 0
-    rows = json.loads(out.read_text())["entries"]
+    rows = json.loads(out.read_text(encoding="utf-8"))["entries"]
     assert rows[first] == fresh, "read today: kept, not read again"
     names = {i: s.where(listed[i].manifest.upstream.repo) for i in (second, third)}
     for i, (forge, name) in names.items():
@@ -157,7 +157,7 @@ def test_the_script_reads_only_what_is_stale_and_keeps_the_rest(tmp_path, monkey
     assert fresh["repo"] not in asked
     # --all reads it again.
     assert s.main(["--out", str(out), "--all"]) == 0
-    assert json.loads(out.read_text())["entries"][first]["stars"] in (42, 5)
+    assert json.loads(out.read_text(encoding="utf-8"))["entries"][first]["stars"] in (42, 5)
 
 
 def test_the_script_stops_at_github_s_hourly_limit_and_keeps_what_it_read(tmp_path, monkeypatch):
@@ -173,4 +173,4 @@ def test_the_script_stops_at_github_s_hourly_limit_and_keeps_what_it_read(tmp_pa
     monkeypatch.setattr(s.time, "sleep", lambda _s: None)
     out = tmp_path / "stars.json"
     assert s.main(["--out", str(out)]) == 1
-    assert json.loads(out.read_text())["entries"] == {}
+    assert json.loads(out.read_text(encoding="utf-8"))["entries"] == {}

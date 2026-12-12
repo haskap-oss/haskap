@@ -51,7 +51,7 @@ def test_it_is_a_sound_pack_of_the_pinned_release():
 
 def test_its_brief_says_how_to_render_offline():
     text = packs.brief(_entry(), Path("/out")) if install.installed(_entry()) else \
-        (_entry().adapter_dir / "brief.md").read_text()
+        (_entry().adapter_dir / "brief.md").read_text(encoding="utf-8")
     assert "API key" in text and "Google Fonts" in text and "npm or npx" in text
     assert "?render" in text and "@motion-canvas/ffmpeg" in text
     if install.installed(_entry()):
@@ -61,7 +61,7 @@ def test_its_brief_says_how_to_render_offline():
 
 
 def test_its_lockfile_pins_only_open_source_packages():
-    lock = json.loads((_entry().adapter_dir / "package-lock.json").read_text())
+    lock = json.loads((_entry().adapter_dir / "package-lock.json").read_text(encoding="utf-8"))
     pkgs = {k: v for k, v in lock["packages"].items() if k}
     for name in ("core", "2d", "ui", "vite-plugin", "ffmpeg"):
         assert pkgs[f"node_modules/@motion-canvas/{name}"]["version"] == "3.17.2"
@@ -135,7 +135,7 @@ def test_codex_renders_a_video_in_the_jail_as_the_brief_says(tmp_path):
     steps = [call("exec_command", {"cmd": cmd}), text("Done: a two-second berry title.")]
     stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
     task = tmp_path / "task.md"
-    task.write_text("Animate a two-second title about the haskap berry.\n")
+    task.write_text("Animate a two-second title about the haskap berry.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxe-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     Checker.asked = []

@@ -78,7 +78,7 @@ def _interpreter_binds() -> sandbox.Binds:
         os.path.realpath(sys.executable))))
     cfg = os.path.join(sys.prefix, "pyvenv.cfg")
     if os.path.exists(cfg):
-        for line in Path(cfg).read_text().splitlines():
+        for line in Path(cfg).read_text(encoding="utf-8").splitlines():
             key, _, value = line.partition("=")
             if key.strip() == "home" and value.strip():
                 b.add_ro(os.path.dirname(value.strip()))
@@ -91,7 +91,7 @@ def _wait_for(path, seconds=180):
     deadline = time.monotonic() + seconds
     while not path.exists() and time.monotonic() < deadline:
         time.sleep(0.05)
-    return json.loads(path.read_text()) if path.exists() else None
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
 
 
 # Host side, run in a thread while the sandbox waits with its bucket full: signs
@@ -114,7 +114,7 @@ def _owner_signs_in(w, out, seen: dict) -> None:
             st, done = w.code(pending, w.smtp.code_for(EMAIL), headers=FWD)
             seen["remote_code"] = st
     finally:
-        (out / "go").write_text("")
+        (out / "go").write_text("", encoding="utf-8")
 
 
 # Proves the rate-limit boundary between a sandbox and the owner: the sandbox gets
@@ -145,7 +145,7 @@ def test_a_sandbox_failing_sign_ins_locks_only_itself(auth, tmp_path):
         (out / "first.json").touch()
         host.join(120)
     assert code == 0, code
-    first = json.loads((out / "first.json").read_text())
+    first = json.loads((out / "first.json").read_text(encoding="utf-8"))
     # The sandbox ran into the limit itself: every allowed wrong guess was
     # refused as wrong, then it was told to wait.
     assert first["direct"] == [401] * login.FAILS_PER_CLIENT + [429], first
@@ -157,4 +157,4 @@ def test_a_sandbox_failing_sign_ins_locks_only_itself(auth, tmp_path):
     # was even weighed as a sign-in.
     assert not {200, 401} & set(first["forged"]), first
     # The sandbox's own bucket is still full: even the right password waits.
-    assert json.loads((out / "last.json").read_text())["right"] == 429
+    assert json.loads((out / "last.json").read_text(encoding="utf-8"))["right"] == 429

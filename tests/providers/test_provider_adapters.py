@@ -69,7 +69,7 @@ def _post(base: str, path: str, token: str, body: dict) -> tuple[int, dict]:
 
 # Returns the proxy log's JSON lines.
 def _rows(log):
-    return [json.loads(ln) for ln in log.read_text().splitlines()]
+    return [json.loads(ln) for ln in log.read_text(encoding="utf-8").splitlines()]
 
 
 # A grant on the Kimi Platform adapter reaches Kimi's endpoint with Kimi's key

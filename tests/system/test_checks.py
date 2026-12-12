@@ -104,7 +104,7 @@ class CheckJobs(unittest.TestCase):
 class RouteGuards(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        tree = ast.parse((ROOT / 'harness/ui/server.py').read_text())
+        tree = ast.parse((ROOT / 'harness/ui/server.py').read_text(encoding="utf-8"))
         methods = [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name in ('do_GET', '_do_post')]
         # (server.py's own: its person-facing words.)
         from harness.ui.words import tr, tr_n

@@ -102,7 +102,7 @@ def test_its_manifest_pins_the_release_and_checks_every_program_it_starts():
 
     from harness.runtime import toolchains
 
-    decl = yaml.safe_load((ROOT / toolchains.DECLARED).read_text())["ffmpeg"]
+    decl = yaml.safe_load((ROOT / toolchains.DECLARED).read_text(encoding="utf-8"))["ffmpeg"]
     assert m.install.method == "release" and m.install.program == "ffmpeg/bin/ffmpeg"
     assert set(m.install.release) == {"linux-x64", "linux-arm64"} == set(m.platforms)
     for plat, pin in (("linux-x64", decl), ("linux-arm64", decl["aarch64"])):
@@ -147,13 +147,13 @@ def test_on_arm64_sphn_is_built_from_its_pinned_source():
     assert build.source == "sphn-src"
     assert set(build.makes) == {"sphn-cargo/config.toml", "sphn-cargo/linker"}
     assert "linux-x64" not in m.builds and "linux-x64" not in m.extra
-    lock = (e.adapter_dir / "requirements.lock").read_text()
+    lock = (e.adapter_dir / "requirements.lock").read_text(encoding="utf-8")
     assert "sphn==0.2.1 ; platform_machine == 'x86_64'" in lock
     assert "torch-2.8.0%2Bcpu-cp312-cp312-manylinux_2_28_aarch64.whl" in lock
 
 
 def test_its_lockfile_holds_only_open_pipelines_and_cpu_torch():
-    lock = (_entry().adapter_dir / "requirements.lock").read_text()
+    lock = (_entry().adapter_dir / "requirements.lock").read_text(encoding="utf-8")
     names = [ln.split("==")[0].split(" @ ")[0].replace("_", "-") for ln in lock.splitlines()
              if ln and not ln[0].isspace() and not ln.startswith("#")]
     assert "torch" in names and "download-r2.pytorch.org/whl/cpu/torch-2.8.0%2Bcpu" in lock
@@ -365,7 +365,7 @@ def test_a_url_and_media_together_or_cookies_without_a_url_are_refused(tmp_path)
         _mod().RUNNER.prepare(ctx)
     ctx = _ctx(tmp_path, "target: Spanish\n")
     (tmp_path / "ws" / "a.mp4").write_bytes(b"x")
-    (tmp_path / "c.txt").write_text("# Netscape HTTP Cookie File\n")
+    (tmp_path / "c.txt").write_text("# Netscape HTTP Cookie File\n", encoding="utf-8")
     ctx.inputs["cookies"] = tmp_path / "c.txt"
     with pytest.raises(ValueError, match="no url"):
         _mod().RUNNER.prepare(ctx)
@@ -513,12 +513,12 @@ def test_it_recognises_a_spoken_clip_offline_in_its_jail(tmp_path, separate):
     assert outcome.status == "completed", outcome.detail
     if separate:
         assert any("vocal" in st.lower() or "demucs" in st.lower() for st in json.loads(
-            (tmp_path / "out" / "videolingo.json").read_text())["steps"]) or list(
+            (tmp_path / "out" / "videolingo.json").read_text(encoding="utf-8"))["steps"]) or list(
             (tmp_path / "scratch" / "videolingo" / "output" / "audio").glob("*vocal*"))
-    src = (tmp_path / "out" / "src.srt").read_text().lower()
+    src = (tmp_path / "out" / "src.srt").read_text(encoding="utf-8").lower()
     assert "haskap" in src.replace(" ", "") or "honeysuckle" in src, src
     assert "winters" in src, src
-    summary = json.loads((tmp_path / "out" / "videolingo.json").read_text())
+    summary = json.loads((tmp_path / "out" / "videolingo.json").read_text(encoding="utf-8"))
     assert summary["state"] == "completed" and summary["speech"] == []
     # Recognised on this computer: no model was asked anything.
     assert NoModel.seen == []
@@ -543,14 +543,14 @@ def test_it_downloads_a_video_by_its_address_and_recognises_it(tmp_path):
     outcome = _run_in_jail(tmp_path, ws, "only: transcribe\nsource: en\nresolution: 360\n"
                                          "url: https://www.youtube.com/watch?v=jNQXAC9IVRw\n")
     assert outcome.status == "completed", outcome.detail
-    assert "elephants" in (tmp_path / "out" / "src.srt").read_text().lower()
-    summary = json.loads((tmp_path / "out" / "videolingo.json").read_text())
+    assert "elephants" in (tmp_path / "out" / "src.srt").read_text(encoding="utf-8").lower()
+    summary = json.loads((tmp_path / "out" / "videolingo.json").read_text(encoding="utf-8"))
     assert summary["downloaded"] == "Me at the zoo.mp4"
     assert {"Me at the zoo.mp4", "Me at the zoo.jpg"} <= set(summary["files"])
     rows = execve_guard.read_record(tmp_path / execve_guard.RECORD_NAME)
     assert "deno" in {Path(r["program"]).name for r in rows}
     assert all(r["decision"] == "allow" for r in rows), rows
-    seen = [json.loads(ln) for ln in (tmp_path / "hosts.jsonl").read_text().splitlines()]
+    seen = [json.loads(ln) for ln in (tmp_path / "hosts.jsonl").read_text(encoding="utf-8").splitlines()]
     assert any(r["target"].startswith("www.youtube.com ") and r["allowed"] for r in seen)
     # ONNX Runtime's telemetry is off (ORT_DISABLE_TELEMETRY, set for every entry's jail).
     assert not any("events.data.microsoft.com" in r["target"] for r in seen), seen
@@ -577,9 +577,9 @@ def test_its_page_is_served_in_its_jail_until_stopped(tmp_path):
                 and time.monotonic() < deadline:
             time.sleep(0.5)
     assert page.outcome.status == "stopped", page.outcome.detail
-    summary = json.loads((tmp_path / "out" / "videolingo.json").read_text())
+    summary = json.loads((tmp_path / "out" / "videolingo.json").read_text(encoding="utf-8"))
     assert summary["stage"] == "page"
-    cfg = yaml.safe_load((tmp_path / "scratch" / "videolingo" / "config.yaml").read_text())
+    cfg = yaml.safe_load((tmp_path / "scratch" / "videolingo" / "config.yaml").read_text(encoding="utf-8"))
     assert cfg["tts_method"] == "edge_tts"
 
 
@@ -589,7 +589,7 @@ def _run_in_jail(tmp_path: Path, ws: Path, text: str):
     from harness.runtime import proxy
 
     task = tmp_path / "task.md"
-    task.write_text(text)
+    task.write_text(text, encoding="utf-8")
     NoModel.seen = []
     srv = ThreadingHTTPServer(("127.0.0.1", 0), NoModel)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -776,7 +776,7 @@ def test_its_audiocpp_engine_recognises_a_clip_on_the_persons_server_in_its_jail
     finally:
         server.shutdown()
     assert outcome.status == "completed", outcome.detail
-    src = (tmp_path / "out" / "src.srt").read_text().lower()
+    src = (tmp_path / "out" / "src.srt").read_text(encoding="utf-8").lower()
     assert "honeysuckle" in src and "winters" in src, src
     asr = [r for r in AudioCpp.seen if r["model"] == "Qwen3-ASR-0.6B"]
     aligned = [r for r in AudioCpp.seen if r["model"] == "Qwen3-ForcedAligner-0.6B"]
@@ -787,7 +787,7 @@ def test_its_audiocpp_engine_recognises_a_clip_on_the_persons_server_in_its_jail
     assert all(r["audio_chunk_mode"] == "none" and r["language"] == "English" for r in asr)
     assert all("haskap" in r["text"].lower() for r in aligned)
     assert NoModel.seen == []
-    summary = json.loads((tmp_path / "out" / "videolingo.json").read_text())
+    summary = json.loads((tmp_path / "out" / "videolingo.json").read_text(encoding="utf-8"))
     assert summary["state"] == "completed"
     rows = execve_guard.read_record(tmp_path / execve_guard.RECORD_NAME)
     assert rows and all(r["decision"] == "allow" for r in rows), rows

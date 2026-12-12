@@ -95,7 +95,7 @@ def test_only_an_installed_language_is_taken(tmp_path):
     task = tmp_path / "task.md"
 
     def ctx(text):
-        task.write_text(text)
+        task.write_text(text, encoding="utf-8")
         return SimpleNamespace(inputs={"task": task}, install_dir=tmp_path)
 
     assert r.language(ctx("")) == "eng"
@@ -105,10 +105,10 @@ def test_only_an_installed_language_is_taken(tmp_path):
     (data / "deu.traineddata").write_bytes(b"x")
     assert r.language(ctx("language: deu+eng\n")) == "deu+eng"
     # With the entry: its optional sets too (fetched when the run starts), nothing else.
-    task.write_text("language: afr+script/Latin+eng\n")
+    task.write_text("language: afr+script/Latin+eng\n", encoding="utf-8")
     full = SimpleNamespace(inputs={"task": task}, install_dir=tmp_path, entry=_entry())
     assert r.language(full) == "afr+script/Latin+eng"
-    task.write_text("language: xyz\n")
+    task.write_text("language: xyz\n", encoding="utf-8")
     with pytest.raises(ValueError, match="no language data for 'xyz'.*145 more"):
         r.language(full)
     # RapidOCR checks its own languages.
@@ -167,7 +167,7 @@ def test_rapidocr_gets_a_model_folder_of_its_pinned_models(tmp_path, monkeypatch
     monkeypatch.setattr(install, "interpreter_root", lambda p: None)
     monkeypatch.setattr(r, "pdfs", lambda ctx: [(tmp_path / "scan.pdf", "scan.pdf")])
     task = tmp_path / "task.md"
-    task.write_text("engine: rapidocr\nlanguage: kor\n")
+    task.write_text("engine: rapidocr\nlanguage: kor\n", encoding="utf-8")
     run = SimpleNamespace(inputs={"task": task}, install_dir=tmp_path / "inst",
                           outputs_dir=tmp_path, scratch=tmp_path / "s", workspace=tmp_path,
                           entry=_entry())
@@ -177,10 +177,10 @@ def test_rapidocr_gets_a_model_folder_of_its_pinned_models(tmp_path, monkeypatch
     assert argv[argv.index("--rapidocr-model-dir") + 1] == str(tmp_path / "s" / "rapidocr-models")
     assert argv[argv.index("--language") + 1] == "kor" and "rapidocr-korean" in sets
     assert sets["rapidocr-korean"] in plan.ro
-    task.write_text("engine: paddle\n")
+    task.write_text("engine: paddle\n", encoding="utf-8")
     with pytest.raises(ValueError, match="no OCR engine 'paddle'"):
         r.RUNNER.prepare(run)
-    task.write_text("ocrmypdf: --rapidocr-model-dir /elsewhere\n")
+    task.write_text("ocrmypdf: --rapidocr-model-dir /elsewhere\n", encoding="utf-8")
     with pytest.raises(ValueError, match="Haskap sets"):
         r.RUNNER.prepare(run)
 
@@ -192,7 +192,7 @@ def test_pdfa_is_internal_unless_the_task_names_ghostscript(tmp_path, monkeypatc
     task = tmp_path / "task.md"
 
     def kind(text):
-        task.write_text(text)
+        task.write_text(text, encoding="utf-8")
         return r.output_type(SimpleNamespace(inputs={"task": task}))
 
     assert kind("") == "pdf" and kind("output: pdfa-2\n") == "pdfa-2"
@@ -203,7 +203,7 @@ def test_pdfa_is_internal_unless_the_task_names_ghostscript(tmp_path, monkeypatc
     monkeypatch.setattr(r, "language", lambda ctx, engine="tesseract": "eng")
     monkeypatch.setattr(r, "language_data", lambda ctx, lang: (tmp_path, []))
     monkeypatch.setattr(install, "interpreter_root", lambda p: None)
-    task.write_text("output: pdfa\n")
+    task.write_text("output: pdfa\n", encoding="utf-8")
     ctx = SimpleNamespace(inputs={"task": task}, install_dir=tmp_path, outputs_dir=tmp_path,
                           scratch=tmp_path, workspace=tmp_path, entry=_entry())
     argv = r.RUNNER.prepare(ctx).argv
@@ -212,12 +212,12 @@ def test_pdfa_is_internal_unless_the_task_names_ghostscript(tmp_path, monkeypatc
     assert not any("ghostscript" in a for a in argv)
     for line in ("ocrmypdf: --pdfa-backend ghostscript", "ocrmypdf: --pdfa-image-compression=jpeg",
                  "ocrmypdf: --color-conversion-strategy Gray"):
-        task.write_text(f"output: pdfa\n{line}\n")
+        task.write_text(f"output: pdfa\n{line}\n", encoding="utf-8")
         argv = r.RUNNER.prepare(ctx).argv
         assert argv.count("--pdfa-backend") == ("--pdfa-backend" in line), argv
         assert "internal" not in argv
     # No PDF: the text alone, its output the null device.
-    task.write_text("output: none\n")
+    task.write_text("output: none\n", encoding="utf-8")
     argv = r.RUNNER.prepare(ctx).argv
     assert argv[-1] == os.devnull and "--pdfa-backend" not in argv
 
@@ -229,7 +229,7 @@ def test_every_installed_package_is_open_source():
     closed = [info.name for info in site.glob("*.dist-info")
               if not OPEN.search(" ".join(re.findall(
                   r"^(?:License-Expression|License|Classifier: License ::.*?)[: ]+(.*)$",
-                  (info / "METADATA").read_text(errors="replace"), re.MULTILINE)))]
+                  (info / "METADATA").read_text(errors="replace", encoding="utf-8"), re.MULTILINE)))]
     assert closed == []
 
 
@@ -279,7 +279,7 @@ def test_the_jail_makes_a_scanned_page_searchable(tmp_path):
         shutil.rmtree(ptmp, ignore_errors=True)
     assert outcome.status == "completed", outcome
     assert artifacts.check_file("pdf", out / "searchable.pdf") == ""
-    text = (out / "text.txt").read_text().upper()
+    text = (out / "text.txt").read_text(encoding="utf-8").upper()
     assert "HASKAP" in text and "BERRIES" in text and "SUMMER" in text
     from pypdf import PdfReader
 
@@ -316,8 +316,8 @@ def test_the_jail_makes_several_pdfs_searchable(tmp_path):
     assert "2 of 2" in outcome.detail
     for rel in ("one", "more/two"):
         assert (out / "searchable" / f"{rel}.pdf").read_bytes().startswith(b"%PDF")
-        assert "HASKAP" in (out / "text" / f"{rel}.txt").read_text().upper()
-    rows = json.loads((out / "ocr.json").read_text())["files"]
+        assert "HASKAP" in (out / "text" / f"{rel}.txt").read_text(encoding="utf-8").upper()
+    rows = json.loads((out / "ocr.json").read_text(encoding="utf-8"))["files"]
     assert [r["status"] for r in rows] == ["done", "done"]
 
 
@@ -339,7 +339,7 @@ def test_the_jail_reads_another_installed_language(tmp_path):
                               font=ImageFont.truetype(str(font), 90))
     page.save(ws / "scan.pdf", "PDF", resolution=200.0)
     task = tmp_path / "task.md"
-    task.write_text("language: deu\n")
+    task.write_text("language: deu\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxo-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     try:
@@ -352,7 +352,7 @@ def test_the_jail_reads_another_installed_language(tmp_path):
         b.stop()
         shutil.rmtree(ptmp, ignore_errors=True)
     assert outcome.status == "completed", outcome
-    text = (tmp_path / "out" / "text.txt").read_text()
+    text = (tmp_path / "out" / "text.txt").read_text(encoding="utf-8")
     assert "Größe" in text and "Qualität" in text, text
 
 
@@ -365,7 +365,7 @@ def test_the_jail_makes_a_searchable_pdfa_without_ghostscript(tmp_path):
     ws.mkdir()
     _scan(ws / "scan.pdf")
     task = tmp_path / "task.md"
-    task.write_text("output: pdfa-2\n")
+    task.write_text("output: pdfa-2\n", encoding="utf-8")
     out = tmp_path / "out"
     ptmp = Path(tempfile.mkdtemp(prefix="hxo-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
@@ -386,7 +386,7 @@ def test_the_jail_makes_a_searchable_pdfa_without_ghostscript(tmp_path):
     assert re.search(r"pdfaid:part(>|=\")2", xmp) and re.search(r"pdfaid:conformance(>|=\")B",
                                                                  xmp), xmp[:2000]
     assert "/OutputIntents" in root
-    assert "HASKAP" in (out / "text.txt").read_text().upper()
+    assert "HASKAP" in (out / "text.txt").read_text(encoding="utf-8").upper()
 
 
 def test_its_mode_and_its_own_options_come_from_the_task_and_an_image_is_taken(tmp_path):
@@ -400,7 +400,7 @@ def test_its_mode_and_its_own_options_come_from_the_task_and_an_image_is_taken(t
     ws.mkdir()
     (ws / "page.png").write_bytes(b"\x89PNG")
     task = tmp_path / "task.md"
-    task.write_text("mode: skip\nocrmypdf: --pages 1-2 --image-dpi 300 --title 'A/B'\n")
+    task.write_text("mode: skip\nocrmypdf: --pages 1-2 --image-dpi 300 --title 'A/B'\n", encoding="utf-8")
     ctx = RunContext(entry=e, entry_point=e.manifest.entry_points[0], install_dir=inst,
                      workspace=ws, outputs_dir=tmp_path / "out", scratch=tmp_path / "s",
                      inputs={"task": task}, connection="api_key", model="", proxy_port=0,
@@ -414,7 +414,7 @@ def test_its_mode_and_its_own_options_come_from_the_task_and_an_image_is_taken(t
     for line, why in (("mode: sometimes", "no mode"),
                       ("ocrmypdf: --sidecar x.txt", "Haskap sets"),
                       ("ocrmypdf: --plugin evil.py", "Haskap sets")):
-        task.write_text(line + "\n")
+        task.write_text(line + "\n", encoding="utf-8")
         with pytest.raises(ValueError, match=why):
             runner.RUNNER.prepare(ctx)
 
@@ -434,7 +434,7 @@ def test_the_jail_redoes_a_pdf_with_text_when_the_task_says_force(tmp_path):
     def run(where: Path, workspace: Path, task: str | None):
         inputs = {}
         if task is not None:
-            (where / "task.md").write_text(task)
+            (where / "task.md").write_text(task, encoding="utf-8")
             inputs["task"] = where / "task.md"
         ptmp = Path(tempfile.mkdtemp(prefix="hxo-", dir="/tmp"))
         b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp,
@@ -459,7 +459,7 @@ def test_the_jail_redoes_a_pdf_with_text_when_the_task_says_force(tmp_path):
     forced.mkdir()
     done = run(forced, ws, "mode: force\n")
     assert done.status == "completed", done
-    assert "HASKAP" in (forced / "out" / "text.txt").read_text().upper()
+    assert "HASKAP" in (forced / "out" / "text.txt").read_text(encoding="utf-8").upper()
 
 
 # Returns: (the outcome, its outputs folder) of its ocr entry point run in the real broker and
@@ -470,7 +470,7 @@ def _go(tmp_path: Path, ws: Path, task: str | None):
 
     inputs = {}
     if task is not None:
-        (tmp_path / "task.md").write_text(task)
+        (tmp_path / "task.md").write_text(task, encoding="utf-8")
         inputs["task"] = tmp_path / "task.md"
     out = tmp_path / "out"
     ptmp = Path(tempfile.mkdtemp(prefix="hxo-", dir="/tmp"))
@@ -525,7 +525,7 @@ def test_the_jail_cleans_with_unpaper_and_optimises_with_jbig2_and_pngquant(tmp_
     assert outcome.status == "completed", outcome
     assert "2 of 2" in outcome.detail
     for stem in ("mono", "colour"):
-        assert "HASKAP" in (out / "text" / f"{stem}.txt").read_text().upper()
+        assert "HASKAP" in (out / "text" / f"{stem}.txt").read_text(encoding="utf-8").upper()
     assert any("JBIG2Decode" in f for f, _cs in _images(out / "searchable" / "mono.pdf"))
     assert any("Indexed" in cs for _f, cs in _images(out / "searchable" / "colour.pdf"))
 
@@ -556,7 +556,7 @@ def test_the_jail_makes_pdfa_and_draws_pages_with_ghostscript(tmp_path):
     assert all("Gray" in cs for _f, cs in _images(out / "searchable.pdf")), \
         _images(out / "searchable.pdf")
     assert "HASKAP" in reader.pages[0].extract_text().upper()
-    assert "HASKAP" in (out / "text.txt").read_text().upper()
+    assert "HASKAP" in (out / "text.txt").read_text(encoding="utf-8").upper()
 
 
 # Returns: Whether optional data set ``name`` is here, or its hosts may be reached to fetch it
@@ -586,7 +586,7 @@ def test_the_jail_reads_a_language_fetched_on_request(tmp_path):
     page.save(ws / "scan.pdf", "PDF", resolution=200.0)
     outcome, out = _go(tmp_path, ws, "language: ell\n")
     assert outcome.status == "completed", outcome
-    text = (out / "text.txt").read_text()
+    text = (out / "text.txt").read_text(encoding="utf-8")
     assert "Καλημέρα" in text and "κόσμε" in text, text
     assert install.optional_ready(_entry(), "tessdata-ell") is not None
 
@@ -602,7 +602,7 @@ def test_the_jail_reads_a_page_with_rapidocr(tmp_path):
     _scan(ws / "scan.pdf")
     outcome, out = _go(tmp_path, ws, "engine: rapidocr\n")
     assert outcome.status == "completed", outcome
-    text = (out / "text.txt").read_text().upper()
+    text = (out / "text.txt").read_text(encoding="utf-8").upper()
     assert "HASKAP" in text and "BERRIES" in text, text
 
 
@@ -626,7 +626,7 @@ def test_the_jail_reads_korean_with_rapidocr(tmp_path):
     page.save(ws / "scan.pdf", "PDF", resolution=200.0)
     outcome, out = _go(tmp_path, ws, "engine: rapidocr\nlanguage: kor\n")
     assert outcome.status == "completed", outcome
-    text = (out / "text.txt").read_text()
+    text = (out / "text.txt").read_text(encoding="utf-8")
     assert "안녕하세요" in text, text
     models = tmp_path / "scratch" / "rapidocr-models"
     assert (models / "korean_PP-OCRv5_rec_mobile.onnx").is_symlink()
@@ -649,7 +649,7 @@ def test_the_jail_reads_a_heic_photo(tmp_path):
         "im.save(sys.argv[1], quality=90)\n"), str(ws / "photo.heic")], check=True)
     outcome, out = _go(tmp_path, ws, "ocrmypdf: --image-dpi 200\n")
     assert outcome.status == "completed", outcome
-    assert "HASKAP" in (out / "text.txt").read_text().upper()
+    assert "HASKAP" in (out / "text.txt").read_text(encoding="utf-8").upper()
     assert (out / "searchable.pdf").read_bytes().startswith(b"%PDF")
 
 
@@ -661,5 +661,5 @@ def test_the_jail_reads_the_text_alone_when_asked_for_no_pdf(tmp_path):
     _scan(ws / "scan.pdf")
     outcome, out = _go(tmp_path, ws, "output: none\n")
     assert outcome.status == "completed", outcome
-    assert "HASKAP" in (out / "text.txt").read_text().upper()
+    assert "HASKAP" in (out / "text.txt").read_text(encoding="utf-8").upper()
     assert not (out / "searchable.pdf").exists()

@@ -56,7 +56,7 @@ def test_its_pin_licence_shelf_and_skills():
     found = {p.parent.name for p in e.source_dir.glob(".claude/skills/*/SKILL.md")}
     offered = {s.name for s in m.pack.skills}
     assert len(found) == 78 and found - offered == NOT_OFFERED and offered <= found
-    text = (e.adapter_dir / "manifest.yaml").read_text()
+    text = (e.adapter_dir / "manifest.yaml").read_text(encoding="utf-8")
     for name in NOT_OFFERED:
         assert name in text, name
     # npm's registry, and itch.io's API and build storage for butler's uploads (on the
@@ -93,7 +93,7 @@ def test_its_agents_are_on_every_host_and_only_narrowed(tmp_path, monkeypatch):
     # No settings of its own; its 15 hooks are its plugin's (its .claude/settings.json's, its
     # shipped .claude/hooks scripts), each command run through Haskap's check first.
     assert _flag(plan.argv, "--setting-sources") == ""
-    mine = json.loads((plugin / "hooks" / "hooks.json").read_text())["hooks"]
+    mine = json.loads((plugin / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
     commands = [h["command"] for groups in mine.values() for g in groups for h in g["hooks"]]
     assert len(commands) == 15 and all("hook_check.py" in c for c in commands)
     assert any("${CLAUDE_PLUGIN_ROOT}/hooks/session-start.sh" in c for c in commands)
@@ -104,7 +104,7 @@ def test_its_agents_are_on_every_host_and_only_narrowed(tmp_path, monkeypatch):
     binary.touch()
     monkeypatch.setattr(toolchains, "codex", lambda: {"binary": binary, "home": tmp_path})
     plan = codex.RUNNER.prepare(_ctx(tmp_path / "x", "codex", "api_key", "openai/gpt-5.5", ID))
-    roles = [tomllib.loads(f.read_text())
+    roles = [tomllib.loads(f.read_text(encoding="utf-8"))
              for f in (Path(plan.env["CODEX_HOME"]) / "agents").glob("*.toml")]
     assert {r["name"] for r in roles} == {f"{ID}:{n}" for n in names}
     assert all(set(r) == {"name", "description", "developer_instructions"} for r in roles)
@@ -131,12 +131,12 @@ def test_its_brief_names_files_that_are_there(tmp_path):
     for n in started:
         assert f"`{n}`" in text
     # The exact packages its scripts install at run time.
-    vendor = (e.source_dir / ".claude/scripts/vendor-three.sh").read_text()
+    vendor = (e.source_dir / ".claude/scripts/vendor-three.sh").read_text(encoding="utf-8")
     assert re.search(r"^THREE_VERSION=\d+\.\d+\.\d+$", vendor, re.MULTILINE)
     assert re.search(r"^ESBUILD_VERSION=\d+\.\d+\.\d+$", vendor, re.MULTILINE)
     assert e.manifest.pack.env["CI"] == "1"
     assert "CI environment variable is set" in (
-        e.source_dir / ".claude/hooks/update-check.sh").read_text()
+        e.source_dir / ".claude/hooks/update-check.sh").read_text(encoding="utf-8")
 
 
 def _open(tmp_path: Path, ws: Path, *args: str) -> subprocess.CompletedProcess:
@@ -166,10 +166,10 @@ def test_opening_the_studio_hides_its_files_and_replaces_none(tmp_path, monkeypa
     monkeypatch.setattr(packs, "tools", lambda e: (tmp_path, ()))
     ws = tmp_path / "a project with spaces"
     (ws / ".claude" / "scripts").mkdir(parents=True)
-    (ws / ".claude" / "scripts" / "game-read.sh").write_text("mine\n")
-    (ws / "project.yaml").write_text("mine: true\n")
-    (ws / "CLAUDE.md").write_text("mine\n")
-    (ws / "main.js").write_text("1\n")
+    (ws / ".claude" / "scripts" / "game-read.sh").write_text("mine\n", encoding="utf-8")
+    (ws / "project.yaml").write_text("mine: true\n", encoding="utf-8")
+    (ws / "CLAUDE.md").write_text("mine\n", encoding="utf-8")
+    (ws / "main.js").write_text("1\n", encoding="utf-8")
     _git(ws, "init", "-q")
     _git(ws, "add", "-A")
     _git(ws, "commit", "-q", "-m", "x")
@@ -242,7 +242,7 @@ def test_codex_jailed_makes_plays_and_shares_a_game(tmp_path):
     assert by["screenshot"].path.read_bytes().startswith(b"\x89PNG")
     ws = tmp_path / "ws"
     assert (ws / "prototypes/snail-post/index.html").is_file() and (ws / "project.yaml").is_file()
-    assert (ws / ".claude/.gitignore").read_text() == "*\n"
+    assert (ws / ".claude/.gitignore").read_text(encoding="utf-8") == "*\n"
     assert e.source_refusal() == "" and asked
     if shutil.which("git"):
         _git(ws, "init", "-q")

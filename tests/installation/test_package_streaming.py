@@ -67,12 +67,12 @@ def test_bad_digest_refuses_before_extraction_and_preserves_install(monkeypatch,
     declaration[pin] = "wrong"
     dest = tmp_path / "installed"
     dest.mkdir()
-    (dest / "sentinel").write_text("previous install")
+    (dest / "sentinel").write_text("previous install", encoding="utf-8")
     monkeypatch.setattr(installer.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(data))
     monkeypatch.setattr(tarfile, "open", lambda *a, **k: pytest.fail("unverified extraction"))
     with pytest.raises(installer.InstallError, match="does not match the pinned digests"):
         installer._install_package(declaration, dest)
-    assert (dest / "sentinel").read_text() == "previous install"
+    assert (dest / "sentinel").read_text(encoding="utf-8") == "previous install"
     assert sorted(p.name for p in tmp_path.iterdir()) == ["installed"]
 
 
@@ -81,7 +81,7 @@ def test_verified_package_keeps_binary_check_marker_and_command(monkeypatch, tmp
     monkeypatch.setattr(installer.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(data))
     dest = tmp_path / "installed"
     assert installer._install_package(declaration, dest) == declaration["sha256"]
-    assert (dest / toolchains.MARKER).read_text().strip() == declaration["sha256"]
+    assert (dest / toolchains.MARKER).read_text(encoding="utf-8").strip() == declaration["sha256"]
     assert (dest / "bin/tool").resolve() == dest / declaration["binary"]
     assert (dest / declaration["binary"]).stat().st_mode & 0o777 == 0o755
 
@@ -91,8 +91,8 @@ def test_bad_executable_digest_preserves_previous_install(monkeypatch, tmp_path)
     declaration["binary_sha256"] = "wrong"
     dest = tmp_path / "installed"
     dest.mkdir()
-    (dest / "sentinel").write_text("previous install")
+    (dest / "sentinel").write_text("previous install", encoding="utf-8")
     monkeypatch.setattr(installer.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(data))
     with pytest.raises(installer.InstallError, match="not the pinned wrong"):
         installer._install_package(declaration, dest)
-    assert (dest / "sentinel").read_text() == "previous install"
+    assert (dest / "sentinel").read_text(encoding="utf-8") == "previous install"

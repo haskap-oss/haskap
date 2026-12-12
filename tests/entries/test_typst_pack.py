@@ -89,7 +89,7 @@ def test_codex_typesets_a_poster_in_the_jail(tmp_path):
     steps = [call("exec_command", {"cmd": cmd}), text("Done: a one-page fair poster.")]
     stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
     task = tmp_path / "task.md"
-    task.write_text("Make an A3 poster for the haskap berry fair.\n")
+    task.write_text("Make an A3 poster for the haskap berry fair.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxe-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     Checker.asked = []

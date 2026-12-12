@@ -538,7 +538,7 @@ def make_world(tmp_path, *, default_branch="main", empty=False, run_id="run-1",
         _ident(seed)
         git(seed, "checkout", "-q", "-B", default_branch)
         (seed / "src").mkdir()
-        (seed / "src" / "app.py").write_text("def total(xs):\n    return sum(xs) + 1\n")
+        (seed / "src" / "app.py").write_text("def total(xs):\n    return sum(xs) + 1\n", encoding="utf-8")
         git(seed, "add", "-A"); git(seed, "commit", "-qm", "seed")
         git(seed, "push", "-q", "origin", default_branch)
     base_git = f"file://{gh}"

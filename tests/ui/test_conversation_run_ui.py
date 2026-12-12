@@ -176,7 +176,7 @@ def test_later_rounds_are_dividers_in_the_same_conversation(journey, tmp_path, m
 
     state, _seen, _standin = _ready(journey, tmp_path, monkeypatch)
     first = _waiting(state.host_runs_root, "host-20261121-100000-aaaaa1")
-    with open(first / "audit.jsonl", "a") as fh:
+    with open(first / "audit.jsonl", "a", encoding="utf-8") as fh:
         fh.write(json.dumps({"ts": "2026-11-14T10:00:05Z", "event": "host_step", "node": "approve",
                              "node_type": "person", "outcome": "revise",
                              "detail": "scan the tests folder too"}) + "\n")

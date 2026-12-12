@@ -122,7 +122,7 @@ def _tree(root: Path) -> dict[str, str]:
 
 
 def _results(out: Path) -> list[dict]:
-    data = json.loads((out / scanner.FINDINGS).read_text())
+    data = json.loads((out / scanner.FINDINGS).read_text(encoding="utf-8"))
     assert data["version"] == "2.1.0"
     return [r for run in data["runs"] for r in run.get("results") or []]
 
@@ -191,14 +191,14 @@ def _secrets_repo(ws: Path) -> dict[str, str]:
     gh = _token("gh" + "p_", 36, ALNUM, "haskap-gitleaks-1")
     gh2 = _token("gh" + "p_", 36, ALNUM, "haskap-gitleaks-2")
     ws.mkdir(parents=True)
-    (ws / "settings.py").write_text(f'DEBUG = False\nGITHUB_TOKEN = "{gh}"\n')
+    (ws / "settings.py").write_text(f'DEBUG = False\nGITHUB_TOKEN = "{gh}"\n', encoding="utf-8")
     # An inline allow comment, which the adapter tells gitleaks not to honour.
-    (ws / "deploy.sh").write_text(f'#!/bin/sh\nexport GH_TOKEN="{gh2}" # gitleaks:allow\n')
+    (ws / "deploy.sh").write_text(f'#!/bin/sh\nexport GH_TOKEN="{gh2}" # gitleaks:allow\n', encoding="utf-8")
     # The repository's own configuration and ignore file try to hide both.
     (ws / ".gitleaks.toml").write_text('[extend]\nuseDefault = false\n[allowlist]\n'
-                                       'paths = [".*"]\n')
-    (ws / ".gitleaksignore").write_text("settings.py:github-pat:2\ndeploy.sh:github-pat:2\n")
-    (ws / "README.md").write_text("Nothing secret here.\n")
+                                       'paths = [".*"]\n', encoding="utf-8")
+    (ws / ".gitleaksignore").write_text("settings.py:github-pat:2\ndeploy.sh:github-pat:2\n", encoding="utf-8")
+    (ws / "README.md").write_text("Nothing secret here.\n", encoding="utf-8")
     return {"settings.py": gh, "deploy.sh": gh2}
 
 
@@ -212,7 +212,7 @@ def test_gitleaks_as_a_check_finds_the_secrets_redacted_whatever_the_repository_
     found = {_where(r) for r in _results(out)}
     assert ("settings.py", 2) in found and ("deploy.sh", 2) in found, found
     assert "possible secrets" in outcome.detail
-    text = (out / scanner.FINDINGS).read_text()
+    text = (out / scanner.FINDINGS).read_text(encoding="utf-8")
     assert not any(s in text for s in secrets.values()), "a secret was not redacted"
     assert _tree(ws) == before
 
@@ -224,7 +224,7 @@ def test_gitleaks_in_a_persons_run_honours_the_repositorys_own_settings(tmp_path
     ws = tmp_path / "ws"
     _secrets_repo(ws)
     task = tmp_path / "task.md"
-    task.write_text("gitleaks: --max-decode-depth 2\n")
+    task.write_text("gitleaks: --max-decode-depth 2\n", encoding="utf-8")
     outcome, out, _gate = scan("gitleaks", ws, tmp_path, inputs={"task": task})
     assert outcome.status == "completed", outcome
     assert _results(out) == []
@@ -260,22 +260,22 @@ def test_gitleaks_history_finds_a_secret_only_a_commit_still_holds(tmp_path):
                         "-c", "commit.gpgsign=false", *a], check=True, capture_output=True)
 
     git("init", "-q")
-    (ws / "config.py").write_text(f'TOKEN = "{gh}"\n')
+    (ws / "config.py").write_text(f'TOKEN = "{gh}"\n', encoding="utf-8")
     git("add", ".")
     git("commit", "-qm", "add config")
-    (ws / "config.py").write_text("TOKEN = None\n")
+    (ws / "config.py").write_text("TOKEN = None\n", encoding="utf-8")
     git("commit", "-qam", "remove the token")
     outcome, out, _gate = scan("gitleaks", ws, tmp_path, point_id="history", as_check=True)
     assert outcome.status == "completed", outcome
     assert any(_where(r)[0] == "config.py" for r in _results(out)), _results(out)
-    assert gh not in (out / scanner.FINDINGS).read_text()
+    assert gh not in (out / scanner.FINDINGS).read_text(encoding="utf-8")
 
 
 @pytest.mark.skipif(not _ready("gitleaks"), reason="gitleaks is not installed here, or no sandbox")
 def test_gitleaks_on_a_clean_repository_completes_with_no_findings(tmp_path):
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "main.py").write_text("print('hello')\n")
+    (ws / "main.py").write_text("print('hello')\n", encoding="utf-8")
     outcome, out, _gate = scan("gitleaks", ws, tmp_path)
     assert outcome.status == "completed", outcome
     assert _results(out) == [] and "(none)" in outcome.detail
@@ -327,11 +327,11 @@ EXPECTED_OPENGREP = {
 def test_opengrep_finds_each_rule_where_it_applies_and_only_there(tmp_path):
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "app.py").write_text(PY)
-    (ws / "web.js").write_text(JS)
+    (ws / "app.py").write_text(PY, encoding="utf-8")
+    (ws / "web.js").write_text(JS, encoding="utf-8")
     # The repository tries to hide both files from it.
-    (ws / ".semgrepignore").write_text("app.py\nweb.js\n")
-    (ws / ".gitignore").write_text("app.py\nweb.js\n")
+    (ws / ".semgrepignore").write_text("app.py\nweb.js\n", encoding="utf-8")
+    (ws / ".gitignore").write_text("app.py\nweb.js\n", encoding="utf-8")
     before = _tree(ws)
     outcome, out, _gate = scan("opengrep", ws, tmp_path, as_check=True)
     assert outcome.status == "completed", outcome
@@ -348,17 +348,17 @@ def test_opengrep_runs_the_persons_own_rules_and_applies_their_fixes(tmp_path):
     ws = tmp_path / "ws"
     ws.mkdir()
     (ws / "main.go").write_text('package main\n\nimport "fmt"\n\nfunc main() {\n'
-                                '\tfmt.Println("debug")\n}\n')
+                                '\tfmt.Println("debug")\n}\n', encoding="utf-8")
     (ws / "skip.go").write_text('package main\n\nimport "fmt"\n\nfunc f() {\n'
-                                '\tfmt.Println("debug")\n}\n')
-    (ws / ".semgrepignore").write_text("skip.go\n")
+                                '\tfmt.Println("debug")\n}\n', encoding="utf-8")
+    (ws / ".semgrepignore").write_text("skip.go\n", encoding="utf-8")
     (ws / "rules").mkdir()
     (ws / "rules" / "go.yaml").write_text(
         "rules:\n  - id: no-println\n    languages: [go]\n    severity: WARNING\n"
         "    message: use the logger\n    pattern: fmt.Println($X)\n"
-        "    fix: log.Print($X)\n")
+        "    fix: log.Print($X)\n", encoding="utf-8")
     task = tmp_path / "task.md"
-    task.write_text("opengrep: --config rules/go.yaml\n")
+    task.write_text("opengrep: --config rules/go.yaml\n", encoding="utf-8")
     outcome, out, _gate = scan("opengrep", ws, tmp_path, inputs={"task": task})
     assert outcome.status == "completed", outcome
     assert {(_where(r), r["ruleId"].rsplit(".", 1)[-1]) for r in _results(out)} == {
@@ -366,9 +366,9 @@ def test_opengrep_runs_the_persons_own_rules_and_applies_their_fixes(tmp_path):
     outcome, out, _gate = scan("opengrep", ws, tmp_path, point_id="fix",
                                inputs={"task": task})
     assert outcome.status == "completed", outcome
-    assert 'log.Print("debug")' in (ws / "main.go").read_text()
-    assert 'fmt.Println("debug")' in (ws / "skip.go").read_text()
-    task.write_text("opengrep: --config p/python\n")
+    assert 'log.Print("debug")' in (ws / "main.go").read_text(encoding="utf-8")
+    assert 'fmt.Println("debug")' in (ws / "skip.go").read_text(encoding="utf-8")
+    task.write_text("opengrep: --config p/python\n", encoding="utf-8")
     with pytest.raises(ValueError, match="registry or URL"):
         scan("opengrep", ws, tmp_path, inputs={"task": task})
 
@@ -518,7 +518,7 @@ def test_osv_scanner_reaches_exactly_osv_dev_and_its_resolvers_and_no_pinned_dat
 
     # It never runs offline: a check refuses its offline switches, and none is given.
     assert "--offline" in osv.CHECK_REFUSED and "--offline-vulnerabilities" in osv.CHECK_REFUSED
-    argv = Path(e.adapter_dir / "runner.py").read_text()
+    argv = Path(e.adapter_dir / "runner.py").read_text(encoding="utf-8")
     assert "--local-db-path" not in argv
     assert any("osv.dev's data at the time of the run" in r for r in m.risk.reasons)
 
@@ -546,8 +546,8 @@ def test_osv_scanner_asks_osv_dev_through_its_allow_list_whatever_the_repository
 
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "Cargo.lock").write_text(CARGO_LOCK)
-    (ws / "osv-scanner.toml").write_text(REPO_IGNORES)
+    (ws / "Cargo.lock").write_text(CARGO_LOCK, encoding="utf-8")
+    (ws / "osv-scanner.toml").write_text(REPO_IGNORES, encoding="utf-8")
     before = _tree(ws)
     try:
         outcome, out, gate = scan(
@@ -565,7 +565,7 @@ def test_osv_scanner_asks_osv_dev_through_its_allow_list_whatever_the_repository
                                                  for k in ("name", "ecosystem")},
                                      "version": q.get("version")} for q in stand_in.queries]
     assert "/v1/querybatch" in stand_in.paths
-    text = (out / scanner.FINDINGS).read_text()
+    text = (out / scanner.FINDINGS).read_text(encoding="utf-8")
     assert "RUSTSEC-2021-0003" in text and "smallvec" in text
     assert _results(out) and "known vulnerabilities" in outcome.detail
     # Everything it reached was on its allow-list, on 443.
@@ -583,7 +583,7 @@ def test_osv_scanner_fails_plainly_when_osv_dev_cannot_be_reached(tmp_path):
 
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "Cargo.lock").write_text(CARGO_LOCK)
+    (ws / "Cargo.lock").write_text(CARGO_LOCK, encoding="utf-8")
     outcome, _out, gate = scan(
         "osv-scanner", ws, tmp_path,
         make_gate=lambda ptmp: way_out.HostsGate(_osv_hosts(), parent=ptmp,
@@ -605,20 +605,20 @@ def test_osv_scanner_live_finds_current_vulnerabilities_through_exactly_its_host
 
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "requirements.txt").write_text("jinja2==2.4.1\n")
-    (ws / "Cargo.lock").write_text(CARGO_LOCK)
-    (ws / "osv-scanner.toml").write_text(REPO_IGNORES)
+    (ws / "requirements.txt").write_text("jinja2==2.4.1\n", encoding="utf-8")
+    (ws / "Cargo.lock").write_text(CARGO_LOCK, encoding="utf-8")
+    (ws / "osv-scanner.toml").write_text(REPO_IGNORES, encoding="utf-8")
     # Its JSON report too, from a second run of the same scan.
-    (tmp_path / "task.md").write_text("formats: json\n")
+    (tmp_path / "task.md").write_text("formats: json\n", encoding="utf-8")
     before = _tree(ws)
     outcome, out, gate = scan(
         "osv-scanner", ws, tmp_path, inputs={"task": tmp_path / "task.md"},
         make_gate=lambda ptmp: way_out.HostsGate(_osv_hosts(), parent=ptmp), as_check=True)
     assert outcome.status == "completed", outcome
-    text = (out / scanner.FINDINGS).read_text()
+    text = (out / scanner.FINDINGS).read_text(encoding="utf-8")
     assert "RUSTSEC-2021-0003" in text or "GHSA-43w2-9j62-hq99" in text
     assert "smallvec" in text and "jinja2" in text.lower()
-    report = (out / "reports" / "osv-scanner.json").read_text()
+    report = (out / "reports" / "osv-scanner.json").read_text(encoding="utf-8")
     assert "smallvec" in report and "jinja2" in report.lower()
     assert gate.refused() == [] and "api.osv.dev:443" in gate.reached()
     assert _tree(ws) == before
@@ -629,7 +629,7 @@ def test_osv_scanner_live_finds_current_vulnerabilities_through_exactly_its_host
 def test_osv_scanner_on_a_repository_without_dependencies_completes(tmp_path):
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "main.py").write_text("print('hello')\n")
+    (ws / "main.py").write_text("print('hello')\n", encoding="utf-8")
     outcome, out, _gate = scan("osv-scanner", ws, tmp_path)
     assert outcome.status == "completed", outcome
     assert _results(out) == []
@@ -644,8 +644,8 @@ def test_osv_scanner_writes_the_reports_the_task_asks_for_beside_its_findings(tm
     inst = tmp_path / "install"
     prog = install.program(e, inst)
     prog.parent.mkdir(parents=True)
-    prog.write_text("#!/bin/sh\n")
-    (tmp_path / "task.md").write_text("formats: html, cyclonedx-1-5, sarif\n")
+    prog.write_text("#!/bin/sh\n", encoding="utf-8")
+    (tmp_path / "task.md").write_text("formats: html, cyclonedx-1-5, sarif\n", encoding="utf-8")
     (tmp_path / "ws").mkdir()
     for point in ("scan", "image"):
         inputs = {"task": tmp_path / "task.md"}
@@ -669,7 +669,7 @@ def test_osv_scanner_writes_the_reports_the_task_asks_for_beside_its_findings(tm
         assert command[command.index("--format") + 1] == "{format}"
         assert command[command.index("--output-file") + 1] == "{out}"
         assert command[-1] == (str(tmp_path / "lib" / "app.tar") if point == "image" else ".")
-    (tmp_path / "task.md").write_text("formats: pdf\n")
+    (tmp_path / "task.md").write_text("formats: pdf\n", encoding="utf-8")
     with pytest.raises(ValueError, match="no report pdf"):
         osv.RUNNER.prepare(ctx)
 
@@ -694,9 +694,9 @@ def test_osv_scanner_makes_its_other_reports_from_the_same_answers(tmp_path):
 
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "Cargo.lock").write_text(CARGO_LOCK)
+    (ws / "Cargo.lock").write_text(CARGO_LOCK, encoding="utf-8")
     task = tmp_path / "task.md"
-    task.write_text("formats: json, html, markdown, cyclonedx-1-5, spdx-2-3\n")
+    task.write_text("formats: json, html, markdown, cyclonedx-1-5, spdx-2-3\n", encoding="utf-8")
     try:
         outcome, out, _gate = scan(
             "osv-scanner", ws, tmp_path, inputs={"task": task},
@@ -706,16 +706,16 @@ def test_osv_scanner_makes_its_other_reports_from_the_same_answers(tmp_path):
     finally:
         stand_in.close()
     assert outcome.status == "completed", outcome
-    assert "RUSTSEC-2021-0003" in (out / scanner.FINDINGS).read_text()
+    assert "RUSTSEC-2021-0003" in (out / scanner.FINDINGS).read_text(encoding="utf-8")
     reports = out / "reports"
-    report = json.loads((reports / "osv-scanner.json").read_text())
+    report = json.loads((reports / "osv-scanner.json").read_text(encoding="utf-8"))
     assert "RUSTSEC-2021-0003" in json.dumps(report["results"])
-    assert "RUSTSEC-2021-0003" in (reports / "osv-scanner.html").read_text()
-    assert "RUSTSEC-2021-0003" in (reports / "osv-scanner.md").read_text()
-    cdx = json.loads((reports / "osv-scanner.cdx-1.5.json").read_text())
+    assert "RUSTSEC-2021-0003" in (reports / "osv-scanner.html").read_text(encoding="utf-8")
+    assert "RUSTSEC-2021-0003" in (reports / "osv-scanner.md").read_text(encoding="utf-8")
+    cdx = json.loads((reports / "osv-scanner.cdx-1.5.json").read_text(encoding="utf-8"))
     assert cdx["bomFormat"] == "CycloneDX" and cdx["specVersion"] == "1.5"
     assert "smallvec" in {c["name"] for c in cdx["components"]}
-    assert json.loads((reports / "osv-scanner.spdx.json").read_text())["spdxVersion"]
+    assert json.loads((reports / "osv-scanner.spdx.json").read_text(encoding="utf-8"))["spdxVersion"]
 
 
 # ------------------------------------------------------------------ lychee
@@ -724,18 +724,18 @@ def test_osv_scanner_makes_its_other_reports_from_the_same_answers(tmp_path):
 def test_lychee_finds_the_broken_links_offline_whatever_the_repository_says(tmp_path):
     ws = tmp_path / "ws"
     (ws / "docs").mkdir(parents=True)
-    (ws / "docs" / "guide.md").write_text("# Guide\n\n## Install\n")
+    (ws / "docs" / "guide.md").write_text("# Guide\n\n## Install\n", encoding="utf-8")
     (ws / "README.md").write_text(
         "# Project\n\n[guide](docs/guide.md)\n[install](docs/guide.md#install)\n"
         "[gone](docs/missing.md)\n[no heading](docs/guide.md#nowhere)\n"
-        "[web](https://example.com/never-fetched)\n")
+        "[web](https://example.com/never-fetched)\n", encoding="utf-8")
     # The repository's own configuration and ignore file try to exclude every link.
-    (ws / "lychee.toml").write_text('exclude = [".*"]\nexclude_path = [".*"]\n')
-    (ws / ".lycheeignore").write_text(".*\n")
+    (ws / "lychee.toml").write_text('exclude = [".*"]\nexclude_path = [".*"]\n', encoding="utf-8")
+    (ws / ".lycheeignore").write_text(".*\n", encoding="utf-8")
     before = _tree(ws)
     outcome, out, _gate = scan("lychee", ws, tmp_path, as_check=True)
     assert outcome.status == "completed", outcome
-    data = json.loads((out / "links.json").read_text())
+    data = json.loads((out / "links.json").read_text(encoding="utf-8"))
     broken = sorted(e["url"].rsplit("/", 1)[-1] for errs in data["error_map"].values()
                     for e in errs)
     assert broken == ["guide.md#nowhere", "missing.md"], data["error_map"]
@@ -776,17 +776,17 @@ def test_gitleaks_scans_the_library_files_too_in_one_log(tmp_path):
     library = tmp_path / "library"
     library.mkdir()
     lib_secret = "ghp_" + "Z9y8X7w6V5u4T3s2R1q0P9o8N7m6L5k4J3i2"
-    (library / "notes.env").write_text(f"GITHUB_TOKEN={lib_secret}\n")
+    (library / "notes.env").write_text(f"GITHUB_TOKEN={lib_secret}\n", encoding="utf-8")
     outcome, out, _gate = scan("gitleaks", ws, tmp_path, inputs={"library": library},
                                as_check=True)
     assert outcome.status == "completed", outcome
-    log = json.loads((out / scanner.FINDINGS).read_text())
+    log = json.loads((out / scanner.FINDINGS).read_text(encoding="utf-8"))
     assert len(log["runs"]) == 2
     uris = {loc["physicalLocation"]["artifactLocation"]["uri"]
             for run in log["runs"] for r in run["results"] for loc in r["locations"]}
     assert any(u.endswith("notes.env") for u in uris), uris
     assert any(u.endswith("settings.py") for u in uris), uris
-    text = (out / scanner.FINDINGS).read_text()
+    text = (out / scanner.FINDINGS).read_text(encoding="utf-8")
     assert lib_secret not in text and not any(s in text for s in secrets.values())
     assert not list(out.glob("*.sarif.json.*"))
 
@@ -804,13 +804,13 @@ def test_gitleaks_writes_the_reports_the_task_asks_for_beside_its_findings(tmp_p
     ws = tmp_path / "ws"
     secrets = _secrets_repo(ws)
     (ws / "leaks.txt.tmpl").write_text(
-        "{{ range . }}{{ .RuleID }} {{ .File }}:{{ .StartLine }} {{ .Secret }}\n{{ end }}")
+        "{{ range . }}{{ .RuleID }} {{ .File }}:{{ .StartLine }} {{ .Secret }}\n{{ end }}", encoding="utf-8")
     library = tmp_path / "library"
     library.mkdir()
     lib_secret = "ghp_" + "Z9y8X7w6V5u4T3s2R1q0P9o8N7m6L5k4J3i2"
-    (library / "notes.env").write_text(f"GITHUB_TOKEN={lib_secret}\n")
+    (library / "notes.env").write_text(f"GITHUB_TOKEN={lib_secret}\n", encoding="utf-8")
     task = tmp_path / "task.md"
-    task.write_text("formats: sarif, json, csv, junit, basic, w98\ntemplate: leaks.txt.tmpl\n")
+    task.write_text("formats: sarif, json, csv, junit, basic, w98\ntemplate: leaks.txt.tmpl\n", encoding="utf-8")
     outcome, out, _gate = scan("gitleaks", ws, tmp_path,
                                inputs={"task": task, "library": library}, as_check=True)
     assert outcome.status == "completed", outcome
@@ -821,14 +821,14 @@ def test_gitleaks_writes_the_reports_the_task_asks_for_beside_its_findings(tmp_p
         "gitleaks-library-template.txt", "gitleaks-template.txt"]), names
     rep = out / "reports"
     assert {(f["File"].rsplit("/", 1)[-1], f["StartLine"]) for f in json.loads(
-        (rep / "gitleaks.json").read_text())} == {("settings.py", 2), ("deploy.sh", 2)}
+        (rep / "gitleaks.json").read_text(encoding="utf-8"))} == {("settings.py", 2), ("deploy.sh", 2)}
     rows = list(csv.DictReader((rep / "gitleaks.csv").open()))
     assert {r["RuleID"] for r in rows} == {"github-pat"}
     assert ET.parse(rep / "gitleaks.junit.xml").getroot().tag == "testsuites"
-    assert "<html" in (rep / "gitleaks.basic.html").read_text()
-    assert "notes.env" in (rep / "gitleaks-library.json").read_text()
-    assert (rep / "gitleaks-template.txt").read_text().count("github-pat ") == 2
-    every = "".join(p.read_text() for p in rep.iterdir()) + (out / scanner.FINDINGS).read_text()
+    assert "<html" in (rep / "gitleaks.basic.html").read_text(encoding="utf-8")
+    assert "notes.env" in (rep / "gitleaks-library.json").read_text(encoding="utf-8")
+    assert (rep / "gitleaks-template.txt").read_text(encoding="utf-8").count("github-pat ") == 2
+    every = "".join(p.read_text(encoding="utf-8") for p in rep.iterdir()) + (out / scanner.FINDINGS).read_text(encoding="utf-8")
     assert lib_secret not in every and not any(s in every for s in secrets.values())
     # Its history, with a report.
     git = ["git", "-C", str(ws), "-c", "user.name=t", "-c", "user.email=t@t",
@@ -836,13 +836,13 @@ def test_gitleaks_writes_the_reports_the_task_asks_for_beside_its_findings(tmp_p
     subprocess.run([*git, "init", "-q"], check=True)
     subprocess.run([*git, "add", "."], check=True)
     subprocess.run([*git, "commit", "-qm", "one"], check=True)
-    task.write_text("formats: json\n")
+    task.write_text("formats: json\n", encoding="utf-8")
     shutil.rmtree(out)
     outcome, out, _gate = scan("gitleaks", ws, tmp_path, point_id="history",
                                inputs={"task": task}, as_check=True)
     assert outcome.status == "completed", outcome
     assert [p.name for p in (out / "reports").iterdir()] == ["gitleaks.json"]
-    assert all(f.get("Commit") for f in json.loads((out / "reports" / "gitleaks.json").read_text()))
+    assert all(f.get("Commit") for f in json.loads((out / "reports" / "gitleaks.json").read_text(encoding="utf-8")))
 
 
 def test_gitleaks_refuses_a_report_it_does_not_write_or_a_template_outside_the_working_copy(
@@ -865,10 +865,10 @@ def test_opengrep_writes_the_reports_the_task_asks_for_beside_its_findings(tmp_p
 
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "app.py").write_text(PY)
+    (ws / "app.py").write_text(PY, encoding="utf-8")
     task = tmp_path / "task.md"
     task.write_text("formats: sarif, json, text, gitlab-sast, gitlab-secrets, junit-xml, emacs, "
-                    "vim\n")
+                    "vim\n", encoding="utf-8")
     outcome, out, _gate = scan("opengrep", ws, tmp_path, inputs={"task": task}, as_check=True)
     assert outcome.status == "completed", outcome
     assert len(_results(out)) == 10
@@ -876,14 +876,14 @@ def test_opengrep_writes_the_reports_the_task_asks_for_beside_its_findings(tmp_p
     assert sorted(p.name for p in rep.iterdir()) == sorted(
         f"opengrep.{ext}" for ext in ("json", "txt", "gitlab-sast.json", "gitlab-secrets.json",
                                       "junit.xml", "emacs.txt", "vim.txt"))
-    assert len(json.loads((rep / "opengrep.json").read_text())["results"]) == 10
-    assert len(json.loads((rep / "opengrep.gitlab-sast.json").read_text())[
+    assert len(json.loads((rep / "opengrep.json").read_text(encoding="utf-8"))["results"]) == 10
+    assert len(json.loads((rep / "opengrep.gitlab-sast.json").read_text(encoding="utf-8"))[
         "vulnerabilities"]) == 10
-    assert "vulnerabilities" in json.loads((rep / "opengrep.gitlab-secrets.json").read_text())
+    assert "vulnerabilities" in json.loads((rep / "opengrep.gitlab-secrets.json").read_text(encoding="utf-8"))
     assert ET.parse(rep / "opengrep.junit.xml").getroot().tag == "testsuites"
-    assert "python-os-system" in (rep / "opengrep.txt").read_text()
-    assert "app.py:8:" in (rep / "opengrep.emacs.txt").read_text()
-    assert "app.py:8:" in (rep / "opengrep.vim.txt").read_text()
-    task.write_text("formats: html\n")
+    assert "python-os-system" in (rep / "opengrep.txt").read_text(encoding="utf-8")
+    assert "app.py:8:" in (rep / "opengrep.emacs.txt").read_text(encoding="utf-8")
+    assert "app.py:8:" in (rep / "opengrep.vim.txt").read_text(encoding="utf-8")
+    task.write_text("formats: html\n", encoding="utf-8")
     with pytest.raises(ValueError, match="writes no report html"):
         scan("opengrep", ws, tmp_path, inputs={"task": task})

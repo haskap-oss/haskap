@@ -46,7 +46,7 @@ def _fake_codex(tmp_path: Path) -> Path:
                     "auth = json.load(open(os.path.join(home, 'auth.json'))) if home and "
                     "os.path.isfile(os.path.join(home, 'auth.json')) else None\n"
                     "print(json.dumps({'argv': sys.argv[1:], 'env': dict(os.environ), "
-                    "'auth': auth}))\n")
+                    "'auth': auth}))\n", encoding="utf-8")
     fake.chmod(0o755)
     return fake
 
@@ -92,7 +92,7 @@ def test_a_client_is_declared_with_its_route():
 
 def test_codex_exec_runs_the_pinned_codex_under_haskaps_controls(tmp_path):
     (tmp_path / "callers-home").mkdir()
-    (tmp_path / "callers-home" / "config.toml").write_text('model_provider = "elsewhere"\n')
+    (tmp_path / "callers-home" / "config.toml").write_text('model_provider = "elsewhere"\n', encoding="utf-8")
     r = _wrap(tmp_path, ["exec", "-c", 'model="gpt-5.6-sol"', "-c",
                          'model_reasoning_effort="xhigh"', "--sandbox", "read-only",
                          "--ephemeral", "--output-schema", "schema.json", "-o", "out.json", "-"],
@@ -228,7 +228,7 @@ def test_the_app_server_relay_passes_whole_lines(tmp_path):
                     "for line in sys.stdin:\n"
                     "    m = json.loads(line)\n"
                     "    print(json.dumps({'id': m.get('id'), 'result': {'saw': m, "
-                    "'argv': sys.argv[1:]}}), flush=True)\n")
+                    "'argv': sys.argv[1:]}}), flush=True)\n", encoding="utf-8")
     fake.chmod(0o755)
     lines = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
              {"jsonrpc": "2.0", "id": 2, "method": "account/login/start", "params": {}},
@@ -249,7 +249,7 @@ def test_the_broker_binds_the_pinned_codex_for_a_pack_that_names_it(tmp_path, mo
     home = tmp_path / "codex"
     home.mkdir()
     binary = home / "codex"
-    binary.write_text("x")
+    binary.write_text("x", encoding="utf-8")
     monkeypatch.setattr(toolchains, "codex", lambda: {"home": home, "binary": binary,
                                                       "version": "0.171.0"})
     pack = registry.get("trail-of-bits-skills")
@@ -259,7 +259,7 @@ def test_the_broker_binds_the_pinned_codex_for_a_pack_that_names_it(tmp_path, mo
     assert ("--ro-bind", str(home.resolve()), str(home.resolve())) in mounts
     assert ("--symlink", str(WRAPPER.resolve()), f"{packs.TOOLS_INSIDE}/codex") in mounts
     assert ("--ro-bind", str(where.resolve()), packs.NESTED_CODEX_HOME) in mounts
-    assert json.loads((where / "auth.json").read_text())["auth_mode"] == "chatgpt"
+    assert json.loads((where / "auth.json").read_text(encoding="utf-8"))["auth_mode"] == "chatgpt"
     assert oct((where / "auth.json").stat().st_mode & 0o777) == "0o600"
     assert env["HASKAP_NESTED_CODEX"] == str(binary.resolve())
     assert json.loads(env["HASKAP_NESTED_CODEX_ROUTE"]) == ["SKILLS_OPENAI_BASE_URL",
@@ -353,10 +353,10 @@ def test_codex_exec_reaches_the_provider_on_the_grant_with_its_commands_checked(
     assert posts and all(q["body"]["model"] == "gpt-5.6-sol" for q in posts)
     assert {q["auth_sha256"] for q in posts} == {
         hashlib.sha256(f"Bearer {GRANT}".encode()).hexdigest()}
-    assert (tmp_path / "done.txt").read_text().strip() == "nested-ok"
+    assert (tmp_path / "done.txt").read_text(encoding="utf-8").strip() == "nested-ok"
     assert any("echo nested-ok" in c for c in checker.asked)
     assert any("blocked.txt" in c for c in checker.asked)
-    assert json.loads((tmp_path / "out.json").read_text()) == {"findings": []}
+    assert json.loads((tmp_path / "out.json").read_text(encoding="utf-8")) == {"findings": []}
     # Its tools: no sub-agents of its own.
     names = {t.get("name") for q in posts for t in q["body"].get("tools") or []}
     assert not names & {"spawn_agent", "wait_agent", "send_input"}
@@ -429,7 +429,7 @@ def test_codex_app_server_runs_a_turn_through_the_relay(tmp_path):
         stand.close()
         service.close()
         shutil.rmtree(sock.parent, ignore_errors=True)
-    assert (tmp_path / "app.txt").read_text().strip() == "via-app"
+    assert (tmp_path / "app.txt").read_text(encoding="utf-8").strip() == "via-app"
     assert any("echo via-app" in c for c in checker.asked)
     posts = [q for q in stand.requests if q["path"].endswith("/responses")]
     assert {q["auth_sha256"] for q in posts} == {
@@ -473,7 +473,7 @@ def test_second_opinion_runs_the_nested_codex_in_a_jailed_run(tmp_path):
     ws.mkdir()
     out = tmp_path / "out"
     task = tmp_path / "task.md"
-    task.write_text("Get a second opinion from Codex on my change.\n")
+    task.write_text("Get a second opinion from Codex on my change.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxe-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     checker = _Checker()
@@ -489,10 +489,10 @@ def test_second_opinion_runs_the_nested_codex_in_a_jailed_run(tmp_path):
         stand.close()
         shutil.rmtree(ptmp, ignore_errors=True)
     assert outcome.status == "completed", outcome
-    assert json.loads((ws / "review.json").read_text())["overall_correctness"] == "correct"
-    assert (ws / "nested.txt").read_text().strip() == "nested"
-    assert "API key configured" in (ws / "status.txt").read_text()
-    assert json.loads((ws / "placeholder.json").read_text())["auth_mode"] == "apikey"
+    assert json.loads((ws / "review.json").read_text(encoding="utf-8"))["overall_correctness"] == "correct"
+    assert (ws / "nested.txt").read_text(encoding="utf-8").strip() == "nested"
+    assert "API key configured" in (ws / "status.txt").read_text(encoding="utf-8")
+    assert json.loads((ws / "placeholder.json").read_text(encoding="utf-8"))["auth_mode"] == "apikey"
     # Both the skill's command and the nested Codex's own were checked first.
     assert any("codex exec" in c for c in checker.asked)
     assert any("echo nested" in c for c in checker.asked)

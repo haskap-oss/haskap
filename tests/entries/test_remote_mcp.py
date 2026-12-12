@@ -70,7 +70,7 @@ def test_a_saved_address_that_is_not_https_is_refused(monkeypatch):
 def test_claude_code_reads_the_token_from_its_environment(tmp_path, connected):
     settings = {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": []}]}}
     args, _code = _runner("claude_code")._mcp(_ctx(tmp_path), settings, "HOOK")
-    text = (tmp_path / "pack-mcp.json").read_text()
+    text = (tmp_path / "pack-mcp.json").read_text(encoding="utf-8")
     assert TOKEN not in text and TOKEN not in " ".join(args)
     servers = json.loads(text)["mcpServers"]
     assert servers["snowflake"] == {"type": "http", "url": connected["SNOWFLAKE_MCP_URL"],

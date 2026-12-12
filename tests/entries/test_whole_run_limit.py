@@ -72,7 +72,7 @@ def _plan(base: Path, entry_id: str, point: str, connection: str, model: str, li
     for d in ("ws", "out", "scratch"):
         (base / d).mkdir(parents=True, exist_ok=True)
     task = base / "task.md"
-    task.write_text("Make one small change.\n")
+    task.write_text("Make one small change.\n", encoding="utf-8")
     ep = next(p for p in e.manifest.entry_points if p.id == point)
     return entry_run.load_runner(e).prepare(RunContext(
         entry=e, entry_point=ep, install_dir=install.installed(e), workspace=base / "ws",
@@ -96,7 +96,7 @@ def test_only_a_number_on_the_plans_own_client_opens_the_meter(tmp_path, signed_
         assert ("--meter" in plan.argv) is bool(bound)
         assert plan.meter_grace_s == (host_agents.METER_GRACE if bound else 0)
         # Every Claude Code session it starts reports to the meter, when there is one.
-        wrapper = (tmp_path / str(n) / "scratch" / "bin" / "claude").read_text()
+        wrapper = (tmp_path / str(n) / "scratch" / "bin" / "claude").read_text(encoding="utf-8")
         assert ("meter_hook.py" in wrapper) is bool(bound)
         assert (meter_service.SOCKET_INSIDE in wrapper) is bool(bound)
         # (Bernstein asks for no session record, which the count is read from.)
@@ -108,7 +108,7 @@ def test_only_a_number_on_the_plans_own_client_opens_the_meter(tmp_path, signed_
 def _transcript(path: Path, ids) -> Path:
     path.write_text("".join(json.dumps({"type": "assistant", "message": {
         "id": i, "model": "claude-x", "usage": {"input_tokens": 10, "output_tokens": 1}}}) + "\n"
-        for i in ids))
+        for i in ids), encoding="utf-8")
     return path
 
 
@@ -265,7 +265,7 @@ def _run(tmp_path, monkeypatch, entry_id, point, reply, git=False):
     stand = Stand(reply)
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "README.md").write_text("A project.\n")
+    (ws / "README.md").write_text("A project.\n", encoding="utf-8")
     if git:
         g = ["git", "-c", "user.name=t", "-c", "user.email=t@localhost", "-c",
              "commit.gpgsign=false"]
@@ -274,7 +274,7 @@ def _run(tmp_path, monkeypatch, entry_id, point, reply, git=False):
         subprocess.run([*g, "commit", "-qm", "x"], cwd=ws, check=True)
     (tmp_path / "rec").mkdir()
     task = tmp_path / "task.md"
-    task.write_text("Write the steps.\n")
+    task.write_text("Write the steps.\n", encoding="utf-8")
     checker = _Checker()
     checker.run_dir = tmp_path / "rec"
     ptmp = Path(tempfile.mkdtemp(prefix="hxw-", dir="/tmp"))
@@ -324,15 +324,15 @@ def test_bernsteins_parallel_agents_are_held_together_and_their_work_kept(tmp_pa
     assert turns <= 44, turns
     assert not (ws / "steps.txt").exists() and took < 120
     assert any(o.name == "scores" for o in outcome.outputs), outcome
-    rec = json.loads((tmp_path / "out" / "compete.json").read_text())
+    rec = json.loads((tmp_path / "out" / "compete.json").read_text(encoding="utf-8"))
     assert rec["winner"] is None and "more than the 30 model requests" in rec["why"]
     assert len(rec["candidates"]) == 2
     assert all("+step 0" in c["patch"] and c["files"] == ["steps.txt"]
                for c in rec["candidates"]), rec["candidates"]
     each = [s["requests"] for s in json.loads(
-        (tmp_path / "rec" / meter_service.RECORD).read_text())["sessions"]]
+        (tmp_path / "rec" / meter_service.RECORD).read_text(encoding="utf-8"))["sessions"]]
     assert len(each) == 2 and max(each) < 30, each
-    assert json.loads((tmp_path / "rec" / meter_service.RECORD).read_text())["over"] is True
+    assert json.loads((tmp_path / "rec" / meter_service.RECORD).read_text(encoding="utf-8"))["over"] is True
 
 
 # The same run, short, under its number, with Recommended and with no limit: Bernstein's own
@@ -345,7 +345,7 @@ def test_bernstein_under_its_number_or_with_none_is_not_stopped(tmp_path, monkey
     outcome, turns, counted, ws, _took = _run(tmp_path, monkeypatch, "bernstein", "compete",
                                               _bernstein(4))
     assert outcome.status == "completed", outcome
-    assert (ws / "steps.txt").read_text().count("step") == 4
+    assert (ws / "steps.txt").read_text(encoding="utf-8").count("step") == 4
     assert turns >= 12
     if choice == 40:
         assert 10 <= counted["requests"] <= 40, counted
@@ -364,8 +364,8 @@ def test_ralphs_build_is_held_and_keeps_its_changes(tmp_path, monkeypatch):
     assert "more than the 8 model requests" in outcome.detail
     assert "Catalog > Ralph Orchestrator > View workflow" in outcome.detail
     assert 8 < counted["requests"] <= 13 and turns <= 15, (counted, turns)
-    assert "step 0" in (ws / "steps.txt").read_text() and not (ws / ".ralph").exists()
-    assert json.loads((tmp_path / "out" / "loop.json").read_text())["ralph_exit"] == "limit"
+    assert "step 0" in (ws / "steps.txt").read_text(encoding="utf-8") and not (ws / ".ralph").exists()
+    assert json.loads((tmp_path / "out" / "loop.json").read_text(encoding="utf-8"))["ralph_exit"] == "limit"
     assert {o.name for o in outcome.outputs} >= {"report", "loop"} and took < 120
 
 
@@ -393,7 +393,7 @@ def test_ralphs_review_is_held_across_its_reviewers_and_keeps_their_reviews(tmp_
     assert outcome.status == "stopped", outcome
     assert "more than the 9 model requests" in outcome.detail
     assert 9 < counted["requests"] <= 14 and turns <= 16, (counted, turns)
-    report = (tmp_path / "out" / "report.md").read_text()
+    report = (tmp_path / "out" / "report.md").read_text(encoding="utf-8")
     assert "stopped early" in report and "# The first review" in report, report
     assert not (tmp_path / "out" / "verdict.json").exists()
 

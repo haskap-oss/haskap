@@ -101,6 +101,6 @@ def test_replacing_or_removing_the_key_starts_afresh(connected):
     accounts.record_api_refusal("openai", kind="allowance_exhausted", label="b", model=GPT)
     provider_keys.delete("openai")
     assert not api_limits.api_limits_path().exists() or "openai" not in json.loads(
-        api_limits.api_limits_path().read_text())["routes"]
+        api_limits.api_limits_path().read_text(encoding="utf-8"))["routes"]
 
 

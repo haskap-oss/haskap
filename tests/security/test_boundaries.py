@@ -44,7 +44,7 @@ needs_sandbox = pytest.mark.skipif(not CAN_SANDBOX, reason=f"no sandbox here: {W
 # the GitHub token, and the spec agent's file tool runs in whichever process
 # drives it). Since M13 S5 it starts no spec turn at all, not even in a child.
 def test_the_ui_never_drives_an_agent_in_its_own_process():
-    src = (ROOT / "harness" / "ui" / "server.py").read_text()
+    src = (ROOT / "harness" / "ui" / "server.py").read_text(encoding="utf-8")
     tree = ast.parse(src)
     calls = {ast.unparse(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)}
     assert "spec.advance" not in calls and "spec.metered_run" not in calls
@@ -75,9 +75,9 @@ def test_a_real_token_file_is_unreachable_from_inside_the_sandbox(tmp_path):
     testroot.own_external(probe)
     token_file = probe / "config" / "haskap" / "github-token"
     token_file.parent.mkdir(parents=True)
-    token_file.write_text("ghp_" + "Q" * 36 + "\n")
+    token_file.write_text("ghp_" + "Q" * 36 + "\n", encoding="utf-8")
     try:
-        assert token_file.read_text().startswith("ghp_")
+        assert token_file.read_text(encoding="utf-8").startswith("ghp_")
         out = _cli(["sandbox-check"], env_extra={"HASKAP_LAYOUT": "xdg", "XDG_CONFIG_HOME": str(probe / "config"),
                                                  "GITHUB_TOKEN": "ghp_" + "E" * 36})
         assert out.returncode == 0, out.stdout + out.stderr
@@ -173,7 +173,7 @@ def test_any_command_line_the_sandbox_makes_starts_without_the_terminal(tmp_path
         except OSError as e:
             tty = type(e).__name__
         pathlib.Path({str(report)!r}).write_text(tty)
-    """))
+    """), encoding="utf-8")
     starter = tmp_path / "starter.py"
     (tmp_path / "ptmp").mkdir()
     starter.write_text(textwrap.dedent(f"""
@@ -189,7 +189,7 @@ def test_any_command_line_the_sandbox_makes_starts_without_the_terminal(tmp_path
                                   private_tmp=Path({str(tmp_path / "ptmp")!r}),
                                   cwd=Path({str(tmp_path)!r}))
         os.execv(shutil.which("bwrap"), argv)
-    """))
+    """), encoding="utf-8")
     pid, fd = pty.fork()
     if pid == 0:
         os.execv(sys.executable, [sys.executable, str(starter)])
@@ -206,7 +206,7 @@ def test_any_command_line_the_sandbox_makes_starts_without_the_terminal(tmp_path
     finally:
         os.close(fd)
     assert os.waitstatus_to_exitcode(status) == 0
-    assert report.read_text() != "opened", "the command inside holds the terminal"
+    assert report.read_text(encoding="utf-8") != "opened", "the command inside holds the terminal"
 
 
 # --------------------------------------------------------------------------
@@ -216,8 +216,8 @@ def test_any_command_line_the_sandbox_makes_starts_without_the_terminal(tmp_path
 # The page sends what the person says under `request`, the name Haskap's route reads
 # (a spec reply went to `/turn` as `text` until M13 S5).
 def test_the_page_sends_the_spec_answer_under_the_name_the_server_reads():
-    page = (ROOT / "harness" / "ui" / "index.html").read_text()
-    src = (ROOT / "harness" / "ui" / "agents_routes.py").read_text()
+    page = (ROOT / "harness" / "ui" / "index.html").read_text(encoding="utf-8")
+    src = (ROOT / "harness" / "ui" / "agents_routes.py").read_text(encoding="utf-8")
     at = page.index("post('/api/agents/planner', {")
     assert "{request: text," in page[at:at + 80]
     assert "'/turn'" not in page
@@ -375,7 +375,7 @@ def fake_harness_root(tmp_path, monkeypatch):
     "SOMETHING_ELSE=ghp_" + "C" * 36,
 ])
 def test_a_github_token_in_a_mounted_env_file_is_refused_everywhere(fake_harness_root, line):
-    (fake_harness_root / ".env").write_text("ANTHROPIC_API_KEY=sk-ant-x\n" + line + "\n")
+    (fake_harness_root / ".env").write_text("ANTHROPIC_API_KEY=sk-ant-x\n" + line + "\n", encoding="utf-8")
     with pytest.raises(auth.TokenPlacementError) as exc:
         auth.load_token()
     assert "Agents can read that file" in str(exc.value)
@@ -387,7 +387,7 @@ def test_a_github_token_in_a_mounted_env_file_is_refused_everywhere(fake_harness
 # A dotenv file in the checkout holding only provider keys is not a publishing
 # credential problem.
 def test_provider_keys_alone_in_env_are_fine(fake_harness_root):
-    (fake_harness_root / ".env").write_text("ANTHROPIC_API_KEY=sk-ant-x\nOPENAI_API_KEY=sk-y\n")
+    (fake_harness_root / ".env").write_text("ANTHROPIC_API_KEY=sk-ant-x\nOPENAI_API_KEY=sk-y\n", encoding="utf-8")
     assert auth.credentials_in_sandbox_files() == []
 
 
@@ -451,7 +451,7 @@ def test_connecting_does_not_refuse_a_token_file_elsewhere(tmp_path, monkeypatch
 # A managed clone keeps no credential in its git config: the token reaches git through the
 # environment.
 def test_a_managed_clone_keeps_no_credential_in_its_git_config(world):
-    cfg = (world["clone"] / ".git" / "config").read_text()
+    cfg = (world["clone"] / ".git" / "config").read_text(encoding="utf-8")
     assert "extraheader" not in cfg.lower() and "ghp_" not in cfg
 
 
@@ -467,9 +467,9 @@ def test_the_token_in_use_found_in_a_managed_clone_is_refused(tmp_path, monkeypa
     clone = tmp_path / "data" / "haskap" / "clones" / "acme" / "widgets"
     clone.mkdir(parents=True)
     auth.save_token(TOKEN)
-    (clone / ".env").write_text("SOME_OTHER=ghp_" + "Z" * 36 + "\n")
+    (clone / ".env").write_text("SOME_OTHER=ghp_" + "Z" * 36 + "\n", encoding="utf-8")
     assert auth.load_token() == (TOKEN, "file"), "another token-shaped string is not ours"
-    (clone / ".env").write_text(f"GITHUB_TOKEN={TOKEN}\n")
+    (clone / ".env").write_text(f"GITHUB_TOKEN={TOKEN}\n", encoding="utf-8")
     with pytest.raises(auth.TokenPlacementError, match="acme/widgets"):
         auth.load_token()
 

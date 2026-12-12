@@ -33,11 +33,11 @@ from tests.crews.step_world import GIT, Step, crew_with_steps, member_runs, work
 def test_a_copy_is_packed_and_unpacked_with_only_its_files(tmp_path):
     src = tmp_path / "src"
     (src / "pkg").mkdir(parents=True)
-    (src / "pkg" / "a.py").write_text("x = 1\n")
-    (src / "run.sh").write_text("echo hi\n")
+    (src / "pkg" / "a.py").write_text("x = 1\n", encoding="utf-8")
+    (src / "run.sh").write_text("echo hi\n", encoding="utf-8")
     (src / "run.sh").chmod(0o755)
     (src / ".git").mkdir()
-    (src / ".git" / "config").write_text("[core]\n")
+    (src / ".git" / "config").write_text("[core]\n", encoding="utf-8")
     (src / "link").symlink_to("/etc/passwd")
     files, size = copies.pack(src, tmp_path / "base.tar")
     assert files == 2 and size > 0
@@ -46,7 +46,7 @@ def test_a_copy_is_packed_and_unpacked_with_only_its_files(tmp_path):
     assert names == ["pkg", "pkg/a.py", "run.sh"]
     out = tmp_path / "out"
     assert copies.unpack(tmp_path / "base.tar", out) == 2
-    assert (out / "pkg" / "a.py").read_text() == "x = 1\n"
+    assert (out / "pkg" / "a.py").read_text(encoding="utf-8") == "x = 1\n"
     assert (out / "run.sh").stat().st_mode & 0o111
 
 
@@ -102,7 +102,7 @@ def test_a_teammates_change_applies_to_a_working_copy_inside_another_repository(
     subprocess.run([*GIT, "init", "-q", str(tmp_path)], check=True)
     ws = tmp_path / "haskap-data" / "host-runs" / "r" / "workspace"
     ws.mkdir(parents=True)
-    (ws / "app.py").write_text("a\n")
+    (ws / "app.py").write_text("a\n", encoding="utf-8")
     if own_repo:
         subprocess.run([*GIT, "init", "-q", str(ws)], check=True)
     folder = tmp_path / "haskap-data" / "host-runs" / "r" / "host" / "crew" / "fix-1"
@@ -114,13 +114,13 @@ def test_a_teammates_change_applies_to_a_working_copy_inside_another_repository(
                       b"+++ b/new.txt\n@@ -0,0 +1 @@\n+made\n")
     proc = crew_step._apply(ws, folder, patch)
     assert proc.returncode == 0, proc.stderr
-    assert (ws / "app.py").read_text() == "b\n" and (ws / "new.txt").read_text() == "made\n"
+    assert (ws / "app.py").read_text(encoding="utf-8") == "b\n" and (ws / "new.txt").read_text(encoding="utf-8") == "made\n"
     assert (ws / ".git").exists() is own_repo
 
 
 def test_a_result_carries_its_patch_and_outputs(tmp_path):
     out = tmp_path / "notes.md"
-    out.write_text("# Notes\n")
+    out.write_text("# Notes\n", encoding="utf-8")
     copies.pack_result(tmp_path / "r.tar", {"status": "completed"}, b"PATCH",
                        [{"name": "notes", "kind": "document", "path": str(out)},
                         {"name": "gone", "kind": "document", "path": str(tmp_path / "no")}])
@@ -227,7 +227,7 @@ def test_a_crew_step_runs_on_its_owners_haskap_and_its_change_comes_back(
     ray, sam, _ana, cid, crew_id = crew_with_steps(haskaps, monkeypatch)
     started = member_runs(sam, tmp_path, monkeypatch, {"app.py": FIXED})
     run = Step(tmp_path, monkeypatch, ray, cid, crew_id, sam)
-    req = json.loads((run.folder / crew_step.REQUEST).read_text())
+    req = json.loads((run.folder / crew_step.REQUEST).read_text(encoding="utf-8"))
     assert req["owner"] == sam.id and req["shared"] is True and req["base_files"] == 2
     assert "Make greet say hello, world." in req["task"]
     # Ray's Haskap offers it to Sam's, with the copy; Sam's Crew work mode is Ask: it waits.
@@ -236,7 +236,7 @@ def test_a_crew_step_runs_on_its_owners_haskap_and_its_change_comes_back(
     assert off["state"] == "asked" and off["label"] == "Fix greet" and off["entry"] == "coder"
     view = sam.node.crew_view(crew_id)
     assert view["offers"][0]["open"] and view["work_mode"] == "ask"
-    assert json.loads((run.folder / "sent.json").read_text())["to"] == sam.id
+    assert json.loads((run.folder / "sent.json").read_text(encoding="utf-8"))["to"] == sam.id
     # Delivering again offers nothing twice.
     ray.node.deliver()
     assert len(sam.node.runs.offers(crew_id)) == 1
@@ -246,16 +246,16 @@ def test_a_crew_step_runs_on_its_owners_haskap_and_its_change_comes_back(
     # Applied in the host's working copy, where Haskap's checks (the tests) passed on it.
     steps = [e for e in run.world.events() if type(e).__name__ == "HostStep"]
     assert status["status"] == "ended" and status["outcome"] == "completed", (status, steps)
-    assert (run.world.workspace / "app.py").read_text() == FIXED != APP
+    assert (run.world.workspace / "app.py").read_text(encoding="utf-8") == FIXED != APP
     assert status["trail"] == ["fix", "check"]
-    got = json.loads((run.folder / "result" / "result.json").read_text())
+    got = json.loads((run.folder / "result" / "result.json").read_text(encoding="utf-8"))
     assert got["by"] == sam.id and got["by_name"] == "Sam" and got["status"] == "completed"
     finished = [json.loads(x) for x in (run.world.run_dir / "host" / "loop" / "journal.jsonl")
-                .read_text().splitlines() if '"finished"' in x]
+                .read_text(encoding="utf-8").splitlines() if '"finished"' in x]
     fix = next(x["result"] for x in finished if x["result"].get("crew"))
     assert fix["crew"] == {"owner": sam.id, "name": "Sam"} and fix["shared"] is True
     notes = run.world.run_dir / fix["outputs"][0]["path"]
-    assert notes.read_text().startswith("# What I did") and fix["outputs"][0]["kind"] == "document"
+    assert notes.read_text(encoding="utf-8").startswith("# What I did") and fix["outputs"][0]["kind"] == "document"
     assert sam.node.runs.offers(crew_id)[0]["state"] == "sent"
     lines = [m["text"] for m in ray.conv(cid)["messages"] if m.get("crew_notice")]
     assert "The step “Fix greet” went to Sam's Haskap." in lines
@@ -284,7 +284,7 @@ def test_checks_pass_mode_starts_a_step_for_you_and_a_decline_ends_it(
     ana.node.runs.decline(ana.node.runs.offers(crew_id)[0]["step"], "busy today")
     status = run2.done(ray.node, ana.node)
     assert status["outcome"] == "external_blocker" and status["trail"] == ["fix", "stuck"]
-    got = json.loads((run2.folder / "result" / "result.json").read_text())
+    got = json.loads((run2.folder / "result" / "result.json").read_text(encoding="utf-8"))
     assert got["status"] == "failed" and "Ana declined it: busy today" in got["detail"]
 
 
@@ -320,9 +320,9 @@ def test_only_the_owner_answers_for_a_step_and_a_change_to_git_is_refused(
     assert out["ok"] is True
     status = run.done(ray.node)
     assert status["outcome"] == "external_blocker"
-    got = json.loads((run.folder / "result" / "result.json").read_text())
+    got = json.loads((run.folder / "result" / "result.json").read_text(encoding="utf-8"))
     assert got["status"] == "completed"           # (what came back; the run refused it)
-    finished = (run.world.run_dir / "host" / "loop" / "journal.jsonl").read_text()
+    finished = (run.world.run_dir / "host" / "loop" / "journal.jsonl").read_text(encoding="utf-8")
     assert "change was not taken" in finished and ".git/hooks" in finished
     assert not (run.world.workspace / ".git" / "hooks" / "post-checkout").exists()
 
@@ -340,12 +340,12 @@ def test_a_step_moves_to_a_teammate_when_its_owner_runs_out_of_usage(
     # Sam's run pauses out of usage: Ray's Haskap moves the step to Ana's.
     until(lambda: (sam.node.deliver(), ray.node.deliver(), ana.node.runs.offers(crew_id))[-1])
     assert sam.node.runs.offers(crew_id)[0]["state"] == "cancelled"
-    sent = json.loads((run.folder / "sent.json").read_text())
+    sent = json.loads((run.folder / "sent.json").read_text(encoding="utf-8"))
     assert sent["to"] == ana.id and sent["moved_from"] == sam.id and sent["tried"] == [sam.id]
     ana.node.runs.accept(ana.node.runs.offers(crew_id)[0]["step"])
     status = run.done(ray.node, ana.node, sam.node)
     assert status["outcome"] == "completed", status
-    assert json.loads((run.folder / "result" / "result.json").read_text())["by"] == ana.id
+    assert json.loads((run.folder / "result" / "result.json").read_text(encoding="utf-8"))["by"] == ana.id
     lines = [m["text"] for m in ray.conv(cid)["messages"] if m.get("crew_notice")]
     assert ("Sam ran out of usage on the step “Fix greet”: it moves to Ana's Haskap."
             in lines)
@@ -363,9 +363,9 @@ def test_with_moving_off_a_step_waits_for_its_owner(haskaps, monkeypatch, tmp_pa
         return any("this crew's rule is to wait for them" in m["text"] for m in ray.conv(cid)["messages"])
     until(said)
     assert not ana.node.runs.offers(crew_id)
-    assert json.loads((run.folder / "sent.json").read_text())["to"] == sam.id
+    assert json.loads((run.folder / "sent.json").read_text(encoding="utf-8"))["to"] == sam.id
     (run.folder / "result").mkdir()
-    (run.folder / "result" / "result.json").write_text(json.dumps({"status": "failed"}))
+    (run.folder / "result" / "result.json").write_text(json.dumps({"status": "failed"}), encoding="utf-8")
     run.done()
 
 
@@ -375,13 +375,13 @@ def test_a_paused_owner_is_not_offered_a_step_until_they_go_on(haskaps, monkeypa
     until(lambda: sam.id in ray.crew(crew_id)["pause"]["people"])
     run = Step(tmp_path, monkeypatch, ray, cid, crew_id, sam, check=False)
     ray.node.deliver()
-    assert json.loads((run.folder / "status.json").read_text())["state"] == "paused"
+    assert json.loads((run.folder / "status.json").read_text(encoding="utf-8"))["state"] == "paused"
     assert not sam.node.runs.offers(crew_id)
     sam.node.pause(crew_id, "mine", False)
     until(lambda: sam.id not in ray.crew(crew_id)["pause"]["people"])
     until(lambda: (ray.node.deliver(), sam.node.runs.offers(crew_id))[-1])
     (run.folder / "result").mkdir()
-    (run.folder / "result" / "result.json").write_text(json.dumps({"status": "failed"}))
+    (run.folder / "result" / "result.json").write_text(json.dumps({"status": "failed"}), encoding="utf-8")
     run.done()
 
 
@@ -394,7 +394,7 @@ def test_a_stopped_run_takes_its_offer_back(haskaps, monkeypatch, tmp_path):
     until(lambda: (ray.node.deliver(), (run.folder / crew_step.CANCELLED).is_file())[-1])
     until(lambda: sam.node.runs.offers(crew_id)[0]["state"] == "cancelled")
     (run.folder / "result").mkdir()
-    (run.folder / "result" / "result.json").write_text(json.dumps({"status": "failed"}))
+    (run.folder / "result" / "result.json").write_text(json.dumps({"status": "failed"}), encoding="utf-8")
     run.done()
 
 

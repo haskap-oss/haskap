@@ -48,16 +48,16 @@ def two(tmp_path, monkeypatch):
     adapters = co / "adapters"
     adapters.mkdir(parents=True)
     ids = ["echo-agent", "talk-agent"]
-    (adapters / "index.yaml").write_text(yaml.safe_dump({"entries": ids}))
+    (adapters / "index.yaml").write_text(yaml.safe_dump({"entries": ids}), encoding="utf-8")
     for i in ids:
         a = adapters / (i.replace("-", "_") + "_adapter")
         a.mkdir()
         (a / "manifest.yaml").write_text(yaml.safe_dump(
-            _m(id=i, name=i.capitalize(), source={"path": f"catalog_upstream/{i}"})))
-        (a / "requirements.lock").write_text(f"{i}==1.0 --hash=sha256:" + "0" * 64 + "\n")
+            _m(id=i, name=i.capitalize(), source={"path": f"catalog_upstream/{i}"})), encoding="utf-8")
+        (a / "requirements.lock").write_text(f"{i}==1.0 --hash=sha256:" + "0" * 64 + "\n", encoding="utf-8")
         src = co / "catalog_upstream" / i
         src.mkdir(parents=True)
-        (src / "main.py").write_text("print('hi')\n")
+        (src / "main.py").write_text("print('hi')\n", encoding="utf-8")
         upstream.write_record(src, repo=f"https://github.com/example/{i}", commit=COMMIT,
                               tag="v1", licence="MIT", imported="2026-11-13")
     found = registry.entries(co)
@@ -69,8 +69,8 @@ def two(tmp_path, monkeypatch):
         (site / "torch" / "_C.so").write_bytes(TORCH)
         (site / "torch" / "_C.so").chmod(0o755)
         (site / "numpy.py").write_bytes(NUMPY)
-        (site / "own.py").write_text(f"NAME = {i!r}\n")
-        (site / "_haskap_layer_x.pth").write_text("../envs/x\n")
+        (site / "own.py").write_text(f"NAME = {i!r}\n", encoding="utf-8")
+        (site / "_haskap_layer_x.pth").write_text("../envs/x\n", encoding="utf-8")
         install._write_marker(found[i], dest, {})
         dests[i] = dest
     assert all(install.installed(found[i]) is not None for i in ids)
@@ -263,7 +263,7 @@ def test_a_marker_in_a_folder_a_process_may_write_does_not_make_an_installation(
     for p in planted:
         (p / "sub").mkdir(parents=True)
         (p / "sub" / "numpy.py").write_bytes(NUMPY)
-        (p / install.MARKER).write_text("{}")
+        (p / install.MARKER).write_text("{}", encoding="utf-8")
         assert shared_files.writable_refusal(p) == ""
         assert shared_files.place_of(p / "sub" / "numpy.py") is None
         assert shared_files.share(p).left == {"not an installation": 1}
@@ -373,7 +373,7 @@ def test_a_pinned_toolchain_s_files_are_shared_with_an_installation(two):
     home = toolchains.node_home(decl)
     (home / "lib").mkdir(parents=True)
     (home / "lib" / "numpy.py").write_bytes(NUMPY)
-    (home / toolchains.MARKER).write_text(decl["sha256"] + "\n")
+    (home / toolchains.MARKER).write_text(decl["sha256"] + "\n", encoding="utf-8")
     assert home in shared_files.toolchain_homes() and tc in home.parents
     shared_files.share_all()
     assert _ino(home / "lib" / "numpy.py") == _ino(_site(two["echo"]) / "numpy.py") == \
@@ -654,7 +654,7 @@ def test_the_pinned_node_is_copied_into_a_run_s_scratch_never_linked(tmp_path, m
     (home / "bin").mkdir(parents=True)
     (home / "bin" / "node").write_bytes(TORCH)
     (home / "lib" / "node_modules" / "npm" / "bin").mkdir(parents=True)
-    (home / "lib" / "node_modules" / "npm" / "bin" / "npm-cli.js").write_text("//\n")
+    (home / "lib" / "node_modules" / "npm" / "bin" / "npm-cli.js").write_text("//\n", encoding="utf-8")
     monkeypatch.setattr(toolchains, "node", lambda: {"home": str(home)})
     node, _cli = package_install.npm_tool(tmp_path / "scratch" / "npm-tool")
     # The run writes its scratch: a link there would make the pinned Node (and every

@@ -50,11 +50,11 @@ def test_a_change_that_is_not_a_rule_saves_nothing(tmp_path, change):
 
 
 def test_damaged_and_unknown_saved_values_fall_back_and_are_said(tmp_path):
-    (tmp_path / rules.NAME).write_text("{not json")
+    (tmp_path / rules.NAME).write_text("{not json", encoding="utf-8")
     d = rules.defaults(tmp_path)
     assert d["rules"] == rules.factory() and "could not be read" in d["problem"]
     (tmp_path / rules.NAME).write_text(json.dumps(
-        {"rules": {"plan_change": "everyone", "max_auto": "turbo", "bogus": 1}}))
+        {"rules": {"plan_change": "everyone", "max_auto": "turbo", "bogus": 1}}), encoding="utf-8")
     d = rules.defaults(tmp_path)
     assert d["rules"]["plan_change"] == "everyone"
     assert d["rules"]["max_auto"] == "auto_checks"
@@ -127,7 +127,7 @@ def test_a_hand_edited_people_file_cannot_smuggle_in_bad_ids(tmp_path):
     p = store.Place(tmp_path)
     (tmp_path / "people.json").write_text(json.dumps({"people": [
         {"id": A, "name": "ok"}, {"id": "zz", "name": "bad"}, "junk", {"id": A, "name": "dup"},
-        {"id": B, "name": 7}]}))
+        {"id": B, "name": 7}]}), encoding="utf-8")
     assert [x["id"] for x in p.people()] == [A, B]
     assert p.person(B)["name"] == B[:8]
 

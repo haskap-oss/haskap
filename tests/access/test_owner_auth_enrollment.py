@@ -65,7 +65,7 @@ def test_fresh_enrollment_with_the_terminal_grant(auth):
     me = owner.load()
     assert me.email == EMAIL and me.has_password and me.email_verified_at > 0
     assert passwords.verify(PASSWORD, me.password_hash)
-    assert PASSWORD not in owner.owner_path().read_text()
+    assert PASSWORD not in owner.owner_path().read_text(encoding="utf-8")
     assert stat.S_IMODE(owner.owner_path().stat().st_mode) == 0o600
     assert w.get("/api/meta", done["session"])[0] == 200
     # The grant is spent and the setup page's progress is gone.
@@ -192,7 +192,7 @@ def _fails_then_fixed(w, grant, mail, kind):
     st, page = w.setup(grant, "/api/setup/status")
     assert page["draft"] == {"email": EMAIL, "new_email": "", "password_saved": True}
     assert page["pending"] is None
-    draft = access_setup.draft_path().read_text()
+    draft = access_setup.draft_path().read_text(encoding="utf-8")
     assert PASSWORD not in draft and "scrypt$" in draft
     assert stat.S_IMODE(access_setup.draft_path().stat().st_mode) == 0o600
     # Fixed settings, the password left out (it is kept): the code goes out.
@@ -282,9 +282,9 @@ def test_settings_file_holds_no_credential_and_the_status_none(auth):
     w = auth
     grant = w.grant()
     w.submit_setup(grant)
-    text = config.config_path().read_text()
+    text = config.config_path().read_text(encoding="utf-8")
     assert w.smtp.password not in text
-    assert config.smtp_password_path().read_text() == w.smtp.password
+    assert config.smtp_password_path().read_text(encoding="utf-8") == w.smtp.password
     assert stat.S_IMODE(config.smtp_password_path().stat().st_mode) == 0o600
     _st, page = w.setup(grant, "/api/setup/status")
     assert w.smtp.password not in json.dumps(page) and page["mail"]["password_saved"] is True

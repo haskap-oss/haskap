@@ -95,7 +95,7 @@ def test_android_skills_runs_only_once_its_licence_is_accepted(tmp_path, monkeyp
     monkeypatch.setattr(install, "own_installed",
                         lambda e: inst if e.id == "android-sdk" else tmp_path / "skills")
     (tmp_path / "skills" / "venv" / "bin").mkdir(parents=True)
-    (tmp_path / "skills" / "venv" / "bin" / "python3").write_text("")
+    (tmp_path / "skills" / "venv" / "bin" / "python3").write_text("", encoding="utf-8")
     pack, mounts = broker._pack_tool_mounts(req, None)
     more, env = broker._companions(pack, None, mounts)
     assert pack.id == "android-skills"
@@ -108,7 +108,7 @@ def _standin(root: Path) -> None:
     m = _sdk().manifest
     for rel in m.pack.tools.values():
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
-        (root / rel).write_text("#!/bin/sh\n")
+        (root / rel).write_text("#!/bin/sh\n", encoding="utf-8")
         (root / rel).chmod(0o755)
     (root / "debug.keystore").write_bytes(b"ks")
 
@@ -237,7 +237,7 @@ def test_on_arm64_it_runs_google_s_x86_64_files_through_a_pinned_qemu():
 def test_its_emulator_is_given_to_android_skills_jail_on_arm64_only(tmp_path, monkeypatch):
     inst = tmp_path / "sdk"
     (inst / "x86-64").mkdir(parents=True)
-    (inst / "x86-64" / "qemu-x86_64").write_text("")
+    (inst / "x86-64" / "qemu-x86_64").write_text("", encoding="utf-8")
     skills = registry.get("android-skills")
     monkeypatch.setattr(install, "installed",
                         lambda e: inst if e.id == "android-sdk" else None)

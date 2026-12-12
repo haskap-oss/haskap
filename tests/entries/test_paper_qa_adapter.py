@@ -174,13 +174,13 @@ def scenario(run_dir: Path, head: str = "", pdf: bool = False, runner=None
     ptmp = Path(tempfile.mkdtemp(prefix="hxp-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir]).start()
     task = run_dir / "task.md"
-    task.write_text(head + QUESTION + "\n")
+    task.write_text(head + QUESTION + "\n", encoding="utf-8")
     papers = run_dir / "papers"
     papers.mkdir(exist_ok=True)
     if pdf:
         (papers / "haskap-notes.pdf").write_bytes(tiny_pdf(PAPER))
     else:
-        (papers / "haskap-notes.txt").write_text(PAPER)
+        (papers / "haskap-notes.txt").write_text(PAPER, encoding="utf-8")
     try:
         outcome = entry_run.run_entry(
             "paper-qa", "answer", proxy_state=proxy.ProxyState({}, generations={}),
@@ -208,12 +208,12 @@ def test_its_manifest_and_upstream_copy():
         assert support.refusal(m, connection) == "", connection
     # Its release wheels, pinned by hash: the versions the pinned tag released, its four PDF
     # readers among them (Docling's in its layer, with PyTorch's CPU-only build).
-    lock = (e.adapter_dir / m.install.lockfile).read_text()
+    lock = (e.adapter_dir / m.install.lockfile).read_text(encoding="utf-8")
     for name in ("paper-qa", "paper-qa-pypdf", "paper-qa-pymupdf", "paper-qa-nemotron"):
         assert f"{name}==2026.8.12 \\" in lock, name
     layer = m.install.environments["docling"]
     assert layer.layered
-    docling = (e.adapter_dir / layer.lockfile).read_text()
+    docling = (e.adapter_dir / layer.lockfile).read_text(encoding="utf-8")
     assert "paper-qa-docling==2026.8.12 \\" in docling and "docling==2.80.0 \\" in docling
     assert "whl/cpu/torch-2.10.0%2Bcpu-" in docling and "nvidia-" not in docling
     # Docling's models, pinned, fetched the first time its reader is asked for.
@@ -236,7 +236,7 @@ def test_its_manifest_and_upstream_copy():
     assert "sentence-transformers==5.3.0 \\" in docling
     zotero = m.install.environments["zotero"]
     assert zotero.layered and zotero.builds
-    assert "pyzotero==1.11.0 \\" in (e.adapter_dir / zotero.lockfile).read_text()
+    assert "pyzotero==1.11.0 \\" in (e.adapter_dir / zotero.lockfile).read_text(encoding="utf-8")
     # Its local embedding model, pinned, fetched the first time a task names it.
     assert "model.safetensors" in {f.to for f in
                                    m.install.optional_data["st-all-minilm-l6-v2"].files}
@@ -284,9 +284,9 @@ def test_it_runs_jailed_and_answers_from_the_paper_with_citations(tmp_path):
     assert outcome.status == "completed", outcome
     report = next(o for o in outcome.outputs if o.name == "report")
     assert report.kind == "report" and report.path.name == "report.md"
-    text = report.path.read_text()
+    text = report.path.read_text(encoding="utf-8")
     assert "-46 C" in text and "## References" in text and "haskap-notes.txt" in text
-    record = json.loads(next(o for o in outcome.outputs if o.name == "answer").path.read_text())
+    record = json.loads(next(o for o in outcome.outputs if o.name == "answer").path.read_text(encoding="utf-8"))
     assert record["status"] == "success" and record["evidence"]
     # Only its model and its dense embeddings (its default text-embedding-3-small, at Haskap's
     # embeddings route), only through the relay, only with the grant token.
@@ -384,7 +384,7 @@ def test_its_local_embeddings_zotero_papers_and_qdrant_come_from_the_task():
     with tf.TemporaryDirectory() as d:
         home = r.st_cache(Path(d), r.ST_MODELS["all-MiniLM-L6-v2"], Path(d) / "files")
         repo = home / "hub" / "models--sentence-transformers--all-MiniLM-L6-v2"
-        assert (repo / "refs" / "main").read_text() == r.ST_MODELS["all-MiniLM-L6-v2"][2]
+        assert (repo / "refs" / "main").read_text(encoding="utf-8") == r.ST_MODELS["all-MiniLM-L6-v2"][2]
         assert (repo / "snapshots" / r.ST_MODELS["all-MiniLM-L6-v2"][2]).readlink() == (
             Path(d) / "files")
 
@@ -398,8 +398,8 @@ def test_its_search_lists_the_papers_that_match_from_a_kept_index(tmp_path, monk
     (tmp_path / "ws").mkdir()
     papers = tmp_path / "papers"
     papers.mkdir()
-    (papers / "haskap-notes.txt").write_text(PAPER)
-    (papers / "other.txt").write_text("Notes on concrete curing times in winter.\n" * 20)
+    (papers / "haskap-notes.txt").write_text(PAPER, encoding="utf-8")
+    (papers / "other.txt").write_text("Notes on concrete curing times in winter.\n" * 20, encoding="utf-8")
     ScriptedModel.seen = []
     ScriptedModel.agent_turns = 0
     srv = ThreadingHTTPServer(("127.0.0.1", 0), ScriptedModel)
@@ -407,7 +407,7 @@ def test_its_search_lists_the_papers_that_match_from_a_kept_index(tmp_path, monk
     ptmp = Path(tempfile.mkdtemp(prefix="hxp-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     task = tmp_path / "task.md"
-    task.write_text("Lonicera caerulea\n")
+    task.write_text("Lonicera caerulea\n", encoding="utf-8")
     try:
         outcome = entry_run.run_entry(
             "paper-qa", "search", proxy_state=proxy.ProxyState({}, generations={}),
@@ -421,9 +421,9 @@ def test_its_search_lists_the_papers_that_match_from_a_kept_index(tmp_path, monk
         srv.shutdown()
         shutil.rmtree(ptmp, ignore_errors=True)
     assert outcome.status == "completed", outcome
-    found = json.loads((tmp_path / "out" / "search.json").read_text())
+    found = json.loads((tmp_path / "out" / "search.json").read_text(encoding="utf-8"))
     assert [r["file"] for r in found["results"]][:1] == ["haskap-notes.txt"], found
-    assert "haskap-notes.txt" in (tmp_path / "out" / "report.md").read_text()
+    assert "haskap-notes.txt" in (tmp_path / "out" / "report.md").read_text(encoding="utf-8")
     # Its index is kept in its home for the next question or search.
     assert any((tmp_path / "home" / "paper-qa" / "indexes").iterdir())
 
@@ -436,9 +436,9 @@ def _reads_the_pdf(tmp_path: Path, reader: str, parse_pdf: str, runner=None):
     outcome, seen = scenario(tmp_path, head=f"reader: {reader}\n" if reader else "", pdf=True,
                              runner=runner)
     assert outcome.status == "completed", outcome
-    text = next(o for o in outcome.outputs if o.name == "report").path.read_text()
+    text = next(o for o in outcome.outputs if o.name == "report").path.read_text(encoding="utf-8")
     assert "-46 C" in text and "## References" in text and "haskap-notes.pdf" in text
-    record = json.loads((tmp_path / "out" / "answer.json").read_text())
+    record = json.loads((tmp_path / "out" / "answer.json").read_text(encoding="utf-8"))
     assert record["status"] == "success" and record["evidence"]
     assert record["parse_pdf"] == parse_pdf, record["parse_pdf"]
     return seen, record
@@ -487,7 +487,7 @@ def test_its_nemotron_reader_reads_a_pdf_through_nemotron_parse(tmp_path, monkey
             # NVIDIA's API (its default api_base) stood in for by the scripted model.
             # Its key in a private file of the run's scratch, never in its environment.
             keys = Path(plan.env["HASKAP_PQA_ACCOUNTS"])
-            assert plan.hosts == () and json.loads(keys.read_text()) == {
+            assert plan.hosts == () and json.loads(keys.read_text(encoding="utf-8")) == {
                 "NVIDIA_API_KEY": "nvapi-test"}
             assert keys.stat().st_mode & 0o777 == 0o600
             assert "nvapi-test" not in json.dumps([plan.env, plan.argv])
@@ -573,7 +573,7 @@ def test_its_local_embeddings_run_in_the_jail_on_its_pinned_model(tmp_path):
     (tmp_path / "ws").mkdir()
     outcome, seen = scenario(tmp_path, head="embedding: st-all-MiniLM-L6-v2\n")
     assert outcome.status == "completed", outcome
-    assert "-46 C" in (tmp_path / "out" / "report.md").read_text()
+    assert "-46 C" in (tmp_path / "out" / "report.md").read_text(encoding="utf-8")
     assert seen and "/embeddings" not in {s["path"] for s in seen}
 
 
@@ -590,10 +590,10 @@ def test_its_qdrant_vector_store_is_kept_in_its_home(tmp_path, monkeypatch):
         (tmp_path / run / "ws").mkdir(parents=True)
         outcome, seen = scenario(tmp_path / run, head="qdrant: local berries\n")
         assert outcome.status == "completed", outcome
-        record = json.loads((tmp_path / run / "out" / "answer.json").read_text())
+        record = json.loads((tmp_path / run / "out" / "answer.json").read_text(encoding="utf-8"))
         assert record["qdrant"] == {"where": "local", "collection": "berries"}
         assert "-46 C" in record["answer"] and "haskap-notes.txt" in (
-            tmp_path / run / "out" / "report.md").read_text()
+            tmp_path / run / "out" / "report.md").read_text(encoding="utf-8")
         asked_citation = any("Provide the citation" in json.dumps(s["body"]) for s in seen)
         assert asked_citation == (run == "a"), run
     assert (tmp_path / "home" / "paper-qa" / "qdrant" / "collection" / "berries").is_dir()
@@ -648,7 +648,7 @@ def test_its_zotero_papers_are_read_from_the_persons_library(tmp_path):
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{srv.server_address[1]}"
     keys = tmp_path / "accounts.json"
-    keys.write_text(json.dumps({"ZOTERO_API_KEY": "zot-key", "ZOTERO_LIBRARY_ID": "4242"}))
+    keys.write_text(json.dumps({"ZOTERO_API_KEY": "zot-key", "ZOTERO_LIBRARY_ID": "4242"}), encoding="utf-8")
     for d in ("papers", "index", "out", "storage"):
         (tmp_path / d).mkdir()
     shim = registry.get("paper-qa").adapter_dir / "shim"
@@ -676,14 +676,14 @@ def test_its_zotero_papers_are_read_from_the_persons_library(tmp_path):
     finally:
         srv.shutdown()
     assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-3000:]
-    record = json.loads((tmp_path / "out" / "answer.json").read_text())
+    record = json.loads((tmp_path / "out" / "answer.json").read_text(encoding="utf-8"))
     key = "Grower_Haskapfieldnotes_2026_ITEM0001"
     assert record["zotero_papers"] == {key: {"title": "Haskap field notes",
                                              "file": "PDF00001.pdf"}}
     assert record["evidence"] and record["evidence"][0]["document"] == key
     assert (tmp_path / "storage" / "PDF00001.pdf").read_bytes().startswith(b"%PDF")
     assert set(StandInZotero.keys) == {"Bearer zot-key"}
-    assert "-46 C" in (tmp_path / "out" / "report.md").read_text()
+    assert "-46 C" in (tmp_path / "out" / "report.md").read_text(encoding="utf-8")
 
 
 # Its shim deletes the runs file of account keys as soon as it has read it, before any model or
@@ -697,7 +697,7 @@ def test_its_shim_deletes_the_runs_account_file_once_read(tmp_path, monkeypatch)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     f = tmp_path / "accounts.json"
-    f.write_text(json.dumps({"NVIDIA_API_KEY": "nv-test", "PATH": "/evil"}))
+    f.write_text(json.dumps({"NVIDIA_API_KEY": "nv-test", "PATH": "/evil"}), encoding="utf-8")
     monkeypatch.setenv("HASKAP_PQA_ACCOUNTS", str(f))
     monkeypatch.delenv("NVIDIA_API_KEY", raising=False)
     path = os.environ["PATH"]
@@ -878,7 +878,7 @@ def test_its_qdrant_vector_store_is_on_the_persons_own_server(tmp_path, monkeypa
     port = _free_port()
     script = tmp_path / "standin" / "qdrant_standin.py"
     script.parent.mkdir()
-    script.write_text(QDRANT_STANDIN)
+    script.write_text(QDRANT_STANDIN, encoding="utf-8")
     log = tmp_path / "qdrant.jsonl"
     python = _installed() / "venv" / "bin" / "python"
     proc = subprocess.Popen([str(python), "-I", str(script), str(port), str(log)],
@@ -894,10 +894,10 @@ def test_its_qdrant_vector_store_is_on_the_persons_own_server(tmp_path, monkeypa
         proc.terminate()
         proc.wait(10)
     assert outcome.status == "completed", outcome
-    record = json.loads((tmp_path / "run" / "out" / "answer.json").read_text())
+    record = json.loads((tmp_path / "run" / "out" / "answer.json").read_text(encoding="utf-8"))
     assert record["qdrant"] == {"where": "server", "collection": "berries"}
     assert "-46 C" in record["answer"]
-    calls = [json.loads(ln) for ln in log.read_text().splitlines()]
+    calls = [json.loads(ln) for ln in log.read_text(encoding="utf-8").splitlines()]
     done = {(c["method"], c["path"]) for c in calls}
     assert {("PUT", "/collections/berries"), ("PUT", "/collections/berries/points"),
             ("POST", "/collections/berries/points/query")} <= done, done
@@ -972,7 +972,7 @@ def test_its_zotero_papers_come_from_zotero_desktop_on_this_computer(tmp_path, m
     finally:
         srv.shutdown()
     assert outcome.status == "completed", outcome
-    record = json.loads((tmp_path / "run" / "out" / "answer.json").read_text())
+    record = json.loads((tmp_path / "run" / "out" / "answer.json").read_text(encoding="utf-8"))
     key = "Grower_Haskapfieldnotes_2026_ITEM0001"
     assert record["zotero_papers"] == {key: {"title": "Haskap field notes",
                                              "file": "PDF00001.pdf"}}
@@ -1020,7 +1020,7 @@ def test_its_other_local_embedding_models_run_in_the_jail(tmp_path):
     (tmp_path / "ws").mkdir()
     outcome, seen = scenario(tmp_path, head="embedding: st-all-MiniLM-L12-v2\n")
     assert outcome.status == "completed", outcome
-    assert "-46 C" in (tmp_path / "out" / "report.md").read_text()
+    assert "-46 C" in (tmp_path / "out" / "report.md").read_text(encoding="utf-8")
     assert seen and "/embeddings" not in {s["path"] for s in seen}
 
 
@@ -1044,7 +1044,7 @@ def test_its_clinical_trials_tool_searches_clinicaltrials_gov(tmp_path, monkeypa
     (tmp_path / "ws").mkdir()
     outcome, seen = scenario(tmp_path, head="preset: clinical_trials\n")
     assert outcome.status == "completed", outcome
-    record = json.loads((tmp_path / "out" / "answer.json").read_text())
+    record = json.loads((tmp_path / "out" / "answer.json").read_text(encoding="utf-8"))
     assert re.search(r"ClinicalTrials\.gov Identifier: NCT\d{8}", record["references"]), record
     assert any(e["document"].startswith("NCT") or "Clinical Trial" in e["document"]
                for e in record["evidence"]), record["evidence"]
@@ -1107,7 +1107,7 @@ def test_its_metadata_lookups_send_the_persons_semantic_scholar_key(tmp_path, mo
             # The run's key file, as the shim will find it (it deletes it once read).
             if "HASKAP_PQA_ACCOUNTS" in plan.env:
                 keys = Path(plan.env["HASKAP_PQA_ACCOUNTS"])
-                written.append((json.loads(keys.read_text()), keys.stat().st_mode & 0o777))
+                written.append((json.loads(keys.read_text(encoding="utf-8")), keys.stat().st_mode & 0o777))
             out = plan.argv[plan.argv.index("--out") + 1]
             return replace(plan, argv=(plan.argv[0], "-c", probe, out,
                                        "online" if online else "offline"))
@@ -1122,7 +1122,7 @@ def test_its_metadata_lookups_send_the_persons_semantic_scholar_key(tmp_path, mo
     # Gone once the shim has read it, before any of PaperQA's own code ran.
     assert not Path(plan.env["HASKAP_PQA_ACCOUNTS"]).exists()
     assert "s2-not-a-key" not in json.dumps([plan.env, plan.argv])
-    got = json.loads((tmp_path / "out" / "answer.json").read_text())
+    got = json.loads((tmp_path / "out" / "answer.json").read_text(encoding="utf-8"))
     assert got["headers"] == {"x-api-key": "s2-not-a-key"}, (outcome, got)
     if online:
         assert got["status"] == 403, got

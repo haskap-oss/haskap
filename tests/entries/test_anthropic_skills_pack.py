@@ -62,9 +62,9 @@ def test_its_programs_and_packages_do_the_skills_work_in_the_jail(tmp_path):
     ws = run / "ws"
     ws.mkdir(parents=True)
     ptmp.mkdir()
-    (ws / "make.js").write_text(DOCX_JS)
-    (ws / "make_xlsx.py").write_text(XLSX_PY)
-    (ws / "browser.py").write_text(BROWSER_PY)
+    (ws / "make.js").write_text(DOCX_JS, encoding="utf-8")
+    (ws / "make_xlsx.py").write_text(XLSX_PY, encoding="utf-8")
+    (ws / "browser.py").write_text(BROWSER_PY, encoding="utf-8")
     office = skills / "docx" / "scripts" / "office" / "soffice.py"
     cmd = "; ".join([
         "node make.js",
@@ -89,7 +89,7 @@ def test_its_programs_and_packages_do_the_skills_work_in_the_jail(tmp_path):
     finally:
         relay.close()
     out = proc.stdout
-    why = (out, proc.stderr[-3000:], (ws / "lo.log").read_text() if (ws / "lo.log").exists()
+    why = (out, proc.stderr[-3000:], (ws / "lo.log").read_text(encoding="utf-8") if (ws / "lo.log").exists()
            else "")
     assert "docx-ok" in out and "lo=0" in out and "ppm=0" in out, why
     assert (ws / "berry.pdf").read_bytes()[:5] == b"%PDF-" and list(ws.glob("page*.png")), why
@@ -105,7 +105,7 @@ def test_its_programs_and_packages_do_the_skills_work_in_the_jail(tmp_path):
 def test_its_node_packages_are_locked_and_found_from_anywhere():
     e = registry.get("anthropic-skills")
     m = e.manifest
-    lock = json.loads((e.adapter_dir / m.install.node_packages).read_text())
+    lock = json.loads((e.adapter_dir / m.install.node_packages).read_text(encoding="utf-8"))
     named = {k.removeprefix("node_modules/") for k in lock["packages"] if k}
     assert {"docx", "pptxgenjs", "react", "react-dom", "react-icons", "sharp", "pdf-lib",
             "pdfjs-dist", "jszip"} <= named

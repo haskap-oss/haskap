@@ -117,7 +117,7 @@ def test_each_kind_of_event_updates_the_ledger(tmp_path):
     # Kept beside the conversation, readable only by its owner.
     path = tmp_path / f"{CID}.memory" / "ledger.json"
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
-    assert json.loads(path.read_text())["cid"] == CID == ledger.of(CID, root=tmp_path)["cid"]
+    assert json.loads(path.read_text(encoding="utf-8"))["cid"] == CID == ledger.of(CID, root=tmp_path)["cid"]
 
 
 def test_an_event_that_is_not_one_and_an_id_that_is_not_a_conversation_are_refused(tmp_path):
@@ -205,7 +205,7 @@ def test_every_save_brings_the_ledger_up_to_the_conversation(tmp_path):
 
 def _write(path: Path, data) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data) if not isinstance(data, str) else data)
+    path.write_text(json.dumps(data) if not isinstance(data, str) else data, encoding="utf-8")
 
 
 # A host run's folder as `harness host` leaves it: its settings, status, workflow, spend and

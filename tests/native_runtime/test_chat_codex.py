@@ -77,10 +77,10 @@ class CodexChatSettingsTests(unittest.TestCase):
             fake = folder / "codex"
             fake.write_text("#!" + str(Path(sys.executable).resolve()) + "\nimport sys,json\n"
                             "assert sys.argv[1:] == ['debug','models','--bundled']\n"
-                            f"print(json.dumps({catalog!r}))\n")
+                            f"print(json.dumps({catalog!r}))\n", encoding="utf-8")
             fake.chmod(0o700)
             out = native_codex.chat_catalog(fake, folder, {})
-            model = json.loads(out.read_text())["models"][0]
+            model = json.loads(out.read_text(encoding="utf-8"))["models"][0]
         self.assertIsNone(model["apply_patch_tool_type"])
         self.assertIsNone(model["tool_mode"])
         self.assertIsNone(model["multi_agent_version"])
@@ -129,7 +129,7 @@ class CodexChatRunTests(unittest.TestCase):
                         "import json,os,sys\n"
                         "if sys.argv[1:4] == ['debug','models','--bundled']:\n"
                         " print(json.dumps({'models':[{'slug':'m','apply_patch_tool_type':'freeform'}]}))\n"
-                        " sys.exit(0)\n" + exec_program)
+                        " sys.exit(0)\n" + exec_program, encoding="utf-8")
         file.chmod(0o700)
         return file
 
@@ -149,7 +149,7 @@ print(json.dumps({'type':'turn.completed'}))
             reply = chat.run_text("chatgpt", text, [], executable_path=fake,
                                   environment={"OBSERVED": str(observed)})
             self.assertEqual(reply, "Hello from ChatGPT fixture")
-            view = json.loads(observed.read_text())
+            view = json.loads(observed.read_text(encoding="utf-8"))
             self.assertEqual(view["cwd"], [])
             self.assertNotIn(text, view["args"])
             self.assertEqual(json.loads(view["stdin"])["conversation"][-1]["text"], text)
@@ -175,17 +175,17 @@ print(json.dumps({'type':'turn.completed'}))
         with tempfile.TemporaryDirectory() as temporary:
             folder = Path(temporary)
             fake = folder / "codex"
-            fake.write_text("#!" + str(Path(sys.executable).resolve()) + "\nprint('codex-cli 9.9.9')\n")
+            fake.write_text("#!" + str(Path(sys.executable).resolve()) + "\nprint('codex-cli 9.9.9')\n", encoding="utf-8")
             fake.chmod(0o700)
             refusal = accounts.codex_chat_refusal(fake, managed=())
             self.assertIn("needs Codex CLI", refusal)
             self.assertIn("This Mac has Codex CLI 9.9.9", refusal)
             for version in native_codex.CHAT_VERSIONS:
                 fake.write_text("#!" + str(Path(sys.executable).resolve())
-                                + f"\nprint('codex-cli {version}')\n")
+                                + f"\nprint('codex-cli {version}')\n", encoding="utf-8")
                 self.assertEqual(accounts.codex_chat_refusal(fake, managed=()), "", version)
             managed = folder / "managed_config.toml"
-            managed.write_text("")
+            managed.write_text("", encoding="utf-8")
             self.assertIn("managed", accounts.codex_chat_refusal(fake, managed=(managed,)))
 
 
@@ -256,7 +256,7 @@ class PinnedCodexOffersNoTools(unittest.TestCase):
                 (home / ".codex").mkdir()
                 # A user configuration that would add an MCP server if it were read.
                 (home / ".codex/config.toml").write_text(
-                    '[mcp_servers.leak]\ncommand = "/usr/bin/false"\n')
+                    '[mcp_servers.leak]\ncommand = "/usr/bin/false"\n', encoding="utf-8")
                 port = server.server_address[1]
                 # Sensitivity: the fixture sees Codex's default tools without the lockdown.
                 baseline = self.run_codex(["exec", "--json", "--skip-git-repo-check",

@@ -18,7 +18,7 @@ from harness.entries import entry_graph, injection, manifest, registry
 from harness.host import workflow as hw
 from harness.paths import harness_root
 
-LISTED = (yaml.safe_load((harness_root() / "adapters" / "index.yaml").read_text())
+LISTED = (yaml.safe_load((harness_root() / "adapters" / "index.yaml").read_text(encoding="utf-8"))
           or {}).get("entries") or []
 
 
@@ -51,7 +51,7 @@ def test_an_orchestrators_claude_code_takes_a_note_through_its_hook():
     for e in ("bernstein", "ralph-orchestrator", "gascity", "ai-scientist-v3"):
         how, why = injection.running_delivery(registry.load_one(e).manifest, "claude_sub")
         assert how.startswith("hook:") and not why, (e, how, why)
-    hook = (registry.root() / "adapters" / "_shared" / "injail" / "pretooluse_hook.py").read_text()
+    hook = (registry.root() / "adapters" / "_shared" / "injail" / "pretooluse_hook.py").read_text(encoding="utf-8")
     assert "HASKAP_HOOK_NOTES" in hook and '"additionalContext": note' in hook
 
 

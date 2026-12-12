@@ -257,12 +257,12 @@ def test_the_pinned_claude_code_uses_its_grant_and_its_commands_get_the_routes(t
     assert {s["auth"] for s in stand.seen} == {host}, stand.seen
     assert all(s["x-api-key"] in ("", HOST) for s in stand.seen)
     # The command it ran saw the route's key (and address), not its grant.
-    seen = dict(line.split("=", 1) for line in out.read_text().splitlines())
+    seen = dict(line.split("=", 1) for line in out.read_text(encoding="utf-8").splitlines())
     assert seen.get("ANTHROPIC_API_KEY") == TOOL, seen
     assert "ANTHROPIC_AUTH_TOKEN" not in seen
     # Nor could it read its grant anywhere else: its process's /proc environ or memory
     # (its command ran in a Landlock domain of its own: injail/tool_shell.py).
-    assert grant_probe.found(Path(f"{out}.probe").read_text()) == "none"
+    assert grant_probe.found(Path(f"{out}.probe").read_text(encoding="utf-8")) == "none"
     assert any("env | grep" in c for c in _Allow.asked)
 
 

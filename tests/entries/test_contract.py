@@ -20,7 +20,7 @@ import yaml
 from harness.entries import manifest, registry, support
 from harness.paths import harness_root
 
-LISTED = (yaml.safe_load((harness_root() / "adapters" / "index.yaml").read_text())
+LISTED = (yaml.safe_load((harness_root() / "adapters" / "index.yaml").read_text(encoding="utf-8"))
           or {}).get("entries") or []
 
 

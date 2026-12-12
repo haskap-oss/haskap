@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # Returns the text of setup.sh between its ">>> haskap-roots" and "<<< haskap-roots"
 # markers.
 def _block() -> str:
-    text = (ROOT / "setup.sh").read_text()
+    text = (ROOT / "setup.sh").read_text(encoding="utf-8")
     start = text.index("# >>> haskap-roots")
     end = text.index("# <<< haskap-roots")
     return text[start:end]

@@ -171,7 +171,7 @@ def test_a_renewal_mark_left_by_an_ended_process_is_let_go(tmp_path, monkeypatch
 
     def left(pid: int, domain: str) -> None:
         mark.mkdir(exist_ok=True)
-        owner.write_text(json.dumps({"pid": pid, "pidDomain": "linux::" + domain}))
+        owner.write_text(json.dumps({"pid": pid, "pidDomain": "linux::" + domain}), encoding="utf-8")
 
     # Its owner's process is this one: it runs, so the mark is waited for, and kept.
     left(os.getpid(), mine)

@@ -53,7 +53,7 @@ class NativeAccountsTests(unittest.TestCase):
             home = Path(temp)
             binary = home / ".local/bin/claude"
             binary.parent.mkdir(parents=True)
-            binary.write_text("official fixture")
+            binary.write_text("official fixture", encoding="utf-8")
             binary.chmod(0o700)
             self.assertEqual(accounts.executable("claude-code", home=home), binary)
             self.assertIsNone(accounts.executable("unexpected", home=home))

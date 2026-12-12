@@ -182,7 +182,7 @@ def run(tmp_path: Path, monkeypatch, point: str, task: str, script, *, files: di
         shutil.rmtree(ptmp, ignore_errors=True)
     out = tmp_path / "out"
     try:
-        record = json.loads((out / "run.json").read_text())
+        record = json.loads((out / "run.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         record = {}
     chats = [s["body"] for s in seen if s["path"].endswith("/chat/completions")]

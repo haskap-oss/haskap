@@ -69,7 +69,7 @@ def _fake_claude(tmp_path: Path) -> Path:
         return fake
     fake.parent.mkdir()
     fake.write_text("#!/usr/bin/python3 -I\nimport json, os, sys\n"
-                    "print(json.dumps({'argv': sys.argv[1:], 'env': dict(os.environ)}))\n")
+                    "print(json.dumps({'argv': sys.argv[1:], 'env': dict(os.environ)}))\n", encoding="utf-8")
     fake.chmod(0o755)
     return fake
 
@@ -91,8 +91,8 @@ def _wrap(tmp_path: Path, args: list[str], cwd: Path, **env) -> subprocess.Compl
 def test_nested_claude_runs_the_pinned_claude_code_under_haskaps_controls(tmp_path):
     project = tmp_path / "proj"
     (project / ".claude" / "commands").mkdir(parents=True)
-    (project / ".claude" / "commands" / "pdf-skill-1234.md").write_text("---\ndescription: x\n---\n")
-    (project / ".claude" / "settings.json").write_text('{"hooks": {"Stop": []}}')
+    (project / ".claude" / "commands" / "pdf-skill-1234.md").write_text("---\ndescription: x\n---\n", encoding="utf-8")
+    (project / ".claude" / "settings.json").write_text('{"hooks": {"Stop": []}}', encoding="utf-8")
     r = _wrap(tmp_path, ["-p", "make a pdf", "--output-format", "stream-json", "--verbose",
                          "--include-partial-messages", "--model", "claude-sonnet-5-5"], project)
     assert r.returncode == 0, r.stderr
@@ -112,7 +112,7 @@ def test_nested_claude_runs_the_pinned_claude_code_under_haskaps_controls(tmp_pa
     # The project's commands, given as a plugin of copies.
     plugin = Path(flag["--plugin-dir"])
     assert (plugin / "commands" / "pdf-skill-1234.md").is_file()
-    assert json.loads((plugin / ".claude-plugin" / "plugin.json").read_text()) == {
+    assert json.loads((plugin / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8")) == {
         "name": "project"}
     # On the route's grant, never the host's sign-in or its gate; Haskap's quiet settings;
     # the risk socket kept for its hook; never another nested one.
@@ -150,7 +150,7 @@ def test_the_broker_binds_the_pinned_claude_code_for_a_pack_that_names_it(tmp_pa
     home = tmp_path / "cc"
     home.mkdir()
     binary = home / "claude"
-    binary.write_text("x")
+    binary.write_text("x", encoding="utf-8")
     monkeypatch.setattr(cc, "installed", lambda: {"home": home, "binary": binary,
                                                   "version": "2"})
     monkeypatch.setattr(cc, "binary_refusal", lambda found: "")

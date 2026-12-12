@@ -175,9 +175,9 @@ def _seed_configurations() -> tuple[Path, Path]:
     for profile, words in ((cc.CLAUDE, "claude sign-in"), (cc.GLM_CODING, "glm plan")):
         d = cc.config_dir(profile)
         (d / "projects" / "-work").mkdir(parents=True, exist_ok=True)
-        (d / ".credentials.json").write_text(f'{{"synthetic": "{words}"}}\n')
-        (d / ".claude.json").write_text(f'{{"synthetic": "{words} settings"}}\n')
-        (d / "projects" / "-work" / "sess-1.jsonl").write_text(f'{{"type": "user", "x": "{words}"}}\n')
+        (d / ".credentials.json").write_text(f'{{"synthetic": "{words}"}}\n', encoding="utf-8")
+        (d / ".claude.json").write_text(f'{{"synthetic": "{words} settings"}}\n', encoding="utf-8")
+        (d / "projects" / "-work" / "sess-1.jsonl").write_text(f'{{"type": "user", "x": "{words}"}}\n', encoding="utf-8")
         out.append(d)
     return out[0], out[1]
 
@@ -195,7 +195,7 @@ def test_a_fresh_install_checks_the_package_and_the_binary_and_status_shows_both
     assert ok, line
     home = pins.root / f"claude-code-{NEW}-{toolchains.platform_tag()}"
     assert toolchains.claude_code() == {"version": NEW, "home": home, "binary": home / "package/claude"}
-    assert (home / toolchains.MARKER).read_text().strip() == decl["sha256"]
+    assert (home / toolchains.MARKER).read_text(encoding="utf-8").strip() == decl["sha256"]
     assert decl["binary_sha256"] in line, "the binary's own digest is said"
     check = toolchains.verify_binary("claude_code")
     assert check["ok"] is True and check["sha256"] == decl["binary_sha256"]
@@ -284,7 +284,7 @@ def test_an_upgrade_replaces_the_earlier_version_and_keeps_both_configurations(p
     assert "removed the earlier version" in line and not earlier_home.exists()
     assert _files(claude_dir, glm_dir) == before
     assert sorted(f.name for f in claude_dir.iterdir()) == sorted(f.name for f in glm_dir.iterdir())
-    assert (claude_dir / ".credentials.json").read_text() != (glm_dir / ".credentials.json").read_text()
+    assert (claude_dir / ".credentials.json").read_text(encoding="utf-8") != (glm_dir / ".credentials.json").read_text(encoding="utf-8")
     assert _component().state == "ready"
     # The card names the version now installed, never the earlier one.
     for rid in ("claude-code", "glm-coding"):
@@ -306,12 +306,12 @@ def test_only_superseded_toolchain_folders_of_haskap_are_removed(pins, tmp_path)
     assert toolchains.superseded() == [] and old.is_dir()
     handmade = pins.root / f"claude-code-9.9.9-{tag}"
     handmade.mkdir()
-    (handmade / "mine.txt").write_text("not Haskap's: it has no marker")
+    (handmade / "mine.txt").write_text("not Haskap's: it has no marker", encoding="utf-8")
     similar = pins.root / "claude-code-notes"
     similar.mkdir()
     running = pins.root / f"claude-code-2.0.1-{tag}"
     (running / "bin").mkdir(parents=True)
-    (running / toolchains.MARKER).write_text("x\n")
+    (running / toolchains.MARKER).write_text("x\n", encoding="utf-8")
     session = _sleeper(running / "bin" / "claude")
     try:
         ok, line = install.install_component("claude-code")
@@ -333,7 +333,7 @@ def test_only_superseded_toolchain_folders_of_haskap_are_removed(pins, tmp_path)
 # Returns: the Popen.
 def _sleeper(path: Path) -> subprocess.Popen:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("#!/bin/sh\nwhile :; do sleep 0.2; done\n")
+    path.write_text("#!/bin/sh\nwhile :; do sleep 0.2; done\n", encoding="utf-8")
     path.chmod(0o755)
     proc = subprocess.Popen([str(path)])
     deadline = time.monotonic() + 10
@@ -494,7 +494,7 @@ def test_a_sign_in_made_with_the_earlier_runtime_is_read_again_by_the_new_one_wi
         assert availability.catalogue_refusal("claude-code", HAIKU)[0] == "runtime_version"
         glm_dir = cc.config_dir(cc.GLM_CODING)
         glm_dir.mkdir(parents=True, exist_ok=True)
-        (glm_dir / ".claude.json").write_text('{"synthetic": "glm plan settings"}\n')
+        (glm_dir / ".claude.json").write_text('{"synthetic": "glm plan settings"}\n', encoding="utf-8")
         glm_before = _files(glm_dir)
 
         # The upgrade: the new pin, installed beside the earlier one.

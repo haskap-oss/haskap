@@ -227,13 +227,13 @@ def _context(entry_id: str, connection: str, model: str, tmp_path: Path, token: 
                        ("g.dot", "digraph { a -> b }\n"),
                        ("index.html", ("<!doctype html><html lang=en><title>Page</title>"
                                        "<p>Hello.</p></html>\n"))):
-        (tmp_path / "ws" / name).write_text(text)
+        (tmp_path / "ws" / name).write_text(text, encoding="utf-8")
     (tmp_path / "ws" / "doc.pdf").write_bytes(PDF)
     inputs = {}
     for port in point.inputs:
         if port.required or port.name == "task":
             f = tmp_path / f"in-{port.name}.md"
-            f.write_text(SETTINGS_TASK.get(entry_id, "Write hello.txt.\n"))
+            f.write_text(SETTINGS_TASK.get(entry_id, "Write hello.txt.\n"), encoding="utf-8")
             inputs[port.name] = f
     # A run mints a search grant for an entry whose network asks for Haskap's search or
     # fetch (harness.entries.run); the cell gets a stand-in token the same way.
@@ -326,7 +326,7 @@ def check_cell(stand_in, tmp_path, monkeypatch, entry_id: str, route: str) -> No
         # environment, its files beside the scratch.)
         written = json.dumps(plan.env) + json.dumps(
             [j.env for j in getattr(plan, "agent_jails", ()) or ()]) + "".join(
-            f.read_text(errors="replace") for d in ("scratch", "scratch.agents")
+            f.read_text(errors="replace", encoding="utf-8") for d in ("scratch", "scratch.agents")
             for f in (tmp_path / d).rglob("*")
             if f.is_file() and f.stat().st_size < 1 << 20)
         assert not any(k in written for k in (*KEYS.values(), PLAN_TOKEN)), (entry_id, route)

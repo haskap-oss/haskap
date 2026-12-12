@@ -26,10 +26,10 @@ def test_nothing_of_them_is_listed_searched_sized_or_starred():
     root = harness_root()
     assert not set(GONE) & set(registry.listed())
     for name in ("config/entry-sizes.json", "config/entry-stars.json"):
-        assert not set(GONE) & set(json.loads((root / name).read_text())["entries"]), name
-    sizes = (root / "config/install_sizes.json").read_text()
-    skills = json.loads((root / "data/tool_search/skills.json").read_text())["entries"]
-    lines = json.loads((root / "data/tool_search/expansions.json").read_text())["skills"]
+        assert not set(GONE) & set(json.loads((root / name).read_text(encoding="utf-8"))["entries"]), name
+    sizes = (root / "config/install_sizes.json").read_text(encoding="utf-8")
+    skills = json.loads((root / "data/tool_search/skills.json").read_text(encoding="utf-8"))["entries"]
+    lines = json.loads((root / "data/tool_search/expansions.json").read_text(encoding="utf-8"))["skills"]
     for i in GONE:
         assert f'"{i}"' not in sizes and i not in skills
         assert not [k for k in lines if k.startswith(i + "/")]
@@ -58,9 +58,9 @@ def left(monkeypatch, tmp_path):
     (installs / "linked").symlink_to(tmp_path)
     for i in ("unity", "impeccable"):
         (accounts / i / "home").mkdir(parents=True)
-        (accounts / i / "home" / "token").write_text("made-up")
-    (accounts / "unity.signins.jsonl").write_text("{}\n")
-    (accounts / "unity.updates.jsonl").write_text("{}\n")
+        (accounts / i / "home" / "token").write_text("made-up", encoding="utf-8")
+    (accounts / "unity.signins.jsonl").write_text("{}\n", encoding="utf-8")
+    (accounts / "unity.updates.jsonl").write_text("{}\n", encoding="utf-8")
     return installs, accounts
 
 

@@ -245,7 +245,7 @@ _SIGN_IN_LINKS = [
 # `code`; no stand-in is named, as in production.
 def _fake_login(monkeypatch, tmp_path, link: str, code: str, given: dict) -> None:
     script = tmp_path / "login.py"
-    script.write_text(_FAKE_LOGIN)
+    script.write_text(_FAKE_LOGIN, encoding="utf-8")
     for name in (cc.STANDIN_ENV, cc.STANDIN_CA_ENV):
         monkeypatch.delenv(name, raising=False)
 
@@ -333,7 +333,7 @@ def test_sign_in_is_claude_codes_own_exchange_and_haskap_keeps_no_token_or_code(
     assert tokens
     record = si._account_path()
     assert stat.S_IMODE(record.stat().st_mode) == 0o600
-    text = record.read_text()
+    text = record.read_text(encoding="utf-8")
     assert "sk-ant-" not in text and not any(t in text for t in tokens)
     # The tokens are in Claude Code's own directory, private, and nowhere
     # else Haskap writes.
@@ -519,7 +519,7 @@ def test_a_sign_out_in_a_terminal_is_noticed_by_status(claude):
 def test_claude_code_signed_in_another_way_is_not_the_subscription(claude):
     cc.prepare()
     settings = cc.config_dir() / "settings.json"
-    settings.write_text(json.dumps({"apiKeyHelper": "echo sk-ant-api03-standin"}))
+    settings.write_text(json.dumps({"apiKeyHelper": "echo sk-ant-api03-standin"}), encoding="utf-8")
     pub = si.status()
     assert (pub["auth_state"], pub["auth_method"]) == ("other_method", "api_key_helper")
     r = _route()

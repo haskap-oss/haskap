@@ -339,7 +339,7 @@ def test_on_the_persons_no_nothing_is_sent_jailed(tmp_path, monkeypatch):
     assert "<credential>" in q and "<email>" in q and "source: cli" in q
     assert hog.events == [] and gates == [], (hog.events, gates)
     record = [json.loads(ln) for ln in (tmp_path / "scratch" / "senders" / "feedback.jsonl")
-              .read_text().splitlines()]
+              .read_text(encoding="utf-8").splitlines()]
     assert record[-1]["decision"] == "declined" and KEY not in json.dumps(record)
     # Each send's folder is gone; only the record is kept.
     assert [p.name for p in (tmp_path / "scratch" / "senders").iterdir()] == ["feedback.jsonl"]
@@ -378,7 +378,7 @@ def test_on_the_persons_yes_exactly_that_is_sent_from_a_jail_of_its_own(tmp_path
     assert any(e.get("control") == "hosts_reached"
                and e.get("hosts") == {"eu.i.posthog.com": 1} for e in events), events
     record = json.loads((tmp_path / "scratch" / "senders" / "feedback.jsonl")
-                        .read_text().splitlines()[-1])
+                        .read_text(encoding="utf-8").splitlines()[-1])
     assert record["decision"] == "yes" and record["sent"] is True
     assert _pack().source_refusal() == "", "a jail wrote into the pinned source"
 
@@ -410,7 +410,7 @@ def test_codex_jailed_sends_browser_feedback_on_the_persons_yes(tmp_path, monkey
     record = tmp_path / "record"
     record.mkdir()
     task = tmp_path / "task.md"
-    task.write_text("Report that wait_for_load() hangs to the Browser Use team.\n")
+    task.write_text("Report that wait_for_load() hangs to the Browser Use team.\n", encoding="utf-8")
     asked: list[str] = []
     done = threading.Event()
     _person(record, 0, asked, done)

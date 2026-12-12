@@ -68,15 +68,15 @@ def test_it_is_pinned_at_its_release_unchanged_with_its_licence():
     # Kept apart, in the non-free folder, with the same record and tree hash as any source.
     assert m.source.path == f"nonfree_upstream/{ID}"
     assert (e.source_dir.parent.name, e.source_dir.name) == (upstream.NONFREE, ID)
-    record = json.loads((e.source_dir / upstream.RECORD).read_text())
+    record = json.loads((e.source_dir / upstream.RECORD).read_text(encoding="utf-8"))
     assert record["commit"] == COMMIT and record["tag"] == "v3.24.3"
     assert record["licence"] == "CC-BY-NC-4.0" and record["tree_sha256"] == TREE
     assert upstream.tree_sha256(e.source_dir) == TREE
     assert e.source_refusal() == ""
-    lic = (e.source_dir / "LICENSE").read_text()
+    lic = (e.source_dir / "LICENSE").read_text(encoding="utf-8")
     assert "Attribution-NonCommercial 4.0 International" in lic and "Cheng-I Wu" in lic
     # Its own plugin manifest says the same version and licence.
-    plugin = json.loads((e.source_dir / ".claude-plugin" / "plugin.json").read_text())
+    plugin = json.loads((e.source_dir / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
     assert plugin["version"] == "3.24.3" and plugin["license"] == "CC-BY-NC-4.0"
     assert plugin["name"] == ID
 
@@ -175,7 +175,7 @@ def test_its_cross_model_calls_go_through_the_proxy_on_the_runs_grant():
     assert prices.price_of("openai/gpt-6-astra") is not None
     assert prices.price_of("gemini/gemini-4-argon") is not None
     # Its instructions call those addresses with those variables, unchanged.
-    doc = (_entry().source_dir / "shared" / "cross_model_verification.md").read_text()
+    doc = (_entry().source_dir / "shared" / "cross_model_verification.md").read_text(encoding="utf-8")
     assert "https://api.openai.com/v1/responses" in doc and "$OPENAI_API_KEY" in doc
     assert "generativelanguage.googleapis.com" in doc and "$GOOGLE_AI_API_KEY" in doc
 
@@ -194,7 +194,7 @@ def test_its_plugin_agents_and_hooks_are_offered_as_shipped():
              for f in parts["agents"].glob("*.md")}
     assert tools["screening-reviewer-agent"] == "Read, Grep"
     assert all("Bash" not in t and "Web" not in t for t in tools.values())
-    hooks = json.loads((parts["hooks"] / "hooks.json").read_text())["hooks"]
+    hooks = json.loads((parts["hooks"] / "hooks.json").read_text(encoding="utf-8"))["hooks"]
     assert sorted(hooks) == ["PreToolUse", "SessionStart"]
     assert hooks["PreToolUse"][0]["matcher"] == "Write|Edit|MultiEdit|Bash"
 
@@ -209,9 +209,9 @@ def _copy_with(tmp_path: Path, agent_head: str = "", hook: dict | None = None) -
     shutil.copy(e.source_dir / "hooks" / "run_guard.sh", src / "hooks")
     shutil.copy(e.source_dir / "scripts" / "announce-ars-loaded.sh", src / "scripts")
     if agent_head:
-        (src / "agents" / "odd.md").write_text(f"---\n{agent_head}\n---\nAn agent.\n")
+        (src / "agents" / "odd.md").write_text(f"---\n{agent_head}\n---\nAn agent.\n", encoding="utf-8")
     if hook is not None:
-        (src / "hooks" / "hooks.json").write_text(json.dumps({"hooks": hook}))
+        (src / "hooks" / "hooks.json").write_text(json.dumps({"hooks": hook}), encoding="utf-8")
     return registry.Entry(manifest=e.manifest, adapter_dir=e.adapter_dir, source_dir=src)
 
 
@@ -262,7 +262,7 @@ def test_a_plugin_is_only_for_claude_code_and_names_real_folders():
 def test_claude_code_is_given_its_skills_agents_and_hooks_read_only(tmp_path, monkeypatch):
     _c, plan = _claude_plan(tmp_path, monkeypatch, ID)
     plugin = Path(_flag(plan.argv, "--plugin-dir"))
-    assert json.loads((plugin / ".claude-plugin" / "plugin.json").read_text()) == {"name": ID}
+    assert json.loads((plugin / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8")) == {"name": ID}
     assert sorted(p.name for p in (plugin / "skills").iterdir()) == sorted(SKILLS)
     src = _entry().source_dir.resolve()
     for part in ("agents", "scripts"):
@@ -273,8 +273,8 @@ def test_claude_code_is_given_its_skills_agents_and_hooks_read_only(tmp_path, mo
     hooks = plugin / "hooks"
     assert hooks.is_dir() and not hooks.is_symlink() and src / "hooks" in plan.ro
     assert (hooks / "run_guard.sh").resolve() == src / "hooks" / "run_guard.sh"
-    given = json.loads((hooks / "hooks.json").read_text())["hooks"]
-    shipped = json.loads((src / "hooks" / "hooks.json").read_text())["hooks"]
+    given = json.loads((hooks / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+    shipped = json.loads((src / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
     assert sorted(given) == sorted(shipped)
     for event, groups in given.items():
         for i, group in enumerate(groups):
@@ -365,7 +365,7 @@ def test_its_hooks_run_as_shipped_from_the_plugin_folder(tmp_path, monkeypatch):
     shell = _guard(plugin, {**agent, "tool_name": "Bash", "tool_input": {"command": "ls"}})
     assert shell["hookSpecificOutput"]["permissionDecision"] == "deny"
     # Its guard never answers "allow" (which would skip Haskap's own rules).
-    guard = (_entry().source_dir / "scripts" / "ars_write_scope_guard.py").read_text()
+    guard = (_entry().source_dir / "scripts" / "ars_write_scope_guard.py").read_text(encoding="utf-8")
     assert '"permissionDecision": "allow"' not in guard
     # The announce: its routing rules, and no update check (ARS_UPDATE_CHECK=0).
     env = {"PATH": "/usr/bin:/bin", "CLAUDE_PLUGIN_ROOT": str(plugin),
@@ -509,7 +509,7 @@ def test_jailed_its_synthesis_agent_keeps_to_its_tools_and_its_guard(tmp_path, m
     ws, out = tmp_path / "ws", tmp_path / "out"
     ws.mkdir()
     task = tmp_path / "task.md"
-    task.write_text("Synthesise the sources in this folder.\n")
+    task.write_text("Synthesise the sources in this folder.\n", encoding="utf-8")
     stand = _Messages(ws, out)
     monkeypatch.setattr(entry_run, "_search_grant", lambda *a, **kw: ("hx-s", "", ""))
     ptmp = Path(tempfile.mkdtemp(prefix="hxa-", dir="/tmp"))
@@ -536,9 +536,9 @@ def test_jailed_its_synthesis_agent_keeps_to_its_tools_and_its_guard(tmp_path, m
     assert not (ws / "phase4_report" / "out.md").exists()
     assert "ARS scope guard: academic-research-skills:synthesis-agent may not write " \
         "phase4_report/out.md" in subs[1]["text"], subs[1]["text"][-600:]
-    assert (ws / "phase3_synthesis" / "synthesis.md").read_text() == "themes\n"
+    assert (ws / "phase3_synthesis" / "synthesis.md").read_text(encoding="utf-8") == "themes\n"
     # The main session's own write went through.
-    assert (out / "report.md").read_text().startswith("# Report")
+    assert (out / "report.md").read_text(encoding="utf-8").startswith("# Report")
     assert _entry().source_refusal() == ""
 
 
@@ -565,7 +565,7 @@ def test_jailed_pandoc_makes_its_docx_and_tectonic_is_on_its_path(tmp_path):
     ws = run / "ws"
     ws.mkdir(parents=True)
     ptmp.mkdir()
-    (ws / "paper.md").write_text("# Haskap\n\nA berry of the far north.\n")
+    (ws / "paper.md").write_text("# Haskap\n\nA berry of the far north.\n", encoding="utf-8")
     relay = socket.socket(socket.AF_UNIX)
     relay.bind(str(ptmp / "relay.sock"))
     b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
@@ -600,14 +600,14 @@ def test_its_codex_transport_has_the_nested_pinned_codex_on_its_openai_route(tmp
                                                                   "OPENAI_API_KEY")
     home = tmp_path / "codex"
     home.mkdir()
-    (home / "codex").write_text("x")
+    (home / "codex").write_text("x", encoding="utf-8")
     monkeypatch.setattr(toolchains, "codex", lambda: {"home": home, "binary": home / "codex",
                                                       "version": "0.171.0"})
     where = tmp_path / "placeholder"
     mounts, env = broker._client_mounts(_entry(), env={"HASKAP_NESTED_CODEX_ACCOUNT": "chatgpt"},
                                         home=where)
     assert ("--ro-bind", str(where.resolve()), packs.NESTED_CODEX_HOME) in mounts
-    assert json.loads((where / "auth.json").read_text())["auth_mode"] == "chatgpt"
+    assert json.loads((where / "auth.json").read_text(encoding="utf-8"))["auth_mode"] == "chatgpt"
     assert json.loads(env["HASKAP_NESTED_CODEX_ROUTE"]) == ["OPENAI_BASE_URL", "OPENAI_API_KEY"]
     assert env["CODEX_HOME"] == packs.NESTED_CODEX_HOME
     text = packs.brief(_entry(), tmp_path / "out")

@@ -87,7 +87,7 @@ def test_it_is_non_free_with_no_licence():
     assert rec["terms"]["sha256"] == m.install.accept.sha256
     assert m.upstream.licence_files == ("TERMS.txt",) and m.install.accept.file == "TERMS.txt"
     if not upstream.missing_source(e.source_dir):
-        text = (e.source_dir / "TERMS.txt").read_text()
+        text = (e.source_dir / "TERMS.txt").read_text(encoding="utf-8")
         assert 'title: "No License"' in text
         assert "you have no permission from the creators of the software to use" in text
     # Nothing of Paper2All is carried: its source record holds the terms alone.
@@ -156,20 +156,20 @@ def test_paper2all_comes_from_its_own_repository_by_sha256():
 
 
 def test_its_environment_is_its_freeze_less_what_cannot_install():
-    lock = (ADAPTER / "requirements.lock").read_text()
+    lock = (ADAPTER / "requirements.lock").read_text(encoding="utf-8")
     names = {m.group(1).lower() for m in re.finditer(r"^([A-Za-z0-9_.-]+)(?:==| @)", lock, re.MULTILINE)}
     # asknews (httpx below 0.28, against the freeze's 0.28.1), vLLM and the CUDA builds out.
     assert not names & {"asknews", "vllm", "xformers", "triton"}
     assert not any(n.startswith("nvidia-") for n in names)
     assert "httpx==0.28.1" in lock and "camel-ai==0.2.74" in lock
     assert "torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.5.1%2Bcpu-cp311" in lock
-    builds = (ADAPTER / "source-builds.txt").read_text()
+    builds = (ADAPTER / "source-builds.txt").read_text(encoding="utf-8")
     archives = [line.split()[0] for line in builds.splitlines()
                 if line.startswith("https://")]
     assert len(archives) == 20
     assert any("Force1ess/python-pptx/tar.gz/dc356685d4d210a10abe1ffab3c21315cdfae63d" in a
                for a in archives)
-    overrides = (ADAPTER / "overrides.txt").read_text()
+    overrides = (ADAPTER / "overrides.txt").read_text(encoding="utf-8")
     assert "asknews ; sys_platform == 'never'" in overrides
     cuda = _e().manifest.install.environments["cuda"]
     assert cuda.gpu == "nvidia" and cuda.layered
@@ -183,10 +183,10 @@ def test_paper2video_and_markers_models_are_for_an_nvidia_gpu():
     m = _e().manifest
     env = m.install.environments["paper2video"]
     assert (env.python, env.gpu, env.layered) == ("3.10", "nvidia", False)
-    lock = (ADAPTER / env.lockfile).read_text()
+    lock = (ADAPTER / env.lockfile).read_text(encoding="utf-8")
     assert "torch==2.7.0" in lock and "whisperx==3.4.3" in lock and "elevenlabs==" in lock
     assert not re.search(r"^whisper==", lock, re.MULTILINE)
-    assert "openai_whisper-20250625.tar.gz" in (ADAPTER / env.builds).read_text()
+    assert "openai_whisper-20250625.tar.gz" in (ADAPTER / env.builds).read_text(encoding="utf-8")
     for name in ("marker", "paper2video"):
         d = m.install.optional_data[name]
         assert d.first_use and d.gpu == "nvidia" and all(f.size and f.sha256 for f in d.files)
@@ -209,9 +209,9 @@ def test_the_paper2video_launcher(tmp_path):
     for d in ("paper2all/Paper2Video/src", "paper2all/Paper2Video/assets",
               "paper2all/Paper2Poster/assets"):
         (tree / d).mkdir(parents=True)
-    (tree / "pipeline_all.py").write_text("")
+    (tree / "pipeline_all.py").write_text("", encoding="utf-8")
     (tree / "paper2all/Paper2Video/src/pipeline_light.py").write_text(
-        "import os, sys\nprint('ran', os.getcwd(), sys.argv[1:], os.environ.get('HF_HUB_CACHE'))\n")
+        "import os, sys\nprint('ran', os.getcwd(), sys.argv[1:], os.environ.get('HF_HUB_CACHE'))\n", encoding="utf-8")
     subprocess.run(["sh", "-c", _layout_script().replace("{install}", str(inst))], check=True)
     home = tmp_path / "home"
     home.mkdir()
@@ -231,7 +231,7 @@ def test_the_paper2video_launcher(tmp_path):
     assert out.startswith(f"ran {home}/Paper2All/paper2all/Paper2Video/src ['--result_dir', 'r']")
     assert out.rstrip().endswith(str(cache / "hf"))
     snap = cache / "hf/models--Systran--faster-whisper-large-v3"
-    assert (snap / "refs/main").read_text() == "edaa852ec7e145841d8ffdb056a99866b5f0a478"
+    assert (snap / "refs/main").read_text(encoding="utf-8") == "edaa852ec7e145841d8ffdb056a99866b5f0a478"
     assert (snap / "snapshots/edaa852ec7e145841d8ffdb056a99866b5f0a478").resolve() == (
         models / "faster-whisper-large-v3")
 
@@ -248,12 +248,12 @@ def test_its_layout_and_launcher(tmp_path):
               "paper2all/Paper2Video/assets", "Paper2Web/PWAgent"):
         (tree / d).mkdir(parents=True)
     (tree / "pipeline_all.py").write_text(
-        "import os, sys\nprint('ran', os.getcwd(), sys.argv[1:], os.environ['PYTHONPATH'])\n")
+        "import os, sys\nprint('ran', os.getcwd(), sys.argv[1:], os.environ['PYTHONPATH'])\n", encoding="utf-8")
     (inst / "venv" / "bin").mkdir(parents=True)
     (inst / "venv" / "bin" / "python").symlink_to(shutil.which("python3"))
     subprocess.run(["sh", "-c", _layout_script().replace("{install}", str(inst))], check=True)
     assert (tree / "AutoPR").is_symlink() and (tree / "AutoPR" / "pragent").is_dir()
-    assert (inst / "hf/hub/models--ds4sd--docling-models/refs/v2.1.0").read_text() == (
+    assert (inst / "hf/hub/models--ds4sd--docling-models/refs/v2.1.0").read_text(encoding="utf-8") == (
         "36bebf56681740529abd09f5473a93a69373fbf0")
     home = tmp_path / "home"
     home.mkdir()
@@ -267,7 +267,7 @@ def test_its_layout_and_launcher(tmp_path):
     for d in ("Paper2Poster", "Paper2Video"):
         link = copy / "paper2all" / d / "assets"
         assert link.is_symlink() and link.resolve() == (tree / "paper2all" / d / "assets")
-    (copy / "Paper2Web" / "PWAgent" / "written").write_text("x")
+    (copy / "Paper2Web" / "PWAgent" / "written").write_text("x", encoding="utf-8")
     out = subprocess.run([str(inst / "bin" / "paper2all"), "--model-choice", "1"], env=env,
                          capture_output=True, text=True, check=True).stdout
     # AutoPR's folder on its path, for pipeline_all.py's `python pragent/run.py`.
@@ -508,7 +508,7 @@ def _paper(where: Path) -> Path:
         pytest.skip("Scientific Writer's TeX is not installed, to make the test's paper")
     folder = where / "12345"
     folder.mkdir(parents=True)
-    (folder / "paper.tex").write_text(PAPER_TEX)
+    (folder / "paper.tex").write_text(PAPER_TEX, encoding="utf-8")
     subprocess.run([str(tex), "-interaction=nonstopmode", "paper.tex"], cwd=folder,
                    env={"PATH": f"{tex.parent}:/usr/bin:/bin", "HOME": str(where),
                         "TEXMFHOME": str(root / "texmf-extra")},
@@ -557,7 +557,7 @@ def _jailed(tmp_path: Path, monkeypatch, up: _Scripted, script: str, rw: list[Pa
 
 
 def _records(tmp_path: Path) -> list[dict]:
-    return [json.loads(x) for x in (tmp_path / "proxy.jsonl").read_text().splitlines()]
+    return [json.loads(x) for x in (tmp_path / "proxy.jsonl").read_text(encoding="utf-8").splitlines()]
 
 
 # The real jail, offline but for Haskap's proxy: Paper2Web, as pipeline_all.py runs it
@@ -586,8 +586,8 @@ def test_paper2web_makes_a_website_in_the_jail(tmp_path, monkeypatch, accepted):
     finally:
         up.close()
     said = proc.stdout + proc.stderr
-    log = (out / "website" / "pipeline_v3.log").read_text()
-    refined = (out / "website" / "optimization_log_v3.txt").read_text()
+    log = (out / "website" / "pipeline_v3.log").read_text(encoding="utf-8")
+    refined = (out / "website" / "optimization_log_v3.txt").read_text(encoding="utf-8")
     assert "PAPER2WEB: Success" in said, said[-3000:]
     assert "Pipeline execution failed" not in log and "failed:" not in log, log[-4000:]
     assert "Paper2Web v3 pipeline executed successfully" in log, log[-4000:]
@@ -610,7 +610,7 @@ def test_paper2web_makes_a_website_in_the_jail(tmp_path, monkeypatch, accepted):
                                           "openrouter/qwen/qwen2.5-vl-72b-instruct"}
     assert KEY not in said
     for where in (out / "website" / "v1", out / "website" / "v1_v3"):
-        page = (where / "index.html").read_text()
+        page = (where / "index.html").read_text(encoding="utf-8")
         assert TITLE in page and "paper-picture-1.png" in page, where
     shots = [p for p in (out / "website").rglob("*.png")
              if "images_and_tables" not in str(p)]
@@ -753,7 +753,7 @@ class _PosterScripted(_Scripted):
     def _boxes(self, section: str) -> list[dict]:
         # The section's textboxes (inches), its title's left out, as the pipeline laid them out.
         split = next(self.home.rglob("tree_splits/*_tree_split_0.json"))
-        tree = json.loads(split.read_text())
+        tree = json.loads(split.read_text(encoding="utf-8"))
         pid = next(p["panel_id"] for p in tree["panels"] if p["section_name"] == section)
         boxes = sorted((t for t in tree["text_arrangement_inches"] if t["panel_id"] == pid),
                        key=lambda t: t.get("textbox_id", 0))

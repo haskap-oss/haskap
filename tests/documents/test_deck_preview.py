@@ -185,7 +185,7 @@ def test_the_confined_preview_is_made_once_per_deck_version(tmp_path):
     got = decks.preview(deck, out)
     _check(got, out)
     assert got["sha256"] == decks.digest(deck)
-    assert json.loads((out / "slides.json").read_text()) == got
+    assert json.loads((out / "slides.json").read_text(encoding="utf-8")) == got
     stamp = (out / "slide-01.png").stat().st_mtime_ns
     assert decks.preview(deck, out) == got
     assert (out / "slide-01.png").stat().st_mtime_ns == stamp
@@ -207,7 +207,7 @@ def test_the_run_page_shows_a_recorded_decks_slides(tmp_path):
     (run / "audit.jsonl").write_text(json.dumps({
         "event": "adapter_finished", "entry_id": "ppt-master", "entry_point": "make-deck",
         "outputs": [{"name": "deck", "kind": "deck", "path": "outputs/deck.pptx",
-                     "sha256": hashlib.sha256(data).hexdigest()}]}) + "\n")
+                     "sha256": hashlib.sha256(data).hexdigest()}]}) + "\n", encoding="utf-8")
     (row,) = result_view.results(run)
     assert row["viewer"] == "slides" and row["intact"] is True
     status, got = result_view.slides_of(run, 0)

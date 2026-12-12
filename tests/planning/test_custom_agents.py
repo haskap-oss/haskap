@@ -100,7 +100,7 @@ def test_editing_raises_the_version_keeps_history_and_rename_keeps_the_id():
     assert custom.ID_RE.match(a.id) and a.version == 1 and a.enabled and not a.history
     path = custom.store_dir() / f"{a.id}.json"
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
-    saved = json.loads(path.read_text())
+    saved = json.loads(path.read_text(encoding="utf-8"))
     assert saved["schema"] == 2 and "base" not in saved and "tools" not in saved
     assert a.project_context and a.template == ""
     assert ap.BY_ID[a.id].name == "Computational Experimenter"
@@ -231,10 +231,10 @@ def test_capabilities_are_closed_and_instructions_grant_nothing():
 def test_a_damaged_file_is_kept_aside_and_builtins_still_load():
     good = custom.create(EXPERIMENTER)
     d = custom.store_dir()
-    (d / "ca-0123456789.json").write_text("{not json")
+    (d / "ca-0123456789.json").write_text("{not json", encoding="utf-8")
     shaped = {**good.record(), "id": "ca-abcdefabcd", "name": "Wider",
               "permissions": ["use_web"]}
-    (d / "ca-abcdefabcd.json").write_text(json.dumps(shaped))
+    (d / "ca-abcdefabcd.json").write_text(json.dumps(shaped), encoding="utf-8")
 
     cat = cat_mod.catalog()
     assert {"builder", "research", "coordinator"} <= set(cat.profiles)
@@ -261,7 +261,7 @@ def test_an_earlier_schema_agent_is_listed_unsupported_and_never_used(monkeypatc
     old = {"schema": 1, "id": "ca-1111111111", "version": 3, "enabled": True,
            "name": "Old experimenter", "base": "builder", "tools": {"terminal": True},
            "project_context": True, "work_kind": "code", "needs": ["tool_calls"]}
-    (d / "ca-1111111111.json").write_text(json.dumps(old))
+    (d / "ca-1111111111.json").write_text(json.dumps(old), encoding="utf-8")
     raw = (d / "ca-1111111111.json").read_bytes()
 
     got = {u["id"]: u for u in custom.listing()["unusable"]}
@@ -439,7 +439,7 @@ def test_saved_chains_of_removed_builtin_agents_are_kept_and_never_used():
             "saved_at": 2.0}
     ap._path().parent.mkdir(parents=True, exist_ok=True)
     ap._path().write_text(json.dumps({"version": 1, "profiles": {**gone, "builder": kept,
-                                                                 "documentation": kept}}))
+                                                                 "documentation": kept}}), encoding="utf-8")
     assert set(ap.saved()) == {"builder", "documentation"}
     assert not set(GONE) & set(ap.BY_ID)
     assert ap.clear("builder")

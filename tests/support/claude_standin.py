@@ -815,7 +815,7 @@ def main() -> int:
     root = Path(sys.argv[1])
     world = ClaudeWorld(root)
     out = root / "standin.json"
-    out.write_text(json.dumps(world.env()))
+    out.write_text(json.dumps(world.env()), encoding="utf-8")
     os.chmod(out, 0o600)
     print(json.dumps(world.env()), flush=True)
     try:

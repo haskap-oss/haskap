@@ -59,7 +59,7 @@ def test_it_is_a_sound_pack_of_the_pinned_cli():
 
 
 def test_its_lockfile_pins_only_open_source_packages():
-    lock = json.loads((_entry().adapter_dir / "package-lock.json").read_text())
+    lock = json.loads((_entry().adapter_dir / "package-lock.json").read_text(encoding="utf-8"))
     pkgs = {k: v for k, v in lock["packages"].items() if k}
     assert pkgs["node_modules/@slidev/cli"]["version"] == "53.1.0"
     assert pkgs["node_modules/playwright-core"]["version"] == "1.63.0"
@@ -70,7 +70,7 @@ def test_its_lockfile_pins_only_open_source_packages():
     root = install.installed(_entry())
     if root is not None:
         for k in ("node_modules/khroma/license", "node_modules/zigpty/LICENSE"):
-            assert (root / k).read_text().startswith(("The MIT License", "MIT License"))
+            assert (root / k).read_text(encoding="utf-8").startswith(("The MIT License", "MIT License"))
 
 
 def _ready() -> bool:
@@ -125,9 +125,9 @@ def test_codex_exports_and_builds_a_deck_in_the_jail(tmp_path):
     ws = tmp_path / "ws"
     ws.mkdir()
     # The deck as the agent would write it (written here: the stand-in only runs commands).
-    (ws / "slides.md").write_text(DECK)
+    (ws / "slides.md").write_text(DECK, encoding="utf-8")
     (ws / "vite.config.mts").write_text(
-        VITE.replace("{install}", str(install.installed(_entry()))))
+        VITE.replace("{install}", str(install.installed(_entry()))), encoding="utf-8")
     out = tmp_path / "out"
     browser = install.installed(_entry()) / "browser" / "chrome-headless-shell"
     export = f"slidev export slides.md --output {out}/slides --executable-path {browser}"
@@ -137,7 +137,7 @@ def test_codex_exports_and_builds_a_deck_in_the_jail(tmp_path):
              text("Done: a two-slide deck.")]
     stand = Responses(waiting(steps))
     task = tmp_path / "task.md"
-    task.write_text("Make two slides about the haskap berry.\n")
+    task.write_text("Make two slides about the haskap berry.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxe-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     Checker.asked = []

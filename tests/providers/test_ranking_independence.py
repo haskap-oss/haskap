@@ -33,7 +33,7 @@ from harness.runtime import profile_defaults as pd
 from harness.runtime import recommend as rc
 
 ROOT = Path(__file__).resolve().parents[2]
-GOLDEN = json.loads((ROOT / "tests/fixtures/recommended_setup_golden.json").read_text())
+GOLDEN = json.loads((ROOT / "tests/fixtures/recommended_setup_golden.json").read_text(encoding="utf-8"))
 SUBS = ("claude-code", "chatgpt", "glm-coding", "kimi-code")
 APIS = ("anthropic", "openai", "kimi")
 WORLDS = {"all": SUBS + APIS, "subscriptions": SUBS, "claude-chatgpt": ("claude-code", "chatgpt"),

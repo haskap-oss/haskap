@@ -59,10 +59,10 @@ def _ctx(tmp_path: Path, point: str, *, task: str | None = None, library: Path |
     inst = tmp_path / "install"
     prog = install.program(e, inst)
     prog.parent.mkdir(parents=True, exist_ok=True)
-    prog.write_text("#!/bin/sh\n")
+    prog.write_text("#!/bin/sh\n", encoding="utf-8")
     inputs: dict[str, Path] = {}
     if task is not None:
-        (tmp_path / "task.md").write_text(task)
+        (tmp_path / "task.md").write_text(task, encoding="utf-8")
         inputs["task"] = tmp_path / "task.md"
     if library is not None:
         inputs["library"] = library
@@ -79,8 +79,8 @@ def _ctx(tmp_path: Path, point: str, *, task: str | None = None, library: Path |
 def _keys(folder: Path) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "cosign.key").write_text("-----BEGIN ENCRYPTED SIGSTORE PRIVATE KEY-----\nx\n"
-                                       "-----END ENCRYPTED SIGSTORE PRIVATE KEY-----\n")
-    (folder / "cosign.pub").write_text("-----BEGIN PUBLIC KEY-----\nx\n-----END PUBLIC KEY-----\n")
+                                       "-----END ENCRYPTED SIGSTORE PRIVATE KEY-----\n", encoding="utf-8")
+    (folder / "cosign.pub").write_text("-----BEGIN PUBLIC KEY-----\nx\n-----END PUBLIC KEY-----\n", encoding="utf-8")
     return folder
 
 
@@ -116,7 +116,7 @@ def test_its_convert_and_attest_entry_points_and_its_pinned_cosign():
 def test_convert_writes_both_sboms_and_the_formats_asked_from_one_library_file(tmp_path):
     lib = tmp_path / "lib"
     lib.mkdir()
-    (lib / "app.syft.json").write_text("{}")
+    (lib / "app.syft.json").write_text("{}", encoding="utf-8")
     ctx = _ctx(tmp_path, "convert", library=lib,
                task="formats: cyclonedx-xml, spdx-json@2.2\n"
                     "syft: SYFT_CONVERT_PASSTHROUGH_EXACT_FORMAT=true\n")
@@ -138,8 +138,8 @@ def test_convert_takes_one_sbom_and_no_setting_haskap_sets_or_any_as_a_check(tmp
     lib.mkdir()
     with pytest.raises(ValueError, match="none given"):
         syft.RUNNER.prepare(_ctx(tmp_path, "convert", library=lib))
-    (lib / "a.json").write_text("{}")
-    (lib / "b.json").write_text("{}")
+    (lib / "a.json").write_text("{}", encoding="utf-8")
+    (lib / "b.json").write_text("{}", encoding="utf-8")
     with pytest.raises(ValueError, match="2 given"):
         syft.RUNNER.prepare(_ctx(tmp_path, "convert", library=lib))
     (lib / "b.json").unlink()
@@ -162,9 +162,9 @@ def test_a_converted_sbom_is_read_for_its_packages(tmp_path):
     ctx = _ctx(tmp_path, "convert")
     ctx.outputs_dir.mkdir(parents=True)
     (ctx.outputs_dir / syft.CYCLONEDX).write_text(json.dumps(
-        {"bomFormat": "CycloneDX", "components": [{"type": "library", "name": "a"}]}))
+        {"bomFormat": "CycloneDX", "components": [{"type": "library", "name": "a"}]}), encoding="utf-8")
     (ctx.outputs_dir / syft.SPDX).write_text(json.dumps({"spdxVersion": "SPDX-2.3",
-                                                          "packages": []}))
+                                                          "packages": []}), encoding="utf-8")
     got = syft.RUNNER.interpret(ctx, 0, (), ())
     assert got.status == "completed" and "converted the SBOM (1 package)" in got.detail
 
@@ -189,13 +189,13 @@ def test_attest_signs_with_the_library_key_on_the_persons_login_for_that_registr
     assert "--platform" in argv and "linux/arm64" in argv
     # syft finds the shim's launcher first, which runs the pinned cosign on a yes.
     launcher = Path(plan.env["PATH"].split(":")[0]) / "cosign"
-    assert launcher.read_text() == f"#!/bin/sh\nexec /usr/bin/python3 -I {SHIM} \"$@\"\n"
+    assert launcher.read_text(encoding="utf-8") == f"#!/bin/sh\nexec /usr/bin/python3 -I {SHIM} \"$@\"\n"
     assert launcher.stat().st_mode & 0o111
     assert plan.env["HASKAP_COSIGN"] == str(tmp_path / "scratch" / "cosign" / "cosign")
     assert plan.env["SYFT_ATTEST_PASSWORD"] == "pw"
     # syft's pull and cosign's push, on the person's login for this registry.
     assert plan.env["SYFT_REGISTRY_AUTH_AUTHORITY"] == "ghcr.io"
-    config = json.loads((Path(plan.env["DOCKER_CONFIG"]) / "config.json").read_text())
+    config = json.loads((Path(plan.env["DOCKER_CONFIG"]) / "config.json").read_text(encoding="utf-8"))
     assert config == {"auths": {"ghcr.io": {"auth": base64.b64encode(
         b"octo:push-token").decode()}}}
     assert lib in plan.ro and SHIM in plan.ro and "GITHUB_TOKEN" not in plan.env
@@ -333,11 +333,11 @@ def test_the_shim_asks_first_and_runs_cosign_with_syfts_arguments_only_on_a_yes(
     fake = tmp_path / "cosign"
     fake.write_text("#!/usr/bin/python3\nimport json, os, sys\n"
                     f"json.dump({{'argv': sys.argv[1:], 'pw': os.environ.get("
-                    f"'COSIGN_PASSWORD')}}, open({str(ran)!r}, 'w'))\nprint('pushed')\n")
+                    f"'COSIGN_PASSWORD')}}, open({str(ran)!r}, 'w'))\nprint('pushed')\n", encoding="utf-8")
     fake.chmod(0o755)
     predicate = tmp_path / "syft-attest-123"
     predicate.write_text(json.dumps({"bomFormat": "CycloneDX", "components": [
-        {"type": "library", "name": "musl"}, {"type": "file", "name": "f"}]}))
+        {"type": "library", "name": "musl"}, {"type": "file", "name": "f"}]}), encoding="utf-8")
     monkeypatch.setenv("HASKAP_COSIGN", str(fake))
     monkeypatch.setenv("HASKAP_ATTEST_OUT", str(tmp_path / "out"))
     monkeypatch.setenv("COSIGN_PASSWORD", "pw")
@@ -345,19 +345,19 @@ def test_the_shim_asks_first_and_runs_cosign_with_syfts_arguments_only_on_a_yes(
             "cyclonedx", "-y", "--key", "/lib/cosign.key"]
     code = shim.main(args)
     out = tmp_path / "out" / "attest"
-    record = json.loads((out / "attestation.json").read_text())
+    record = json.loads((out / "attestation.json").read_text(encoding="utf-8"))
     [(question, choices)] = asked
     assert choices == ["Attach it", "Don't attach"]
     for words in ("ghcr.io/octo/berries:1.0", "(ghcr.io)", "CycloneDX JSON, 1 package",
                   "cosign.key", "public transparency log"):
         assert words in question, question
     assert record["decision"] == decision and record["packages"] == 1
-    assert (out / "sbom.cdx.json").read_text() == predicate.read_text()
+    assert (out / "sbom.cdx.json").read_text(encoding="utf-8") == predicate.read_text(encoding="utf-8")
     if decision != "attached":
         assert code == 3 and not ran.exists()
         return
-    assert code == 0 and json.loads(ran.read_text()) == {"argv": args, "pw": "pw"}
-    assert (out / "cosign.log").read_text() == "pushed\n"
+    assert code == 0 and json.loads(ran.read_text(encoding="utf-8")) == {"argv": args, "pw": "pw"}
+    assert (out / "cosign.log").read_text(encoding="utf-8") == "pushed\n"
 
 
 def test_the_shim_runs_only_cosign_attest(tmp_path, monkeypatch):
@@ -379,7 +379,7 @@ def test_attest_outcomes(tmp_path, code, record, status, words):
     if record is not None:
         (ctx.outputs_dir / "attest").mkdir(parents=True)
         (ctx.outputs_dir / "attest" / "attestation.json").write_text(json.dumps(
-            {"image": "ghcr.io/octo/berries:1.0", **record}))
+            {"image": "ghcr.io/octo/berries:1.0", **record}), encoding="utf-8")
     got = syft.RUNNER.interpret(ctx, code, (), ())
     assert got.status == status and words in got.detail, got
 
@@ -410,20 +410,20 @@ def test_syft_converts_a_library_sbom_jailed(tmp_path):
         "components": [{"type": "library", "name": "left-pad", "version": "1.3.0",
                         "purl": "pkg:npm/left-pad@1.3.0"},
                        {"type": "library", "name": "requests", "version": "2.31.0",
-                        "purl": "pkg:pypi/requests@2.31.0"}]}))
+                        "purl": "pkg:pypi/requests@2.31.0"}]}), encoding="utf-8")
     task = tmp_path / "task.md"
-    task.write_text("formats: syft-json, spdx-tag-value\n")
+    task.write_text("formats: syft-json, spdx-tag-value\n", encoding="utf-8")
     ws = tmp_path / "ws"
     ws.mkdir()
     outcome, out, _gate = scan("syft", ws, tmp_path, point_id="convert",
                                inputs={"task": task, "library": lib})
     assert outcome.status == "completed", outcome
-    spdx = json.loads((out / syft.SPDX).read_text())
+    spdx = json.loads((out / syft.SPDX).read_text(encoding="utf-8"))
     assert {"left-pad", "requests"} <= {p["name"] for p in spdx["packages"]}
-    assert syft.count_packages(json.loads((out / syft.CYCLONEDX).read_text())) == 2
-    native = json.loads((out / "formats" / "sbom.syft.json").read_text())
+    assert syft.count_packages(json.loads((out / syft.CYCLONEDX).read_text(encoding="utf-8"))) == 2
+    native = json.loads((out / "formats" / "sbom.syft.json").read_text(encoding="utf-8"))
     assert {a["name"] for a in native["artifacts"]} == {"left-pad", "requests"}
-    assert "PackageName: left-pad" in (out / "formats" / "sbom.spdx").read_text()
+    assert "PackageName: left-pad" in (out / "formats" / "sbom.spdx").read_text(encoding="utf-8")
     assert "converted the SBOM (2 packages)" in outcome.detail
 
 
@@ -783,7 +783,7 @@ def test_syft_attests_a_registry_image_with_the_persons_key_on_their_yes(
     run_dir.mkdir()
     (tmp_path / "ws").mkdir()
     task = tmp_path / "task.md"
-    task.write_text(f"image: {REG_NAME}/{REPO}:{TAG}\nformats: cyclonedx-json\n")
+    task.write_text(f"image: {REG_NAME}/{REPO}:{TAG}\nformats: cyclonedx-json\n", encoding="utf-8")
 
     class Checker:
         def __init__(self) -> None:
@@ -810,20 +810,20 @@ def test_syft_attests_a_registry_image_with_the_persons_key_on_their_yes(
         reg.shutdown()
         tuf.shutdown()
     out = tmp_path / "out" / "attest"
-    log = (out / "cosign.log").read_text() if (out / "cosign.log").is_file() else ""
+    log = (out / "cosign.log").read_text(encoding="utf-8") if (out / "cosign.log").is_file() else ""
     assert outcome.status == "completed", (outcome, log, _Registry.log[-5:], _Tuf.paths)
     # The person was asked, with what it would attach; the SBOM it made is kept.
     [q] = answered
     # (Its packages: musl and busybox, and the Alpine release they are of.)
     assert f"{REG_NAME}/{REPO}:{TAG}" in q["question"] and "3 packages" in q["question"]
-    sbom = json.loads((out / "sbom.cdx.json").read_text())
+    sbom = json.loads((out / "sbom.cdx.json").read_text(encoding="utf-8"))
     assert {c["name"] for c in sbom["components"] if c["type"] == "library"} >= {
         "musl", "busybox"}
     # syft pulled the image on the person's login.
     assert ("GET", f"/v2/{REPO}/manifests/{TAG}", True) in _Registry.log or \
         ("GET", f"/v2/{REPO}/manifests/{digest}", True) in _Registry.log
     pushed = [m for m in _Registry.log if m[0] in ("PUT", "POST", "PATCH")]
-    record = json.loads((out / "attestation.json").read_text())
+    record = json.loads((out / "attestation.json").read_text(encoding="utf-8"))
     if choice == 1:
         assert pushed == [] and record["decision"] == "declined" and not log
         assert "you chose not to" in outcome.detail
@@ -978,7 +978,7 @@ def test_syft_attests_with_a_key_in_the_persons_vault(tmp_path, monkeypatch):
     (tmp_path / "ws").mkdir()
     task = tmp_path / "task.md"
     task.write_text(f"image: {REG_NAME}/{REPO}:{TAG}\nformats: cyclonedx-json\n"
-                    "syft: --key hashivault://berry\n")
+                    "syft: --key hashivault://berry\n", encoding="utf-8")
 
     class Checker:
         def __init__(self) -> None:
@@ -1004,12 +1004,12 @@ def test_syft_attests_with_a_key_in_the_persons_vault(tmp_path, monkeypatch):
         for server in (reg, tuf, vault):
             server.shutdown()
     out = tmp_path / "out" / "attest"
-    log = (out / "cosign.log").read_text() if (out / "cosign.log").is_file() else ""
+    log = (out / "cosign.log").read_text(encoding="utf-8") if (out / "cosign.log").is_file() else ""
     assert outcome.status == "completed", (outcome, log, _Vault.log, _Registry.log[-5:])
     # The person was asked, naming the Vault's key.
     [q] = answered
     assert "hashivault://berry" in q["question"]
-    assert json.loads((out / "attestation.json").read_text())["key"] == "hashivault://berry"
+    assert json.loads((out / "attestation.json").read_text(encoding="utf-8"))["key"] == "hashivault://berry"
     # The Vault signed it, on the account's token.
     assert ("PUT", "/v1/transit/sign/berry/sha2-256", True) in _Vault.log or \
         ("POST", "/v1/transit/sign/berry/sha2-256", True) in _Vault.log, _Vault.log

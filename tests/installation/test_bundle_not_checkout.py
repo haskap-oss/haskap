@@ -14,8 +14,8 @@ from harness import paths
 def test_a_copy_inside_an_app_bundle_is_not_a_checkout(tmp_path, monkeypatch):
     root = tmp_path / "Haskap OSS.app" / "Contents" / "Resources" / "Haskap"
     root.mkdir(parents=True)
-    (root / "setup.sh").write_text("")
-    (root / "pyproject.toml").write_text("")
+    (root / "setup.sh").write_text("", encoding="utf-8")
+    (root / "pyproject.toml").write_text("", encoding="utf-8")
     monkeypatch.setattr(paths, "harness_root", lambda: root)
     monkeypatch.delenv(paths.HOME_ENV, raising=False)
     monkeypatch.delenv(paths.LAYOUT_ENV, raising=False)
@@ -23,8 +23,8 @@ def test_a_copy_inside_an_app_bundle_is_not_a_checkout(tmp_path, monkeypatch):
     assert paths.layout() == "xdg"
     plain = tmp_path / "haskap"
     plain.mkdir()
-    (plain / "setup.sh").write_text("")
-    (plain / "pyproject.toml").write_text("")
+    (plain / "setup.sh").write_text("", encoding="utf-8")
+    (plain / "pyproject.toml").write_text("", encoding="utf-8")
     monkeypatch.setattr(paths, "harness_root", lambda: plain)
     assert paths.checkout_root() == plain
 

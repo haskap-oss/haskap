@@ -101,9 +101,9 @@ def test_it_is_the_browser_use_entrys_pin_environment_and_server():
     shim = Path("shim") / "haskap_browser_use_mcp.py"
     assert _code(e.adapter_dir / shim) == _code(own.adapter_dir / shim)
     meta = Path("shim") / "browser_use-1.0.5.dist-info" / "METADATA"
-    strip = [ln for ln in (e.adapter_dir / meta).read_text().splitlines()
+    strip = [ln for ln in (e.adapter_dir / meta).read_text(encoding="utf-8").splitlines()
              if not ln.startswith("Summary:")]
-    assert strip == [ln for ln in (own.adapter_dir / meta).read_text().splitlines()
+    assert strip == [ln for ln in (own.adapter_dir / meta).read_text(encoding="utf-8").splitlines()
                      if not ln.startswith("Summary:")]
 
 
@@ -126,7 +126,7 @@ def test_its_source_is_its_part_of_the_commit_unchanged():
 
 
 def test_it_gives_three_of_upstreams_four_tools_and_its_login_only_on_the_account():
-    cli = (_entry().source_dir / "browser_use" / "mcp" / "cli_mcp.py").read_text()
+    cli = (_entry().source_dir / "browser_use" / "mcp" / "cli_mcp.py").read_text(encoding="utf-8")
     upstream_tools = re.search(r"^TOOLS = \(([^)]*)\)", cli, re.MULTILINE).group(1)
     listed = tuple(re.findall(r"'([a-z_]+)'", upstream_tools))
     assert listed == ("browser_exec", "browser_screenshot", "browser_login", "browser_feedback")
@@ -195,7 +195,7 @@ def test_claude_code_is_given_the_server_and_checks_its_code(tmp_path, monkeypat
     args, code = mod._pack_mcp(SimpleNamespace(pack="browser-use-mcp", scratch=tmp_path),
                                settings, "HOOK")
     assert args[2:] == [f"mcp__browser__{t}" for t in TOOLS]
-    config = json.loads((tmp_path / "pack-mcp.json").read_text())["mcpServers"]
+    config = json.loads((tmp_path / "pack-mcp.json").read_text(encoding="utf-8"))["mcpServers"]
     assert list(config) == ["browser"] and config["browser"]["type"] == "stdio"
     assert code == {"mcp__browser__browser_exec": "code"}
     assert settings["hooks"]["PreToolUse"][-1]["matcher"] == "mcp__browser__browser_exec"
@@ -301,7 +301,7 @@ def test_codex_jailed_drives_the_relay_browser_with_browser_use(tmp_path):
     record = tmp_path / "record"
     record.mkdir()
     task = tmp_path / "task.md"
-    task.write_text(f"What is the heading of {url}?\n")
+    task.write_text(f"What is the heading of {url}?\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxbm-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp,
                       writable=[tmp_path]).start()
@@ -331,7 +331,7 @@ def test_codex_jailed_drives_the_relay_browser_with_browser_use(tmp_path):
     # Haskap's check saw the code first, as the Python it is.
     assert any(c.startswith("python3 -c ") and "new_tab" in c for c in checker.asked), \
         checker.asked
-    assert "Example Stand-in" in (tmp_path / "out" / "result.md").read_text()
+    assert "Example Stand-in" in (tmp_path / "out" / "result.md").read_text(encoding="utf-8")
     shot = next(r for r in results if "image" in json.dumps(r.get("output")))
     assert "iVBORw0KGgo" in json.dumps(shot["output"])  # a PNG
     rows = browser_relay.rows(record / browser_relay.RECORD)
@@ -412,7 +412,7 @@ def test_codex_jailed_runs_a_cloud_browser_on_the_account(tmp_path, monkeypatch)
     record = tmp_path / "record"
     record.mkdir()
     task = tmp_path / "task.md"
-    task.write_text(f"In a Browser Use Cloud browser, what is the heading of {url}?\n")
+    task.write_text(f"In a Browser Use Cloud browser, what is the heading of {url}?\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxbmc-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp,
                       writable=[tmp_path]).start()

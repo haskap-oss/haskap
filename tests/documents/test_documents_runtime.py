@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # The pins: each reader by exact version and sha256; the installed folder holds those
 # versions, only pure Python and licence files, and the scan finds nothing to refuse.
 def test_the_installed_readers_are_the_pinned_permissive_ones(readers):
-    pins = (ROOT / runtime.declared()["readers"]).read_text()
+    pins = (ROOT / runtime.declared()["readers"]).read_text(encoding="utf-8")
     pinned = dict(re.findall(r"^([\w-]+)==([\d.]+) \\\n\s+--hash=sha256:[0-9a-f]{64}$", pins,
                              re.MULTILINE))
     assert pinned == {"pypdf": "7.1.1", "openpyxl": "3.1.5", "et-xmlfile": "2.0.0"}
@@ -47,14 +47,14 @@ def test_the_scan_enforces_the_declared_policy_and_pure_python_readers(readers, 
     bad = site / "gplthing-1.0.dist-info"
     bad.mkdir()
     (bad / "METADATA").write_text("Metadata-Version: 2.4\nName: gplthing\nVersion: 1.0\n"
-                                  "License-Expression: GPL-3.0-only\n")
+                                  "License-Expression: GPL-3.0-only\n", encoding="utf-8")
     weak = site / "weak-1.0.dist-info"
     weak.mkdir()
     (weak / "METADATA").write_text("Metadata-Version: 2.4\nName: weak\nVersion: 1.0\n"
-                                   "License-Expression: LGPL-2.1-or-later\n")
-    (weak / "LICENSE").write_text("GNU LESSER GENERAL PUBLIC LICENSE\n")
+                                   "License-Expression: LGPL-2.1-or-later\n", encoding="utf-8")
+    (weak / "LICENSE").write_text("GNU LESSER GENERAL PUBLIC LICENSE\n", encoding="utf-8")
     (site / "pypdf-7.1.1.dist-info" / "COPYING").write_text(
-        "GNU GENERAL PUBLIC LICENSE\nVersion 3, 29 June 2007\n")
+        "GNU GENERAL PUBLIC LICENSE\nVersion 3, 29 June 2007\n", encoding="utf-8")
     (site / "_speedups.cpython-312-x86_64-linux-gnu.so").write_bytes(b"\x7fELF")
     (site / "Lato.ttf").write_bytes(b"\0")
     said = " | ".join(install.scan(copy))
@@ -71,7 +71,7 @@ def _fake_uv(folder: Path, source: Path) -> Path:
     uv.write_text(f"#!{sys.executable}\nimport json, shutil, sys\n"
                   f"json.dump(sys.argv[1:], open({str(folder / 'uv-args.json')!r}, 'w'))\n"
                   "target = sys.argv[sys.argv.index('--target') + 1]\n"
-                  f"shutil.copytree({str(source)!r}, target, dirs_exist_ok=True)\n")
+                  f"shutil.copytree({str(source)!r}, target, dirs_exist_ok=True)\n", encoding="utf-8")
     uv.chmod(uv.stat().st_mode | stat.S_IEXEC)
     return uv
 
@@ -95,11 +95,11 @@ def test_the_installer_refuses_a_tree_outside_the_policy_and_installs_a_clean_on
 
     dirty = tmp_path / "dirty"
     shutil.copytree(clean, dirty)
-    (dirty / "pypdf-7.1.1.dist-info" / "COPYING").write_text("GNU AFFERO GENERAL PUBLIC LICENSE")
+    (dirty / "pypdf-7.1.1.dist-info" / "COPYING").write_text("GNU AFFERO GENERAL PUBLIC LICENSE", encoding="utf-8")
     monkeypatch.setattr(toolchains, "uv", lambda: _fake_uv(tmp_path, dirty))
     with pytest.raises(InstallError, match="declared licence policy"):
         install.install_documents()
-    args = json.loads((tmp_path / "uv-args.json").read_text())
+    args = json.loads((tmp_path / "uv-args.json").read_text(encoding="utf-8"))
     assert {"--require-hashes", "--no-deps", "--only-binary", ":all:", "--target"} <= set(args)
     assert args[args.index("-r") + 1].endswith("config/documents/readers.txt")
     assert runtime.find() is None and not runtime.home_dir().exists()
@@ -110,7 +110,7 @@ def test_the_installer_refuses_a_tree_outside_the_policy_and_installs_a_clean_on
     found = runtime.find()
     assert found is not None and found.home == runtime.home_dir()
     assert next(c for c in setup.components() if c.id == "documents").state == "ready"
-    notices = json.loads((found.home / "licences" / "notices.json").read_text())
+    notices = json.loads((found.home / "licences" / "notices.json").read_text(encoding="utf-8"))
     assert notices["policy"] == "config/licences.yaml" and notices["components"]
 
 

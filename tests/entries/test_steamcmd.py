@@ -80,7 +80,7 @@ def test_it_is_non_free_under_the_steam_subscriber_agreement():
     assert rec["terms"]["sha256"] == m.install.accept.sha256
     assert m.upstream.licence_files == ("TERMS.txt",) and m.install.accept.file == "TERMS.txt"
     if not upstream.missing_source(e.source_dir):
-        text = (e.source_dir / "TERMS.txt").read_text()
+        text = (e.source_dir / "TERMS.txt").read_text(encoding="utf-8")
         assert text.startswith("### STEAM® SUBSCRIBER AGREEMENT")
         assert "last updated on September 10, 2026" in text
 
@@ -147,7 +147,7 @@ def test_its_steam_folder_and_sign_in(tmp_path, monkeypatch):
         argv, _env, _scrub = vendor_signin_session.jailed(_e())
         assert "HOME" in argv and argv[argv.index("HOME") + 1] == f"{where}/home"
     (where / "home" / "Steam" / "config").mkdir(parents=True)
-    (where / "home" / "Steam" / "config" / "loginusers.vdf").write_text('"users" {}\n')
+    (where / "home" / "Steam" / "config" / "loginusers.vdf").write_text('"users" {}\n', encoding="utf-8")
     assert accounts.card(_e())["signed_in"] is True
 
 
@@ -157,7 +157,7 @@ def test_its_sign_in_script_asks_only_the_account_name(tmp_path):
     (inst / "steamcmd-bootstrap").mkdir(parents=True)
     subprocess.run(["sh", "-c", build.steps[0][2].replace("{install}", str(inst))], check=True)
     # A stand-in for the launcher: what it was given.
-    (inst / "bin" / "steamcmd").write_text('#!/bin/sh\necho "steamcmd $*"\n')
+    (inst / "bin" / "steamcmd").write_text('#!/bin/sh\necho "steamcmd $*"\n', encoding="utf-8")
     for name, said in (("gabe_n", "steamcmd +login gabe_n +quit"),
                        ("x;rm -rf ~", "letters, digits and _ only"), ("", "letters, digits")):
         out = subprocess.run([str(inst / "bin" / "steam-signin")], input=name + "\n",
@@ -182,7 +182,7 @@ def test_its_host_runs_steamcmd_from_its_installation_with_its_steam_folder(
         tmp_path, monkeypatch, accepted):
     inst = tmp_path / "inst"
     (inst / "bin").mkdir(parents=True)
-    (inst / "bin" / "steamcmd").write_text("#!/bin/sh\n")
+    (inst / "bin" / "steamcmd").write_text("#!/bin/sh\n", encoding="utf-8")
     (inst / "bin" / "steamcmd").chmod(0o755)
     real = install.installed
     monkeypatch.setattr(install, "installed", lambda e: inst if e.id == ID else real(e))
@@ -210,7 +210,7 @@ def test_game_dev_skills_and_game_studios_use_it_where_it_is_installed(tmp_path,
     assert ccgs.network.web == "public"
     inst = tmp_path / "inst"
     (inst / "bin").mkdir(parents=True)
-    (inst / "bin" / "steamcmd").write_text("#!/bin/sh\n")
+    (inst / "bin" / "steamcmd").write_text("#!/bin/sh\n", encoding="utf-8")
     (inst / "bin" / "steamcmd").chmod(0o755)
     monkeypatch.setattr(install, "installed", lambda e: inst if e.id == ID else None)
     pack = _e("claude-code-game-studios")
@@ -229,7 +229,7 @@ def test_game_dev_skills_and_game_studios_use_it_where_it_is_installed(tmp_path,
 def test_a_companion_run_is_given_its_steam_folder(tmp_path, monkeypatch, accepted):
     inst = tmp_path / "inst"
     (inst / "bin").mkdir(parents=True)
-    (inst / "bin" / "steamcmd").write_text("#!/bin/sh\n")
+    (inst / "bin" / "steamcmd").write_text("#!/bin/sh\n", encoding="utf-8")
     (inst / "bin" / "steamcmd").chmod(0o755)
     monkeypatch.setattr(install, "installed", lambda e: inst if e.id == ID else None)
     home = tmp_path / "home"
@@ -267,13 +267,13 @@ def test_a_game_dev_skills_jail_sees_steamcmds_steam_folder(tmp_path, monkeypatc
 
     inst = tmp_path / "inst"
     (inst / "bin").mkdir(parents=True)
-    (inst / "bin" / "steamcmd").write_text("#!/bin/sh\necho stand-in steamcmd\n")
+    (inst / "bin" / "steamcmd").write_text("#!/bin/sh\necho stand-in steamcmd\n", encoding="utf-8")
     (inst / "bin" / "steamcmd").chmod(0o755)
     real = install.installed
     monkeypatch.setattr(install, "installed", lambda e: inst if e.id == ID else real(e))
     marker = accounts.ensure(ID) / "home" / "Steam" / "config"
     marker.mkdir(parents=True, exist_ok=True)
-    (marker / "loginusers.vdf").write_text('"users" {}\n')
+    (marker / "loginusers.vdf").write_text('"users" {}\n', encoding="utf-8")
     proc = _jailed(tmp_path, 'cat "$HOME/Steam/config/loginusers.vdf"; steamcmd;'
                              ' test -d "$HOME/.steam" && echo dot-steam', timeout=120)
     out = proc.stdout + proc.stderr

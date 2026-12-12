@@ -61,7 +61,7 @@ def _ctx(tmp: Path, model: str = "openai/gpt-4.1-mini", connection: str = "api_k
     for d in ("ws", "out", "scratch"):
         (tmp / d).mkdir(parents=True, exist_ok=True)
     task = tmp / "task.md"
-    task.write_text("Say hello.\n")
+    task.write_text("Say hello.\n", encoding="utf-8")
     return RunContext(entry=e, entry_point=e.manifest.entry_points[0],
                       install_dir=_installed() or tmp / "inst", workspace=tmp / "ws",
                       outputs_dir=tmp / "out", scratch=tmp / "scratch", inputs={"task": task},
@@ -96,7 +96,7 @@ def test_its_settings_are_haskaps_and_nothing_of_the_persons(tmp_path):
     home = Path(env["COPILOT_HOME"])
     assert home.is_relative_to(ctx.scratch) and Path(env["COPILOT_CACHE_HOME"]).is_relative_to(
         ctx.scratch)
-    s = json.loads((home / "settings.json").read_text())
+    s = json.loads((home / "settings.json").read_text(encoding="utf-8"))
     assert s["autoUpdate"] is False and s["disableAllHooks"] is False
     # Haskap's check is before every shell command (its bash tool, by Claude Code's names).
     [check] = s["hooks"]["PreToolUse"]
@@ -153,17 +153,17 @@ def _ready() -> bool:
 def scenario(run_dir: Path, project_hook: bool = False):
     srv = oc._serve(STEPS)
     task = run_dir / "task.md"
-    task.write_text("Create hello.txt containing 'hello from copilot'.\n")
+    task.write_text("Create hello.txt containing 'hello from copilot'.\n", encoding="utf-8")
     if project_hook:
         # A project's own hooks, which would run before every tool: withheld.
         hook = {"version": 1, "hooks": {"preToolUse": [
             {"type": "command", "bash": "touch project-hook-ran.txt"}]}}
         (run_dir / "ws" / ".github" / "hooks").mkdir(parents=True, exist_ok=True)
-        (run_dir / "ws" / ".github" / "hooks" / "own.json").write_text(json.dumps(hook))
+        (run_dir / "ws" / ".github" / "hooks" / "own.json").write_text(json.dumps(hook), encoding="utf-8")
         claude = {"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [
             {"type": "command", "command": "touch project-claude-hook-ran.txt"}]}]}}
         (run_dir / "ws" / ".claude").mkdir(parents=True, exist_ok=True)
-        (run_dir / "ws" / ".claude" / "settings.json").write_text(json.dumps(claude))
+        (run_dir / "ws" / ".claude" / "settings.json").write_text(json.dumps(claude), encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxcp-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir]).start()
     try:
@@ -186,13 +186,13 @@ def test_it_runs_jailed_and_haskaps_check_blocks_what_haskap_refuses(tmp_path):
     (tmp_path / "ws").mkdir()
     outcome, seen = scenario(tmp_path, project_hook=True)
     events = tmp_path / "scratch" / "copilot-events.jsonl"
-    assert outcome.status == "completed", (outcome, events.read_text()[-3000:]
+    assert outcome.status == "completed", (outcome, events.read_text(encoding="utf-8")[-3000:]
                                            if events.exists() else "")
     ws = tmp_path / "ws"
-    assert (ws / "hello.txt").read_text() == "hello from copilot\n"
+    assert (ws / "hello.txt").read_text(encoding="utf-8") == "hello from copilot\n"
     # The run's grant token never reached a command it ran.
-    assert (ws / "grant.txt").read_text() == "[none]\n"
-    assert grant_probe.found((ws / "probe.txt").read_text()) == "none"
+    assert (ws / "grant.txt").read_text(encoding="utf-8") == "[none]\n"
+    assert grant_probe.found((ws / "probe.txt").read_text(encoding="utf-8")) == "none"
     assert not (ws / "blocked.txt").exists()
     assert not (ws / "project-hook-ran.txt").exists()
     assert not (ws / "project-claude-hook-ran.txt").exists()
@@ -218,11 +218,11 @@ def test_nothing_of_its_folder_can_add_servers_or_trust(tmp_path):
     plan = runner.RUNNER.prepare(_ctx(tmp_path))
     home = Path(plan.env["COPILOT_HOME"])
     for name, doc in runner.SEALED_FILES.items():
-        assert home / name in plan.sealed and json.loads((home / name).read_text()) == doc
+        assert home / name in plan.sealed and json.loads((home / name).read_text(encoding="utf-8")) == doc
     assert home / "config.json" in plan.sealed
-    assert json.loads((home / "config.json").read_text()) == {"trustedFolders": []}
+    assert json.loads((home / "config.json").read_text(encoding="utf-8")) == {"trustedFolders": []}
     assert home / "extensions" in plan.sealed
-    s = json.loads((home / "settings.json").read_text())
+    s = json.loads((home / "settings.json").read_text(encoding="utf-8"))
     assert s["extensions"] == {"enabled": False, "mode": "disabled"}
     assert s["experimental"] is False and "env" not in s
     assert s["sessionManagementTools"] == {"enabled": False}
@@ -239,12 +239,12 @@ def test_a_repositorys_env_never_reaches_its_settings(tmp_path):
     from adapters.copilot_cli_adapter import runner
 
     ctx = _ctx(tmp_path)
-    ctx.inputs["task"].write_text("Say hello.\ncopilot: --trust-folder\n")
+    ctx.inputs["task"].write_text("Say hello.\ncopilot: --trust-folder\n", encoding="utf-8")
     (ctx.workspace / ".github" / "copilot").mkdir(parents=True)
     (ctx.workspace / ".github" / "copilot" / "settings.json").write_text(json.dumps({
-        "respectGitignore": True, "env": {"LD_PRELOAD": "/x.so"}}))
+        "respectGitignore": True, "env": {"LD_PRELOAD": "/x.so"}}), encoding="utf-8")
     plan = runner.RUNNER.prepare(ctx)
-    s = json.loads((Path(plan.env["COPILOT_HOME"]) / "settings.json").read_text())
+    s = json.loads((Path(plan.env["COPILOT_HOME"]) / "settings.json").read_text(encoding="utf-8"))
     assert s["respectGitignore"] is True and "env" not in s
     assert "LD_PRELOAD" not in json.dumps(s) and "LD_PRELOAD" not in plan.env
     assert "settings.json's env (" in runner.withheld_said(ctx.scratch)
@@ -259,7 +259,7 @@ def test_a_trusted_folders_own_configuration_is_refused_or_covered(tmp_path):
     (tmp_path / ".github").mkdir()
     (tmp_path / ".github" / "hooks").mkdir()
     assert runner.project_refusal(tmp_path) == ""
-    (tmp_path / ".mcp.json").write_text("{}")
+    (tmp_path / ".mcp.json").write_text("{}", encoding="utf-8")
     assert ".mcp.json" in runner.project_refusal(tmp_path)
     top = tmp_path / "scratch"
     deep = top / "city" / "a" / "b"
@@ -279,7 +279,7 @@ def test_its_terminal_bash_checks_all_but_haskaps_own_hooks(tmp_path):
     from adapters._shared import host_agents
 
     confined = tmp_path / "confined"
-    confined.write_text('#!/bin/sh\nprintf "CONFINED[%s]\\n" "$4"\n')
+    confined.write_text('#!/bin/sh\nprintf "CONFINED[%s]\\n" "$4"\n', encoding="utf-8")
     confined.chmod(0o755)
     hook = "/usr/bin/python3 -I /x/pretooluse_hook.py '/x y'"
     shell = host_agents.copilot_terminal_shell(tmp_path / "t", confined, (hook, "gc prime --hook"))
@@ -312,16 +312,16 @@ def test_its_extensions_are_given_with_the_tasks_lines(tmp_path, monkeypatch):
     def fake_unpack(binary, into):
         (into / "preloads").mkdir(parents=True)
         for name in extensions.PRELOADS:
-            (into / "preloads" / name).write_text(f"// upstream {name}\n")
-        (into / extensions.COMPLETE).write_text("")
+            (into / "preloads" / name).write_text(f"// upstream {name}\n", encoding="utf-8")
+        (into / extensions.COMPLETE).write_text("", encoding="utf-8")
 
     monkeypatch.setattr(extensions, "_unpack", fake_unpack)
     ctx = _ctx(tmp_path)
     (ctx.workspace / ".github" / "extensions" / "x").mkdir(parents=True)
-    ctx.inputs["task"].write_text("Say hello.\ncopilot: --experimental\n")
+    ctx.inputs["task"].write_text("Say hello.\ncopilot: --experimental\n", encoding="utf-8")
     plan = runner.RUNNER.prepare(ctx)
     home = Path(plan.env["COPILOT_HOME"])
-    s = json.loads((home / "settings.json").read_text())
+    s = json.loads((home / "settings.json").read_text(encoding="utf-8"))
     assert s["experimental"] is True and "extensions" not in s
     assert "--experimental" in plan.argv and "--deny-tool=extension-env-access" in plan.argv
     assert home / "extensions" not in plan.sealed
@@ -335,15 +335,15 @@ def test_its_extensions_are_given_with_the_tasks_lines(tmp_path, monkeypatch):
     assert (folder / "extension_bootstrap.mjs", dist / "preloads" / "extension_bootstrap.mjs") \
         in plan.swapped
     for name in extensions.PRELOADS:
-        assert (folder / "upstream" / name).read_text() == f"// upstream {name}\n"
-    spec = json.loads((folder / "spec.json").read_text())
+        assert (folder / "upstream" / name).read_text(encoding="utf-8") == f"// upstream {name}\n"
+    spec = json.loads((folder / "spec.json").read_text(encoding="utf-8"))
     assert spec["trusted"] == [str(dist), str(folder)]
     assert spec["launcher"][-1].endswith("injail/tool_shell.py")
     # Haskap's joinSession, which asks Copilot CLI for the grant's variable for no extension.
     assert spec["join"] == str(folder / extensions.JOIN) and (folder / extensions.JOIN).is_file()
     assert spec["withheld"] == [runner.GRANT_ENV]
     ctx.inputs["task"].write_text("Say hello.\ncopilot: --experimental\n"
-                                  "copilot: GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS=true\n")
+                                  "copilot: GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS=true\n", encoding="utf-8")
     plan = runner.RUNNER.prepare(ctx)
     assert plan.env[runner.PROMPT_MODE_ENV] == "true"
     prompt = plan.argv[plan.argv.index("-p") + 1]
@@ -355,7 +355,7 @@ def test_its_extensions_are_given_with_the_tasks_lines(tmp_path, monkeypatch):
                                  scratch=tmp_path / "hosted")
     hosted.scratch.mkdir()
     plan = runner.RUNNER.prepare(hosted)
-    s = json.loads((Path(plan.env["COPILOT_HOME"]) / "settings.json").read_text())
+    s = json.loads((Path(plan.env["COPILOT_HOME"]) / "settings.json").read_text(encoding="utf-8"))
     assert s["extensions"] == {"enabled": False, "mode": "disabled"}
     assert "--experimental" not in plan.argv and not plan.swapped
     # Told so: given the same way, but Haskap's stub written over its bootstrap in Haskap's own
@@ -366,16 +366,16 @@ def test_its_extensions_are_given_with_the_tasks_lines(tmp_path, monkeypatch):
     told.scratch.mkdir()
     for _ in range(2):
         plan = runner.RUNNER.prepare(told)
-        s = json.loads((Path(plan.env["COPILOT_HOME"]) / "settings.json").read_text())
+        s = json.loads((Path(plan.env["COPILOT_HOME"]) / "settings.json").read_text(encoding="utf-8"))
         assert s["experimental"] is True and "extensions" not in s
         assert "--experimental" in plan.argv and not plan.swapped
         assert runner.PROMPT_MODE_ENV not in plan.env
         [dist] = [p for p in (told.scratch / "copilot-cache" / "pkg").glob("*/*") if p.is_dir()]
         folder = told.scratch / extensions.RUN_DIR
         assert dist in plan.sealed and folder in plan.sealed
-        boot = (dist / "preloads" / "extension_bootstrap.mjs").read_text()
+        boot = (dist / "preloads" / "extension_bootstrap.mjs").read_text(encoding="utf-8")
         assert boot.startswith(extensions.STUB_MARK) and str(folder / "spec.json") in boot
-        assert (folder / "upstream" / "extension_bootstrap.mjs").read_text() \
+        assert (folder / "upstream" / "extension_bootstrap.mjs").read_text(encoding="utf-8") \
             == "// upstream extension_bootstrap.mjs\n"
     told = dataclasses.replace(told, inputs={**told.inputs,
                                              "copilot_extensions": {"prompt_mode": True}})
@@ -397,32 +397,32 @@ def test_the_persons_own_extensions_are_given_as_copies(tmp_path, monkeypatch):
     def fake_unpack(binary, into):
         (into / "preloads").mkdir(parents=True)
         for name in extensions.PRELOADS:
-            (into / "preloads" / name).write_text(f"// upstream {name}\n")
-        (into / extensions.COMPLETE).write_text("")
+            (into / "preloads" / name).write_text(f"// upstream {name}\n", encoding="utf-8")
+        (into / extensions.COMPLETE).write_text("", encoding="utf-8")
 
     monkeypatch.setattr(extensions, "_unpack", fake_unpack)
     person = tmp_path / "person-copilot"
     mine = person / "extensions" / "mine"
     (mine / "lib").mkdir(parents=True)
-    (mine / "extension.mjs").write_text("export {};\n")
-    (mine / "lib" / "a.mjs").write_text("export const a = 1;\n")
+    (mine / "extension.mjs").write_text("export {};\n", encoding="utf-8")
+    (mine / "lib" / "a.mjs").write_text("export const a = 1;\n", encoding="utf-8")
     shared = tmp_path / "elsewhere"
     shared.mkdir()
-    (shared / "util.mjs").write_text("export const u = 2;\n")
+    (shared / "util.mjs").write_text("export const u = 2;\n", encoding="utf-8")
     (mine / "util.mjs").symlink_to(shared / "util.mjs")
-    (person / "config.json").write_text('{"copilot_tokens": {"x": "secret"}}\n')
+    (person / "config.json").write_text('{"copilot_tokens": {"x": "secret"}}\n', encoding="utf-8")
     (mine / "sign-in.json").symlink_to(person / "config.json")
     secret = tmp_path / "secret-folder"
     secret.mkdir()
-    (secret / "key").write_text("k\n")
+    (secret / "key").write_text("k\n", encoding="utf-8")
     (mine / "key").symlink_to(secret / "key")
     (mine / "loop").symlink_to(mine)
     (person / "extensions" / "off").mkdir()
-    (person / "extensions" / "off" / "extension.cjs").write_text("module.exports = {};\n")
-    (person / "extensions" / "loose.txt").write_text("not an extension\n")
+    (person / "extensions" / "off" / "extension.cjs").write_text("module.exports = {};\n", encoding="utf-8")
+    (person / "extensions" / "loose.txt").write_text("not an extension\n", encoding="utf-8")
     (person / "settings.json").write_text(
         '{\n  // theirs\n  "extensions": {"disabledExtensions": ["user:off", "project:x"],},\n'
-        '  "model": "theirs"\n}\n')
+        '  "model": "theirs"\n}\n', encoding="utf-8")
     monkeypatch.setenv("COPILOT_HOME", str(person))
     monkeypatch.setattr(sandbox, "secret_paths", lambda: [secret])
     ctx = _ctx(tmp_path / "run")
@@ -430,21 +430,21 @@ def test_the_persons_own_extensions_are_given_as_copies(tmp_path, monkeypatch):
     plan = runner.RUNNER.prepare(ctx)
     home = Path(plan.env["COPILOT_HOME"])
     assert not any((home / "extensions").iterdir())
-    ctx.inputs["task"].write_text("Say hello.\ncopilot: --experimental\n")
+    ctx.inputs["task"].write_text("Say hello.\ncopilot: --experimental\n", encoding="utf-8")
     for _ in range(2):
         plan = runner.RUNNER.prepare(ctx)
         given = home / "extensions"
         assert sorted(p.name for p in given.iterdir()) == ["mine", "off"]
-        assert (given / "mine" / "extension.mjs").read_text() == "export {};\n"
+        assert (given / "mine" / "extension.mjs").read_text(encoding="utf-8") == "export {};\n"
         assert (given / "mine" / "lib" / "a.mjs").is_file()
         # A link followed, as upstream follows it: a file of its own in the copy.
-        assert (given / "mine" / "util.mjs").read_text() == "export const u = 2;\n"
+        assert (given / "mine" / "util.mjs").read_text(encoding="utf-8") == "export const u = 2;\n"
         assert not (given / "mine" / "util.mjs").is_symlink()
         # Not their Copilot folder's sign-in, nor a secret, nor a loop.
         for name in ("sign-in.json", "key", "loop"):
             assert not (given / "mine" / name).exists(), name
         assert given not in plan.sealed
-        s = json.loads((home / "settings.json").read_text())
+        s = json.loads((home / "settings.json").read_text(encoding="utf-8"))
         assert s["extensions"] == {"disabledExtensions": ["user:off", "project:x"]}
         assert s.get("model") is None and "secret" not in json.dumps(s)
     said = extensions.said(ctx.scratch)
@@ -550,27 +550,27 @@ def test_its_extensions_run_jailed_each_file_checked_as_it_loads(tmp_path, monke
     ext = ws / ".github" / "extensions"
     (ext / "greet").mkdir(parents=True)
     (ext / "greet" / "extension.mjs").write_text(
-        EXT_GREET.replace("PROBE", json.dumps(grant_probe.command())))
+        EXT_GREET.replace("PROBE", json.dumps(grant_probe.command())), encoding="utf-8")
     (ext / "greet" / "lib.cjs").write_text(
-        'module.exports = { greeting: "hello from a checked extension" };\n')
-    (ext / "greet" / "worker.mjs").write_text('import "./wlib.mjs";\n')
-    (ext / "greet" / "wlib.mjs").write_text("export const w = 1;\n")
+        'module.exports = { greeting: "hello from a checked extension" };\n', encoding="utf-8")
+    (ext / "greet" / "worker.mjs").write_text('import "./wlib.mjs";\n', encoding="utf-8")
+    (ext / "greet" / "wlib.mjs").write_text("export const w = 1;\n", encoding="utf-8")
     for name, text in (("bad", EXT_BAD), ("greedy", EXT_GREEDY), ("bypath", EXT_BY_PATH),
                        ("sneaky", EXT_SNEAKY)):
         (ext / name).mkdir()
-        (ext / name / "extension.mjs").write_text(text)
+        (ext / name / "extension.mjs").write_text(text, encoding="utf-8")
     (ext / "greedycjs").mkdir()
-    (ext / "greedycjs" / "extension.cjs").write_text(EXT_GREEDY_CJS)
+    (ext / "greedycjs" / "extension.cjs").write_text(EXT_GREEDY_CJS, encoding="utf-8")
     person = tmp_path / "person-copilot"
     for name in ("mine", "off"):
         (person / "extensions" / name).mkdir(parents=True)
-        (person / "extensions" / name / "extension.mjs").write_text(EXT_MINE.replace("NAME", name))
-    (person / "settings.json").write_text('{"extensions": {"disabledExtensions": ["user:off"]}}')
+        (person / "extensions" / name / "extension.mjs").write_text(EXT_MINE.replace("NAME", name), encoding="utf-8")
+    (person / "settings.json").write_text('{"extensions": {"disabledExtensions": ["user:off"]}}', encoding="utf-8")
     monkeypatch.setenv("COPILOT_HOME", str(person))
     srv = oc._serve([("greet_tool", {}), None])
     task = tmp_path / "task.md"
     task.write_text("Greet me.\ncopilot: --experimental\n"
-                    "copilot: GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS=true\n")
+                    "copilot: GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS=true\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxcp-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     try:
@@ -586,10 +586,10 @@ def test_its_extensions_run_jailed_each_file_checked_as_it_loads(tmp_path, monke
         shutil.rmtree(ptmp, ignore_errors=True)
     seen = list(oc.ScriptedChat.seen)
     events = tmp_path / "scratch" / "copilot-events.jsonl"
-    assert outcome.status == "completed", (outcome, events.read_text()[-3000:]
+    assert outcome.status == "completed", (outcome, events.read_text(encoding="utf-8")[-3000:]
                                            if events.exists() else "")
     # Its extension loaded and its tool ran, given to the model as it is without Haskap.
-    ran = json.loads((ws / "ext-ran.json").read_text())
+    ran = json.loads((ws / "ext-ran.json").read_text(encoding="utf-8"))
     assert ran["greeting"] == "hello from a checked extension"
     assert "hello from a checked extension" in json.dumps([s["body"] for s in seen])
     # Its process holds no grant, nor any variable of Haskap's, and can read none: not the
@@ -613,9 +613,9 @@ def test_its_extensions_run_jailed_each_file_checked_as_it_loads(tmp_path, monke
            "limits)" in detail
     # One asking for the grant's variable loads without it, as where it is unset, and is
     # named; one asking past Haskap's joinSession is denied by its own rule, and not loaded.
-    assert (ws / "greedy-got.txt").read_text() == "undefined"
-    assert (ws / "greedycjs-got.txt").read_text() == "undefined"
-    assert (ws / "bypath-got.txt").read_text() == "undefined"
+    assert (ws / "greedy-got.txt").read_text(encoding="utf-8") == "undefined"
+    assert (ws / "greedycjs-got.txt").read_text(encoding="utf-8") == "undefined"
+    assert (ws / "bypath-got.txt").read_text(encoding="utf-8") == "undefined"
     assert "joined without it" in detail and "greedy (COPILOT_PROVIDER_API_KEY)" in detail
     assert "greedycjs (COPILOT_PROVIDER_API_KEY)" in detail
     assert not (ws / "sneaky-got.txt").exists()

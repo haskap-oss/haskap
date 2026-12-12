@@ -101,7 +101,7 @@ def test_stop_keeps_the_record_of_a_ui_it_could_not_signal(monkeypatch):
         install.state_dir().mkdir(parents=True, exist_ok=True)
         install.service_path(port).write_text(json.dumps(
             {"version": 1, "pid": ui.pid, "port": port, "checkout": str(ROOT), "start": ident.start,
-             "boot": ident.boot, "started_at": time.time()}))
+             "boot": ident.boot, "started_at": time.time()}), encoding="utf-8")
         assert install.running(port)["pid"] == ui.pid
         sent = _spy(monkeypatch)
         # The port-hold check fails even though the UI still listens and holds the port.
@@ -130,7 +130,7 @@ def test_stop_after_the_recorded_ui_ended_signals_nothing(monkeypatch):
         install.state_dir().mkdir(parents=True, exist_ok=True)
         install.service_path(port).write_text(json.dumps(
             {"version": 1, "pid": ui.pid, "port": port, "checkout": str(ROOT), "start": ident.start,
-             "boot": ident.boot, "started_at": time.time()}))
+             "boot": ident.boot, "started_at": time.time()}), encoding="utf-8")
         ui.kill()
         ui.wait()
         sent = _spy(monkeypatch)

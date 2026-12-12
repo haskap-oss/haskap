@@ -333,7 +333,7 @@ def hook_setup(env, risk, answer, signin, folder):
     elif risk == "missing":
         env["HASKAP_RISK_SOCKET"] = path
     elif risk == "file":
-        Path(path).write_text("")
+        Path(path).write_text("", encoding="utf-8")
         env["HASKAP_RISK_SOCKET"] = path
     elif risk == "dir":
         env["HASKAP_RISK_SOCKET"] = folder
@@ -407,7 +407,7 @@ def test_the_hook_is_the_same_whatever_folder_it_is_given(tmp_path):
     changed = tmp_path / "changed"
     changed.mkdir()
     (changed / "risk_client.py").write_text(
-        (SHARED / "risk_client.py").read_text() + "\n# changed\n")
+        (SHARED / "risk_client.py").read_text(encoding="utf-8") + "\n# changed\n", encoding="utf-8")
     payload = b'{"tool_name": "Bash", "tool_input": {"command": "ls"}}'
     cases = []
     for args in ([], [str(other)], [str(empty)], [str(changed)], [""], [os.fsencode("/x\xff")]):
@@ -589,7 +589,7 @@ def test_the_meter_hook_is_the_same_on_generated_sessions(plain):
 # UTF-8 in a strict locale: nothing printed, exit 0, both ways.
 def test_the_meter_hook_is_the_same_when_it_cannot_send(tmp_path):
     t = tmp_path / "t.jsonl"
-    t.write_text(json.dumps(LINES[0]) + "\n")
+    t.write_text(json.dumps(LINES[0]) + "\n", encoding="utf-8")
     event = json.dumps({"session_id": "s", "transcript_path": str(t)}).encode()
     cases = []
     for args, answer, stdin, lang in (([], b"", event, "C.UTF-8"),
@@ -641,7 +641,7 @@ _PROBE: list = []
 def probe(folder: str) -> str:
     if not _PROBE:
         p = os.path.join(tempfile.mkdtemp(prefix="nhp"), "probe")
-        Path(p).write_text(PROBE)
+        Path(p).write_text(PROBE, encoding="utf-8")
         os.chmod(p, 0o755)
         _PROBE.append(p)
     return _PROBE[0]
@@ -736,7 +736,7 @@ def test_the_tool_shell_says_so_when_the_kernel_refuses_another_domain(tmp_path)
         below = p
         for k in range(17):
             step = tmp_path / f"s{n}-{k}"
-            step.write_text(f"#!/bin/sh\nexec {argv0} {SHARED}/tool_shell.py {below}\n")
+            step.write_text(f"#!/bin/sh\nexec {argv0} {SHARED}/tool_shell.py {below}\n", encoding="utf-8")
             step.chmod(0o755)
             below = step
         got.append(run([str(below)], {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8",
@@ -867,7 +867,7 @@ def test_hook_check_is_the_same_on_generated_hooks_and_marks():
                     elif tmp == "empty":
                         env.append(b"TMPDIR=")
                     elif tmp == "file":
-                        Path(folder, "f").write_text("")
+                        Path(folder, "f").write_text("", encoding="utf-8")
                         env.append(b"TMPDIR=" + folder.encode() + b"/f")
                     elif tmp == "nested":
                         env.append(b"TMPDIR=" + folder.encode() + b"/a/b/./")
@@ -910,14 +910,14 @@ def test_hook_check_is_the_same_on_generated_hooks_and_marks():
 def test_an_edited_script_is_run_by_python(tmp_path):
     for name, extra in (("pretooluse_hook.py", []), ("tool_shell.py", ["true"])):
         copy = tmp_path / name
-        copy.write_text((SHARED / name).read_text().replace(
-            "def main", "print('EDITED', flush=True)\n\n\ndef main", 1))
+        copy.write_text((SHARED / name).read_text(encoding="utf-8").replace(
+            "def main", "print('EDITED', flush=True)\n\n\ndef main", 1), encoding="utf-8")
         for other in ("risk_client.py", "confine.py"):
             shutil.copy(SHARED / other, tmp_path)
         got = subprocess.run([BINARY, str(copy), *extra], input=b"{}", capture_output=True,
                              timeout=60, check=False, env={"PATH": "/usr/bin:/bin"})
         assert got.stdout.startswith(b"EDITED"), got
-    (tmp_path / "confine.py").write_text("raise SystemExit('CONFINE CHANGED')\n")
+    (tmp_path / "confine.py").write_text("raise SystemExit('CONFINE CHANGED')\n", encoding="utf-8")
     got = subprocess.run([BINARY, str(tmp_path / "tool_shell.py"), "true"], capture_output=True,
                          timeout=60, check=False)
     assert b"CONFINE CHANGED" in got.stderr
@@ -1066,7 +1066,7 @@ def test_a_whole_claude_code_run_starts_its_helpers_natively_in_its_jail(tmp_pat
         "loggedIn": True, "authMethod": cc.SUBSCRIPTION_METHOD, "apiKeySource": None})
     m._signed_in(monkeypatch, tmp_path)
     task = tmp_path / "task.md"
-    task.write_text("Run the probe, then say done.")
+    task.write_text("Run the probe, then say done.", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxn-", dir="/tmp"))
     rroot = Path(tempfile.mkdtemp(prefix="hxr-", dir="/tmp"))
     transport = LocalTransport()
@@ -1092,7 +1092,7 @@ def test_a_whole_claude_code_run_starts_its_helpers_natively_in_its_jail(tmp_pat
     # have been asked, and the command, through a prefix that cannot start, not run.)
     assert asked == [line], asked
     # The command ran through the native tool shell: confined (its Landlock ABI, no_new_privs).
-    seen = (ws / "confined.txt").read_text().split("\n")
+    seen = (ws / "confined.txt").read_text(encoding="utf-8").split("\n")
     abi = confine.abi()
     assert seen[0] == str(abi if abi >= confine.MIN_ABI else 0), seen
     assert seen[1].split() == ["NoNewPrivs:", "1" if abi >= confine.MIN_ABI else "0"], seen

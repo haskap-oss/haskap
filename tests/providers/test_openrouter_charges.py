@@ -182,7 +182,7 @@ def _post(base, token, doc):
 
 
 def _records(tmp_path):
-    return [json.loads(x) for x in (tmp_path / "proxy.jsonl").read_text().splitlines()]
+    return [json.loads(x) for x in (tmp_path / "proxy.jsonl").read_text(encoding="utf-8").splitlines()]
 
 
 LOOKUP = {"model": "perplexity/sonar-pro-search", "max_tokens": 8000, "temperature": 0.1,
@@ -212,7 +212,7 @@ def test_a_research_lookup_is_sent_reserved_counted_and_charged(tmp_path, monkey
     assert rec["reserved_usd"] >= 8000 * 15e-6 + 0.018
     assert led.outstanding["call-o"] == pytest.approx(0.1234)
     # Recorded with the run's searches (harness.entries.search_service).
-    searched = [json.loads(x) for x in (tmp_path / "searches.jsonl").read_text().splitlines()]
+    searched = [json.loads(x) for x in (tmp_path / "searches.jsonl").read_text(encoding="utf-8").splitlines()]
     assert searched[0]["backend"] == "provider" and searched[0]["provider"] == "openrouter"
     assert searched[0]["searches"] == 1 and searched[0]["counted_as_taken"] is False
     assert searched[0]["queries"][0]["urls"] == ["https://example.org/haskap"]
@@ -252,7 +252,7 @@ def test_deep_research_is_reserved_at_a_stated_ceiling_and_every_search_recorded
     rec = next(r for r in _records(tmp_path) if r.get("route") == "/chat/completions")
     assert rec["reserved_usd"] >= 50 * 0.005
     assert rec["searches"] == 63 and rec["calculated_usd"] == pytest.approx(0.1234)
-    searched = [json.loads(x) for x in (tmp_path / "searches.jsonl").read_text().splitlines()]
+    searched = [json.loads(x) for x in (tmp_path / "searches.jsonl").read_text(encoding="utf-8").splitlines()]
     assert searched[0]["searches"] == 63
     assert led.outstanding["call-o"] == pytest.approx(0.1234)
 

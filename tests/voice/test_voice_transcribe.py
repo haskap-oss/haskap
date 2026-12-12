@@ -111,7 +111,7 @@ def _owner_spec(tmp_path: Path, *, wrong: str = "") -> Path:
         digest = hashlib.sha256(f.read_bytes()).hexdigest()
         spec[part] = {"path": str(f), "sha256": "0" * 64 if part == wrong else digest}
     where = tmp_path / "voice-model.json"
-    where.write_text(json.dumps(spec))
+    where.write_text(json.dumps(spec), encoding="utf-8")
     return where
 
 
@@ -136,7 +136,7 @@ def test_the_owners_model_is_checked_by_its_digests(tmp_path, monkeypatch):
 # Without the owner's file, the pinned model is used; an incomplete file is refused.
 def test_no_owner_model_means_the_pinned_one(tmp_path):
     assert runtime.owner_model(tmp_path / "none.json") is None
-    (tmp_path / "half.json").write_text(json.dumps({"encoder": {"path": "/x", "sha256": "0"}}))
+    (tmp_path / "half.json").write_text(json.dumps({"encoder": {"path": "/x", "sha256": "0"}}), encoding="utf-8")
     with pytest.raises(runtime.OwnerModelError):
         runtime.owner_model(tmp_path / "half.json")
 
@@ -173,7 +173,7 @@ def test_the_owners_model_is_used_end_to_end(tmp_path, monkeypatch):
     spec = {"name": "owner copy"}
     for part, f in zip(runtime.PARTS, INSTALLED.model.files()):
         spec[part] = {"path": str(f), "sha256": runtime.sha256_file(f)}
-    (tmp_path / "voice-model.json").write_text(json.dumps(spec))
+    (tmp_path / "voice-model.json").write_text(json.dumps(spec), encoding="utf-8")
     monkeypatch.setattr(runtime, "owner_file", lambda: tmp_path / "voice-model.json")
     got = transcribe.transcribe(INSTALLED.check.read_bytes())
     assert got["own_model"] and got["model"] == "owner copy" and "nightfall" in got["text"].lower()

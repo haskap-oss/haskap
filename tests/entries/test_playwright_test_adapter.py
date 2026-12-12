@@ -149,9 +149,9 @@ def jailed_run(tmp_path: Path):
         d.mkdir(parents=True)
     inst = install.installed(_pw()).resolve()
     places = {"ws": ws, "outputs": outputs, "install": inst}
-    (ws / "index.html").write_text(APP)
-    (ws / "e2e" / "app.spec.ts").write_text(SPEC % places)
-    (outputs / "playwright.config.ts").write_text(CONFIG % places)
+    (ws / "index.html").write_text(APP, encoding="utf-8")
+    (ws / "e2e" / "app.spec.ts").write_text(SPEC % places, encoding="utf-8")
+    (outputs / "playwright.config.ts").write_text(CONFIG % places, encoding="utf-8")
     relay = socket.socket(socket.AF_UNIX)
     relay.bind(str(ptmp / "relay.sock"))
     script = (f"command -v playwright && {UNSET} NODE_PATH={inst}/packages/node_modules "
@@ -183,7 +183,7 @@ def test_the_hosts_jail_runs_playwright_test_against_an_app_it_started(tmp_path)
     assert f"{packs.TOOLS_INSIDE}/playwright" in out, proc.stderr[-2000:]
     # One test passed and the failing one was reported, not hidden: the run exits 1.
     assert "exit=1" in out and "no-network" in out, out[-3000:] + proc.stderr[-2000:]
-    report = json.loads((outputs / "report.json").read_text())
+    report = json.loads((outputs / "report.json").read_text(encoding="utf-8"))
     assert report["stats"]["expected"] == 1 and report["stats"]["unexpected"] == 1
     shot = outputs / "screenshots" / "the-button.png"
     assert artifacts.check_file("image", shot) == ""
@@ -260,13 +260,13 @@ def host_scenario(run: Path):
         d.mkdir(parents=True)
     inst = install.installed(_pw()).resolve()
     places = {"ws": ws, "outputs": outputs, "install": inst}
-    (ws / "index.html").write_text(APP)
-    (ws / "e2e" / "app.spec.ts").write_text(SPEC % places)
-    (outputs / "playwright.config.ts").write_text(CONFIG % places)
+    (ws / "index.html").write_text(APP, encoding="utf-8")
+    (ws / "e2e" / "app.spec.ts").write_text(SPEC % places, encoding="utf-8")
+    (outputs / "playwright.config.ts").write_text(CONFIG % places, encoding="utf-8")
     model = _Messages(f"{UNSET} NODE_PATH={inst}/packages/node_modules playwright test "
                       f"--config {outputs}/playwright.config.ts")
     task = run / "task.md"
-    task.write_text("Test the app.\n")
+    task.write_text("Test the app.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxpw-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run]).start()
     try:
@@ -295,12 +295,12 @@ def test_its_host_runs_it_under_the_exec_check_and_reports_with_screenshots(tmp_
     assert outcome.status == "completed", outcome
     kinds = {o.name: o.kind for o in outcome.outputs}
     assert kinds == {"report": "data", "screenshots": "image"}
-    stats = json.loads((outputs / "report.json").read_text())["stats"]
+    stats = json.loads((outputs / "report.json").read_text(encoding="utf-8"))["stats"]
     assert stats["expected"] == 1 and stats["unexpected"] == 1
     # The kernel exec check saw the browser start, and refused nothing it needed.
     from harness.runtime import execve_guard
 
     audit = [json.loads(line) for line in
-             (run / execve_guard.RECORD_NAME).read_text().splitlines()]
+             (run / execve_guard.RECORD_NAME).read_text(encoding="utf-8").splitlines()]
     assert any("chrome-headless-shell" in str(r.get("program")) for r in audit)
     assert all(r.get("decision") == "allow" for r in audit)

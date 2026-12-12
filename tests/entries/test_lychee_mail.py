@@ -45,8 +45,8 @@ def _ctx(tmp_path: Path, task: str, point: str = "check-web") -> RunContext:
     inst = tmp_path / "install"
     prog = install.program(e, inst)
     prog.parent.mkdir(parents=True, exist_ok=True)
-    prog.write_text("#!/bin/sh\n")
-    (tmp_path / "task.md").write_text(task)
+    prog.write_text("#!/bin/sh\n", encoding="utf-8")
+    (tmp_path / "task.md").write_text(task, encoding="utf-8")
     ws = tmp_path / "ws"
     ws.mkdir(exist_ok=True)
     return RunContext(entry=e, entry_point=next(p for p in e.manifest.entry_points
@@ -290,7 +290,7 @@ def test_lychee_checks_mail_addresses_through_the_way_out(tmp_path, stand_ins):
     outcome, _events = _run_lychee(tmp_path, limit=20, readme=readme,
                                    task="lychee: --include-mail\n")
     assert outcome.status == "completed", outcome
-    report = json.loads((tmp_path / "out" / lychee.REPORT).read_text())
+    report = json.loads((tmp_path / "out" / lychee.REPORT).read_text(encoding="utf-8"))
     assert report["total"] == 4 and report["successful"] == 2 and report["errors"] == 2, report
     broken = {link["url"]: str(link["status"]) for links in report["error_map"].values()
               for link in links}
@@ -309,5 +309,5 @@ def test_lychee_checks_mail_addresses_through_the_way_out(tmp_path, stand_ins):
     assert all(t.endswith((":mx", ":dns")) or t in (f"{MX_ADDRESS}:25", f"{LITERAL}:25")
                for t, _ok in rows)
     # The SARIF findings name both broken addresses.
-    sarif = json.loads((tmp_path / "out" / "findings.sarif.json").read_text())
+    sarif = json.loads((tmp_path / "out" / "findings.sarif.json").read_text(encoding="utf-8"))
     assert len(sarif["runs"][0]["results"]) == 2

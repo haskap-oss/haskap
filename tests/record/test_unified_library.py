@@ -28,7 +28,7 @@ def _world(tmp_path, monkeypatch):
     monkeypatch.setenv("HASKAP_HOME", str(tmp_path / "home"))
     run_dir = tmp_path / "runs" / "run-1"
     (run_dir / "rec").mkdir(parents=True)
-    (run_dir / "rec" / "report.md").write_text("same bytes")
+    (run_dir / "rec" / "report.md").write_text("same bytes", encoding="utf-8")
     _recorded(run_dir, name="report.md", kind="report", store="rec/report.md")
     original = attachments.create(tmp_path / "tickets", "same.txt", b"same bytes",
                                   attachments.Limits())
@@ -107,13 +107,13 @@ def test_a_host_runs_outputs_are_library_items(tmp_path, monkeypatch):
                               "outside": ("image", "../elsewhere.png", "y")}),
         hr.finished("report", {"report": ("report", "host/nodes/report-2/outputs/report.md",
                                           "second draft")})))
-    (tmp_path / "host-runs" / "elsewhere.png").write_text("y")
+    (tmp_path / "host-runs" / "elsewhere.png").write_text("y", encoding="utf-8")
     loop = tmp_path / "host-runs" / "run-20261019-old1"
     (loop / "rec").mkdir(parents=True)
-    (loop / "rec" / "old.md").write_text("old")
+    (loop / "rec" / "old.md").write_text("old", encoding="utf-8")
     (loop / "artifacts.jsonl").write_text(
         '{"event": "artifact", "id": "a", "name": "old.md", "kind": "report", "version": '
-        '{"version": 1, "snapshot": "rec/old.md", "sha256": "", "update_key": "k"}}\n')
+        '{"version": 1, "snapshot": "rec/old.md", "sha256": "", "update_key": "k"}}\n', encoding="utf-8")
     rows = library.index([root], tmp_path / "tickets")
     assert sorted((r["name"], r["kind"]) for r in rows) == [("chart.png", "image"),
                                                            ("report.md", "report")]
@@ -132,6 +132,6 @@ def test_a_host_runs_outputs_are_library_items(tmp_path, monkeypatch):
     assert next(r for r in answer["items"] if r["name"] == "report.md")["input_kind"] == "report"
     # While the run waits for the person, its files are used by an active run.
     hr.append(d, events.HostPaused(node="approve", reason="person"))
-    (d / "host" / "status.json").write_text('{"status": "waiting", "node": "approve"}')
+    (d / "host" / "status.json").write_text('{"status": "waiting", "node": "approve"}', encoding="utf-8")
     assert library_view.answer(state)["items"][0]["active_run"] == [rid]
 

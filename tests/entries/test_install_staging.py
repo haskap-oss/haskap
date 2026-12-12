@@ -5,11 +5,11 @@
 
 from __future__ import annotations
 
-import fcntl
 import os
 from types import SimpleNamespace
 
 from harness.entries import install
+from harness.runtime import file_lock
 
 
 def test_dead_staging_is_removed_live_and_others_kept(tmp_path, monkeypatch):
@@ -19,10 +19,10 @@ def test_dead_staging_is_removed_live_and_others_kept(tmp_path, monkeypatch):
     dead, live, theirs = mine / "tmpdead", mine / "tmplive", other / "tmpx"
     for d in (dead, live, theirs):
         d.mkdir(parents=True)
-        (d / ".live").write_text("")
-    (dead / "big").write_text("x")
-    fd = os.open(live / ".live", os.O_RDWR)
-    fcntl.flock(fd, fcntl.LOCK_EX)
+        (d / ".live").write_text("", encoding="utf-8")
+    (dead / "big").write_text("x", encoding="utf-8")
+    fd = os.open(live / ".live", os.O_RDWR | file_lock.BINARY)
+    file_lock.flock(fd, file_lock.LOCK_EX)
     entry = SimpleNamespace(id="mermaid")
     monkeypatch.setattr(install, "install_dir", lambda e: mine / "pin")
     with install._staging(entry, mine) as tmp:

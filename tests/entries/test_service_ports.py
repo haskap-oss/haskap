@@ -234,6 +234,6 @@ def test_a_service_hosts_connections_are_recorded(gate, monkeypatch):
     _got, s = _ask(gate, f"CONNECT {ADDRESS}:993 HTTP/1.1\r\n\r\n".encode())
     s.close()
     here.close()
-    rows = [json.loads(x) for x in gate.record.read_text().splitlines()]
+    rows = [json.loads(x) for x in gate.record.read_text(encoding="utf-8").splitlines()]
     assert {(r["target"], r["allowed"], r.get("service")) for r in rows} >= {
         ("imap.example.org:dns", True, True), (f"{ADDRESS}:993", True, True)}

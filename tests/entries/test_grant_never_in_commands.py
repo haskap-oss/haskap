@@ -43,7 +43,7 @@ def test_each_launch_names_its_grants_variables_as_never_a_commands(tmp_path, en
     for d in ("ws", "out", "scratch", "inst"):
         (tmp_path / d).mkdir(exist_ok=True)
     task = tmp_path / "task.md"
-    task.write_text("Do it.\n")
+    task.write_text("Do it.\n", encoding="utf-8")
     point = e.manifest.entry_points[0]
     ctx = RunContext(entry=e, entry_point=point,
                      install_dir=install.installed(e) or tmp_path / "inst",
@@ -82,7 +82,7 @@ def test_mini_swe_agents_environment_class_gives_a_command_no_grant(tmp_path):
     # afterwards the process has them again for its model client.
     stub = tmp_path / "stub"
     stub.mkdir()
-    (stub / "risk_client.py").write_text("def ask(command, cwd):\n    return True, 'fine'\n")
+    (stub / "risk_client.py").write_text("def ask(command, cwd):\n    return True, 'fine'\n", encoding="utf-8")
     probe = ('for v in OPENAI_API_KEY ANTHROPIC_API_KEY; do eval "test -n \\"\\${$v+x}\\"" '
              '&& echo "$v present" || echo "$v absent"; done')
     script = (

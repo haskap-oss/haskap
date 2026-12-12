@@ -49,7 +49,7 @@ def test_english_is_as_written_and_a_translation_fills_its_placeholders(server_w
                                          ("ja", {0: "s", 1: "s", 2: "s"})])
 def test_plurals_follow_each_languages_rule(server_words, code, counts):
     if code != "en":
-        (server_words / f"{code}.json").write_text(json.dumps({"{n} file": "o{n}", "{n} files": "s{n}"}))
+        (server_words / f"{code}.json").write_text(json.dumps({"{n} file": "o{n}", "{n} files": "s{n}"}), encoding="utf-8")
         language.save(code)
     for n, form in counts.items():
         got = words.tr_n(n, "{n} file", "{n} files")
@@ -64,7 +64,7 @@ def test_plurals_follow_each_languages_rule(server_words, code, counts):
 def test_plural_forms_by_each_languages_rule(server_words, code, counts):
     forms = {"one": "o{n}", "few": "f{n}", "many": "m{n}", "other": "x{n}"}
     (server_words / f"{code}.json").write_text(json.dumps({"{n} file": forms, "{n} files": forms,
-                                                           "Saved": "z"}))
+                                                           "Saved": "z"}), encoding="utf-8")
     language.save(code)
     for n, cat in counts.items():
         assert words.plural_category(code, n) == cat, (code, n)

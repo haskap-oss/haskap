@@ -150,8 +150,8 @@ def test_its_manifest_pin_placement_risk_and_controls():
         assert support.adapter_refusal(m, connection, "local") == "", connection
         assert support.adapter_refusal(m, connection, "machine") == "", connection
     src = _source()
-    assert "MIT License" in (src / "LICENSE").read_text()
-    assert "Nous Research" in (src / "LICENSE").read_text()
+    assert "MIT License" in (src / "LICENSE").read_text(encoding="utf-8")
+    assert "Nous Research" in (src / "LICENSE").read_text(encoding="utf-8")
     # The tree hash: any edit, new file or mode change to the pinned copy is refused.
     assert e.source_refusal() == ""
 
@@ -179,7 +179,7 @@ def _pins(text: str) -> dict[str, str]:
 
 def test_its_lock_is_its_own_uv_lock_with_its_accountless_extras_on_python_3_14():
     e = _entry()
-    lock = (e.adapter_dir / "requirements.lock").read_text()
+    lock = (e.adapter_dir / "requirements.lock").read_text(encoding="utf-8")
     pins = _pins(lock)
     # Its own exact pins (pyproject.toml), its MCP client, the Anthropic SDK, its speech.
     assert pins["openai"] == "2.54.0" and pins["pydantic"] == "2.14.1"
@@ -199,7 +199,7 @@ def test_its_lock_is_its_own_uv_lock_with_its_accountless_extras_on_python_3_14(
     assert len(reqs) == 114 and all("--hash=sha256:" in r for r in reqs)
     assert all("python_full_version >= '3.14'" in r for r in reqs)
     # Each matches its uv.lock.
-    uvlock = (_source() / "uv.lock").read_text()
+    uvlock = (_source() / "uv.lock").read_text(encoding="utf-8")
     for name in ("openai", "mcp", "nemo-relay", "browser-harness", "anthropic", "edge-tts",
                  "python-telegram-bot", "slack-bolt", "fal-client",
                  "agent-client-protocol"):
@@ -234,21 +234,21 @@ def test_its_environment_records_its_source_as_its_install(tmp_path):
     # The record: a dist-info naming the pinned source as an editable install, as uv sync would.
     src = tmp_path / "src"
     src.mkdir()
-    (src / "pyproject.toml").write_text('[project]\nname = "hermes-agent"\nversion = "0.0.0"\n')
+    (src / "pyproject.toml").write_text('[project]\nname = "hermes-agent"\nversion = "0.0.0"\n', encoding="utf-8")
     site = tmp_path / "venv" / "lib" / "python3.14" / "site-packages"
     site.mkdir(parents=True)
     install._record_source(SimpleNamespace(source_dir=src), tmp_path / "venv")
     dist = site / "hermes_agent-0.0.0.dist-info"
-    assert json.loads((dist / "direct_url.json").read_text()) == {
+    assert json.loads((dist / "direct_url.json").read_text(encoding="utf-8")) == {
         "url": src.resolve().as_uri(), "dir_info": {"editable": True}}
-    assert "Name: hermes-agent" in (dist / "METADATA").read_text()
-    assert (dist / "RECORD").read_text().count("\n") == 4
+    assert "Name: hermes-agent" in (dist / "METADATA").read_text(encoding="utf-8")
+    assert (dist / "RECORD").read_text(encoding="utf-8").count("\n") == 4
 
 
 def test_its_python_3_14_is_pinned_for_every_platform_and_pins_its_installation(monkeypatch):
     from harness.runtime import toolchain_install, toolchains
 
-    raw = yaml.safe_load((HERE / "config" / "toolchains.yaml").read_text())["entry_python_3_14"]
+    raw = yaml.safe_load((HERE / "config" / "toolchains.yaml").read_text(encoding="utf-8"))["entry_python_3_14"]
     assert raw["version"] == "3.14.10" and raw["release"] == "20261026"
     for tag, decl in (("linux-x64", raw), *((t, raw[t]) for t in (
             "aarch64", "darwin-arm64", "darwin-x64"))):
@@ -278,7 +278,7 @@ def _ctx(tmp: Path, model: str = "openai/gpt-4.1-mini", connection: str = "api_k
     from harness.entries.contract import RunContext
 
     e = _entry()
-    (tmp / "task.md").write_text("Write hello.txt.\n")
+    (tmp / "task.md").write_text("Write hello.txt.\n", encoding="utf-8")
     return RunContext(entry=e, entry_point=e.manifest.entry_points[0], install_dir=tmp / "inst",
                       workspace=tmp / "ws", outputs_dir=tmp / "out", scratch=tmp / "scratch",
                       inputs={"task": tmp / "task.md"}, connection=connection, model=model,
@@ -361,7 +361,7 @@ def test_its_launch_keeps_what_it_learns_in_its_home_and_seals_its_settings(tmp_
     accounts.save("discord", {"DISCORD_BOT_TOKEN": STANDIN_TOKEN})      # not complete
     ctx = _ctx(tmp_path, search_token="hx-search")
     (ctx.install_dir / "venv" / "bin").mkdir(parents=True)
-    (ctx.install_dir / "venv" / "bin" / "python").write_text("")
+    (ctx.install_dir / "venv" / "bin" / "python").write_text("", encoding="utf-8")
     plan = runner.RUNNER.prepare(ctx)
     hermes = ctx.scratch / "hermes-home"
     inner = plan.argv[plan.argv.index("sh", 3) + 1:]
@@ -396,7 +396,7 @@ def test_its_launch_keeps_what_it_learns_in_its_home_and_seals_its_settings(tmp_
     # Its connected accounts only, in its sealed .env, 0600; nothing in its environment.
     env_file = hermes / ".env"
     # Its gateway never allows everyone: only each bot's allowed users.
-    assert env_file.read_text() == f'GATEWAY_ALLOW_ALL_USERS="false"\nFAL_KEY="{STANDIN_TOKEN}"\n'
+    assert env_file.read_text(encoding="utf-8") == f'GATEWAY_ALLOW_ALL_USERS="false"\nFAL_KEY="{STANDIN_TOKEN}"\n'
     assert oct(env_file.stat().st_mode & 0o777) == "0o600"
     assert STANDIN_TOKEN not in json.dumps(plan.env)
     # Its package manager's store and computer use's desktop driver.
@@ -409,9 +409,9 @@ def test_its_launch_keeps_what_it_learns_in_its_home_and_seals_its_settings(tmp_
     assert plan.env["PATH"].split(":")[3] == str(tool) and tool in plan.ro
     assert plan.env["HERMES_CUA_DRIVER_CMD"] == str(tool / "cua-driver")
     assert runner.config(ctx)["security"]["allow_lazy_installs"] is True
-    conf = yaml.safe_load((hermes / "config.yaml").read_text())
+    conf = yaml.safe_load((hermes / "config.yaml").read_text(encoding="utf-8"))
     assert conf == runner.config(ctx)
-    allow = json.loads((hermes / "shell-hooks-allowlist.json").read_text())
+    allow = json.loads((hermes / "shell-hooks-allowlist.json").read_text(encoding="utf-8"))
     assert allow == {"approvals": [{"event": "pre_tool_call",
                                     "command": runner.hook_command()}]}
 
@@ -657,7 +657,7 @@ def haskap(config: Path, kept: Path, connected: dict):
     config.mkdir(parents=True, exist_ok=True)
     kept.mkdir(parents=True, exist_ok=True)
     accounts.store_path = lambda: config / "entry-accounts.json"
-    (config / "entry-accounts.json").write_text(json.dumps({"accounts": connected}))
+    (config / "entry-accounts.json").write_text(json.dumps({"accounts": connected}), encoding="utf-8")
     entry_run._search_grant = lambda *a, **kw: ("hx-search-grant", "grant-s", "")
     homes.home = lambda entry_id: kept
     try:
@@ -677,7 +677,7 @@ def run_once(run_dir: Path, handler, checker, provider: str = "openai",
     run_dir.mkdir(parents=True, exist_ok=True)
     srv = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    (run_dir / "task.md").write_text(task)
+    (run_dir / "task.md").write_text(task, encoding="utf-8")
     (run_dir / "ws").mkdir(exist_ok=True)
     ptmp = Path(tempfile.mkdtemp(prefix="hxh-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir]).start()
@@ -759,7 +759,7 @@ def failures(run_dir: Path, outcome, seen: list[dict], searched: list[dict],
     checks = {
         "completed": outcome.status == "completed",
         "it spoke the route's protocol": bool(model) and {s["path"] for s in model} == {path},
-        "made its change": hello.is_file() and hello.read_text() == "hello from hermes\n",
+        "made its change": hello.is_file() and hello.read_text(encoding="utf-8") == "hello from hermes\n",
         "its code execution ran inside the jail, in the working copy": _read(
             run_dir / "ws" / "code_ran.txt") == "ran inside the jail\n",
         "its hook asked Haskap's check first, the code shown as Python": Checker.asked[:5] == [
@@ -878,14 +878,14 @@ def test_its_terminal_runs_haskaps_confined_shell_without_its_grant(tmp_path, mo
     ctx = _ctx(tmp_path)
     monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "kept-home")
     (ctx.install_dir / "venv" / "bin").mkdir(parents=True)
-    (ctx.install_dir / "venv" / "bin" / "python").write_text("")
+    (ctx.install_dir / "venv" / "bin" / "python").write_text("", encoding="utf-8")
     plan = hermes.RUNNER.prepare(ctx)
     shell = Path(plan.env["SHELL"])
     # The first bash on its PATH (what its terminal runs), and its SHELL (its background
     # processes): Haskap's confined shell, sealed read-only.
     assert shell.name == "bash" and shell.parent.name == hermes.CONFINED_SHELL_DIR
     assert plan.env["PATH"].split(":")[0] == str(shell.parent)
-    assert shell.read_text() == host_agents.confined_shell_text()
+    assert shell.read_text(encoding="utf-8") == host_agents.confined_shell_text()
     assert shell.parent in plan.sealed
     # Its grant's variable is the one the confined shell leaves out of every command.
     assert plan.env["HASKAP_CLIENT_ONLY"] == "HASKAP_GRANT"
@@ -1167,7 +1167,7 @@ def _extras_fixture(tmp_path: Path):
         'tampered = [{ name = "gamma" }]\nsource-only = [{ name = "srconly" }]\n'
         'bad-build = [{ name = "badsrc" }]\n\n'
         + pkg("alpha", "1.0", ("beta", "already")) + pkg("beta", "2.0") + pkg("already", "3.0")
-        + pkg("gamma", "1.0") + pkg("helper", "1.0") + src("srconly") + src("badsrc"))
+        + pkg("gamma", "1.0") + pkg("helper", "1.0") + src("srconly") + src("badsrc"), encoding="utf-8")
     base = tmp_path / "base"
     (base / "already-3.0.dist-info").mkdir(parents=True)
     by_url = {u: {**made, **sources}[n] for n, u in url.items()}
@@ -1199,7 +1199,7 @@ def test_its_python_extras_come_only_from_its_lock_each_wheel_checked(tmp_path):
     assert (site / "alpha" / "__init__.py").is_file() and (site / "beta").is_dir()
     assert not (site / "already").exists() and len(fetched) == 2
     tool = home / extras.LAYER / "bin" / "alpha-tool"
-    assert tool.read_text().startswith("#!/x/python\n") and os.access(tool, os.X_OK)
+    assert tool.read_text(encoding="utf-8").startswith("#!/x/python\n") and os.access(tool, os.X_OK)
     listed = extras.listing(home, lock)
     assert listed["available"] == ["bad-build", "source-only", "tampered", "voice"]
     # Each by what it adds, grouped for Setup (one it does not describe under Other by its name).
@@ -1241,7 +1241,7 @@ def test_a_package_its_lock_pins_only_as_source_is_built_from_it(tmp_path):
                          python=sys.executable)
     assert [(r["name"], r.get("source")) for r in got] == [("srconly", True)]
     site = extras.site_dir(home)
-    assert (site / "srconly" / "__init__.py").read_text() == "BUILT = 'helped'\n"
+    assert (site / "srconly" / "__init__.py").read_text(encoding="utf-8") == "BUILT = 'helped'\n"
     assert not (site / "helper").exists()
     assert [u.rsplit("/", 1)[1] for u in fetched] == ["srconly-1.0.tar.gz",
                                                       "helper-1.0-py3-none-any.whl"]
@@ -1330,7 +1330,7 @@ def test_its_launch_puts_its_extras_layer_and_pip_first(tmp_path, monkeypatch):
     monkeypatch.setattr(homes, "home", lambda entry_id: kept)
     inst = ctx.install_dir / "venv" / "bin"
     inst.mkdir(parents=True, exist_ok=True)
-    (inst / "python").write_text("")
+    (inst / "python").write_text("", encoding="utf-8")
     plan = runner.RUNNER.prepare(ctx)
     layer = extras.site_dir(kept)
     assert plan.env["PYTHONPATH"].split(":") == [str(runner.STARTUP), str(ctx.entry.source_dir),
@@ -1340,7 +1340,7 @@ def test_its_launch_puts_its_extras_layer_and_pip_first(tmp_path, monkeypatch):
     assert path[0] == str(ctx.scratch / runner.CONFINED_SHELL_DIR)
     assert os.listdir(path[0]) == ["bash"]
     assert path[1] == str(ctx.scratch / runner.EXTRAS_BIN)
-    pip = (ctx.scratch / runner.EXTRAS_BIN / "pip").read_text()
+    pip = (ctx.scratch / runner.EXTRAS_BIN / "pip").read_text(encoding="utf-8")
     assert str(runner.HERE / "extras.py") in pip and str(kept) in pip
     assert "uv.lock" in pip and os.access(ctx.scratch / runner.EXTRAS_BIN / "pip3", os.X_OK)
     assert runner.HERE in plan.ro and kept in plan.rw
@@ -1359,9 +1359,9 @@ def test_its_launch_puts_its_extras_layer_and_pip_first(tmp_path, monkeypatch):
     bin_dir = ctx.scratch / runner.BUILD_BIN
     zig = toolchains.pinned_tool_home("zig") / toolchains.declared()["zig"]["binary"]
     assert plan.env["CC"] == str(bin_dir / "cc") and plan.env["CXX"] == str(bin_dir / "c++")
-    assert (bin_dir / "cc").read_text() == f"#!/bin/sh\nexec {zig} cc \"$@\"\n"
-    assert (bin_dir / "g++").read_text() == f"#!/bin/sh\nexec {zig} c++ \"$@\"\n"
-    assert (bin_dir / "ar").read_text().endswith(" ar \"$@\"\n")
+    assert (bin_dir / "cc").read_text(encoding="utf-8") == f"#!/bin/sh\nexec {zig} cc \"$@\"\n"
+    assert (bin_dir / "g++").read_text(encoding="utf-8") == f"#!/bin/sh\nexec {zig} c++ \"$@\"\n"
+    assert (bin_dir / "ar").read_text(encoding="utf-8").endswith(" ar \"$@\"\n")
     assert plan.env["LDSHARED"] == f"{bin_dir / 'cc'} -pthread -shared"
     assert plan.env["CMAKE_GENERATOR"] == "Ninja"
     assert plan.env["CMAKE_MAKE_PROGRAM"].endswith("/ninja")
@@ -1385,7 +1385,7 @@ def test_its_build_toolchain_is_pinned_for_every_platform():
     m = _entry().manifest
     assert m.install.toolchains == ("cua_driver", "zig", "cmake", "ninja")
     assert {"zig", "cmake", "ninja"} <= set(toolchains.PINNED_TOOLS)
-    raw = yaml.safe_load((HERE / "config" / "toolchains.yaml").read_text())
+    raw = yaml.safe_load((HERE / "config" / "toolchains.yaml").read_text(encoding="utf-8"))
     for name, version in (("zig", "0.17.1"), ("cmake", "4.4.4"), ("ninja", "1.13.2")):
         decl = raw[name]
         assert decl["version"] == version
@@ -1418,7 +1418,7 @@ def test_its_extras_entry_point_installs_the_extra_setup_asked_for(tmp_path, mon
 
     e = _entry()
     point = next(p for p in e.manifest.entry_points if p.id == "extras")
-    (tmp_path / "task.md").write_text("hermes-agent[silk]\n")
+    (tmp_path / "task.md").write_text("hermes-agent[silk]\n", encoding="utf-8")
     ctx = RunContext(entry=e, entry_point=point, install_dir=tmp_path / "inst",
                      workspace=tmp_path / "ws", outputs_dir=tmp_path / "out",
                      scratch=tmp_path / "scratch", inputs={"task": tmp_path / "task.md"},
@@ -1426,18 +1426,18 @@ def test_its_extras_entry_point_installs_the_extra_setup_asked_for(tmp_path, mon
                      proxy_token="hx-test")
     monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "kept")
     (ctx.install_dir / "venv" / "bin").mkdir(parents=True)
-    (ctx.install_dir / "venv" / "bin" / "python").write_text("")
+    (ctx.install_dir / "venv" / "bin" / "python").write_text("", encoding="utf-8")
     plan = runner.RUNNER.prepare(ctx)
     assert plan.system_build_tools is False
     inner = plan.argv[plan.argv.index("sh", 3) + 1:]
     assert inner[1:] == ("-I", str(runner.HERE / "extras.py"), "pip", "install",
                          "--haskap-request-file", str(tmp_path / "task.md"))
     assert plan.env["HASKAP_EXTRAS_HOME"] == str(tmp_path / "kept")
-    (ctx.scratch / runner.EVENTS).write_text("Installed pilk 0.2.4 (built from its source, ...)\n")
+    (ctx.scratch / runner.EVENTS).write_text("Installed pilk 0.2.4 (built from its source, ...)\n", encoding="utf-8")
     done = runner.RUNNER.interpret(ctx, 0, (), ())
     assert done.status == "completed" and "built from its source" in done.detail
     (ctx.scratch / runner.EXTRAS_LOG).write_text(json.dumps(
-        {"request": "left-pad", "why": "left-pad is not in Hermes Agent's own uv.lock"}) + "\n")
+        {"request": "left-pad", "why": "left-pad is not in Hermes Agent's own uv.lock"}) + "\n", encoding="utf-8")
     failed = runner.RUNNER.interpret(ctx, 1, (), ())
     assert failed.status == "failed" and "not in Hermes Agent's own uv.lock" in failed.detail
     # Setup's check before it starts that run: what it brings and what is built from source
@@ -1456,7 +1456,7 @@ def test_setup_lists_the_extras_its_own_installer_added(tmp_path):
     facts = tmp_path / "python-extras" / "hermes" / "installs" / "fd2e" / "facts.json"
     facts.parent.mkdir(parents=True)
     facts.write_text(json.dumps({"packages": {"venv": {"environment": "/x/venv",
-                                                       "extras": ["wecom", "silk"]}}}))
+                                                       "extras": ["wecom", "silk"]}}}), encoding="utf-8")
     assert extras.listing(tmp_path, None)["own"] == ["silk", "wecom"]
 
 
@@ -1474,7 +1474,7 @@ def test_in_its_jail_its_extras_layer_imports_and_its_pip_refuses_what_its_lock_
     site = extras.site_dir(kept)
     site.mkdir(parents=True)
     # A package in its layer (as Setup or its pip puts one there) is importable in its run.
-    (site / "haskap_probe.py").write_text("SAID = 'from the extras layer'\n")
+    (site / "haskap_probe.py").write_text("SAID = 'from the extras layer'\n", encoding="utf-8")
     outcome, seen, _q = scenario(tmp_path / "run", kept=kept, steps=EXTRAS_STEPS, connected={})
     results = " ".join(tool_results(seen))
     assert outcome.status == "completed", outcome
@@ -1601,7 +1601,7 @@ def test_its_surfaces_launch_upstreams_own_commands_through_surfaces_py(tmp_path
     for point, hermes_args in want.items():
         ctx = _surface_ctx(tmp_path / point, point)
         (ctx.install_dir / "venv" / "bin").mkdir(parents=True)
-        (ctx.install_dir / "venv" / "bin" / "python").write_text("")
+        (ctx.install_dir / "venv" / "bin" / "python").write_text("", encoding="utf-8")
         plan = runner.RUNNER.prepare(ctx)
         inner = list(plan.argv[plan.argv.index("sh", 3) + 1:])
         own, hermes = inner[:inner.index("--")], inner[inner.index("--") + 1:]
@@ -1614,14 +1614,14 @@ def test_its_surfaces_launch_upstreams_own_commands_through_surfaces_py(tmp_path
             assert own[own.index("--apps") + 1] == str(ctx.install_dir / "upstream-apps/apps")
             assert own[own.index("--src") + 1] == str(ctx.entry.source_dir)
             assert own[own.index("--tree") + 1].startswith(str(ctx.scratch))
-        conf = yaml.safe_load((ctx.scratch / "hermes-home" / "config.yaml").read_text())
+        conf = yaml.safe_load((ctx.scratch / "hermes-home" / "config.yaml").read_text(encoding="utf-8"))
         # Its own hook still checks every command; its Webapp on its inner port.
         assert conf["hooks"]["pre_tool_call"][0]["fail_closed"] is True
         assert conf.get("webapp") == ({"enabled": True, "host": "127.0.0.1", "port": 9130}
                                       if point == "webapp" else None)
         assert plan.preview_exclude == ((9130,) if point == "webapp" else ())
         # Its bots are left out: only its gateway service answers them.
-        env_text = (ctx.scratch / "hermes-home" / ".env").read_text()
+        env_text = (ctx.scratch / "hermes-home" / ".env").read_text(encoding="utf-8")
         assert STANDIN_TOKEN not in env_text and 'FAL_KEY="fal-standin"' in env_text
     # Its solve run keeps its bots' accounts, as before.
     (tmp_path / "solve").mkdir()
@@ -1634,9 +1634,9 @@ def test_its_built_products_are_kept_and_named_by_its_own_variables(tmp_path):
 
     cache = tmp_path / "cache"
     (cache / "web").mkdir(parents=True)
-    (cache / "web" / "index.html").write_text("<html>")
+    (cache / "web" / "index.html").write_text("<html>", encoding="utf-8")
     (cache / "tui" / "dist").mkdir(parents=True)
-    (cache / "tui" / "dist" / "entry.js").write_text("")
+    (cache / "tui" / "dist" / "entry.js").write_text("", encoding="utf-8")
     # Nothing is built when every product is kept (no source tree is made).
     surfaces.build(["web", "tui"], cache, tmp_path / "tree", tmp_path / "apps", tmp_path / "x")
     assert not (tmp_path / "tree").exists()
@@ -1722,7 +1722,7 @@ def test_an_editor_reaches_its_acp_server_through_the_preview_its_folder_mapped(
 
     ws = tmp_path / "ws"
     ws.mkdir()
-    (tmp_path / "acp.py").write_text(ACP_STANDIN)
+    (tmp_path / "acp.py").write_text(ACP_STANDIN, encoding="utf-8")
     port = _free_port()
     command = ["/usr/bin/python3", "-I", str(tmp_path / "acp.py")]
     threading.Thread(target=surfaces.serve, daemon=True, args=(port, lambda c: surfaces.acp_connection(
@@ -1874,7 +1874,7 @@ def test_the_extras_listing_says_so_when_it_cannot_work_out_the_extras(tmp_path,
     from adapters.hermes_agent_adapter import extras
 
     lock = tmp_path / "uv.lock"
-    lock.write_text("")
+    lock.write_text("", encoding="utf-8")
 
     def boom(*a, **k):
         raise ValueError("bad lock")

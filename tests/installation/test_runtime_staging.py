@@ -25,7 +25,7 @@ import yaml
 from harness.runtime import toolchains
 
 ROOT = Path(__file__).resolve().parents[2]
-TEXT = (ROOT / "config/toolchains.yaml").read_text()
+TEXT = (ROOT / "config/toolchains.yaml").read_text(encoding="utf-8")
 RAW = yaml.safe_load(TEXT)
 _spec = importlib.util.spec_from_file_location("haskap_stage_runtime",
                                                ROOT / "desktop/electron/stage_runtime.py")
@@ -99,7 +99,7 @@ def _runtime(root: Path, tag: str = "darwin-arm64") -> Path:
                            "binary": pin["binary"]},
                 "requirements_lock_sha256": stage_runtime._sha256(ROOT / "requirements.lock"),
                 "files": files, "symlinks": links, "digest": stage_runtime._tree_digest(files, links)}
-    (runtime / stage_runtime.MANIFEST).write_text(json.dumps(manifest))
+    (runtime / stage_runtime.MANIFEST).write_text(json.dumps(manifest), encoding="utf-8")
     return runtime
 
 
@@ -108,9 +108,9 @@ def test_verify_runtime_catches_changes(tmp_path):
     runtime = _runtime(tmp_path / "a")
     assert stage_runtime.verify_runtime(runtime) == {
         "platform": "darwin-arm64", "files": 3, "symlinks": 1, "python": RAW["python_runtime"]["version"],
-        "digest": json.loads((runtime / stage_runtime.MANIFEST).read_text())["digest"]}
+        "digest": json.loads((runtime / stage_runtime.MANIFEST).read_text(encoding="utf-8"))["digest"]}
     changes = [lambda r: (r / "python/lib/python3.12/site-packages/yaml/__init__.py").write_bytes(b"x = 2\n"),
-               lambda r: (r / "python/lib/python3.12/site-packages/evil.pth").write_text("import os"),
+               lambda r: (r / "python/lib/python3.12/site-packages/evil.pth").write_text("import os", encoding="utf-8"),
                lambda r: (r / "python/lib/libpython3.12.dylib").unlink(),
                lambda r: ((r / "python/bin/python3").unlink(), (r / "python/bin/python3").symlink_to("/usr/bin/python3"))]
     for n, change in enumerate(changes):
@@ -123,7 +123,7 @@ def test_verify_runtime_catches_changes(tmp_path):
 # Checks that a runtime staged from another pin or another requirements.lock is refused.
 def test_verify_runtime_checks_the_current_pins(tmp_path):
     runtime = _runtime(tmp_path / "a")
-    manifest = json.loads((runtime / stage_runtime.MANIFEST).read_text())
+    manifest = json.loads((runtime / stage_runtime.MANIFEST).read_text(encoding="utf-8"))
     for key, value, message in ((("python", "sha256"), "0" * 64, "not the one"),
                                 (("requirements_lock_sha256",), "0" * 64, "another requirements.lock")):
         changed = json.loads(json.dumps(manifest))
@@ -131,7 +131,7 @@ def test_verify_runtime_checks_the_current_pins(tmp_path):
         for part in key[:-1]:
             target = target[part]
         target[key[-1]] = value
-        (runtime / stage_runtime.MANIFEST).write_text(json.dumps(changed))
+        (runtime / stage_runtime.MANIFEST).write_text(json.dumps(changed), encoding="utf-8")
         with pytest.raises(ValueError, match=message):
             stage_runtime.verify_runtime(runtime)
         assert stage_runtime.verify_runtime(runtime, source=None)["files"] == 3
@@ -208,11 +208,11 @@ def test_bytecode_is_hash_based_and_never_written_at_run_time(tmp_path):
     lib = tmp_path / "lib"
     pkg = lib / "python3.12" / "pkg"
     pkg.mkdir(parents=True)
-    (pkg / "__init__.py").write_text("VALUE = 1\n")
+    (pkg / "__init__.py").write_text("VALUE = 1\n", encoding="utf-8")
     subprocess.run([sys.executable, "-m", "compileall", "-q", str(lib)], check=True)
     assert stage_runtime.timestamp_bytecode(lib)
     stage_runtime._compile_bytecode(Path(sys.executable), lib, env=dict(os.environ), cwd=tmp_path)
     assert stage_runtime.timestamp_bytecode(lib) == []
     site = lib / "python3.12" / "sitecustomize.py"
-    assert "sys.dont_write_bytecode = True" in site.read_text()
+    assert "sys.dont_write_bytecode = True" in site.read_text(encoding="utf-8")
     assert list((lib / "python3.12" / "__pycache__").glob("sitecustomize.*.pyc"))

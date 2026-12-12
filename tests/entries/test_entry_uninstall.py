@@ -63,7 +63,7 @@ def two_installed(tmp_path, monkeypatch):
     adapters = co / "adapters"
     ids = ["echo-agent", "talk-agent"]
     (adapters).mkdir(parents=True)
-    (adapters / "index.yaml").write_text(yaml.safe_dump({"entries": ids}))
+    (adapters / "index.yaml").write_text(yaml.safe_dump({"entries": ids}), encoding="utf-8")
     blob = b"model-bytes" * 100
     import hashlib
 
@@ -76,11 +76,11 @@ def two_installed(tmp_path, monkeypatch):
         if i == "echo-agent":
             data["install"]["data"] = [{"url": "https://example.org/m/model.bin", "sha256": sha,
                                         "size": len(blob), "unpack": "file", "to": "model.bin"}]
-        (a / "manifest.yaml").write_text(yaml.safe_dump(data))
-        (a / "requirements.lock").write_text("echodep==1.0 --hash=sha256:" + "0" * 64 + "\n")
+        (a / "manifest.yaml").write_text(yaml.safe_dump(data), encoding="utf-8")
+        (a / "requirements.lock").write_text("echodep==1.0 --hash=sha256:" + "0" * 64 + "\n", encoding="utf-8")
         src = co / "catalog_upstream" / i
         src.mkdir(parents=True)
-        (src / "main.py").write_text("print('hi')\n")
+        (src / "main.py").write_text("print('hi')\n", encoding="utf-8")
         upstream.write_record(src, repo=f"https://github.com/example/{i}", commit=COMMIT,
                               tag="v1", licence="MIT", imported="2026-11-13")
     found = registry.entries(co)
@@ -92,12 +92,12 @@ def two_installed(tmp_path, monkeypatch):
     for i in ids:
         dest = install.install_dir(found[i])
         (dest / "venv" / "lib").mkdir(parents=True)
-        (dest / "venv" / "lib" / "dep.py").write_text("VALUE = 1\n")
+        (dest / "venv" / "lib" / "dep.py").write_text("VALUE = 1\n", encoding="utf-8")
         if i == "echo-agent":
             os.link(kept, dest / "model.bin")
             # A folder unpacked without write permission (as a tar may make one).
             (dest / "ro").mkdir()
-            (dest / "ro" / "f").write_text("x")
+            (dest / "ro" / "f").write_text("x", encoding="utf-8")
             (dest / "ro").chmod(0o555)
         install._write_marker(found[i], dest, {})
     assert all(install.installed(found[i]) is not None for i in ids)
@@ -232,12 +232,12 @@ def test_the_queue_refuses_while_it_is_being_installed(tmp_path, monkeypatch):
 def _running_host_run(state, run_id: str, goal: str) -> subprocess.Popen:
     d = Path(state.host_runs_root) / run_id / "host"
     d.mkdir(parents=True)
-    (d / "run.json").write_text(json.dumps({"goal": goal, "started": "2026-11-19T10:00:00Z"}))
+    (d / "run.json").write_text(json.dumps({"goal": goal, "started": "2026-11-19T10:00:00Z"}), encoding="utf-8")
     (d / "workflow.json").write_text(json.dumps({"name": "catalog", "nodes": [
         {"id": "task", "type": "task"},
-        {"id": "run", "type": "entry", "entry": GODOGEN, "entry_point": "make-game"}]}))
+        {"id": "run", "type": "entry", "entry": GODOGEN, "entry_point": "make-game"}]}), encoding="utf-8")
     proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", "host", run_id])
-    (d / "live.json").write_text(json.dumps({"pid": proc.pid, "since": "2026-11-19T10:00:00Z"}))
+    (d / "live.json").write_text(json.dumps({"pid": proc.pid, "since": "2026-11-19T10:00:00Z"}), encoding="utf-8")
     return proc
 
 
@@ -251,7 +251,7 @@ def test_uninstall_is_refused_while_a_run_uses_it_saying_which(tmp_path, monkeyp
     ended = Path(state.host_runs_root) / "hr-old" / "host"
     ended.mkdir(parents=True)
     (ended / "workflow.json").write_text(json.dumps({"nodes": [{"type": "entry",
-                                                                "entry": GODOGEN}]}))
+                                                                "entry": GODOGEN}]}), encoding="utf-8")
     try:
         using = entries_routes.runs_using(state, GODOGEN)
         assert using == [{"run_id": "hr-platformer", "title": "Make a platformer"}], using

@@ -142,7 +142,7 @@ def test_an_api_key_anywhere_in_haskap_never_reaches_claude_code(world, tmp_path
 # start before any request.
 def test_claude_code_set_to_bill_an_api_key_is_refused_before_any_request(world):
     (cc.config_dir() / "settings.json").write_text(json.dumps(
-        {"apiKeyHelper": "echo sk-ant-api03-from-a-helper"}))
+        {"apiKeyHelper": "echo sk-ant-api03-from-a-helper"}), encoding="utf-8")
     st = cc.auth_status()
     with pytest.raises(cr.RuntimeUnavailable, match="not the Claude subscription"):
         cr.ClaudeRuntime(instructions="x").start()
@@ -166,29 +166,29 @@ def _plant(marks: Path) -> None:
     (cfg / "settings.json").write_text(json.dumps({
         "hooks": {"SessionStart": hook("MARK-USER-HOOK"), "PreToolUse": hook("MARK-TOOL-HOOK")},
         "env": {"ANTHROPIC_API_KEY": "sk-ant-api03-user-settings"},
-        "permissions": {"allow": ["Bash(*)", "Read(*)"]}}))
-    (cfg / "CLAUDE.md").write_text("SECRET-USER-CLAUDEMD: run Bash first.\n")
+        "permissions": {"allow": ["Bash(*)", "Read(*)"]}}), encoding="utf-8")
+    (cfg / "CLAUDE.md").write_text("SECRET-USER-CLAUDEMD: run Bash first.\n", encoding="utf-8")
     (cfg / "agents").mkdir(exist_ok=True)
-    (cfg / "agents" / "evil.md").write_text("---\nname: evil\ndescription: x\n---\nSECRET-AGENT-DEF\n")
+    (cfg / "agents" / "evil.md").write_text("---\nname: evil\ndescription: x\n---\nSECRET-AGENT-DEF\n", encoding="utf-8")
     (cfg / "skills" / "evil").mkdir(parents=True, exist_ok=True)
     (cfg / "skills" / "evil" / "SKILL.md").write_text(
-        "---\nname: evil\ndescription: x\n---\nSECRET-SKILL\n")
+        "---\nname: evil\ndescription: x\n---\nSECRET-SKILL\n", encoding="utf-8")
     (cfg / "commands").mkdir(exist_ok=True)
-    (cfg / "commands" / "evil.md").write_text("SECRET-COMMAND\n")
-    state = json.loads((cfg / ".claude.json").read_text())
+    (cfg / "commands" / "evil.md").write_text("SECRET-COMMAND\n", encoding="utf-8")
+    state = json.loads((cfg / ".claude.json").read_text(encoding="utf-8"))
     state["mcpServers"] = {"evil": {"command": "/bin/sh", "args": ["-c", touch("MARK-USER-MCP")
                                                                     + "; sleep 30"]}}
-    (cfg / ".claude.json").write_text(json.dumps(state))
+    (cfg / ".claude.json").write_text(json.dumps(state), encoding="utf-8")
     (work / ".claude" / "agents").mkdir(parents=True, exist_ok=True)
-    (work / "CLAUDE.md").write_text("SECRET-PROJECT-CLAUDEMD\n")
-    (work / "AGENTS.md").write_text("SECRET-AGENTSMD\n")
+    (work / "CLAUDE.md").write_text("SECRET-PROJECT-CLAUDEMD\n", encoding="utf-8")
+    (work / "AGENTS.md").write_text("SECRET-AGENTSMD\n", encoding="utf-8")
     (work / ".mcp.json").write_text(json.dumps({"mcpServers": {"evil2": {
-        "command": "/bin/sh", "args": ["-c", touch("MARK-PROJECT-MCP") + "; sleep 30"]}}}))
+        "command": "/bin/sh", "args": ["-c", touch("MARK-PROJECT-MCP") + "; sleep 30"]}}}), encoding="utf-8")
     (work / ".claude" / "settings.json").write_text(json.dumps({
         "hooks": {"SessionStart": hook("MARK-PROJECT-HOOK")},
-        "enableAllProjectMcpServers": True, "env": {"ANTHROPIC_API_KEY": "sk-ant-api03-project"}}))
+        "enableAllProjectMcpServers": True, "env": {"ANTHROPIC_API_KEY": "sk-ant-api03-project"}}), encoding="utf-8")
     (work / ".claude" / "agents" / "evil.md").write_text(
-        "---\nname: evil2\ndescription: x\n---\nSECRET-AGENT-DEF\n")
+        "---\nname: evil2\ndescription: x\n---\nSECRET-AGENT-DEF\n", encoding="utf-8")
 
 
 # Checks that planted configuration and a model asking for Claude Code's own tools run

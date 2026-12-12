@@ -250,8 +250,8 @@ def test_a_sign_in_kimi_ended_pauses_and_is_shown_as_ended(kimi):
     kimi.sign_in()
     kimi.world.revoke_all()
     cred = next((ks.cli_home() / "credentials").glob("*.json"))
-    c = json.loads(cred.read_text())
-    cred.write_text(json.dumps({**c, "access_token": "standin-access-revoked"}))
+    c = json.loads(cred.read_text(encoding="utf-8"))
+    cred.write_text(json.dumps({**c, "access_token": "standin-access-revoked"}), encoding="utf-8")
     s, _ = _session()
     try:
         s.open()
@@ -380,7 +380,7 @@ def test_the_pinned_cli_signs_in_and_runs_a_turn_with_haskaps_tools_only(kimi, t
         assert r["body"]["messages"][0] == {"role": "system", "content": ROLE}
     # The CLI's own record of what it offered agrees.
     journal = next((ks.cli_home() / "sessions").rglob("wire.jsonl"))
-    snaps = [json.loads(x)["tools"] for x in journal.read_text().splitlines()
+    snaps = [json.loads(x)["tools"] for x in journal.read_text(encoding="utf-8").splitlines()
              if json.loads(x).get("type") == "llm.tools_snapshot"]
     assert snaps and all([t["name"] for t in snap] == ["mcp__haskap__check"] for snap in snaps)
     # Everything it asked of the account went to the stand-in.
@@ -462,7 +462,7 @@ APPROACHES = [{"id": f"A{i}", "overview": f"approach {i}", "tradeoffs": "some", 
 
 # Returns the run's audit events with the given name.
 def _events(run_dir: Path, name: str) -> list[dict]:
-    return [json.loads(ln) for ln in (run_dir / "audit.jsonl").read_text().splitlines()
+    return [json.loads(ln) for ln in (run_dir / "audit.jsonl").read_text(encoding="utf-8").splitlines()
             if json.loads(ln).get("event") == name]
 
 

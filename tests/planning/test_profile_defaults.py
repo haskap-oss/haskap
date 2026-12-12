@@ -115,7 +115,7 @@ def _cfg() -> Path:
 
 # Returns: The "profiles" mapping of the saved agent-profiles.json.
 def _store() -> dict:
-    return json.loads((_cfg() / "agent-profiles.json").read_text())["profiles"]
+    return json.loads((_cfg() / "agent-profiles.json").read_text(encoding="utf-8"))["profiles"]
 
 
 MINE = {"route": "claude-code", "model": "anthropic/claude-opus-5-5"}
@@ -133,7 +133,7 @@ def test_apply_backs_up_first_then_writes_the_setup_and_restore_puts_it_back(mon
     assert out["backup"] and out["changes"]
     path = _cfg() / pd.BACKUP_DIR / out["backup"]
     assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
-    kept = json.loads(path.read_text())
+    kept = json.loads(path.read_text(encoding="utf-8"))
     assert kept["profiles"] == before and kept["reason"] == "apply-defaults"
     assert {c["profile"] for c in kept["changes"]} == {c["profile"] for c in out["changes"]}
     now = _store()
@@ -146,7 +146,7 @@ def test_apply_backs_up_first_then_writes_the_setup_and_restore_puts_it_back(mon
     back = pd.restore(out["backup"])
     assert _store() == before
     assert back["backup"] != out["backup"] and len(pd.backups()) == 2
-    replaced = json.loads((_cfg() / pd.BACKUP_DIR / back["backup"]).read_text())
+    replaced = json.loads((_cfg() / pd.BACKUP_DIR / back["backup"]).read_text(encoding="utf-8"))
     assert replaced["profiles"] == now
 
 

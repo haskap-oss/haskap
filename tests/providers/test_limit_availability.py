@@ -434,7 +434,7 @@ def test_the_membership_key_keeps_its_own_limit_record_by_fingerprint_beside_the
     path = _key_account_file()
     assert path.exists() and stat.S_IMODE(path.stat().st_mode) == 0o600
     assert path != kimi_signin._account_path() and not kimi_signin._account_path().exists()
-    text = path.read_text()
+    text = path.read_text(encoding="utf-8")
     assert KIMI_KEY not in text and provider_keys.fingerprint(KIMI_KEY) in text
     assert at("kimi-code:key").state == "limited" and at("kimi-code:key").limit["unknown_reset"]
     # Another key is not this one's: fresh, and the old key's limit does not come back with the old key.
@@ -471,10 +471,10 @@ def test_a_signed_in_kimi_account_takes_precedence_over_the_key_record_and_each_
 
     from harness.paths import kimi_code_key_account_path
 
-    assert _json.loads(kimi_code_key_account_path().read_text())["limit"] == key_record, "the key's was not touched"
+    assert _json.loads(kimi_code_key_account_path().read_text(encoding="utf-8"))["limit"] == key_record, "the key's was not touched"
     assert accounts.grant_retry("kimi-code")["granted"] is True
     assert "retry_granted_at" in kimi_signin.account()["limit"]
-    assert "retry_granted_at" not in _json.loads(kimi_code_key_account_path().read_text())["limit"]
+    assert "retry_granted_at" not in _json.loads(kimi_code_key_account_path().read_text(encoding="utf-8"))["limit"]
     kimi_signin._save_account(None)                   # signed out: the key is what is left, and its limit stands
     assert at("kimi-code").state == "limited" and at("kimi-code").limit["attempts"] == 1
 

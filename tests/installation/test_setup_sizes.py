@@ -102,7 +102,7 @@ def test_each_size_installs_its_parts():
     assert setup_sizes.part_bytes("voice") == voice.ENGINE_BYTES + light
     assert "chrome" in setup_sizes.components("light") and \
         "chrome" not in setup_sizes.components("full", sudo=False)
-    data = json.loads((ROOT / "config/install_sizes.json").read_text())
+    data = json.loads((ROOT / "config/install_sizes.json").read_text(encoding="utf-8"))
     light, medium, full = (data["sizes"][s] for s in setup_sizes.SIZES)
     assert light["bytes"] < medium["bytes"] < full["bytes"]
     assert all(s["needs_bytes"] > s["bytes"] for s in (light, medium, full))
@@ -167,7 +167,7 @@ def _run_size(tmp_path, monkeypatch, size, *, ready=(), desktop=False):
     args = argparse.Namespace(required_only=False, no_start=True, port=None, no_browser=True,
                               restart=False, size=size)
     assert setup_cli._run(args) == 0
-    return asked, entries, json.loads(where.read_text())
+    return asked, entries, json.loads(where.read_text(encoding="utf-8"))
 
 
 # Checks that --size light installs the model clients (and Google Chrome from a terminal) and
@@ -475,10 +475,10 @@ def _path_without(tmp_path: Path, *missing: str) -> tuple[str, Path]:
         if found:
             (bin_dir / name).symlink_to(found)
         else:
-            (bin_dir / name).write_text("#!/bin/sh\nexit 0\n")
+            (bin_dir / name).write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
             (bin_dir / name).chmod(0o755)
     asked = tmp_path / "sudo-asked"
-    (bin_dir / "sudo").write_text(f"#!/bin/sh\necho \"$*\" >> {asked}\nexit 0\n")
+    (bin_dir / "sudo").write_text(f"#!/bin/sh\necho \"$*\" >> {asked}\nexit 0\n", encoding="utf-8")
     (bin_dir / "sudo").chmod(0o755)
     return str(bin_dir), asked
 
@@ -511,7 +511,7 @@ def test_check_json_works_before_anything_is_installed(tmp_path):
         assert "sudo apt install incus" in incus["detail"] and "Optional" in incus["detail"]
     assert isinstance(data["free_bytes"], int) and data["memory_bytes"] > 0
     assert data["min_needs_bytes"] == json.loads(
-        (ROOT / "config/install_sizes.json").read_text())["min_needs_bytes"]
+        (ROOT / "config/install_sizes.json").read_text(encoding="utf-8"))["min_needs_bytes"]
     assert not asked.exists(), "check never runs sudo"
     after = sorted(p.name for p in tmp_path.rglob("*") if p.name != "bin" and
                    p.parent.name != "bin")
@@ -544,9 +544,9 @@ def test_check_names_a_missing_package_and_how_to_install_it(tmp_path):
 def test_check_fails_when_the_smallest_size_does_not_fit(tmp_path):
     root = _bare_checkout(tmp_path)
     sizes = root / "config/install_sizes.json"
-    data = json.loads(sizes.read_text())
+    data = json.loads(sizes.read_text(encoding="utf-8"))
     data["min_needs_bytes"] = 10 ** 18
-    sizes.write_text(json.dumps(data, indent=1))
+    sizes.write_text(json.dumps(data, indent=1), encoding="utf-8")
     path, _asked = _path_without(tmp_path)
     rows = {c["id"]: c for c in json.loads(_setup_sh(root, path, "check", "--json").stdout)["checks"]}
     assert rows["disk"]["state"] == "fail" and "Light" in rows["disk"]["detail"]
@@ -594,13 +594,13 @@ def test_behind_the_desktop_app_setup_never_runs_sudo(tmp_path):
 def test_setup_sh_writes_its_first_progress_before_python(tmp_path):
     root = _bare_checkout(tmp_path)
     path, asked = _path_without(tmp_path, "curl")
-    (Path(path) / "curl").write_text("#!/bin/sh\nexit 22\n")
+    (Path(path) / "curl").write_text("#!/bin/sh\nexit 22\n", encoding="utf-8")
     (Path(path) / "curl").chmod(0o755)
     data_home = tmp_path / "data"
     out = _setup_sh(root, path, "--size", "light", "--no-browser", HASKAP_LINUX_DESKTOP="1",
                     HASKAP_HOME=str(data_home))
     assert out.returncode != 0
-    prog = json.loads((data_home / "state" / setup_progress.PROGRESS).read_text())
+    prog = json.loads((data_home / "state" / setup_progress.PROGRESS).read_text(encoding="utf-8"))
     assert prog["size"] == "light" and prog["state"] == "installing"
     assert prog["parts"] == [{"id": "haskap", "name": "Haskap and its Python environment",
                               "state": "active", "bytes": 0, "done_bytes": 0, "failed": 0}]

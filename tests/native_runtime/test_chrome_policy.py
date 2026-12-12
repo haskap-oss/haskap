@@ -225,7 +225,7 @@ class RealChrome(unittest.TestCase):
     def setUp(self):
         self.root = Path(tempfile.mkdtemp(prefix="hkcp-", dir="/private/tmp")).resolve()
         self.addCleanup(shutil.rmtree, self.root, True)
-        (self.root / "page.html").write_text(PAGE)
+        (self.root / "page.html").write_text(PAGE, encoding="utf-8")
 
     def policy(self, chrome=True):
         return macos_seatbelt.profile([self.root], readable=[self.app], chrome=chrome)

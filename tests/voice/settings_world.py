@@ -52,7 +52,7 @@ def mark(c) -> None:
     (dest / runtime.MODEL).mkdir(parents=True, exist_ok=True)
     for f in c.files.values():
         (dest / runtime.MODEL / Path(str(f["path"])).name).write_bytes(b"stand-in")
-    (dest / toolchains.MARKER).write_text(choices.digest(c) + "\n")
+    (dest / toolchains.MARKER).write_text(choices.digest(c) + "\n", encoding="utf-8")
 
 
 # Writes noise-removal model f's installed folder with its marker and a stand-in file of its
@@ -61,7 +61,7 @@ def mark_filter(f) -> None:
     dest = denoise.home_dir(f)
     (dest / runtime.MODEL).mkdir(parents=True, exist_ok=True)
     (dest / runtime.MODEL / Path(str(f.files["model"]["path"])).name).write_bytes(b"\0" * f.size)
-    (dest / toolchains.MARKER).write_text(denoise.digest(f) + "\n")
+    (dest / toolchains.MARKER).write_text(denoise.digest(f) + "\n", encoding="utf-8")
 
 
 @pytest.fixture

@@ -84,7 +84,7 @@ def test_the_index_is_rebuilt_only_for_what_changed(tmp_path):
     e = StandIn()
     ts.search("secrets", embed=e, skills=LIB, index=where)
     assert len(e.docs) == len(LIB) and where.is_file()
-    stored = json.loads(where.read_text())
+    stored = json.loads(where.read_text(encoding="utf-8"))
     assert stored["model"] == "stand-in@1" and set(stored["rows"]) == {s.id for s in LIB}
     assert stored["rows"]["games/tower-defense"]["pinned"] == "a" * 40
 
@@ -97,13 +97,13 @@ def test_the_index_is_rebuilt_only_for_what_changed(tmp_path):
              LIB[3], skill("new/thing", "Something new.", ["People ask for this when new."])]
     ts.search("secrets", embed=e, skills=moved, index=where)
     assert sorted(e.docs) == sorted(s.document() for s in (moved[0], moved[1], moved[3]))
-    rows = json.loads(where.read_text())["rows"]
+    rows = json.loads(where.read_text(encoding="utf-8"))["rows"]
     assert set(rows) == {s.id for s in moved} and rows["games/tower-defense"]["pinned"] == "b" * 40
 
     other = StandIn("another-model@2")
     ts.search("secrets", embed=other, skills=moved, index=where)
     assert len(other.docs) == len(moved)
-    assert json.loads(where.read_text())["model"] == "another-model@2"
+    assert json.loads(where.read_text(encoding="utf-8"))["model"] == "another-model@2"
 
 
 # More out-of-date skills than one search embeds: this search uses keywords and says why, and the
@@ -260,7 +260,7 @@ def test_search_tools_is_one_of_the_planners_tools(monkeypatch):
 def test_the_planner_is_told_to_search_first():
     from harness.paths import harness_root
 
-    text = (harness_root() / "harness/haskap_agents/skills/task_planner.md").read_text()
+    text = (harness_root() / "harness/haskap_agents/skills/task_planner.md").read_text(encoding="utf-8")
     assert re.search(r"Search before you build a custom agent or a\s+workflow", text)
     assert "choose from the results yourself" in text
     assert "`search_tools` for the skills that already do that job" in text

@@ -54,13 +54,13 @@ def clean_credential_state():
 def target(tmp_path):
     repo = tmp_path / "target"
     (repo / "src").mkdir(parents=True)
-    (repo / "src" / "a.py").write_text("x = 1\n")
+    (repo / "src" / "a.py").write_text("x = 1\n", encoding="utf-8")
     dump = repo / "dump_env.py"
     dump.write_text(
         "import os, pathlib\n"
         "pathlib.Path(__file__).with_name('env.txt').write_text(\n"
         "    '\\n'.join(f'{k}={v}' for k, v in os.environ.items()))\n"
-        "print('no tests ran')\n"
+        "print('no tests ran')\n", encoding="utf-8"
     )
     for args in (["init", "-q", "."], ["config", "user.email", "t@t.t"],
                  ["config", "user.name", "t"], ["add", "-A"],
@@ -73,7 +73,7 @@ def target(tmp_path):
 # Returns the environment the target's test command wrote; asserts it ran.
 def _dumped(env_file: Path) -> str:
     assert env_file.exists(), "the target's test command never ran"
-    return env_file.read_text()
+    return env_file.read_text(encoding="utf-8")
 
 
 # ------------------------------------------------------- preflight and command dispatch

@@ -123,7 +123,7 @@ def test_its_tools_are_exactly_those_upstream_registers():
     assert srv.command == "osv-scanner" and srv.args == ("experimental-mcp",)
     assert srv.tools == TOOLS and srv.code_tools == {} and srv.env == {}
     # cmd/osv-scanner/mcp/command.go: each mcp.AddTool's Name.
-    go = (e.source_dir / "cmd" / "osv-scanner" / "mcp" / "command.go").read_text()
+    go = (e.source_dir / "cmd" / "osv-scanner" / "mcp" / "command.go").read_text(encoding="utf-8")
     registered = re.findall(r'mcp\.AddTool\(s, &mcp\.Tool\{\s*Name:\s*"([a-z_]+)"', go)
     assert tuple(registered) == TOOLS
     # It speaks stdio unless --sse is given, and no --sse is given (it opens no port).
@@ -186,7 +186,7 @@ def test_claude_code_is_given_the_server_and_only_its_tools(tmp_path, monkeypatc
                                settings, "HOOK")
     assert args[:2] == ["--mcp-config", str(tmp_path / "pack-mcp.json")]
     assert args[2:] == [f"mcp__osv__{t}" for t in TOOLS]
-    config = json.loads((tmp_path / "pack-mcp.json").read_text())["mcpServers"]
+    config = json.loads((tmp_path / "pack-mcp.json").read_text(encoding="utf-8"))["mcpServers"]
     assert list(config) == ["osv"]
     assert config["osv"]["type"] == "stdio" and config["osv"]["command"] == str(
         inst / "osv-scanner") and config["osv"]["args"] == ["experimental-mcp"]
@@ -249,7 +249,7 @@ def test_a_run_gives_its_hosts_way_out_osv_scanners_hosts(tmp_path, monkeypatch,
     monkeypatch.setattr(entry_run, "_way_out", way_out)
     monkeypatch.setattr(entry_run, "_model_grant", lambda *a, **k: ("hx-t", "grant-t"))
     task = tmp_path / "task.md"
-    task.write_text("Which of my dependencies' vulnerabilities should I fix first?\n")
+    task.write_text("Which of my dependencies' vulnerabilities should I fix first?\n", encoding="utf-8")
     plan = LaunchPlan(argv=("/bin/true",), env={}, chdir=tmp_path)
     with pytest.raises(Stop):
         entry_run.run_entry(
@@ -323,11 +323,11 @@ def _jailed(tmp_path: Path, monkeypatch, resolve=None, env: dict | None = None,
     run = tmp_path / "run"
     ws = run / "ws"
     ws.mkdir(parents=True)
-    (ws / "Cargo.lock").write_text(CARGO_LOCK)
+    (ws / "Cargo.lock").write_text(CARGO_LOCK, encoding="utf-8")
     for name, data in (files or {}).items():
         (ws / name).parent.mkdir(parents=True, exist_ok=True)
         (ws / name).write_bytes(data)
-    (ws / "client.py").write_text(CLIENT)
+    (ws / "client.py").write_text(CLIENT, encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxo-", dir="/tmp"))
     gates = []
     real_gate = way_out.HostsGate

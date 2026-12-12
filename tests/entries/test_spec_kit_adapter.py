@@ -128,7 +128,7 @@ def test_its_manifest_init_calls_no_model_its_workflow_hosts_agents_and_checks_e
 
 def test_its_lockfile_is_hash_pinned_and_holds_its_declared_dependencies_and_build_backend():
     e = _entry()
-    text = (e.adapter_dir / e.manifest.install.lockfile).read_text()
+    text = (e.adapter_dir / e.manifest.install.lockfile).read_text(encoding="utf-8")
     pins = dict(re.findall(r"^([a-z0-9._-]+)==(\S+) \\$", text, re.MULTILINE))
     blocks = re.split(r"^(?=[a-z0-9._-]+==)", text, flags=re.MULTILINE)[1:]
     assert blocks and all("--hash=sha256:" in b for b in blocks)
@@ -136,7 +136,7 @@ def test_its_lockfile_is_hash_pinned_and_holds_its_declared_dependencies_and_bui
                 "json5", "mcp", "pydantic", "lark", "hatchling"}
     assert declared <= set(pins)
     # Its pyproject's declared dependencies are the ones the lockfile was compiled from.
-    pyproject = (e.source_dir / "pyproject.toml").read_text()
+    pyproject = (e.source_dir / "pyproject.toml").read_text(encoding="utf-8")
     for name in declared - {"hatchling"}:
         assert f'"{name}' in pyproject, name
     assert 'build-backend = "hatchling.build"' in pyproject
@@ -160,7 +160,7 @@ def test_the_task_names_the_agent_it_sets_up_for(tmp_path, task, key):
     path = None
     if task is not None:
         path = tmp_path / "task.md"
-        path.write_text(task)
+        path.write_text(task, encoding="utf-8")
     assert runner.integration_of(path) == key
 
 
@@ -184,14 +184,14 @@ def test_every_integration_of_spec_kits_is_offered():
 def test_init_options_and_further_commands_come_from_the_task(tmp_path):
     installed = tmp_path / "install"
     (installed / "venv" / "bin").mkdir(parents=True)
-    (installed / "venv" / "bin" / "specify").write_text("")
+    (installed / "venv" / "bin" / "specify").write_text("", encoding="utf-8")
     ctx = _ctx(tmp_path, "integration: codex\nintegration-options: --skills\npreset: lean\n"
                          "extension: git\nextension: https://example.org/x.zip\n"
                          "trust-extension-urls: yes\nspecify: extension add jira\n"
                          "specify: specify preset list\n", installed)
     plan = _runner().prepare(ctx)
     assert plan.argv[3:] == ("--commands", str(ctx.scratch / "specify-commands.json"))
-    commands = json.loads((ctx.scratch / "specify-commands.json").read_text())
+    commands = json.loads((ctx.scratch / "specify-commands.json").read_text(encoding="utf-8"))
     assert commands == [
         ["init", "--here", "--integration", "codex", "--script", "sh", "--non-interactive",
          "--force", "--ignore-agent-tools", "--integration-options", "--skills",
@@ -207,7 +207,7 @@ def test_init_options_and_further_commands_come_from_the_task(tmp_path):
 def test_its_launch_is_specify_init_with_its_documented_options_only(tmp_path):
     installed = tmp_path / "install"
     (installed / "venv" / "bin").mkdir(parents=True)
-    (installed / "venv" / "bin" / "specify").write_text("")
+    (installed / "venv" / "bin" / "specify").write_text("", encoding="utf-8")
     ctx = _ctx(tmp_path, "integration: codex", installed)
     plan = _runner().prepare(ctx)
     shim = _entry().adapter_dir / "shim" / "haskap_specify.py"
@@ -231,7 +231,7 @@ def test_its_launch_is_specify_init_with_its_documented_options_only(tmp_path):
 def _run(run_dir: Path, ws: Path, task: str):
     from harness.runtime import proxy
 
-    (run_dir / "task.md").write_text(task)
+    (run_dir / "task.md").write_text(task, encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxsk-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir]).start()
     checker = Checker(run_dir)
@@ -258,7 +258,7 @@ def _run(run_dir: Path, ws: Path, task: str):
 def test_it_sets_up_the_working_copy_for_spec_driven_development(tmp_path, integration, made):
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "README.md").write_text("# My project\n")
+    (ws / "README.md").write_text("# My project\n", encoding="utf-8")
     outcome, checker = _run(tmp_path, ws, f"Set it up.\nintegration: {integration}\n")
     assert outcome.status == "completed", outcome.detail
     assert f"for {integration}" in outcome.detail
@@ -275,8 +275,8 @@ def test_it_sets_up_the_working_copy_for_spec_driven_development(tmp_path, integ
                    ".specify/templates/plan-template.md", ".specify/templates/tasks-template.md",
                    ".specify/scripts/bash/create-new-feature.sh"):
         assert wanted in files, wanted
-    assert json.loads((ws / ".specify" / "integration.json").read_text())
-    assert (ws / "README.md").read_text() == "# My project\n"
+    assert json.loads((ws / ".specify" / "integration.json").read_text(encoding="utf-8"))
+    assert (ws / "README.md").read_text(encoding="utf-8") == "# My project\n"
     # Its POSIX scripts are executable, as specify makes them.
     assert (ws / ".specify/scripts/bash/create-new-feature.sh").stat().st_mode & 0o111
     # It started no program of its own: the exec record holds only Haskap's launch, and the
@@ -290,13 +290,13 @@ def test_it_sets_up_the_working_copy_for_spec_driven_development(tmp_path, integ
 def test_it_keeps_the_persons_own_skills_and_files(tmp_path):
     ws = tmp_path / "ws"
     (ws / ".claude" / "skills" / "mine").mkdir(parents=True)
-    (ws / ".claude" / "skills" / "mine" / "SKILL.md").write_text("---\nname: mine\n---\nMine.\n")
+    (ws / ".claude" / "skills" / "mine" / "SKILL.md").write_text("---\nname: mine\n---\nMine.\n", encoding="utf-8")
     (ws / "src").mkdir()
-    (ws / "src" / "app.py").write_text("print('hi')\n")
+    (ws / "src" / "app.py").write_text("print('hi')\n", encoding="utf-8")
     outcome, _ = _run(tmp_path, ws, "Set up spec-driven development.")
     assert outcome.status == "completed", outcome.detail
-    assert (ws / ".claude/skills/mine/SKILL.md").read_text() == "---\nname: mine\n---\nMine.\n"
-    assert (ws / "src" / "app.py").read_text() == "print('hi')\n"
+    assert (ws / ".claude/skills/mine/SKILL.md").read_text(encoding="utf-8") == "---\nname: mine\n---\nMine.\n"
+    assert (ws / "src" / "app.py").read_text(encoding="utf-8") == "print('hi')\n"
     assert (ws / ".claude/skills/speckit-plan/SKILL.md").is_file()
 
 
@@ -326,7 +326,7 @@ def test_a_workflow_tasks_lines_become_its_run_command(tmp_path):
     runner = _runner_module()
     task = tmp_path / "task.md"
     task.write_text("workflow: bugfix\ninput: slug=login-timeout\nintegration: codex\n"
-                    "Logging in times out after 5 seconds.\nIt should wait 30.\n")
+                    "Logging in times out after 5 seconds.\nIt should wait 30.\n", encoding="utf-8")
     s = runner.workflow_settings(task)
     assert (s["workflow"], s["inputs"], s["resume"]) == ("bugfix", {"slug": "login-timeout"}, "")
     ws = tmp_path / "ws"
@@ -340,24 +340,24 @@ def test_a_workflow_tasks_lines_become_its_run_command(tmp_path):
         "workflow", "run", "bugfix", "-i", "slug=login-timeout", "-i", "integration=codex",
         "-i", "report=Logging in times out after 5 seconds.\nIt should wait 30."]
     # speckit, the default: the text is its spec.
-    task.write_text("Add a dark mode.\n")
+    task.write_text("Add a dark mode.\n", encoding="utf-8")
     s = runner.workflow_settings(task)
     source, path = runner.workflow_source(ws, s["workflow"])
     assert runner.workflow_args(s, source, runner._definition(path), "") == [
         "workflow", "run", "speckit", "-i", "spec=Add a dark mode."]
-    task.write_text("resume: haskap-0123abcd\ninput: spec=More.\n")
+    task.write_text("resume: haskap-0123abcd\ninput: spec=More.\n", encoding="utf-8")
     s = runner.workflow_settings(task)
     assert runner.workflow_args(s, "speckit", {}, "") == [
         "workflow", "resume", "haskap-0123abcd", "-i", "spec=More."]
     (ws / "flows").mkdir()
-    (ws / "flows" / "mine.yml").write_text("workflow: {id: mine}\n")
+    (ws / "flows" / "mine.yml").write_text("workflow: {id: mine}\n", encoding="utf-8")
     assert runner.workflow_source(ws, "flows/mine.yml") == (str(ws / "flows" / "mine.yml"),
                                                            ws / "flows" / "mine.yml")
     for bad in ("../elsewhere.yml", "Not An Id", "runs"):
         with pytest.raises(ValueError):
             runner.workflow_source(ws, bad)
     with pytest.raises(ValueError, match="input: line gives name=value"):
-        task.write_text("input: no value\n")
+        task.write_text("input: no value\n", encoding="utf-8")
         runner.workflow_settings(task)
 
 
@@ -420,7 +420,7 @@ def test_only_its_agents_wrappers_are_started_with_the_grant(tmp_path):
     shim = _shim_module()
     agents = tmp_path / "bin"
     agents.mkdir()
-    (agents / "claude").write_text("#!/bin/sh\n")
+    (agents / "claude").write_text("#!/bin/sh\n", encoding="utf-8")
     (agents / "claude").chmod(0o755)
     env = {"PATH": f"{agents}:/usr/bin:/bin"}
     assert shim.is_agent([str(agents / "claude"), "-p", "x"], False, None, env, str(agents))
@@ -444,13 +444,13 @@ def test_its_workflow_launch_puts_haskaps_hosted_agent_first_on_its_path(tmp_pat
     assert plan.argv[2:] == (str(_entry().adapter_dir / "shim" / "haskap_specify.py"),
                              "--workflow", str(ctx.scratch / "specify-workflow.json"))
     assert plan.env["PATH"].split(":")[0] == str(bin_dir)
-    wrapper = (bin_dir / "claude").read_text()
+    wrapper = (bin_dir / "claude").read_text(encoding="utf-8")
     assert "--model claude-sonnet-4-6" in wrapper and "skills_client.py" in wrapper
     # The grant token reaches the wrapper from its environment, never written into it.
     assert ctx.proxy_token not in wrapper
     assert plan.env["HASKAP_HOST_GRANT"] == ctx.proxy_token
     assert bin_dir in plan.sealed and plan.offered_skills in plan.sealed
-    got = json.loads((ctx.scratch / "specify-workflow.json").read_text())
+    got = json.loads((ctx.scratch / "specify-workflow.json").read_text(encoding="utf-8"))
     # A project not yet set up is set up first, for Claude Code.
     assert got["before"][0][:5] == ["init", "--here", "--integration", "claude", "--script"]
     assert got["run"] == ["workflow", "run", "speckit", "-i", "spec=Add a dark mode."]
@@ -467,12 +467,12 @@ def test_its_workflow_launch_puts_haskaps_hosted_agent_first_on_its_path(tmp_pat
         (jail,) = [j for j in cplan.agent_jails if j.host == "codex"]
         assert jail.binary.name == "codex" and "skills-launch" in str(jail.binary)
         assert cplan.offered_skills in jail.ro and cplan.offered_skills in cplan.sealed
-        cgot = json.loads((tmp_path / "codex" / "scratch" / "specify-workflow.json").read_text()
+        cgot = json.loads((tmp_path / "codex" / "scratch" / "specify-workflow.json").read_text(encoding="utf-8")
                           if (tmp_path / "codex" / "scratch" / "specify-workflow.json").exists()
                           else "{}")
-        cwrapper = (Path(cplan.env["PATH"].split(":")[0]) / "codex").read_text()
+        cwrapper = (Path(cplan.env["PATH"].split(":")[0]) / "codex").read_text(encoding="utf-8")
         assert "skills_client.py" in cwrapper and "--haskap-skills-home" in cwrapper
-        assert "--haskap-skills-home" in jail.binary.read_text()
+        assert "--haskap-skills-home" in jail.binary.read_text(encoding="utf-8")
         assert not cgot or cgot["before"][0][:4] == ["init", "--here", "--integration", "codex"]
 
 
@@ -538,7 +538,7 @@ def _run_workflow(run_dir: Path, ws: Path, task: str, port: int, person,
 
     from harness.runtime import proxy
 
-    (run_dir / "task.md").write_text(task)
+    (run_dir / "task.md").write_text(task, encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxskw-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir]).start()
     checker = Checker(run_dir)
@@ -586,7 +586,7 @@ def test_its_workflow_runs_its_steps_on_haskaps_claude_code_and_asks_its_gate(tm
 
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "haskap-check.yml").write_text(FLOW)
+    (ws / "haskap-check.yml").write_text(FLOW, encoding="utf-8")
     asked: list[dict] = []
 
     def person(run_dir: Path) -> None:
@@ -601,22 +601,22 @@ def test_its_workflow_runs_its_steps_on_haskaps_claude_code_and_asks_its_gate(tm
                                          stand.port, person)
     finally:
         stand.close()
-    record = json.loads((tmp_path / "out" / "workflow-run.json").read_text())
+    record = json.loads((tmp_path / "out" / "workflow-run.json").read_text(encoding="utf-8"))
     assert outcome.status == "completed", (outcome.detail, record)
     # Set up first (it was not), then its prompt step ran Haskap's Claude Code on the run's
     # model, whose command wrote into the working copy.
     assert (ws / ".specify").is_dir() and (ws / ".claude/skills/speckit-plan/SKILL.md").is_file()
     steps = [r for r in stand.requests if "HASKAP-PROMPT-STEP A tidy one." in json.dumps(r["body"])]
     assert steps and {r["body"]["model"] for r in steps} == {"claude-sonnet-4-6"}
-    assert (ws / "built.txt").read_text() == "built\n"
+    assert (ws / "built.txt").read_text(encoding="utf-8") == "built\n"
     # Its command step's /speckit-constitution reached Claude Code as spec-kit's own skill,
     # checked and recorded by Haskap first.
-    skill = (ws / ".claude/skills/speckit-constitution/SKILL.md").read_text()
+    skill = (ws / ".claude/skills/speckit-constitution/SKILL.md").read_text(encoding="utf-8")
     assert any("Keep it small" in json.dumps(r["body"])
                and "Write only `.specify/memory/constitution.md`" in json.dumps(r["body"])
                for r in stand.requests)
     assert "Write only `.specify/memory/constitution.md`" in skill
-    offered = [json.loads(x) for x in (tmp_path / "offered-skills.jsonl").read_text().splitlines()]
+    offered = [json.loads(x) for x in (tmp_path / "offered-skills.jsonl").read_text(encoding="utf-8").splitlines()]
     assert offered and {o["status"] for o in offered} == {"offered"}, offered
     # Its command was checked by Haskap (Claude Code's hook, and at exec).
     assert any("echo built > built.txt" in c for c in checker.asked), checker.asked
@@ -624,9 +624,9 @@ def test_its_workflow_runs_its_steps_on_haskaps_claude_code_and_asks_its_gate(tm
     assert [q["question"].splitlines()[-1] for q in asked] == ["Keep what the agent built?"]
     assert [c["label"] for c in asked[0]["choices"]] == ["approve", "reject"]
     assert record["gates"][0]["choice"] == "approve"
-    assert (ws / "after.txt").read_text() == "approved\n"
+    assert (ws / "after.txt").read_text(encoding="utf-8") == "approved\n"
     # Its shell step, a program spec-kit starts itself, was given no grant token.
-    assert (ws / "grant.txt").read_text() == "0\n"
+    assert (ws / "grant.txt").read_text(encoding="utf-8") == "0\n"
     assert record["state"]["status"] == "completed"
     assert "1 gates asked of you" in outcome.detail
 
@@ -642,14 +642,14 @@ def test_an_unanswered_gate_takes_spec_kits_own_reject(tmp_path, monkeypatch):
     monkeypatch.setenv("HASKAP_ENTRY_QUESTION_MAX_S", "2")
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "haskap-check.yml").write_text(GATE_FIRST)
+    (ws / "haskap-check.yml").write_text(GATE_FIRST, encoding="utf-8")
     stand = Messages(_model)
     try:
         outcome, _ = _run_workflow(tmp_path, ws, "workflow: haskap-check.yml\nA tidy one.\n",
                                    stand.port, lambda run_dir: None)
     finally:
         stand.close()
-    record = json.loads((tmp_path / "out" / "workflow-run.json").read_text())
+    record = json.loads((tmp_path / "out" / "workflow-run.json").read_text(encoding="utf-8"))
     assert outcome.status == "failed"
     assert record["gates"][0]["choice"] is None
     assert record["state"]["status"] in ("failed", "aborted")
@@ -704,7 +704,7 @@ def _run_codex_flow(tmp_path: Path):
 
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "haskap-codex.yml").write_text(CODEX_FLOW)
+    (ws / "haskap-codex.yml").write_text(CODEX_FLOW, encoding="utf-8")
     stand = Responses(script)
     try:
         outcome, checker = _run_workflow(
@@ -713,7 +713,7 @@ def _run_codex_flow(tmp_path: Path):
         bodies = [json.dumps(r) for r in stand.responses()]
     finally:
         stand.close()
-    record = json.loads((tmp_path / "out" / "workflow-run.json").read_text())
+    record = json.loads((tmp_path / "out" / "workflow-run.json").read_text(encoding="utf-8"))
     return outcome, checker, record, bodies
 
 
@@ -732,12 +732,12 @@ def test_its_workflow_runs_codex_in_a_jail_of_its_own_with_spec_kits_skills_chec
                for b in bodies)
     assert not any(str(ws / ".agents") in b for b in bodies)
     offered = [json.loads(x) for x in
-               (tmp_path / "offered-skills.jsonl").read_text().splitlines()]
+               (tmp_path / "offered-skills.jsonl").read_text(encoding="utf-8").splitlines()]
     assert offered and {o["status"] for o in offered} == {"offered"}, offered
     assert {o["skill"] for o in offered} >= {"speckit-constitution", "speckit-plan"}
     assert {o["cwd"] for o in offered} == {str(ws)}
     # Its prompt step's command, checked by Haskap, wrote into the working copy.
-    assert (ws / "built.txt").read_text() == "built\n"
+    assert (ws / "built.txt").read_text(encoding="utf-8") == "built\n"
     assert any("echo built > built.txt" in c for c in checker.asked), checker.asked
 
 
@@ -749,7 +749,7 @@ def test_its_workflow_runs_codex_in_a_jail_of_its_own_with_spec_kits_skills_chec
 def test_its_codex_command_step_is_given_spec_kits_skill(tmp_path):
     outcome, _checker, record, bodies = _run_codex_flow(tmp_path)
     assert outcome.status == "completed", (outcome.detail, record)
-    skill = (tmp_path / "ws" / ".agents/skills/speckit-constitution/SKILL.md").read_text()
+    skill = (tmp_path / "ws" / ".agents/skills/speckit-constitution/SKILL.md").read_text(encoding="utf-8")
     marker = "Write only `.specify/memory/constitution.md`"
     assert marker in skill
     assert any(marker in b or marker.replace("`", "\\u0060") in b for b in bodies)
@@ -815,14 +815,14 @@ def _run_host_flow(tmp_path: Path, key: str):
         seen = oc.ScriptedChat.seen
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / f"haskap-{key}.yml").write_text(_host_flow(key))
+    (ws / f"haskap-{key}.yml").write_text(_host_flow(key), encoding="utf-8")
     try:
         outcome, _checker = _run_workflow(
             tmp_path, ws, f"workflow: haskap-{key}.yml\nintegration: {key}\nA tidy one.\n",
             srv.server_address[1], lambda run_dir: None, model=model)
     finally:
         srv.shutdown()
-    record = json.loads((tmp_path / "out" / "workflow-run.json").read_text())
+    record = json.loads((tmp_path / "out" / "workflow-run.json").read_text(encoding="utf-8"))
     return outcome, record, [json.dumps(s["body"]) for s in seen]
 
 
@@ -877,7 +877,7 @@ def _done_gemini():
 @pytest.mark.parametrize("key", sorted(COMMAND_HOSTS))
 def test_each_hosts_command_step_is_given_spec_kits_command(tmp_path, key):
     outcome, record, bodies = _run_host_flow(tmp_path, key)
-    (tmp_path / "bodies.json").write_text(json.dumps(bodies))
+    (tmp_path / "bodies.json").write_text(json.dumps(bodies), encoding="utf-8")
     assert outcome.status == "completed", (outcome.detail, record)
     flat = [b.replace("\\u0060", "`") for b in bodies]
     assert any(CONSTITUTION in b and "Keep it small A tidy one." in b for b in flat), \
@@ -915,9 +915,9 @@ def test_an_opencode_command_is_filled_in_as_opencode_fills_it(tmp_path, templat
     ws = tmp_path / "ws"
     (ws / ".opencode" / "commands").mkdir(parents=True)
     (ws / ".opencode" / "commands" / "speckit.x.md").write_text(
-        f"---\ndescription: A command\nhandoffs:\n  - label: Next\n---\n\n{template}\n")
+        f"---\ndescription: A command\nhandoffs:\n  - label: Next\n---\n\n{template}\n", encoding="utf-8")
     printer = tmp_path / "printer"
-    printer.write_text('#!/bin/sh\nfor a do printf "<%s>\\n" "$a"; done\n')
+    printer.write_text('#!/bin/sh\nfor a do printf "<%s>\\n" "$a"; done\n', encoding="utf-8")
     printer.chmod(0o755)
     code, out, err = _helper(tmp_path, ws, "opencode", ".opencode/commands", "/nonexistent",
                              str(printer), "2", "--standalone", "--yes", "--command",
@@ -931,8 +931,8 @@ def test_an_opencode_command_is_filled_in_as_opencode_fills_it(tmp_path, templat
 def test_an_opencode_command_that_would_change_a_control_is_refused(tmp_path):
     ws = tmp_path / "ws"
     (ws / ".opencode" / "commands").mkdir(parents=True)
-    (ws / ".opencode" / "commands" / "own.md").write_text("---\nagent: plan\n---\nGo.\n")
-    (ws / "elsewhere.md").write_text("Go.\n")
+    (ws / ".opencode" / "commands" / "own.md").write_text("---\nagent: plan\n---\nGo.\n", encoding="utf-8")
+    (ws / "elsewhere.md").write_text("Go.\n", encoding="utf-8")
     for name, said in (("own", "names its own agent"), ("../../elsewhere", "is not one"),
                        ("missing", "there is no command")):
         code, out, err = _helper(tmp_path, ws, "opencode", ".opencode/commands",
@@ -950,10 +950,10 @@ def test_a_goose_recipe_is_checked_before_it_runs(tmp_path):
     ok = ("version: 1.0.0\ntitle: T\ndescription: D\nprompt: Do {{args}}\n"
           "parameters:\n  - {key: args, input_type: string, requirement: optional, "
           "default: ''}\nextensions:\n  - {type: builtin, name: developer}\n")
-    (folder / "ok.yaml").write_text(ok)
-    (folder / "server.yaml").write_text(ok + "  - {type: stdio, name: own, cmd: sh}\n")
-    (folder / "sub.yaml").write_text(ok + "sub_recipes:\n  - {name: s, path: ok.yaml}\n")
-    (ws / "outside.yaml").write_text(ok)
+    (folder / "ok.yaml").write_text(ok, encoding="utf-8")
+    (folder / "server.yaml").write_text(ok + "  - {type: stdio, name: own, cmd: sh}\n", encoding="utf-8")
+    (folder / "sub.yaml").write_text(ok + "sub_recipes:\n  - {name: s, path: ok.yaml}\n", encoding="utf-8")
+    (ws / "outside.yaml").write_text(ok, encoding="utf-8")
     code, out, _ = _helper(tmp_path, ws, "recipe", ".goose/recipes", "--output-format",
                            "json", "--recipe", ".goose/recipes/ok.yaml", "--params", "args=x")
     assert code == 0 and out.strip() == str((folder / "ok.yaml").resolve())
@@ -978,11 +978,11 @@ def test_its_hosts_are_given_spec_kits_commands_their_own_way(tmp_path):
         ctx = _ctx(tmp_path / key, f"integration: {key}\nAdd x.\n", point="workflow",
                    model="openai/gpt-4.1-mini")
         plan = _runner().prepare(ctx)
-        wrapper = (ctx.scratch / "bin" / {"kimi": "kimi"}.get(key, key)).read_text()
+        wrapper = (ctx.scratch / "bin" / {"kimi": "kimi"}.get(key, key)).read_text(encoding="utf-8")
         if key == "pi":
             assert '--prompt-template "$PWD"/.pi/prompts' in wrapper
         elif key == "kimi":
-            config = (ctx.scratch / "hosts" / "kimi-cli" / "kimi-config.toml").read_text()
+            config = (ctx.scratch / "hosts" / "kimi-cli" / "kimi-config.toml").read_text(encoding="utf-8")
             top = config[:config.index("\n[")]
             assert 'extra_skill_dirs = [".kimi-code/skills"]' in top
         else:
@@ -1008,9 +1008,9 @@ def test_an_opencode_commands_shell_interpolation_is_checked_and_runs_without_th
         "---\ndescription: A probe\n---\nProbe $ARGUMENTS: !`echo shell-said-$((6*7))` "
         # (A grant's value, not this text: the folder's command is in OpenCode's configuration
         # too, OPENCODE_CONFIG_CONTENT, as its own session is given it.)
-        "grant !`env | grep -c '=hx-[[:alnum:]]' || true`\n")
+        "grant !`env | grep -c '=hx-[[:alnum:]]' || true`\n", encoding="utf-8")
     (ws / "probe.yml").write_text(_host_flow("opencode").replace(
-        "speckit.constitution", "speckit.haskap-probe"))
+        "speckit.constitution", "speckit.haskap-probe"), encoding="utf-8")
     srv = oc._serve(lambda body: "Done.")
     try:
         outcome, checker = _run_workflow(
@@ -1018,7 +1018,7 @@ def test_an_opencode_commands_shell_interpolation_is_checked_and_runs_without_th
             srv.server_address[1], lambda run_dir: None, model="openai/gpt-4.1-mini")
     finally:
         srv.shutdown()
-    record = json.loads((tmp_path / "out" / "workflow-run.json").read_text())
+    record = json.loads((tmp_path / "out" / "workflow-run.json").read_text(encoding="utf-8"))
     assert outcome.status == "completed", (outcome.detail, record)
     sent = json.dumps([s["body"] for s in oc.ScriptedChat.seen])
     assert "Probe Keep it small A tidy one.: shell-said-42" in sent, sent[:2000]

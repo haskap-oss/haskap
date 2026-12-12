@@ -57,7 +57,7 @@ def test_the_older_messages_fold_into_a_summary_kept_and_extended_with_only_new_
     # Kept beside the conversation (0600); its requests are the conversation's.
     path = tmp_path / "c" / f"{conv.id}.memory" / "summary.json"
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
-    assert json.loads(path.read_text())["text"] == s["text"]
+    assert json.loads(path.read_text(encoding="utf-8"))["text"] == s["text"]
     v = planner.get(conv.id, root=tmp_path / "c")
     assert v["usage"]["summary_requests"] == 2 and v["usage"]["requests"] >= 2
     # Not due again until FOLD_EVERY new messages wait; then only those are folded, and what the

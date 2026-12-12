@@ -22,14 +22,14 @@ ENV = "HASKAP_JOURNEY_DIAG"
 # Side effects: creates the directory and opens `<pid>.c.txt` for the process's life.
 def install() -> None:
     where = os.environ.get(ENV, "")
-    if not where:
+    if not where or not hasattr(signal, "SIGUSR1"):        # Windows has no SIGUSR1 or SIGUSR2
         return
     import faulthandler
 
     d = Path(where)
     d.mkdir(parents=True, exist_ok=True)
     # Kept open for the process's life: faulthandler writes to its fd.
-    c_out = open(d / f"{os.getpid()}.c.txt", "w")  # noqa: SIM115
+    c_out = open(d / f"{os.getpid()}.c.txt", "w", encoding="utf-8")  # noqa: SIM115
     faulthandler.register(signal.SIGUSR2, file=c_out, all_threads=True)
 
     # The SIGUSR1 handler: appends every thread's stack and the running loop's tasks to `<pid>.py.txt`.
@@ -40,7 +40,7 @@ def install() -> None:
         import traceback
 
         names = {t.ident: t.name for t in threading.enumerate()}
-        with open(d / f"{os.getpid()}.py.txt", "a") as out:
+        with open(d / f"{os.getpid()}.py.txt", "a", encoding="utf-8") as out:
             out.write(f"== {time.strftime('%H:%M:%S')} threads\n")
             for ident, f in sys._current_frames().items():
                 out.write(f"-- thread {names.get(ident, ident)}\n")
@@ -66,6 +66,9 @@ def collect(proc, where: Path, *, wait: float = 3.0) -> str:
     from tests.support import procs, testroot
 
     pid = proc.pid
+    if not hasattr(signal, "SIGUSR1"):
+        # Windows: no signal asks a process for its stacks (signal_child would end it).
+        return f"(the run {pid} could not be asked: Windows has no SIGUSR1 or SIGUSR2)"
     for sig in (signal.SIGUSR1, signal.SIGUSR2):
         if not testroot.signal_child(proc, sig, group=False):
             return f"(the run {pid} could not be asked: it has ended)"
@@ -76,5 +79,5 @@ def collect(proc, where: Path, *, wait: float = 3.0) -> str:
     parts = [f"process tree below {pid}:\n{tree or '(none)'}"]
     for name in (f"{pid}.py.txt", f"{pid}.c.txt"):
         path = Path(where) / name
-        parts.append(f"{name}:\n" + (path.read_text()[-60000:] if path.exists() else "(none)"))
+        parts.append(f"{name}:\n" + (path.read_text(encoding="utf-8")[-60000:] if path.exists() else "(none)"))
     return "\n\n".join(parts)

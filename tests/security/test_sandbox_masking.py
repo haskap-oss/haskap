@@ -67,19 +67,19 @@ def _seed(home: Path) -> dict:
     cfg, state = paths.config_dir(), paths.state_dir()
     for d in (cfg, state):
         d.mkdir(parents=True, exist_ok=True, mode=0o700)
-    paths.token_path().write_text(TOKEN)
-    paths.provider_keys_path().write_text(json.dumps({"anthropic": KEY}))
-    (cfg / "owner.json").write_text(json.dumps({"email": "owner@example.org"}))
+    paths.token_path().write_text(TOKEN, encoding="utf-8")
+    paths.provider_keys_path().write_text(json.dumps({"anthropic": KEY}), encoding="utf-8")
+    (cfg / "owner.json").write_text(json.dumps({"email": "owner@example.org"}), encoding="utf-8")
     for runtime in (paths.codex_home(), paths.claude_code_home(), paths.kimi_code_home()):
         runtime.mkdir(parents=True, exist_ok=True)
-        (runtime / "auth.json").write_text(json.dumps({"token": "fake-signin-0001"}))
+        (runtime / "auth.json").write_text(json.dumps({"token": "fake-signin-0001"}), encoding="utf-8")
     runs, archive = paths.resolve("runs"), paths.resolve("archive")
     tickets = paths.resolve("tickets")
     for rid in ("run-other", "run-old"):
         (runs / rid).mkdir(parents=True)
-        (runs / rid / "audit.jsonl").write_text(json.dumps({"event": "run_start", "run_id": rid}) + "\n")
+        (runs / rid / "audit.jsonl").write_text(json.dumps({"event": "run_start", "run_id": rid}) + "\n", encoding="utf-8")
         (archive / rid).mkdir(parents=True)
-        (archive / rid / "audit.jsonl").write_text("{}\n")
+        (archive / rid / "audit.jsonl").write_text("{}\n", encoding="utf-8")
     (tickets / "sessions").mkdir(parents=True)
     repo = home / "repo"
     repo.mkdir()
@@ -177,8 +177,8 @@ def test_a_secret_bound_back_by_a_parent_is_masked_last(tmp_path, monkeypatch):
     parent = (tmp_path / "parent").resolve()
     (parent / "work").mkdir(parents=True)
     deep, listed = parent / "work" / "token.json", parent / "keys.json"
-    deep.write_text("secret\n")
-    listed.write_text("secret\n")
+    deep.write_text("secret\n", encoding="utf-8")
+    listed.write_text("secret\n", encoding="utf-8")
     monkeypatch.setattr(sandbox, "secret_paths", lambda: [listed, deep])
     b2 = sandbox.Binds()
     b2.add_ro(parent)

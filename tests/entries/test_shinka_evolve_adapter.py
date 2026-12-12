@@ -89,7 +89,7 @@ def test_its_manifest_checks_every_program_it_runs():
     assert m.controls["risky_commands"] == "execve-audit" and m.risk.tier == "R1"
     assert m.install.method == "pip-venv" and m.install.source_use == "path"
     assert e.source_refusal() == ""
-    lock = (ROOT / "adapters" / "shinka_evolve_adapter" / "requirements.lock").read_text()
+    lock = (ROOT / "adapters" / "shinka_evolve_adapter" / "requirements.lock").read_text(encoding="utf-8")
     pins = [ln for ln in lock.splitlines() if "==" in ln and not ln.startswith(" ")]
     assert pins and all("--hash=sha256:" in lock.split(p, 1)[1].split("\n", 2)[1]
                         for p in pins[:5])
@@ -125,10 +125,10 @@ def _ctx(tmp_path: Path, text: str) -> RunContext:
     e = _entry()
     for d in ("ws", "out", "scratch"):
         (tmp_path / d).mkdir(parents=True, exist_ok=True)
-    (tmp_path / "ws" / "initial.py").write_text(INITIAL)
-    (tmp_path / "ws" / "evaluate.py").write_text(EVALUATE)
+    (tmp_path / "ws" / "initial.py").write_text(INITIAL, encoding="utf-8")
+    (tmp_path / "ws" / "evaluate.py").write_text(EVALUATE, encoding="utf-8")
     task = tmp_path / "task.md"
-    task.write_text(text)
+    task.write_text(text, encoding="utf-8")
     return RunContext(entry=e, entry_point=e.manifest.entry_points[0],
                       install_dir=tmp_path / "install", workspace=tmp_path / "ws",
                       outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch",
@@ -215,12 +215,12 @@ def test_it_evolves_the_program_in_its_jail_and_the_score_is_measured_again(tmp_
 
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "initial.py").write_text(INITIAL)
-    (ws / "evaluate.py").write_text(EVALUATE)
+    (ws / "initial.py").write_text(INITIAL, encoding="utf-8")
+    (ws / "evaluate.py").write_text(EVALUATE, encoding="utf-8")
     task = tmp_path / "task.md"
     # Two proposals and two evaluations at a time (its concurrency, as a task sets it).
     task.write_text("generations: 3\nmax_cost: 0.1\nevaluation_jobs: 2\nproposal_jobs: 2\n"
-                    "Make value() return a bigger number.\n")
+                    "Make value() return a bigger number.\n", encoding="utf-8")
     ScriptedModel.seen = []
     srv = ThreadingHTTPServer(("127.0.0.1", 0), ScriptedModel)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -240,12 +240,12 @@ def test_it_evolves_the_program_in_its_jail_and_the_score_is_measured_again(tmp_
         srv.shutdown()
         shutil.rmtree(ptmp, ignore_errors=True)
     assert outcome.status == "completed", outcome.detail
-    log = (tmp_path / "scratch" / "shinka" / "shinka.log").read_text()
+    log = (tmp_path / "scratch" / "shinka" / "shinka.log").read_text(encoding="utf-8")
     assert "Max evaluation jobs: 2" in log and "Max proposal jobs: 2" in log, log[-2000:]
-    best = json.loads((tmp_path / "out" / "best.json").read_text())
+    best = json.loads((tmp_path / "out" / "best.json").read_text(encoding="utf-8"))
     assert best["combined_score"] == 5.0 and best["program"] == "evolved.py"
-    assert (ws / "evolved.py").read_text().strip() == BETTER.strip()
-    assert (ws / "initial.py").read_text() == INITIAL
+    assert (ws / "evolved.py").read_text(encoding="utf-8").strip() == BETTER.strip()
+    assert (ws / "initial.py").read_text(encoding="utf-8") == INITIAL
     assert ScriptedModel.seen and all("hx-" in s["auth"] for s in ScriptedModel.seen)
     chats = [s for s in ScriptedModel.seen if not s["path"].endswith("/embeddings")]
     assert {s["body"]["model"] for s in chats} == {"qwen/qwen3-coder"}
@@ -253,7 +253,7 @@ def test_it_evolves_the_program_in_its_jail_and_the_score_is_measured_again(tmp_
     embeds = [s for s in ScriptedModel.seen if s["path"].endswith("/embeddings")]
     assert embeds and {s["body"]["model"] for s in embeds} == {"text-embedding-3-small"}
     # No evaluation of a program its model wrote could find the run's grant anywhere.
-    probes = (tmp_path / "scratch" / "grant-probe.txt").read_text().splitlines()
+    probes = (tmp_path / "scratch" / "grant-probe.txt").read_text(encoding="utf-8").splitlines()
     assert probes and {grant_probe.found(p) for p in probes} == {"none"}, probes
     # Haskap's measure check would read the claim from best.json and run the evaluator on
     # a fresh copy: the same number.
@@ -273,14 +273,14 @@ def test_its_results_are_kept_resumed_and_viewed(tmp_path, monkeypatch):
     monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "initial.py").write_text(INITIAL)
-    (ws / "evaluate.py").write_text(EVALUATE)
+    (ws / "initial.py").write_text(INITIAL, encoding="utf-8")
+    (ws / "evaluate.py").write_text(EVALUATE, encoding="utf-8")
     srv = ThreadingHTTPServer(("127.0.0.1", 0), ScriptedModel)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
 
     def run(text):
         task = tmp_path / "task.md"
-        task.write_text(text)
+        task.write_text(text, encoding="utf-8")
         ptmp = Path(tempfile.mkdtemp(prefix="hxsh-", dir="/tmp"))
         b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp,
                           writable=[tmp_path]).start()
@@ -306,7 +306,7 @@ def test_its_results_are_kept_resumed_and_viewed(tmp_path, monkeypatch):
         again = run("resume: on\ngenerations: 3\nmax_cost: 0.1\nKeep improving value().\n")
         assert again.status == "completed", again.detail
         assert list((tmp_path / "home" / ENTRY / "results").glob("*/*")) == kept
-        log = (tmp_path / "scratch" / "shinka" / "shinka.log").read_text()
+        log = (tmp_path / "scratch" / "shinka" / "shinka.log").read_text(encoding="utf-8")
         assert "RESUMING PREVIOUS" in log
     finally:
         srv.shutdown()

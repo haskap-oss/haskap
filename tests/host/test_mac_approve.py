@@ -39,7 +39,7 @@ def _repos(tmp_path: Path):
     _git(tmp_path, "clone", "-q", "--bare", str(repo), str(frozen))
     work = tmp_path / "work"
     _git(tmp_path, "clone", "-q", str(frozen), str(work))
-    (work / "breakout.html").write_text("<!doctype html>\n")
+    (work / "breakout.html").write_text("<!doctype html>\n", encoding="utf-8")
     _git(work, "add", "-A")
     _git(work, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "game")
     commit, tree = _git(work, "rev-parse", "HEAD"), _git(work, "rev-parse", "HEAD^{tree}")
@@ -98,7 +98,7 @@ def test_an_approval_that_could_not_be_applied_is_not_called_a_rejection(tmp_pat
     def finish(detail: str) -> dict:
         row = {"event": "host_step", "node": "approve", "node_type": "person",
                "outcome": "reject", "detail": detail}
-        (tmp_path / "audit.jsonl").write_text(json.dumps(row) + "\n")
+        (tmp_path / "audit.jsonl").write_text(json.dumps(row) + "\n", encoding="utf-8")
         return run_finish.finish_of(None, "r1", tmp_path, {"state": "ended", "title": "t"})
 
     got = finish("the person chose approve, but the change was not applied: git could not "

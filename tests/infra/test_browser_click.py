@@ -48,7 +48,7 @@ for (const id of ['off', 'hidden', 'under']) document.getElementById(id).onclick
 # Returns: the Page.
 def _page(tmp_path, html):
     f = tmp_path / "page.html"
-    f.write_text(html)
+    f.write_text(html, encoding="utf-8")
     page = Page(tmp_path / "chrome", 800, 600)
     page.goto(f.as_uri())
     page.js("await until(() => window.got); return 1")

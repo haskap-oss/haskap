@@ -36,7 +36,7 @@ IMAGE = "docker.io/mltframework/melt"
 
 
 def _mlt_doc() -> dict:
-    return yaml.safe_load((registry.get("mlt").adapter_dir / "manifest.yaml").read_text())
+    return yaml.safe_load((registry.get("mlt").adapter_dir / "manifest.yaml").read_text(encoding="utf-8"))
 
 
 def _tool(d: dict) -> dict:
@@ -147,9 +147,9 @@ def test_a_container_tool_runs_in_a_sandbox_of_the_hosts_own_places(tmp_path, mo
     ws, private = run / "ws", tmp_path / "private"
     for d in (ws / ".agents" / "skills", ws / "sealed", private):
         d.mkdir(parents=True)
-    (ws / ".agents" / "skills" / "x.md").write_text("hidden\n")
-    (ws / "sealed" / "keep.txt").write_text("keep\n")
-    (private / "secret.txt").write_text("secret\n")
+    (ws / ".agents" / "skills" / "x.md").write_text("hidden\n", encoding="utf-8")
+    (ws / "sealed" / "keep.txt").write_text("keep\n", encoding="utf-8")
+    (private / "secret.txt").write_text("secret\n", encoding="utf-8")
     covers, _make = broker._covers([ws / ".agents"], [ws / "sealed"], [], [(ws, ws)])
     risk = _Risk()
     eng = container_engine.Engine({ref: digest}, run / "container-engine" / "t", risk=risk,
@@ -171,7 +171,7 @@ def test_a_container_tool_runs_in_a_sandbox_of_the_hosts_own_places(tmp_path, mo
         # The working copy at its own path, writable; its output and exit code come back.
         r = tool("echo made > made.txt; echo \"$PWD\"; exit 3")
         assert r.returncode == 3 and r.stdout.strip() == str(ws), r.stderr
-        assert (ws / "made.txt").read_text() == "made\n"
+        assert (ws / "made.txt").read_text(encoding="utf-8") == "made\n"
         # The host's hidden folder is empty, its read-only one read-only.
         r = tool("echo $(< .agents/skills/x.md); echo $(< sealed/keep.txt); "
                  "echo x > sealed/new.txt || echo refused")

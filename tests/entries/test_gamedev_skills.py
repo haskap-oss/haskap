@@ -47,7 +47,7 @@ def test_every_skill_is_offered():
     assert offered == found | {"router"}
     assert {"unity-cli", "unreal-engine"} <= set(e.manifest.pack.companions)
     # The reasons are in its manifest for the person reading it.
-    text = (e.adapter_dir / "manifest.yaml").read_text()
+    text = (e.adapter_dir / "manifest.yaml").read_text(encoding="utf-8")
     for word in ("Unity's Terms of Service", "Authorized Agentic Access", "Unreal Engine EULA",
                  "SteamCMD", "Roblox Studio"):
         assert word in text, word
@@ -207,7 +207,7 @@ def _jailed(tmp_path: Path, script: str, timeout: int = 900) -> subprocess.Compl
 def _files(root: Path, files: dict[str, str]) -> None:
     for name, text in files.items():
         (root / name).parent.mkdir(parents=True, exist_ok=True)
-        (root / name).write_text(text)
+        (root / name).write_text(text, encoding="utf-8")
 
 
 # A tiny Godot project: one scene whose script prints a sum and quits, and a Linux preset.

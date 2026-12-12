@@ -38,7 +38,7 @@ def test_it_is_a_sound_pack_of_the_pinned_packages():
     assert m.upstream.repo == "https://codeberg.org/uzu/strudel.git"
     assert m.upstream.commit == "f610965f4332837febe45743105da170e8b331ed"
     assert m.upstream.licence == "AGPL-3.0-or-later" and e.source_refusal() == ""
-    assert (e.source_dir / "LICENSE").read_text().lstrip().startswith(
+    assert (e.source_dir / "LICENSE").read_text(encoding="utf-8").lstrip().startswith(
         "GNU AFFERO GENERAL PUBLIC LICENSE")
     assert packs.problems(e) == [] and list(m.pack.hosts) == ["claude-code", "codex", "opencode"]
     assert m.install.method == "npm-ci" and m.compute.machine is True
@@ -54,7 +54,7 @@ def test_it_is_a_sound_pack_of_the_pinned_packages():
 
 
 def test_its_lockfile_pins_only_open_source_packages():
-    lock = json.loads((_entry().adapter_dir / "package-lock.json").read_text())
+    lock = json.loads((_entry().adapter_dir / "package-lock.json").read_text(encoding="utf-8"))
     pkgs = {k: v for k, v in lock["packages"].items() if k}
     for name, version in (("@strudel/web", "1.3.0"), ("@strudel/repl", "1.3.0"),
                           ("@strudel/core", "1.2.6"), ("@strudel/webaudio", "1.3.0"),
@@ -91,7 +91,7 @@ def _run_render(tmp: Path, *argv: str) -> subprocess.CompletedProcess:
 
 @pytest.mark.skipif(_node() is None, reason="Strudel is not installed here")
 def test_the_renderer_refuses_unclear_requests(tmp_path):
-    (tmp_path / "p.js").write_text('note("c3").s("sine")\n')
+    (tmp_path / "p.js").write_text('note("c3").s("sine")\n', encoding="utf-8")
     for argv, why in ((("p.js",), "give one pattern file and --out"),
                       (("p.js", "--out", "x.mp3"), "--out names a .wav file"),
                       (("p.js", "--out", "x.wav", "--begin", "4", "--end", "2"),
@@ -102,7 +102,7 @@ def test_the_renderer_refuses_unclear_requests(tmp_path):
 
 
 def test_its_import_map_shares_one_strudel_build():
-    text = (_entry().adapter_dir / "render.mjs").read_text()
+    text = (_entry().adapter_dir / "render.mjs").read_text(encoding="utf-8")
     for name in ("@strudel/web", "@strudel/core", "@strudel/webaudio", "@strudel/transpiler",
                  "superdough"):
         assert f'"{name}": WEB' in text or f"{name}: WEB" in text
@@ -142,7 +142,7 @@ def test_codex_renders_a_pattern_in_the_jail(tmp_path):
              text("Done: two cycles of a minor-seventh riff.")]
     stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
     task = tmp_path / "task.md"
-    task.write_text("Make a short riff.\n")
+    task.write_text("Make a short riff.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxe-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     Checker.asked = []

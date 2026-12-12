@@ -120,7 +120,7 @@ def test_write_for_other_users_an_agent_adds_is_taken_away(world):
 # points to.
 def test_restoring_never_follows_a_link(tmp_path):
     target = tmp_path / "elsewhere"
-    target.write_text("x")
+    target.write_text("x", encoding="utf-8")
     os.chmod(target, 0o400)
     tree = tmp_path / "tree"
     tree.mkdir()
@@ -133,7 +133,7 @@ def test_restoring_never_follows_a_link(tmp_path):
 # ValueError and restores nothing.
 def test_outside_a_registered_root_nothing_is_restored(tmp_path):
     f = tmp_path / "not-ours.jsonl"
-    f.write_text("{}\n")
+    f.write_text("{}\n", encoding="utf-8")
     os.chmod(f, 0)
     try:
         with pytest.raises(ValueError, match="Permission denied"):
@@ -153,7 +153,7 @@ def test_a_frozen_candidate_whose_modes_were_taken_is_still_read(tmp_path):
     for args in (["init", "-q", "-b", "main"], ["config", "user.email", "t@t"],
                  ["config", "user.name", "t"]):
         subprocess.run(["git", "-C", str(repo), *args], check=True)
-    (repo / "a.py").write_text("x = 1\n")
+    (repo / "a.py").write_text("x = 1\n", encoding="utf-8")
     subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
     subprocess.run(["git", "-C", str(repo), "commit", "-qm", "c"], check=True)
     sha = host_git.out(repo, "rev-parse", "HEAD").strip()
@@ -165,7 +165,7 @@ def test_a_frozen_candidate_whose_modes_were_taken_is_still_read(tmp_path):
     assert _confined(f"find {frozen} -depth -exec chmod 000 {{}} +", ws).returncode == 0
     assert stat.S_IMODE(os.lstat(frozen).st_mode) == 0
     out = git_ops.export_tree(frozen, sha, tmp_path / "wt.check")
-    assert (out / "a.py").read_text() == "x = 1\n"
+    assert (out / "a.py").read_text(encoding="utf-8") == "x = 1\n"
 
 
 # --- Restoring never leaves its anchor ---
@@ -179,7 +179,7 @@ def anchored_world(tmp_path):
     r.mkdir()
     o.mkdir()
     victim = o / "file"
-    victim.write_text("dummy\n")
+    victim.write_text("dummy\n", encoding="utf-8")
     victim.chmod(0o400)
     (r / "link").symlink_to(o)
     reclaim.register(r)
@@ -243,7 +243,7 @@ def test_an_entry_swapped_for_a_link_between_check_and_change_is_refused(
         anchored_world, monkeypatch):
     r, _o, victim = anchored_world
     target = r / "rec"
-    target.write_text("x")
+    target.write_text("x", encoding="utf-8")
     target.chmod(0o000)
     real_chmod = os.chmod
 
@@ -265,7 +265,7 @@ def test_a_directory_swapped_for_a_link_before_it_is_entered_is_not_entered(
         anchored_world, monkeypatch):
     r, o, victim = anchored_world
     (r / "d").mkdir()
-    (r / "d" / "file").write_text("x")
+    (r / "d" / "file").write_text("x", encoding="utf-8")
     real_descend = reclaim.descend
 
     # Wraps reclaim.descend to replace "d" with a link to O before descending.
@@ -288,7 +288,7 @@ def test_a_directory_held_is_the_one_restored_even_if_renamed(anchored_world, mo
     d = r / "d"
     d.mkdir()
     inner = d / "inner"
-    inner.write_text("x")
+    inner.write_text("x", encoding="utf-8")
     inner.chmod(0o000)
     real_descend = reclaim.descend
 

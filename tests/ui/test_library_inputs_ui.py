@@ -278,7 +278,7 @@ def test_a_plan_started_with_a_library_item_shows_it_in_the_graphs_takes(lw, tmp
         assert len(lw["started"]) == 1
         argv = lw["started"][0]
         rid = argv[argv.index("--run-id") + 1]
-        wf = json.loads((host_runs._ui_dir(lw["state"], rid) / "workflow.json").read_text())
+        wf = json.loads((host_runs._ui_dir(lw["state"], rid) / "workflow.json").read_text(encoding="utf-8"))
         first = next(n for n in wf["nodes"] if n.get("entry") == "pdf-math-translate")
         assert [x["name"] for x in first["library"]] == ["weekly-report.pdf"], first
         assert (host_runs._ui_dir(lw["state"], rid) / "library" / lw["ids"]["weekly-report.pdf"]

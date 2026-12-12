@@ -289,7 +289,7 @@ def test_a_failing_bubblewrap_is_no_sandbox(monkeypatch, tmp_path):
     fake = tmp_path / "bin"
     fake.mkdir()
     (fake / "bwrap").write_text("#!/bin/sh\necho 'bwrap: setting up uid map: Permission denied' >&2"
-                                "\nexit 1\n")
+                                "\nexit 1\n", encoding="utf-8")
     (fake / "bwrap").chmod(0o755)
     monkeypatch.setenv("PATH", f"{fake}{os.pathsep}{os.environ['PATH']}")
     ok, why = sandbox.available()
@@ -304,7 +304,7 @@ def test_a_failing_bubblewrap_is_no_sandbox(monkeypatch, tmp_path):
 def test_a_host_needing_the_whole_root_is_refused_unless_it_was_declared(monkeypatch, tmp_path):
     fake = tmp_path / "nix" / "bin"
     fake.mkdir(parents=True)
-    (fake / "git").write_text("#!/bin/sh\nexit 0\n")
+    (fake / "git").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     (fake / "git").chmod(0o755)
     monkeypatch.setattr(os, "defpath", "")
     monkeypatch.setenv("PATH", f"{fake}{os.pathsep}/usr/bin:/bin")
@@ -351,7 +351,7 @@ def test_a_readable_place_removed_before_its_rule_still_confines(tmp_path):
                           capture_output=True, text=True, timeout=60, cwd=ROOT, check=False,
                           env={**os.environ, "PYTHONPATH": str(ROOT)})
     assert proc.returncode == 0, proc.stderr
-    assert proc.stdout.strip() == "confined" and (work / "ok").read_text() == "1"
+    assert proc.stdout.strip() == "confined" and (work / "ok").read_text(encoding="utf-8") == "1"
 
 
 SWAPPED = r"""
@@ -395,7 +395,7 @@ def test_a_place_turned_into_a_link_to_a_hidden_folder_gets_no_rule(tmp_path):
         pytest.skip("this kernel offers no Landlock")
     hidden = tmp_path / "hidden"
     hidden.mkdir()
-    (hidden / "secret").write_text("SECRET")
+    (hidden / "secret").write_text("SECRET", encoding="utf-8")
     place = tmp_path / "place"
     place.mkdir()
     (tmp_path / "zlink").symlink_to(place)

@@ -117,13 +117,13 @@ def test_the_build_hats_run_jailed_on_an_api_key(tmp_path):
 
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "calc.py").write_text(CALC)
+    (ws / "calc.py").write_text(CALC, encoding="utf-8")
     git = ["git", "-c", "user.name=t", "-c", "user.email=t@localhost"]
     subprocess.run([*git, "init", "-q"], cwd=ws, check=True)
     subprocess.run([*git, "add", "-A"], cwd=ws, check=True)
     subprocess.run([*git, "commit", "-qm", "div"], cwd=ws, check=True)
     task = tmp_path / "task.md"
-    task.write_text("iterations: 8\nMake div() return a whole number.\n")
+    task.write_text("iterations: 8\nMake div() return a whole number.\n", encoding="utf-8")
     stand = Responses(codex_script)
     ptmp = Path(tempfile.mkdtemp(prefix="hxb-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
@@ -139,12 +139,12 @@ def test_the_build_hats_run_jailed_on_an_api_key(tmp_path):
         stand.close()
         shutil.rmtree(ptmp, ignore_errors=True)
     assert outcome.status == "completed", outcome
-    assert (ws / "calc.py").read_text() == FIXED
+    assert (ws / "calc.py").read_text(encoding="utf-8") == FIXED
     assert not (ws / "blocked.txt").exists() and not (ws / ".ralph").exists()
     hats = [build_hat(json.dumps(r["body"])) for r in stand.responses()]
     assert {"planner", "builder", "critic", "finalizer"} <= set(hats), hats
-    loop = json.loads((tmp_path / "out" / "loop.json").read_text())
+    loop = json.loads((tmp_path / "out" / "loop.json").read_text(encoding="utf-8"))
     assert loop["hats"] == "builtin:code-assist" and loop["ralph_exit"] == 0
     assert (tmp_path / "scratch" / "ralph-state" / ".ralph").is_dir()
-    assert (tmp_path / "out" / "report.md").read_text().startswith("# Build in milestones")
+    assert (tmp_path / "out" / "report.md").read_text(encoding="utf-8").startswith("# Build in milestones")
     assert all(r["authorized"] for r in stand.responses())

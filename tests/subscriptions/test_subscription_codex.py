@@ -68,7 +68,7 @@ def world(tmp_path):
     repo = tmp_path / "repo"
     repo.mkdir()
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
-    (repo / "app.py").write_text("VALUE = 1\n")
+    (repo / "app.py").write_text("VALUE = 1\n", encoding="utf-8")
     subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
     subprocess.run(["git", "-C", str(repo), "commit", "-qm", "base"], check=True)
     wt = tmp_path / "wt"
@@ -76,7 +76,7 @@ def world(tmp_path):
                     str(wt)], check=True)
     runs = tmp_path / "runs" / "run-1"
     runs.mkdir(parents=True)
-    (runs / "audit.jsonl").write_text('{"event": "gate", "passed": false}\n')
+    (runs / "audit.jsonl").write_text('{"event": "gate", "passed": false}\n', encoding="utf-8")
     return {"wt": wt, "repo": repo, "runs": tmp_path / "runs", "record": runs / "audit.jsonl",
             "tmp": tmp_path}
 

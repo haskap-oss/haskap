@@ -60,7 +60,7 @@ def _token(fp: str = "ab" * 32) -> str:
 
 def test_incus_and_ansible_are_pinned_by_hash():
     d = yaml.safe_load((Path(__file__).resolve().parents[2] / "config" / "toolchains.yaml")
-                       .read_text())
+                       .read_text(encoding="utf-8"))
     inc = d["incus"]
     assert inc["version"] == "7.0.2" and inc["licence"] == "Apache-2.0"
     assert len(inc["sha256"]) == 64 and inc["size"] > 1_000_000
@@ -69,7 +69,7 @@ def test_incus_and_ansible_are_pinned_by_hash():
     assert inc["zabbly"]["key_fingerprint"] == "4EFC590696CB15B87C73A3AD82CC8797C838DCFD"
     ans = d["ansible"]
     assert ans["licence"] == "GPL-3.0-or-later" and ans["python"].startswith("3.13.")
-    lock = (Path(__file__).resolve().parents[2] / ans["requirements"]).read_text()
+    lock = (Path(__file__).resolve().parents[2] / ans["requirements"]).read_text(encoding="utf-8")
     pkgs = [ln for ln in lock.splitlines() if ln and not ln.startswith((" ", "#"))]
     assert pkgs and all("==" in p for p in pkgs) and "ansible-core==2.22.0 \\" in pkgs
     # Every package is pinned by at least one sha256.
@@ -134,7 +134,7 @@ def test_a_join_code_expires():
 def test_the_registry_file_is_the_owners_alone(_own_settings):
     registry.add(_machine())
     assert (registry.path().stat().st_mode & 0o777) == 0o600
-    assert "s3cret" not in registry.path().read_text()
+    assert "s3cret" not in registry.path().read_text(encoding="utf-8")
 
 
 
@@ -189,13 +189,13 @@ def test_host_keys_are_pinned_from_the_persons_own_known_hosts(tmp_path):
     key = subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f",
                           str(tmp_path / "k")], check=True)
     del key
-    pub = (tmp_path / "k.pub").read_text().split()
-    theirs.write_text(f"[lab.example.org]:2222 {pub[0]} {pub[1]}\n")
+    pub = (tmp_path / "k.pub").read_text(encoding="utf-8").split()
+    theirs.write_text(f"[lab.example.org]:2222 {pub[0]} {pub[1]}\n", encoding="utf-8")
     lines = tunnel.their_keys("lab.example.org", 2222, theirs)
     tunnel.pin("lab.example.org", 2222, lines)
-    assert f"[lab.example.org]:2222 {pub[0]} {pub[1]}" in tunnel.known_hosts().read_text()
+    assert f"[lab.example.org]:2222 {pub[0]} {pub[1]}" in tunnel.known_hosts().read_text(encoding="utf-8")
     tunnel.unpin("lab.example.org", 2222)
-    assert "lab.example.org" not in tunnel.known_hosts().read_text()
+    assert "lab.example.org" not in tunnel.known_hosts().read_text(encoding="utf-8")
 
 
 def test_a_refused_connection_says_why_in_plain_words():
@@ -333,7 +333,7 @@ def test_the_instance_fingerprints_what_it_packs(tmp_path):
     from harness.entries import remote_agent
 
     (tmp_path / "w").mkdir()
-    (tmp_path / "w" / "f.txt").write_text("hello")
+    (tmp_path / "w" / "f.txt").write_text("hello", encoding="utf-8")
     out = subprocess.run([".venv/bin/python", "-I", str(Path(remote_agent.__file__)), "packto",
                           str(tmp_path / "b.tar"), str(tmp_path / "w")], capture_output=True,
                          text=True, cwd=Path(__file__).resolve().parents[2], check=True)
@@ -360,12 +360,12 @@ def test_the_playbook_runs_the_shared_script_with_haskaps_ssh_options(tmp_path, 
     assert "-e" in argv and f"@{tmp_path / 'vars.json'}" in argv and "ansible_port=2222" in argv
     assert argv[-1].endswith("adapters/_shared/machines/setup_incus.yml")
     assert env["ANSIBLE_CONFIG"] == str(tmp_path / "ansible.cfg")
-    assert (tmp_path / "ansible.cfg").read_text() == "[defaults]\n"
+    assert (tmp_path / "ansible.cfg").read_text(encoding="utf-8") == "[defaults]\n"
     assert env["ANSIBLE_HOST_KEY_CHECKING"] == "True"
     assert "StrictHostKeyChecking=yes" in env["ANSIBLE_SSH_ARGS"]
     assert str(tunnel.known_hosts()) in env["ANSIBLE_SSH_ARGS"]
     book = yaml.safe_load((Path(__file__).resolve().parents[2]
-                           / setup.PLAYBOOK).read_text())
+                           / setup.PLAYBOOK).read_text(encoding="utf-8"))
     assert "ansible.builtin.raw" in book[0]["tasks"][0]
     task = book[0]["tasks"][1]
     assert book[0]["become"] is True and book[0]["gather_facts"] is False
@@ -381,7 +381,7 @@ def test_a_sudo_password_is_never_taken_by_the_page(tmp_path, monkeypatch):
 
     def runner(argv, **kw):
         assert json.loads(Path(argv[argv.index(next(a for a in argv if a.startswith("@")))]
-                               [1:]).read_text())["haskap_join_code"] == code
+                               [1:]).read_text(encoding="utf-8"))["haskap_join_code"] == code
         return subprocess.CompletedProcess(argv, 2, stdout="fatal: Missing sudo password",
                                            stderr="")
 
@@ -410,7 +410,7 @@ def test_the_cloud_init_snippet_installs_incus_on_first_boot_and_lets_your_keys_
 
 
 def test_the_setup_script_is_sound_shell_and_restricts_the_project():
-    s = (Path(__file__).resolve().parents[2] / setup.SCRIPT).read_text()
+    s = (Path(__file__).resolve().parents[2] / setup.SCRIPT).read_text(encoding="utf-8")
     subprocess.run(["sh", "-n", str(Path(__file__).resolve().parents[2] / setup.SCRIPT)],
                    check=True)
     for must in ("core.https_address 127.0.0.1:8443", "restricted=true",
@@ -441,8 +441,8 @@ def test_finishing_a_join_checks_the_server_by_its_token_and_spends_both_once(tm
     theirs = tmp_path / "kh"
     subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(tmp_path / "k")],
                    check=True)
-    pub = (tmp_path / "k.pub").read_text().split()
-    theirs.write_text(f"lab.example.org {pub[0]} {pub[1]}\n")
+    pub = (tmp_path / "k.pub").read_text(encoding="utf-8").split()
+    theirs.write_text(f"lab.example.org {pub[0]} {pub[1]}\n", encoding="utf-8")
     ran: list[str] = []
     asked: list[tuple[list[str], str | None]] = []
     opened = _Opened()
@@ -503,8 +503,8 @@ def test_adding_an_existing_machine_runs_the_playbook_then_joins(tmp_path, monke
     theirs = tmp_path / "kh"
     subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(tmp_path / "k")],
                    check=True)
-    pub = (tmp_path / "k.pub").read_text().split()
-    theirs.write_text(f"[lab.example.org]:2222 {pub[0]} {pub[1]}\n")
+    pub = (tmp_path / "k.pub").read_text(encoding="utf-8").split()
+    theirs.write_text(f"[lab.example.org]:2222 {pub[0]} {pub[1]}\n", encoding="utf-8")
     seen = {}
 
     def playbook(draft, j, code, ask_sudo=False):
@@ -518,7 +518,7 @@ def test_adding_an_existing_machine_runs_the_playbook_then_joins(tmp_path, monke
                           playbook=playbook, call=lambda a, input=None: None, ssh_run=ssh_run,
                           opener=lambda r: _Opened())
     assert m["ssh"] == {"user": "ray", "host": "lab.example.org", "port": 2222}
-    assert "[lab.example.org]:2222" in tunnel.known_hosts().read_text()
+    assert "[lab.example.org]:2222" in tunnel.known_hosts().read_text(encoding="utf-8")
     assert registry.joins() == []
 
 
@@ -528,7 +528,7 @@ def test_removing_a_machine_forgets_its_remote_and_its_keys():
     asked = []
     said = join.remove("m-0123456789", call=lambda a, input=None: asked.append(a))
     assert asked == [["remote", "remove", "m-0123456789"]]
-    assert registry.load() == [] and "lab.example.org" not in tunnel.known_hosts().read_text()
+    assert registry.load() == [] and "lab.example.org" not in tunnel.known_hosts().read_text(encoding="utf-8")
     assert "incus config trust remove" in said
 
 
@@ -641,7 +641,7 @@ def test_an_image_made_before_prepare_changed_is_made_again(tmp_path, caplog):
     placement.ensure_local_image(m, call)
     # The machine's script pins the same, and installs what PREPARE installs.
     script = (Path(__file__).resolve().parents[2] / "adapters/_shared/machines/"
-              "prepare_incus.sh").read_text()
+              "prepare_incus.sh").read_text(encoding="utf-8")
     assert re.search(r'^PREPARE_PIN="([0-9a-f]{16})"$', script, re.MULTILINE).group(1) \
         == placement.PREPARE_PIN
     pkgs = re.search(r"--no-install-recommends (.*?) &&", placement.PREPARE).group(1).split()
@@ -656,7 +656,7 @@ def test_an_image_made_before_prepare_changed_is_made_again(tmp_path, caplog):
 # build image) is removed first, so the script can be run again (found on a real Debian 13).
 def test_the_machine_script_works_with_incus_6_0_and_runs_again_after_a_failure():
     script = (Path(__file__).resolve().parents[2] / "adapters/_shared/machines/"
-              "prepare_incus.sh").read_text()
+              "prepare_incus.sh").read_text(encoding="utf-8")
     copy = next(ln for ln in script.splitlines() if "incus image copy" in ln)
     assert "--reuse" not in copy and "--alias" not in copy and "--target-project haskap" in copy
     assert "incus image alias create haskap-base \"$new\" --project haskap" in script

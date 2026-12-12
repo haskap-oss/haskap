@@ -65,7 +65,7 @@ def test_codex_jailed_follows_a_pack_skill(tmp_path, pack_id, point, skill):
     stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
     (tmp_path / "ws").mkdir()
     task = tmp_path / "task.md"
-    task.write_text("Review this: we launch on Friday with no tests.\n")
+    task.write_text("Review this: we launch on Friday with no tests.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hx3-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     try:

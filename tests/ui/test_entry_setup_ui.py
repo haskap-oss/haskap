@@ -60,25 +60,25 @@ def _installed(monkeypatch, tmp_path):
     monkeypatch.setattr(accounts, "store_path", lambda: tmp_path / "cfg" / "entry-accounts.json")
     h = homes.home("hermes-agent")
     (h / "memories").mkdir()
-    (h / "memories" / "MEMORY.md").write_text("# Notes\n\nIt keeps its **greeting** in hello.txt.\n")
+    (h / "memories" / "MEMORY.md").write_text("# Notes\n\nIt keeps its **greeting** in hello.txt.\n", encoding="utf-8")
     (h / "cron").mkdir()
     (h / "cron" / "jobs.json").write_text(json.dumps({"jobs": [
         {"id": "j1", "name": "Morning summary", "schedule": {"display": "every day at 08:00"},
-         "next_run_at": "2999-01-01T08:00:00+00:00", "enabled": True}]}))
+         "next_run_at": "2999-01-01T08:00:00+00:00", "enabled": True}]}), encoding="utf-8")
     # Its Python extras' layer: one added from its lock, one request refused in a run.
     (h / "python-extras").mkdir()
     (h / "python-extras" / "installed.json").write_text(json.dumps([
         {"name": "defusedxml", "version": "0.7.1", "sha256": "a3" * 32,
          "for": "hermes-agent[wecom]"},
         {"name": "pilk", "version": "0.2.4", "sha256": "d4" * 32, "for": "hermes-agent[silk]",
-         "source": True}]))
+         "source": True}]), encoding="utf-8")
     # An extra its own installer added when a tool asked (its own record).
     facts = h / "python-extras" / "hermes" / "installs" / "fd2e" / "facts.json"
     facts.parent.mkdir(parents=True)
-    facts.write_text(json.dumps({"packages": {"venv": {"environment": "/x", "extras": ["voice"]}}}))
+    facts.write_text(json.dumps({"packages": {"venv": {"environment": "/x", "extras": ["voice"]}}}), encoding="utf-8")
     (h / "python-extras" / "refused.json").write_text(json.dumps([
         {"request": "left-pad-not-locked", "why": "left-pad-not-locked is not in Hermes Agent's "
-         "own uv.lock", "where": "run", "when": "2026-11-20T10:00:00Z"}]))
+         "own uv.lock", "where": "run", "when": "2026-11-20T10:00:00Z"}]), encoding="utf-8")
 
 
 def test_an_uninstalled_entry_shows_what_it_can_and_settings_no_row(journey, tmp_path, monkeypatch):

@@ -84,18 +84,18 @@ def _one_plugin(tmp_path: Path, *, command: str = "", hooks: dict | None = None,
     e = _entry()
     root = tmp_path / "src" / "plugins" / "demo"
     (root / ".claude-plugin").mkdir(parents=True)
-    (root / ".claude-plugin" / "plugin.json").write_text('{"name": "demo"}')
+    (root / ".claude-plugin" / "plugin.json").write_text('{"name": "demo"}', encoding="utf-8")
     (root / "scripts").mkdir()
-    (root / "scripts" / "run.sh").write_text("echo ok\n")
+    (root / "scripts" / "run.sh").write_text("echo ok\n", encoding="utf-8")
     if command:
         (root / "commands").mkdir()
-        (root / "commands" / "go.md").write_text(f"---\n{command}\n---\nGo $ARGUMENTS.\n")
+        (root / "commands" / "go.md").write_text(f"---\n{command}\n---\nGo $ARGUMENTS.\n", encoding="utf-8")
     if agent:
         (root / "agents").mkdir()
-        (root / "agents" / "a.md").write_text(f"---\n{agent}\n---\nAn agent.\n")
+        (root / "agents" / "a.md").write_text(f"---\n{agent}\n---\nAn agent.\n", encoding="utf-8")
     if hooks is not None:
         (root / "hooks").mkdir()
-        (root / "hooks" / "hooks.json").write_text(json.dumps({"hooks": hooks}))
+        (root / "hooks" / "hooks.json").write_text(json.dumps({"hooks": hooks}), encoding="utf-8")
     m = e.manifest.model_copy(update={"pack": e.manifest.pack.model_copy(
         update={"plugins": ("plugins/demo",)})})
     return registry.Entry(manifest=m, adapter_dir=e.adapter_dir, source_dir=tmp_path / "src")
@@ -130,7 +130,7 @@ def test_sound_parts_of_a_plugin_pass(tmp_path):
 def test_each_command_hook_is_run_through_haskaps_check():
     gh = next(p for p in packs.pack_plugins(_entry()) if p.name == "gh-cli")
     doc = packs.checked_hooks(gh, SHARED)
-    original = json.loads((gh.hooks / "hooks.json").read_text())
+    original = json.loads((gh.hooks / "hooks.json").read_text(encoding="utf-8"))
     for event, groups in doc["hooks"].items():
         for i, group in enumerate(groups):
             for j, h in enumerate(group["hooks"]):
@@ -138,7 +138,7 @@ def test_each_command_hook_is_run_through_haskaps_check():
                 assert h["command"].startswith(f"/usr/bin/python3 -I {HOOK_CHECK} {SHARED} -- ")
                 assert h["command"].endswith(was.replace("'", "'\"'\"'") + "'")
     fp = next(p for p in packs.pack_plugins(_entry()) if p.name == "fp-check")
-    assert packs.checked_hooks(fp, SHARED) == json.loads((fp.hooks / "hooks.json").read_text())
+    assert packs.checked_hooks(fp, SHARED) == json.loads((fp.hooks / "hooks.json").read_text(encoding="utf-8"))
 
 
 # A risk service in this process: refuses commands holding "refuse-me", records each.
@@ -194,7 +194,7 @@ def test_claude_code_is_given_each_plugin_whole(tmp_path, monkeypatch):
     assert len(plugins) == 47 and all(d.parent == ctx.scratch / "pack-plugins"
                                       for d in plugins.values())
     fp = plugins["fp-check"]
-    assert json.loads((fp / ".claude-plugin" / "plugin.json").read_text()) == {
+    assert json.loads((fp / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8")) == {
         "name": "fp-check"}
     src = (_entry().source_dir / "plugins" / "fp-check").resolve()
     assert (fp / "agents").resolve() == src / "agents"
@@ -203,7 +203,7 @@ def test_claude_code_is_given_each_plugin_whole(tmp_path, monkeypatch):
     assert (ins / "workflows").is_symlink() and (ins / "references").is_symlink()
     gh = plugins["gh-cli"] / "hooks"
     assert not gh.is_symlink() and (gh / "setup-shims.sh").is_symlink()
-    assert "hook_check.py" in (gh / "hooks.json").read_text()
+    assert "hook_check.py" in (gh / "hooks.json").read_text(encoding="utf-8")
     # The pack's own plugin holds no skill of these plugins.
     assert not any((dirs[0] / "skills").iterdir())
     tools = _flag(argv, "--allowedTools").split(",")
@@ -228,7 +228,7 @@ def test_codex_is_given_the_agents_as_agent_roles(tmp_path, monkeypatch):
     ctx = _ctx(tmp_path, "codex", "api_key", "openai/gpt-5.5", ID)
     plan = runner.RUNNER.prepare(ctx)
     home = Path(plan.env["CODEX_HOME"])
-    roles = {tomllib.loads(f.read_text())["name"]: tomllib.loads(f.read_text())
+    roles = {tomllib.loads(f.read_text(encoding="utf-8"))["name"]: tomllib.loads(f.read_text(encoding="utf-8"))
              for f in (home / "agents").glob("*.toml")}
     assert set(roles) == _agents()
     role = roles["fp-check:data-flow-analyzer"]
@@ -331,7 +331,7 @@ def test_the_jailed_claude_code_lists_every_command_and_agent_and_runs_one(tmp_p
     ws = tmp_path / "ws"
     ws.mkdir()
     task = tmp_path / "task.md"
-    task.write_text("Check whether the bug in main.c is a false positive.\n")
+    task.write_text("Check whether the bug in main.c is a false positive.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxp-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     _Checker.asked = []
@@ -347,7 +347,7 @@ def test_the_jailed_claude_code_lists_every_command_and_agent_and_runs_one(tmp_p
         stand.close()
         shutil.rmtree(ptmp, ignore_errors=True)
     assert outcome.status == "completed", outcome
-    lines = [json.loads(x) for x in (tmp_path / "scratch" / "claude-stream.jsonl").read_text()
+    lines = [json.loads(x) for x in (tmp_path / "scratch" / "claude-stream.jsonl").read_text(encoding="utf-8")
              .splitlines() if x.startswith("{")]
     init = next(d for d in lines if d.get("subtype") == "init")
     assert _agents() <= set(init["agents"])

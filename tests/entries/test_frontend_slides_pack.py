@@ -29,7 +29,7 @@ def test_its_conversion_runs_on_its_own_hash_locked_python(tmp_path):
     e = _entry()
     m = e.manifest
     assert (m.install.method, m.install.python, m.pack.python) == ("pip-venv", "3.12", "venv")
-    lock = (e.adapter_dir / m.install.lockfile).read_text()
+    lock = (e.adapter_dir / m.install.lockfile).read_text(encoding="utf-8")
     assert "\npython-pptx==" in lock and "--hash=sha256:" in lock
     assert m.sandbox.preview
     text = packs.brief(e, tmp_path / "out")
@@ -70,4 +70,4 @@ def test_jailed_its_extract_script_reads_a_deck(tmp_path):
         relay.close()
     assert proc.returncode == 0 and "made" in proc.stdout, (proc.stdout, proc.stderr[-2000:])
     found = list(Path(ws / "out").rglob("*.json"))
-    assert found and "Haskap" in json.dumps([f.read_text() for f in found])
+    assert found and "Haskap" in json.dumps([f.read_text(encoding="utf-8") for f in found])

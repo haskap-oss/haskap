@@ -123,4 +123,4 @@ def test_harness_ui_writes_no_setup_link_where_its_output_is_not_a_terminal(
     out = _ui(monkeypatch, capsys, tmp_path, terminal=False, extra=("--open",))
     assert "#setup=" not in out and "opened in a browser" in out, out
     assert [u.startswith("file://") for u in given] == [True]
-    assert "#setup=" in access_setup.page_path().read_text()
+    assert "#setup=" in access_setup.page_path().read_text(encoding="utf-8")

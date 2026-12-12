@@ -96,7 +96,7 @@ def test_each_call_of_a_turn_is_recorded_with_its_times_summary_result_and_diff(
     assert msgs[-1]["who"] == "planner" and msgs[-1]["turn"] == t["id"]
     assert [m["text"] for m in msgs if m.get("workspace")] == ["Wrote notes/findings.md",
                                                                "Edited notes/findings.md"]
-    audit = ws_mod.audit_path(view["id"], root).read_text().splitlines()
+    audit = ws_mod.audit_path(view["id"], root).read_text(encoding="utf-8").splitlines()
     assert [json.loads(x)["tool"] for x in audit][:2] == ["workspace_write", "workspace_edit"]
     assert all(m.get("turn") is None for m in msgs if m["who"] == "person")
 

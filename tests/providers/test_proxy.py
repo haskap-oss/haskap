@@ -103,7 +103,7 @@ def test_every_call_is_logged_with_role_and_route(proxy, tmp_path):
     try:
         token = p.state.mint(role="planner")[0]
         _post(p.base_url, "/v1/embeddings", token)
-        entries = [json.loads(x) for x in log.read_text().splitlines() if x.strip()]
+        entries = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines() if x.strip()]
     finally:
         p.stop()
     assert len(entries) == 1
@@ -121,7 +121,7 @@ def test_the_log_names_the_grant_and_never_carries_the_token(tmp_path):
     try:
         token, grant_id = p.state.mint(role="planner")
         _post(p.base_url, "/v1/embeddings", token)
-        line = log.read_text().splitlines()[0]
+        line = log.read_text(encoding="utf-8").splitlines()[0]
         entry = json.loads(line)
 
         assert entry["grant_id"] == grant_id
@@ -141,7 +141,7 @@ def test_every_proxy_line_carries_the_shared_envelope(tmp_path):
     try:
         token, _ = p.state.mint(role="planner")
         _post(p.base_url, "/v1/embeddings", token)
-        entry = json.loads(log.read_text().splitlines()[0])
+        entry = json.loads(log.read_text(encoding="utf-8").splitlines()[0])
     finally:
         p.stop()
     assert entry["run_id"] == "run-x"
@@ -206,7 +206,7 @@ def test_a_stopping_proxy_ends_a_request_the_provider_never_answers(tmp_path, mo
         took = time.monotonic() - t0
         assert took < 5, took
         assert not [t for t in handling if t.is_alive()], "a request thread outlived the proxy"
-        [row] = [json.loads(x) for x in log.read_text().splitlines()]
+        [row] = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()]
         assert row["status"] == 502 and row["reason"] == "the run ended before the provider answered"
     finally:
         release.set()

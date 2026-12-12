@@ -112,7 +112,7 @@ def test_its_python_is_hash_locked_with_what_its_skills_need(pack_id):
     m = e.manifest
     assert (m.install.method, m.install.python, m.pack.python) == ("pip-venv", "3.12", "venv")
     assert m.pack.brief and (e.adapter_dir / m.pack.brief).is_file()
-    text = (e.adapter_dir / m.install.lockfile).read_text().replace("\\\n", " ")
+    text = (e.adapter_dir / m.install.lockfile).read_text(encoding="utf-8").replace("\\\n", " ")
     reqs = [r for r in text.splitlines() if r.strip() and not r.lstrip().startswith("#")]
     assert reqs and all("==" in r and "--hash=sha256:" in r for r in reqs)
     pinned = {r.split("==")[0].strip().lower() for r in reqs}

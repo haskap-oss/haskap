@@ -77,7 +77,7 @@ def test_intercepted_hosts_are_model_providers_haskap_stands_in_for():
 def test_the_runs_authority_signs_each_host_and_its_key_is_never_written(tmp_path):
     where = intercept.prepare(tmp_path / "ic", ["openrouter.ai", "api.openai.com"],
                               {"openrouter": "hx-a", "openai": "hx-b"})
-    routes = json.loads((where / intercept.ROUTES).read_text())
+    routes = json.loads((where / intercept.ROUTES).read_text(encoding="utf-8"))
     assert routes == {"openrouter.ai": {"provider": "openrouter", "strip": "/api/v1",
                                         "token": "hx-a"},
                       "api.openai.com": {"provider": "openai", "strip": "/v1", "token": "hx-b"}}
@@ -273,7 +273,7 @@ def _relay(path: Path, port: int):
 
 
 def _records(tmp_path):
-    return [json.loads(x) for x in (tmp_path / "proxy.jsonl").read_text().splitlines()]
+    return [json.loads(x) for x in (tmp_path / "proxy.jsonl").read_text(encoding="utf-8").splitlines()]
 
 
 TOOL = """
@@ -308,7 +308,7 @@ def test_a_tool_with_a_hard_coded_openrouter_address_reaches_the_proxy_in_its_ja
     sock = _relay(tmp_path / "way.sock", int(p.base_url.rsplit(":", 1)[1]))
     where = intercept.prepare(tmp_path / "ic", ["openrouter.ai"], {"openrouter": token})
     tool = tmp_path / "tool.py"
-    tool.write_text(TOOL)
+    tool.write_text(TOOL, encoding="utf-8")
     fwd = jail.Forward(socket=tmp_path / "way.sock", forwarder=Path(netjail_forward.__file__),
                        port=18080, python="/usr/bin/python3", transparent=True,
                        intercept=where)
@@ -345,7 +345,7 @@ def test_a_tool_that_honours_its_base_url_variable_is_metered_on_the_runs_grant(
                      "OPENROUTER_API_KEY": token}
     assert entry_run.route_env((route,), {}) == {}
     tool = tmp_path / "tool.py"
-    tool.write_text(TOOL)
+    tool.write_text(TOOL, encoding="utf-8")
     try:
         # Here the run's proxy is on its own port (in a jail, PROXY_PORT reaches it).
         env = {**given, "OPENROUTER_BASE_URL": p.base_url, "PATH": "/usr/bin:/bin"}

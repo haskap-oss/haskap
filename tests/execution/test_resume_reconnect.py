@@ -74,7 +74,7 @@ def test_a_disconnect_starts_a_new_generation_and_revokes_what_it_removed():
     # Another connection, even of the same provider, keeps its generation.
     assert accounts.generation("claude-code") == 0 and accounts.revoked("claude-code") == frozenset()
     # No secret in the file that records any of it.
-    text = accounts._permissions_path().read_text()
+    text = accounts._permissions_path().read_text(encoding="utf-8")
     assert OLD not in text and NEW not in text
 
 

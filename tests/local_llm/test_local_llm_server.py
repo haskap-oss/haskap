@@ -105,7 +105,7 @@ def test_a_request_through_the_proxy_goes_to_it_free_and_recorded(running, monke
             doc = json.loads(resp.read())
         call = p.state.calls[-1]
     assert doc["choices"][0]["message"]["content"] == "ready"
-    sent = [json.loads(x) for x in running["seen"].read_text().splitlines()]
+    sent = [json.loads(x) for x in running["seen"].read_text(encoding="utf-8").splitlines()]
     # Started on demand by this request; the saved key of "your own server" is never sent here.
     assert running["starts"] == ["small"]
     assert [s["path"] for s in sent] == ["/v1/chat/completions"] and sent[0]["auth"] is None
@@ -308,7 +308,7 @@ def test_the_real_confinement_lets_it_serve_and_reach_nothing_else(world, monkey
     secret = __import__("pathlib").Path.home() / ".haskap-local-llm-test-secret"
     secret_made = not secret.exists()
     if secret_made:
-        secret.write_text("not for the model server")
+        secret.write_text("not for the model server", encoding="utf-8")
     other = socket.socket()
     other.bind(("127.0.0.1", 0))
     other.listen()

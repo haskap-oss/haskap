@@ -28,7 +28,7 @@ REAL_GIT = shutil.which("git")
 def _git_script(path: Path, says: str, log: Path) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(f'#!/bin/sh\nif [ "$1" = "--version" ]; then echo "git version {says}"; '
-                    f'exit 0; fi\necho "$@" >> {log}\nexec {REAL_GIT} "$@"\n')
+                    f'exit 0; fi\necho "$@" >> {log}\nexec {REAL_GIT} "$@"\n', encoding="utf-8")
     path.chmod(0o755)
     return path
 
@@ -50,7 +50,7 @@ def _own_git(tmp_path: Path, says: str | None = None, marker: str | None = None)
     home = own_git.home_dir()
     log = tmp_path / "own-git.log"
     _git_script(home / "bin" / "git", says or decl["version"], log)
-    (home / toolchains.MARKER).write_text((marker or decl["sha256"]) + "\n")
+    (home / toolchains.MARKER).write_text((marker or decl["sha256"]) + "\n", encoding="utf-8")
     return log
 
 
@@ -81,8 +81,8 @@ def test_an_old_computer_git_makes_haskap_run_its_own_build(tmp_path, monkeypatc
     # A read scope that hides the toolchains (an agent's) still lets it run Haskap's git.
     hidden = host_git.run_confined(repo, "log", "--oneline", hidden=[str(tmp_path / "toolchains")])
     assert hidden.returncode == 0 and "one" in hidden.stdout, hidden.stderr
-    assert own.read_text().count("rev-parse") == 1 and "status" in own.read_text()
-    assert not computer.exists(), f"the old git ran: {computer.read_text()}"
+    assert own.read_text(encoding="utf-8").count("rev-parse") == 1 and "status" in own.read_text(encoding="utf-8")
+    assert not computer.exists(), f"the old git ran: {computer.read_text(encoding="utf-8")}"
     c = next(x for x in install.components() if x.id == "git")
     assert c.state == "ready"
     assert install.report([c]).startswith(
@@ -132,7 +132,7 @@ def test_setup_builds_haskaps_own_git_first_and_says_why(tmp_path, monkeypatch, 
 
 # ./setup.sh's MIN_GIT is host_git.MIN_VERSION.
 def test_setup_sh_minimum_git_is_host_gits():
-    line = next(x for x in (ROOT / "setup.sh").read_text().splitlines()
+    line = next(x for x in (ROOT / "setup.sh").read_text(encoding="utf-8").splitlines()
                 if x.startswith("MIN_GIT="))
     assert line == "MIN_GIT=" + ".".join(map(str, host_git.MIN_VERSION))
 
@@ -158,10 +158,10 @@ def test_setup_sh_installs_what_the_git_build_needs(tmp_path):
     _git_script(bin_dir / "git", "2.43.0", tmp_path / "git.log")
     # dpkg-query: make is installed, nothing else.
     (bin_dir / "dpkg-query").write_text('#!/bin/sh\n[ "$3" = make ] && printf "install ok '
-                                        'installed"\nexit 0\n')
+                                        'installed"\nexit 0\n', encoding="utf-8")
     asked = tmp_path / "sudo-asked"
     (bin_dir / "sudo").write_text(f'#!/bin/sh\necho "$*" >> {asked}\n[ "$1" = -v ] && exit 0\n'
-                                  'exit 1\n')
+                                  'exit 1\n', encoding="utf-8")
     for name in ("dpkg-query", "sudo"):
         (bin_dir / name).chmod(0o755)
     out = subprocess.run(["bash", str(root / "setup.sh"), "--no-start"], cwd=tmp_path,
@@ -173,5 +173,5 @@ def test_setup_sh_installs_what_the_git_build_needs(tmp_path):
         in out.stdout, out.stdout + out.stderr
     want = [p for p in own_git.declared()["build_packages"] if p != "make"]
     assert f"Installing {' '.join(want)} with apt" in out.stdout
-    assert asked.read_text().splitlines() == ["-v", "apt-get update -qq"]
+    assert asked.read_text(encoding="utf-8").splitlines() == ["-v", "apt-get update -qq"]
     assert out.returncode == 1 and not (root / ".venv").exists()

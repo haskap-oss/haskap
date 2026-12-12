@@ -179,7 +179,7 @@ def test_dont_ask_again_is_saved_and_reversible(ui):
     code, _r = post(ui, f"/api/conversation/{cid}/trash", {"dont_ask": True})
     assert code == 200
     assert get(ui, "/api/conversation-settings")["ask_before_delete"] is False
-    assert json.loads(conv.store_path(root).read_text())["settings"]["ask_before_delete"] is False
+    assert json.loads(conv.store_path(root).read_text(encoding="utf-8"))["settings"]["ask_before_delete"] is False
     # A new server on the same records reads the same preference.
     from harness.ui import server
 

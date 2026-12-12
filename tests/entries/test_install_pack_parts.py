@@ -82,11 +82,11 @@ def test_its_node_finds_them_through_its_global_folder(tmp_path, monkeypatch):
 
     work = tmp_path / "work"
     (work / "node" / "bin").mkdir(parents=True)
-    (work / "node" / "bin" / "node").write_text("")
+    (work / "node" / "bin" / "node").write_text("", encoding="utf-8")
     adapter = tmp_path / "adapter"
     adapter.mkdir()
-    (adapter / "package.json").write_text("{}")
-    (adapter / "package-lock.json").write_text("{}")
+    (adapter / "package.json").write_text("{}", encoding="utf-8")
+    (adapter / "package-lock.json").write_text("{}", encoding="utf-8")
 
     class E:
         adapter_dir = adapter

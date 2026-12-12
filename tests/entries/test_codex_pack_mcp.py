@@ -62,7 +62,7 @@ def _ctx(tmp_path: Path, pack: str = "blender-mcp") -> RunContext:
     for d in (ws, out, scratch):
         d.mkdir(parents=True, exist_ok=True)
     task = tmp_path / "task.md"
-    task.write_text("Make a table.")
+    task.write_text("Make a table.", encoding="utf-8")
     p = registry.get(pack)
     return RunContext(entry=registry.get("codex"), entry_point=p.manifest.entry_points[0],
                       install_dir=tmp_path, workspace=ws, outputs_dir=out, scratch=scratch,
@@ -212,7 +212,7 @@ def test_codex_jailed_drives_blender_and_its_hook_blocks_what_haskap_refuses(tmp
     stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
     (tmp_path / "ws").mkdir()
     task = tmp_path / "task.md"
-    task.write_text("Make a table.\n")
+    task.write_text("Make a table.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxc-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp,
                       writable=[tmp_path]).start()
@@ -271,7 +271,7 @@ def test_codex_jailed_reaches_poly_haven_through_the_runs_allow_list(tmp_path, m
     stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
     (tmp_path / "ws").mkdir()
     task = tmp_path / "task.md"
-    task.write_text("Find a sky.\n")
+    task.write_text("Find a sky.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxc-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp,
                       writable=[tmp_path]).start()

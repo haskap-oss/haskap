@@ -45,7 +45,7 @@ def test_each_is_pinned_in_the_non_free_area_unchanged_with_its_licences(entry_i
     assert rec["repo"] == m.upstream.repo == registry.get(SCIENCE).manifest.upstream.repo
     assert rec["licence"] == m.upstream.licence == licence
     assert set(rec["paths"]) == {"LICENSE.md", f"skills/{entry_id}"}
-    front = (e.source_dir / f"skills/{entry_id}/SKILL.md").read_text()[:2000]
+    front = (e.source_dir / f"skills/{entry_id}/SKILL.md").read_text(encoding="utf-8")[:2000]
     assert line in front
     for f in m.upstream.licence_files:
         assert (e.source_dir / f).is_file(), f
@@ -57,7 +57,7 @@ def test_scientific_skills_does_not_carry_it_and_says_where_it_is(entry_id):
     main = registry.get(SCIENCE)
     assert entry_id not in {s.name for s in main.manifest.pack.skills}
     assert not (main.source_dir / "skills" / entry_id).exists()
-    header = (main.adapter_dir / "manifest.yaml").read_text()
+    header = (main.adapter_dir / "manifest.yaml").read_text(encoding="utf-8")
     assert f"adapters/{entry_id.replace('-', '_')}_adapter" in header
     assert "Not even imported" not in header
 
@@ -118,7 +118,7 @@ def test_deepspot_m_installs_its_package_and_pytorch_by_hash_and_its_tiler():
     e = _entry("deepspot-m")
     i = e.manifest.install
     assert i.method == "pip-venv" and i.python == "3.12" and e.manifest.pack.python == "venv"
-    lock = (e.adapter_dir / i.lockfile).read_text()
+    lock = (e.adapter_dir / i.lockfile).read_text(encoding="utf-8")
     pins = dict(re.findall(r"^([a-z0-9][a-z0-9._-]*)==(\S+) \\", lock, re.MULTILINE))
     # The versions its SKILL.md was checked with.
     assert pins["deepspotm"] == "1.0.0" and pins["transformers"] == "5.18.0"
@@ -131,7 +131,7 @@ def test_deepspot_m_installs_its_package_and_pytorch_by_hash_and_its_tiler():
     # Its optional tiling, on Python 3.10, as its SKILL.md says, with OpenSlide preloaded.
     tiler = i.environments["histolab"]
     assert tiler.python == "3.10" and tiler.builds and tiler.build_requirements
-    assert "histolab==0.7.0" in (e.adapter_dir / tiler.lockfile).read_text()
+    assert "histolab==0.7.0" in (e.adapter_dir / tiler.lockfile).read_text(encoding="utf-8")
     assert tiler.preload == ("{site}/openslide_bin/libopenslide.so.1",)
     # Its gated weights are never installed, carried or mirrored: no data is pinned.
     assert i.data == () and i.extra == {}
@@ -150,8 +150,8 @@ def test_deepspot_m_pins_pytorchs_cpu_builds_for_each_linux_it_runs_on():
     # Linux x86-64 and arm64; not a Mac, where histolab's openslide-python would be built.
     assert m.compute.platforms == ("linux-x64", "linux-arm64")
     assert "openslide-python" in (e.adapter_dir / m.install.environments["histolab"].builds
-                                  ).read_text()
-    lock = (e.adapter_dir / m.install.lockfile).read_text()
+                                  ).read_text(encoding="utf-8")
+    lock = (e.adapter_dir / m.install.lockfile).read_text(encoding="utf-8")
     base = "https://download-r2.pytorch.org/whl/cpu/"
     for name, version, arm in (("torch", "2.7.1", "2.7.1%2Bcpu"),
                                ("torchvision", "0.22.1", "0.22.1")):
@@ -192,9 +192,9 @@ def test_deepspot_m_asks_for_the_persons_hugging_face_token_for_its_gated_weight
     # The revision its SKILL.md pins, an immutable commit, in the brief and the manifest.
     rev = "48be27af436a50e5c74175680ac2b7b2596a506b"
     e = _entry("deepspot-m")
-    assert f'revision="{rev}"' in (e.adapter_dir / m.pack.brief).read_text()
-    assert rev in (e.source_dir / "skills/deepspot-m/SKILL.md").read_text()
-    assert rev in (e.adapter_dir / "manifest.yaml").read_text()
+    assert f'revision="{rev}"' in (e.adapter_dir / m.pack.brief).read_text(encoding="utf-8")
+    assert rev in (e.source_dir / "skills/deepspot-m/SKILL.md").read_text(encoding="utf-8")
+    assert rev in (e.adapter_dir / "manifest.yaml").read_text(encoding="utf-8")
     assert any("huggingface.co/ratschlab/DeepSpotM" in n for n in m.notices)
 
 
@@ -214,7 +214,7 @@ def test_rowan_installs_its_client_by_hash():
     e = _entry("rowan")
     i = e.manifest.install
     assert i.method == "pip-venv" and i.python == "3.12" and e.manifest.pack.python == "venv"
-    lock = (e.adapter_dir / i.lockfile).read_text()
+    lock = (e.adapter_dir / i.lockfile).read_text(encoding="utf-8")
     pins = dict(re.findall(r"^([a-z0-9][a-z0-9._-]*)==(\S+) \\", lock, re.MULTILINE))
     assert pins["rowan-python"] == "3.2.0" and pins["stjames"] == "0.0.279"
     assert "rdkit" in pins
@@ -261,4 +261,4 @@ def test_rowans_skill_is_never_mirrored_and_each_install_fetches_it_from_its_ori
     # The repository keeps only its record; the source is fetched at the pinned commit.
     e = _entry("rowan")
     assert upstream.read_record(e.source_dir)["commit"] == e.manifest.upstream.commit
-    assert "not redistributed" in (e.adapter_dir / "manifest.yaml").read_text().lower()
+    assert "not redistributed" in (e.adapter_dir / "manifest.yaml").read_text(encoding="utf-8").lower()

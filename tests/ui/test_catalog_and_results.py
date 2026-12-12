@@ -265,7 +265,7 @@ def results_run(runs: Path):
         (out / name).write_bytes(data)
     sha = {n: hashlib.sha256(d).hexdigest() for n, d in files.items()}
     (out / "changed.txt").write_bytes(b"tampered")
-    (Path(runs).parent / "secret.txt").write_text("outside")
+    (Path(runs).parent / "secret.txt").write_text("outside", encoding="utf-8")
     rel = "entries/e1/outputs/"
     outputs = [{"name": "report", "kind": "report", "path": rel + "report.md", "sha256": sha["report.md"]},
                {"name": "picture", "kind": "figure", "path": rel + "pic.png", "sha256": sha["pic.png"]},
@@ -307,7 +307,7 @@ def test_results_are_listed_by_viewer_and_served_only_intact_and_inside(ui):
     assert raw(ui, "GET", "/api/run/run-r1/result?n=0", session=False)[0] == 401
     assert call(ui, "GET", "/api/run/run-zz/results")[0] == 404
     assert result_view.sarif_rows(json.loads((ui["tmp"] / "runs/run-r1/entries/e1/outputs/"
-                                              "findings.sarif.json").read_text())) == [
+                                              "findings.sarif.json").read_text(encoding="utf-8"))) == [
         {"rule": "R1", "level": "error", "message": "bad", "where": "a.py:3"}]
 
 
@@ -337,7 +337,7 @@ def test_a_web_build_opens_in_a_sandboxed_frame_only(ui):
 # Checks that a scanner's SARIF output, of kind scan-findings, is shown as a findings table.
 def test_scan_findings_use_the_findings_table(tmp_path):
     p = tmp_path / "out.json"
-    p.write_text("{}")
+    p.write_text("{}", encoding="utf-8")
     assert result_view.viewer_of(p, "scan-findings") == "findings"
     assert result_view.viewer_of(tmp_path / "x.sarif.json", "data") == "findings"
 

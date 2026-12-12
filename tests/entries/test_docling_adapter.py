@@ -238,7 +238,7 @@ def test_its_manifest_calls_no_hosted_model_and_runs_no_commands():
 def test_its_upstream_copy_is_the_pinned_commit_unchanged():
     e = _entry()
     assert e.source_refusal() == ""
-    assert (e.source_dir / "LICENSE").read_text().startswith("MIT License")
+    assert (e.source_dir / "LICENSE").read_text(encoding="utf-8").startswith("MIT License")
 
 
 # Its lockfile carries its models' runtime on the CPU only: PyTorch and torchvision as the
@@ -248,7 +248,7 @@ def test_its_upstream_copy_is_the_pinned_commit_unchanged():
 # archive instead (source-builds.txt), the version Docling's own lockfile pins; and every
 # requirement is hash-pinned.
 def test_its_lockfile_has_cpu_models_only_and_every_package_is_hashed():
-    lock = (_entry().adapter_dir / "requirements.lock").read_text()
+    lock = (_entry().adapter_dir / "requirements.lock").read_text(encoding="utf-8")
     pins = [ln for ln in lock.splitlines() if ln and not ln.startswith((" ", "#"))]
     names = {ln.split("==")[0].split(" @ ")[0].strip().lower() for ln in pins}
     assert not names & {"onnxruntime-gpu", "docling-slim", "docling", "openai-whisper"}
@@ -264,7 +264,7 @@ def test_its_lockfile_has_cpu_models_only_and_every_package_is_hashed():
             "av"} <= names
     # Published only as source: built at install; "typing" is the standard library's.
     assert not names & {"webrtcvad", "typing"}
-    builds = (_entry().adapter_dir / "source-builds.txt").read_text()
+    builds = (_entry().adapter_dir / "source-builds.txt").read_text(encoding="utf-8")
     whisper, vad = [ln for ln in builds.splitlines() if ln.startswith("https://")]
     assert "/openai_whisper-20250625.tar.gz --hash=sha256:" in whisper
     assert "/webrtcvad-2.0.10.tar.gz --hash=sha256:" in vad
@@ -293,7 +293,7 @@ def test_every_installed_package_is_open_source():
     closed = [info.name for info in site.glob("*.dist-info")
               if not OPEN.search(" ".join(re.findall(
                   r"^(?:License-Expression|License|Classifier: License ::.*?)[: ]+(.*)$",
-                  (info / "METADATA").read_text(errors="replace"), re.MULTILINE)))]
+                  (info / "METADATA").read_text(errors="replace", encoding="utf-8"), re.MULTILINE)))]
     assert closed == []
 
 
@@ -386,7 +386,7 @@ def test_each_linux_gets_its_own_tesseract_and_ffmpeg():
     import yaml
 
     pin = yaml.safe_load((Path(__file__).resolve().parents[2] / "config" / "toolchains.yaml"
-                          ).read_text())["ffmpeg"]
+                          ).read_text(encoding="utf-8"))["ffmpeg"]
     for d, own in ((x64[3], pin), (arm[3], pin["aarch64"])):
         assert (d.url, d.sha256, d.size) == (own["url"], own["sha256"], own["size"])
         assert d.member == "portable_ffmpeg_full/ffmpeg.tar.xz" and set(d.only) == {
@@ -480,7 +480,7 @@ def _ctx(tmp_path: Path, workspace: Path, documents: Path | None = None,
         (data / f"{lang}.traineddata").write_bytes(b"x")
     inputs: dict = {"documents": documents} if documents else {}
     if task is not None:
-        (tmp_path / "task.md").write_text(task)
+        (tmp_path / "task.md").write_text(task, encoding="utf-8")
         inputs["task"] = tmp_path / "task.md"
     return RunContext(entry=e, entry_point=e.manifest.entry_points[0],
                       install_dir=tmp_path / "install", workspace=workspace,
@@ -504,7 +504,7 @@ def test_it_refuses_a_folder_with_nothing_it_reads(tmp_path):
 def test_its_launch_holds_no_token_and_downloads_nothing(tmp_path):
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "a.md").write_text("# A\n")
+    (ws / "a.md").write_text("# A\n", encoding="utf-8")
     plan = entry_run.load_runner(_entry()).prepare(_ctx(tmp_path, ws))
     assert plan.env["HF_HUB_OFFLINE"] == "1"
     assert plan.env["DOCLING_ARTIFACTS_PATH"] == str(tmp_path / "install" / "models")
@@ -522,7 +522,7 @@ def test_its_gpu_is_a_hash_locked_cuda_pytorch_layer():
     assert e.manifest.compute.gpu == "optional"
     env = e.manifest.install.environments["cuda"]
     assert env.layered and env.platforms == ("linux-x64",)
-    lock = (e.adapter_dir / env.lockfile).read_text()
+    lock = (e.adapter_dir / env.lockfile).read_text(encoding="utf-8")
     pins = [ln for ln in lock.splitlines() if ln and not ln.startswith((" ", "#"))]
     assert all(ln.rstrip().endswith("\\") for ln in pins)
     names = {ln.split(" @ ")[0].split("==")[0].strip().lower() for ln in pins}
@@ -530,7 +530,7 @@ def test_its_gpu_is_a_hash_locked_cuda_pytorch_layer():
     for build in ("torch-2.9.0%2Bcu128", "torchvision-0.24.0%2Bcu128", "torchaudio-2.9.0%2Bcu128"):
         assert f"https://download.pytorch.org/whl/cu128/{build}-cp312-cp312-manylinux_2_28_x86_64.whl" \
             in lock
-    main = (e.adapter_dir / "requirements.lock").read_text()
+    main = (e.adapter_dir / "requirements.lock").read_text(encoding="utf-8")
     main_names = {ln.split(" @ ")[0].split("==")[0].strip().lower() for ln in main.splitlines()
                   if ln and not ln.startswith((" ", "#"))}
     assert names & main_names == {"torch", "torchvision", "torchaudio"}
@@ -541,12 +541,12 @@ def _gpu_ctx(tmp_path, monkeypatch, nodes, layer=True, compute="local"):
 
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "a.md").write_text("# A\n")
+    (ws / "a.md").write_text("# A\n", encoding="utf-8")
     if layer:
         site = tmp_path / "install" / "envs" / "cuda" / "lib" / "python3.12" / "site-packages"
         site.mkdir(parents=True)
         (tmp_path / "install" / "envs" / "cuda" / install.GPU_MARK).write_text(
-            install._gpu_pin(_entry(), "cuda"))
+            install._gpu_pin(_entry(), "cuda"), encoding="utf-8")
 
     def refuse(*_a, **_k):
         raise install.InstallError("no download in a test")
@@ -599,7 +599,7 @@ def test_the_convert_program_runs_on_the_cpu_unless_given_the_gpu(monkeypatch):
 def test_its_ocr_language_is_the_tasks_and_only_one_it_holds(tmp_path):
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "a.md").write_text("# A\n")
+    (ws / "a.md").write_text("# A\n", encoding="utf-8")
     runner = entry_run.load_runner(_entry())
     plan = runner.prepare(_ctx(tmp_path, ws, task="language: deu+eng\n"))
     assert plan.env["HASKAP_DOCLING_OCR_LANG"] == "deu+eng"
@@ -621,7 +621,7 @@ def test_it_converts_each_document_to_markdown_and_json_in_its_jail(tmp_path):
     assert "converted 4 of 5 documents" in outcome.detail
     # The one that is not what its name says is named; the others are not.
     assert len(outcome.problems) == 1 and outcome.problems[0].startswith("broken.docx")
-    md = {p.relative_to(out / "documents").as_posix(): p.read_text()
+    md = {p.relative_to(out / "documents").as_posix(): p.read_text(encoding="utf-8")
           for p in (out / "documents").rglob("*.md")}
     assert set(md) == {"harvest.docx.md", "field.pdf.md", "page.html.md",
                        "notes/todo.md.md"}
@@ -632,9 +632,9 @@ def test_it_converts_each_document_to_markdown_and_json_in_its_jail(tmp_path):
     assert "| Hardiness" in md["page.html.md"]
     assert "Prune in" in md["notes/todo.md.md"]
     for name in ("harvest.docx.json", "field.pdf.json", "page.html.json"):
-        doc = json.loads((out / "documents" / name).read_text())
+        doc = json.loads((out / "documents" / name).read_text(encoding="utf-8"))
         assert doc.get("schema_name") == "DoclingDocument" and doc.get("texts"), name
-    summary = json.loads((out / "conversion.json").read_text())
+    summary = json.loads((out / "conversion.json").read_text(encoding="utf-8"))
     assert summary["pdf_pipeline"].startswith("standard") and summary["ocr_language"] == "eng"
     assert {r["document"] for r in summary["results"]} == {
         "broken.docx", "field.pdf", "harvest.docx", "notes/todo.md", "page.html"}
@@ -651,7 +651,7 @@ def test_without_a_documents_input_it_reads_its_workspace(tmp_path):
     outcome, out, _plan = convert(ws, tmp_path)
     assert outcome.status == "completed", outcome
     assert outcome.problems == ()
-    assert (out / "documents" / "page.html.md").read_text().startswith("# Haskap notes")
+    assert (out / "documents" / "page.html.md").read_text(encoding="utf-8").startswith("# Haskap notes")
 
 
 @pytest.mark.skipif(not _ready(), reason="docling is not installed here, or no sandbox")
@@ -663,7 +663,7 @@ def test_when_nothing_converts_it_fails_and_says_so(tmp_path):
     outcome, out, _plan = convert(ws, tmp_path)
     assert outcome.status == "failed"
     assert "could not convert any" in outcome.detail
-    assert json.loads((out / "conversion.json").read_text())["converted"] == 0
+    assert json.loads((out / "conversion.json").read_text(encoding="utf-8"))["converted"] == 0
 
 
 
@@ -738,17 +738,17 @@ def test_its_models_read_a_table_and_a_scanned_page_in_its_jail(tmp_path):
     ws.mkdir()
     outcome, out, _plan = convert(ws, tmp_path, documents=docs)
     assert outcome.status == "completed", outcome
-    table = (out / "documents" / "yields.pdf.md").read_text()
+    table = (out / "documents" / "yields.pdf.md").read_text(encoding="utf-8")
     assert "Haskap yields by variety" in table, table
     rows = [ln for ln in table.splitlines() if ln.startswith("|")]
     assert len(rows) >= 5, table
     for cell in ("Variety", "Borealis", "3.2 kg", "Tundra"):
         assert any(cell in r for r in rows), (cell, table)
-    doc = json.loads((out / "documents" / "yields.pdf.json").read_text())
+    doc = json.loads((out / "documents" / "yields.pdf.json").read_text(encoding="utf-8"))
     assert len(doc.get("tables") or []) == 1
-    scan = (out / "documents" / "scan.pdf.md").read_text().upper()
+    scan = (out / "documents" / "scan.pdf.md").read_text(encoding="utf-8").upper()
     assert "HASKAP" in scan and "BERRIES" in scan and "SUMMER" in scan, scan
-    summary = json.loads((out / "conversion.json").read_text())
+    summary = json.loads((out / "conversion.json").read_text(encoding="utf-8"))
     assert summary["converted"] == 2 and summary["ocr_language"] == "eng"
     assert _entry().source_refusal() == ""
 
@@ -756,7 +756,7 @@ def test_its_models_read_a_table_and_a_scanned_page_in_its_jail(tmp_path):
 
 def _write(path: Path, text: str) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text)
+    path.write_text(text, encoding="utf-8")
     return path
 
 
@@ -772,15 +772,15 @@ def test_it_reads_a_picture_and_latex_and_writes_html_and_text(tmp_path):
                               font=ImageFont.load_default(size=90))
     page.save(docs / "scan.png")
     (docs / "paper.tex").write_text("\\documentclass{article}\\begin{document}"
-                                    "\\section{Ripening}Haskap ripen early.\\end{document}\n")
+                                    "\\section{Ripening}Haskap ripen early.\\end{document}\n", encoding="utf-8")
     ws = tmp_path / "ws"
     ws.mkdir()
     outcome, out, _plan = convert(ws, tmp_path, documents=docs, task="outputs: html, text\n")
     assert outcome.status == "completed", outcome
     names = sorted(p.name for p in (out / "documents").iterdir())
     assert names == ["paper.tex.html", "paper.tex.txt", "scan.png.html", "scan.png.txt"], names
-    assert "HASKAP" in (out / "documents" / "scan.png.txt").read_text().upper()
-    assert "Ripening" in (out / "documents" / "paper.tex.html").read_text()
+    assert "HASKAP" in (out / "documents" / "scan.png.txt").read_text(encoding="utf-8").upper()
+    assert "Ripening" in (out / "documents" / "paper.tex.html").read_text(encoding="utf-8")
 
 
 # Its describe entry point: each picture of a document described by the run's model, through
@@ -857,7 +857,7 @@ def test_its_pictures_are_described_by_the_runs_model_in_its_jail(tmp_path):
         srv.shutdown()
         shutil.rmtree(ptmp, ignore_errors=True)
     assert outcome.status == "completed", outcome
-    md = next((tmp_path / "out" / "documents").glob("report*.md")).read_text()
+    md = next((tmp_path / "out" / "documents").glob("report*.md")).read_text(encoding="utf-8")
     assert "A bar chart of haskap yields." in md
     assert seen and all(s[0].endswith("/chat/completions") for s in seen)
     assert all(s[1].startswith("Bearer hx-") for s in seen)
@@ -926,7 +926,7 @@ def test_its_pages_are_read_by_the_runs_model_with_its_vlm_pipeline_in_its_jail(
         srv.shutdown()
         shutil.rmtree(ptmp, ignore_errors=True)
     assert outcome.status == "completed", outcome
-    md = next((tmp_path / "out" / "documents").glob("scan*.md")).read_text()
+    md = next((tmp_path / "out" / "documents").glob("scan*.md")).read_text(encoding="utf-8")
     assert "Haskap berries ripen early in summer." in md
     assert seen and all(a.startswith("Bearer hx-") for a, _b in seen)
     assert {b["model"] for _a, b in seen} == {"gpt-x"}
@@ -949,7 +949,7 @@ def test_its_task_lines_name_its_engines_enrichment_chunks_and_urls(tmp_path, mo
     (tmp_path / "install" / "models").mkdir(parents=True, exist_ok=True)
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "a.md").write_text("# A\n")
+    (ws / "a.md").write_text("# A\n", encoding="utf-8")
     runner = entry_run.load_runner(_entry())
     plan = runner.prepare(_ctx(tmp_path, ws, task=(
         "ocr-engine: rapidocr\nocr-option: model_size=tiny\nlanguage: en, de\n"
@@ -1066,9 +1066,9 @@ def test_its_other_ocr_engines_read_a_scanned_page_in_its_jail(tmp_path, task):
     ws.mkdir()
     outcome, out, _plan = convert(ws, tmp_path, documents=docs, task=task)
     assert outcome.status == "completed", outcome
-    scan = (out / "documents" / "scan.pdf.md").read_text().upper()
+    scan = (out / "documents" / "scan.pdf.md").read_text(encoding="utf-8").upper()
     assert "HASKAP" in scan and "BERRIES" in scan and "SUMMER" in scan, scan
-    summary = json.loads((out / "conversion.json").read_text())
+    summary = json.loads((out / "conversion.json").read_text(encoding="utf-8"))
     assert task.split()[1] in summary["pdf_pipeline"]
 
 
@@ -1084,7 +1084,7 @@ def test_its_chunks_are_written_as_json_lines_in_its_jail(tmp_path):
                                   task="outputs: md, chunks\n")
     assert outcome.status == "completed", outcome
     rows = [json.loads(ln) for ln in
-            (out / "documents" / "page.html.chunks.jsonl").read_text().splitlines()]
+            (out / "documents" / "page.html.chunks.jsonl").read_text(encoding="utf-8").splitlines()]
     assert rows and all(r["filename"] == "page.html" for r in rows)
     assert [r["chunk_index"] for r in rows] == list(range(len(rows)))
     assert any("Haskap notes" in (r["headings"] or []) for r in rows)
@@ -1095,7 +1095,7 @@ def test_its_chunks_are_written_as_json_lines_in_its_jail(tmp_path):
                                   task="outputs: chunks\nchunks-type: hierarchical\n")
     assert outcome.status == "completed", outcome
     rows = [json.loads(ln) for ln in
-            (out / "documents" / "harvest.docx.chunks.jsonl").read_text().splitlines()]
+            (out / "documents" / "harvest.docx.chunks.jsonl").read_text(encoding="utf-8").splitlines()]
     assert [r["text"] for r in rows][:2] == ["Harvest plan for the haskap orchard.",
                                              "Pick in early summer."]
     assert all(r["num_tokens"] is None for r in rows)
@@ -1156,13 +1156,13 @@ def test_its_code_and_formula_enrichment_reads_them_in_its_jail(tmp_path):
     ws.mkdir()
     outcome, out, _plan = convert(ws, tmp_path, documents=docs, task="enrich: code, formula\n")
     assert outcome.status == "completed", outcome
-    doc = json.loads((out / "documents" / "model.pdf.json").read_text())
+    doc = json.loads((out / "documents" / "model.pdf.json").read_text(encoding="utf-8"))
     code = [t for t in doc["texts"] if t["label"] == "code"]
     formula = [t for t in doc["texts"] if t["label"] == "formula"]
     assert code and code[0]["code_language"] == "Python", code
     assert "def ripeness(days" in code[0]["text"] and "return score" in code[0]["text"]
     assert formula and re.search(r"d\s*\^\s*\{?\s*2", formula[0]["text"]), formula
-    md = (out / "documents" / "model.pdf.md").read_text()
+    md = (out / "documents" / "model.pdf.md").read_text(encoding="utf-8")
     assert "$$" in md and "formula-not-decoded" not in md
 
 
@@ -1191,7 +1191,7 @@ def test_its_picture_classifier_names_a_chart_in_its_jail(tmp_path):
     ws.mkdir()
     outcome, out, _plan = convert(ws, tmp_path, documents=docs, task="enrich: picture-classes\n")
     assert outcome.status == "completed", outcome
-    doc = json.loads((out / "documents" / "report.pdf.json").read_text())
+    doc = json.loads((out / "documents" / "report.pdf.json").read_text(encoding="utf-8"))
     (picture,) = doc["pictures"]
     best = max(picture["meta"]["classification"]["predictions"], key=lambda p: p["confidence"])
     assert best["class_name"] == "bar_chart", best
@@ -1226,11 +1226,11 @@ def test_its_asr_pipeline_transcribes_audio_and_video_in_its_jail(tmp_path):
     assert outcome.status == "completed", outcome
     assert outcome.problems == ()
     for name in ("jo.wav.md", "clip.mp4.md"):
-        said = (out / "documents" / name).read_text().lower()
+        said = (out / "documents" / name).read_text(encoding="utf-8").lower()
         assert "genuinely impressed" in said and "responsive" in said, (name, said)
-    video = json.loads((out / "documents" / "clip.mp4.json").read_text())
+    video = json.loads((out / "documents" / "clip.mp4.json").read_text(encoding="utf-8"))
     assert video.get("pictures"), "its video pipeline keeps a frame"
-    summary = json.loads((out / "conversion.json").read_text())
+    summary = json.loads((out / "conversion.json").read_text(encoding="utf-8"))
     assert summary["asr_model"] == "whisper_tiny" and "audio" in summary["formats"]
 
 
@@ -1330,7 +1330,7 @@ def test_its_other_ocr_models_read_a_scanned_page_in_its_jail(tmp_path, task, wo
     ws.mkdir()
     outcome, out, plan = convert(ws, tmp_path, documents=docs, task=task)
     assert outcome.status == "completed", outcome
-    scan = (out / "documents" / "scan.pdf.md").read_text().upper()
+    scan = (out / "documents" / "scan.pdf.md").read_text(encoding="utf-8").upper()
     assert all(w in scan for w in words), scan
     assert Path(plan.env["DOCLING_ARTIFACTS_PATH"]) == tmp_path / "scratch" / "models"
 
@@ -1350,7 +1350,7 @@ def test_its_chunks_use_another_pinned_tokenizer_in_its_jail(tmp_path):
     assert outcome.status == "completed", outcome
     assert plan.env["HASKAP_DOCLING_TOKENIZER"].endswith("/BAAI--bge-small-en-v1.5")
     rows = [json.loads(ln) for ln in
-            (out / "documents" / "page.html.chunks.jsonl").read_text().splitlines()]
+            (out / "documents" / "page.html.chunks.jsonl").read_text(encoding="utf-8").splitlines()]
     assert rows and all(0 < r["num_tokens"] <= 512 for r in rows)
     assert any("blue" in r["text"] for r in rows)
 
@@ -1376,9 +1376,9 @@ def test_its_other_asr_models_transcribe_speech_in_its_jail(tmp_path, model, dat
     ws.mkdir()
     outcome, out, _plan = convert(ws, tmp_path, documents=docs, task=f"asr-model: {model}\n")
     assert outcome.status == "completed", outcome
-    said = (out / "documents" / "jo.wav.md").read_text().lower()
+    said = (out / "documents" / "jo.wav.md").read_text(encoding="utf-8").lower()
     assert "impressed" in said and "responsive" in said, said
-    assert json.loads((out / "conversion.json").read_text())["asr_model"] == model
+    assert json.loads((out / "conversion.json").read_text(encoding="utf-8"))["asr_model"] == model
 
 
 # Its video pipeline's speaker diarization (its CLI's --video-diarization: Resemblyzer, its
@@ -1401,7 +1401,7 @@ def test_its_video_speakers_are_told_apart_in_its_jail(tmp_path):
     outcome, out, _plan = convert(ws, tmp_path, documents=docs,
                                   task="video-diarization: on\nvideo-frame-interval: 2\n")
     assert outcome.status == "completed", outcome
-    video = json.loads((out / "documents" / "clip.mp4.json").read_text())
+    video = json.loads((out / "documents" / "clip.mp4.json").read_text(encoding="utf-8"))
     voices = {s.get("voice") for t in video["texts"] for s in t.get("source") or []
               if isinstance(s, dict)}
     assert voices and all(re.fullmatch(r"SPEAKER_\d\d", v or "") for v in voices), voices
@@ -1453,9 +1453,9 @@ def test_it_converts_a_web_page_named_by_its_url(tmp_path, monkeypatch):
         b.stop()
         shutil.rmtree(ptmp, ignore_errors=True)
     assert outcome.status == "completed", outcome
-    md = (tmp_path / "out" / "documents" / "web" / "example.com" / "index.md").read_text()
+    md = (tmp_path / "out" / "documents" / "web" / "example.com" / "index.md").read_text(encoding="utf-8")
     assert "for use in documentation examples" in md, md
-    summary = json.loads((tmp_path / "out" / "conversion.json").read_text())
+    summary = json.loads((tmp_path / "out" / "conversion.json").read_text(encoding="utf-8"))
     assert summary["results"][0]["document"] == "https://example.com/"
 
 
@@ -1505,7 +1505,7 @@ def test_its_chunks_use_a_tokenizer_fetched_from_the_hub(tmp_path, monkeypatch):
         shutil.rmtree(ptmp, ignore_errors=True)
     assert outcome.status == "completed", outcome
     rows = [json.loads(ln) for ln in (tmp_path / "out" / "documents" /
-                                      "page.html.chunks.jsonl").read_text().splitlines()]
+                                      "page.html.chunks.jsonl").read_text(encoding="utf-8").splitlines()]
     # all-MiniLM-L12-v2's own limit (its sentence_bert_config.json, from the hub): 128.
     assert rows and all(0 < r["num_tokens"] <= 128 for r in rows)
     assert list((tmp_path / "scratch" / "cache" / "huggingface").rglob("tokenizer.json"))
@@ -1644,7 +1644,7 @@ def test_its_kserve_ocr_reads_a_scan_on_the_persons_own_server_in_its_jail(
     s.close()
     script = tmp_path / "standin" / "kserve_standin.py"
     script.parent.mkdir()
-    script.write_text(KSERVE_STANDIN)
+    script.write_text(KSERVE_STANDIN, encoding="utf-8")
     log = tmp_path / "requests.jsonl"
     python = install.installed(_entry()) / "venv" / "bin" / "python"
     proc = subprocess.Popen([str(python), "-I", str(script), transport, str(port), str(log)],
@@ -1676,13 +1676,13 @@ def test_its_kserve_ocr_reads_a_scan_on_the_persons_own_server_in_its_jail(
         proc.wait(10)
     assert outcome.status == "completed", outcome
     assert outcome.problems == (), outcome.problems
-    scan = (run / "out" / "documents" / "scan.pdf.md").read_text().upper()
+    scan = (run / "out" / "documents" / "scan.pdf.md").read_text(encoding="utf-8").upper()
     assert "HASKAP" in scan and "BERRIES" in scan and "SUMMER" in scan, scan
-    calls = [json.loads(ln) for ln in log.read_text().splitlines()]
+    calls = [json.loads(ln) for ln in log.read_text(encoding="utf-8").splitlines()]
     assert calls and all(c["model"] == "rapid_ocr" and c["lang"] == "english"
                          and c["auth"] == "Bearer kserve-token" and c["shape"][0] == 1
                          and c["shape"][3] == 3 for c in calls), calls
-    summary = json.loads((run / "out" / "conversion.json").read_text())
+    summary = json.loads((run / "out" / "conversion.json").read_text(encoding="utf-8"))
     assert "kserve_v2_ocr" in summary["pdf_pipeline"]
 
 
@@ -1693,7 +1693,7 @@ def test_its_kserve_ocr_needs_the_persons_server(tmp_path, monkeypatch):
 
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "a.md").write_text("# A\n")
+    (ws / "a.md").write_text("# A\n", encoding="utf-8")
     runner = entry_run.load_runner(_entry())
     task = "ocr-engine: kserve\n"
     monkeypatch.setattr(accounts, "env_for", lambda _m: {})

@@ -21,7 +21,7 @@ def run(tmp_path, *args):
 def test_ac1_add_appends_a_note(tmp_path):
     assert run(tmp_path, "add", "buy milk").returncode == 0
     assert run(tmp_path, "add", "call Ann").returncode == 0
-    lines = (tmp_path / "notes.jsonl").read_text().splitlines()
+    lines = (tmp_path / "notes.jsonl").read_text(encoding="utf-8").splitlines()
     assert [json.loads(x)["text"] for x in lines] == ["buy milk", "call Ann"]
 
 

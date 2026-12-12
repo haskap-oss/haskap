@@ -98,9 +98,9 @@ def test_refresh_reads_windows_wallet_and_tier_through_the_cli_and_nothing_else(
     [s] = v["settings"]
     assert (s["id"], s["state"], s["verified"]) == ("extra_usage", None, False)
     # One snapshot, for this account, with no token in it.
-    snap = json.loads(quota._path(ROUTE).read_text())
+    snap = json.loads(quota._path(ROUTE).read_text(encoding="utf-8"))
     assert snap["for"] == quota.account_key(ROUTE) and snap["ok"]["read_at"] == v["read_at"]
-    assert "standin-access" not in quota._path(ROUTE).read_text()
+    assert "standin-access" not in quota._path(ROUTE).read_text(encoding="utf-8")
 
     # A second refresh within the interval answers from the snapshot.
     n = len(world.seen)
@@ -116,14 +116,14 @@ def test_a_reading_is_shown_only_for_the_account_it_was_read_for(real):
 
     first = quota.refresh(ROUTE)
     assert first["read_at"] is not None
-    earlier = quota._path(ROUTE).read_text()        # the first account's snapshot
+    earlier = quota._path(ROUTE).read_text(encoding="utf-8")        # the first account's snapshot
     kimi_signin.disconnect()
     real.world.user_id, real.world.nickname = "u-standin-2", "otheruser"
     real.sign_in()
-    assert json.loads(quota._path(ROUTE).read_text())["for"] == quota.account_key(ROUTE)
+    assert json.loads(quota._path(ROUTE).read_text(encoding="utf-8"))["for"] == quota.account_key(ROUTE)
     assert json.loads(earlier)["for"] != quota.account_key(ROUTE)
     # The first account's snapshot, left in place: not shown for this account.
-    quota._path(ROUTE).write_text(earlier)
+    quota._path(ROUTE).write_text(earlier, encoding="utf-8")
     v = quota.view(ROUTE)
     assert v["read_at"] is None and v["windows"] == [] and v["tier"] is None
     # Nor a reason to skip this account's read, however recent.

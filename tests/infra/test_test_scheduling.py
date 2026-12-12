@@ -44,9 +44,9 @@ SUITE = {
 def where(tmp_path):
     suite = tmp_path / "suite"
     suite.mkdir()
-    (suite / "conftest.py").write_text(CONFTEST)
+    (suite / "conftest.py").write_text(CONFTEST, encoding="utf-8")
     for name, body in SUITE.items():
-        (suite / f"test_{name}.py").write_text(body)
+        (suite / f"test_{name}.py").write_text(body, encoding="utf-8")
     (tmp_path / "base").mkdir()
     return SimpleNamespace(suite=suite, cache=tmp_path / "cache", seed=tmp_path / "seed.json", tmp=tmp_path)
 
@@ -83,7 +83,7 @@ def _collected(w, *args: str) -> set[str]:
 # Returns: the node ids the workers ran, read from the durations cache (it keeps each test's
 #   time).
 def _ran(w) -> set[str]:
-    return set(json.loads((w.cache / "haskap-durations.json").read_text()))
+    return set(json.loads((w.cache / "haskap-durations.json").read_text(encoding="utf-8")))
 
 
 # Checks that a first run with no seed and no cache runs every collected test without a
@@ -118,7 +118,7 @@ def test_a_damaged_timing_file_is_ignored_with_a_warning_and_nothing_is_left_out
     assert code == 0, out
     assert "warning" in out and str(target) in out, out
     assert _ran(where) == _collected(where)
-    saved = json.loads((where.cache / "haskap-durations.json").read_text())
+    saved = json.loads((where.cache / "haskap-durations.json").read_text(encoding="utf-8"))
     assert isinstance(saved, dict) and all(isinstance(v, float | int) for v in saved.values()), \
         "the cache is rewritten whole and valid"
 
@@ -131,12 +131,12 @@ def test_renamed_and_moved_tests_still_run_and_the_renamed_ones_lose_their_old_t
         "tests/test_moved_away.py": 500.0,                     # a file that is somewhere else now
         "tests/test_moved_away.py::test_x": 400.0,
         "test_alpha.py": 0.1,                                   # a file total that undercounts its tests
-    }))
+    }), encoding="utf-8")
     where.cache.mkdir()
     (where.cache / "haskap-durations.json").write_text(json.dumps({
         f"{gamma}::test_renamed_before": 90.0,                  # the test's old name, in a collected file
         f"{gamma}::test_kept": 1.0,
-    }))
+    }), encoding="utf-8")
     code, out = _run(where)
     assert code == 0, out
     ran = _ran(where)
@@ -152,7 +152,7 @@ def test_a_worker_that_collects_a_different_selection_fails_the_run(where):
         "import os\n"
         "def test_everywhere():\n    pass\n"
         "if os.environ.get('HASKAP_TEST_WORKER') == '1':\n"
-        "    def test_only_in_one_worker():\n        pass\n")
+        "    def test_only_in_one_worker():\n        pass\n", encoding="utf-8")
     code, out = _run(where)
     assert code == 1, out
     assert "collected and run differ" in out and "different selection" in out, out
@@ -167,10 +167,10 @@ def test_loading_weights_keeps_what_is_usable_and_says_what_is_not(tmp_path, cap
     assert run_tests._load_weights(tmp_path / "absent.json") == {}
     assert capsys.readouterr().err == "", "a missing file is not damage"
     f = tmp_path / "t.json"
-    f.write_text(json.dumps({"a.py": 3, "a.py::t": 1.5, "b.py": "x", "c.py": -1, "d.py": None}))
+    f.write_text(json.dumps({"a.py": 3, "a.py::t": 1.5, "b.py": "x", "c.py": -1, "d.py": None}), encoding="utf-8")
     assert run_tests._load_weights(f) == {"a.py": 3.0, "a.py::t": 1.5}
     assert "3 damaged entries" in capsys.readouterr().err
-    f.write_text("{truncated")
+    f.write_text("{truncated", encoding="utf-8")
     assert run_tests._load_weights(f) == {}
     assert "damaged" in capsys.readouterr().err
 
@@ -215,11 +215,11 @@ def test_saving_forgets_files_gone_from_the_checkout_only_for_its_own_runs(tmp_p
     monkeypatch.setattr(run_tests, "DURATIONS", cache)
     before = {f"{here}::test_old": 2.0, "tests/test_moved_somewhere_else.py::test_x": 9.0,
               "test_elsewhere.py::test_y": 1.0}
-    cache.write_text(json.dumps(before))
+    cache.write_text(json.dumps(before), encoding="utf-8")
     run_tests._save_durations({"rootdir": "/somewhere/else"}, [])
-    assert json.loads(cache.read_text()) == before, "another root's node ids are not this checkout's files"
+    assert json.loads(cache.read_text(encoding="utf-8")) == before, "another root's node ids are not this checkout's files"
     run_tests._save_durations({"rootdir": str(ROOT)}, [{"tests": {f"{here}::test_new": 1.0}}])
-    assert json.loads(cache.read_text()) == {f"{here}::test_old": 2.0, f"{here}::test_new": 1.0,
+    assert json.loads(cache.read_text(encoding="utf-8")) == {f"{here}::test_old": 2.0, f"{here}::test_new": 1.0,
                                              "test_elsewhere.py::test_y": 1.0}
 
 
@@ -232,6 +232,6 @@ def test_the_seed_names_only_test_files_that_exist(tmp_path, monkeypatch, capsys
     monkeypatch.setattr(run_tests, "SEED", seed)
     assert run_tests._write_seed() == 1 and not seed.exists(), "nothing recorded: no seed"
     cache.write_text(json.dumps({f"{here}::test_a": 3.0, f"{here}::test_b": 0.5,
-                                 "tests/test_gone_away.py::test_c": 7.0, "../x/test_d.py::test_d": 1.0}))
+                                 "tests/test_gone_away.py::test_c": 7.0, "../x/test_d.py::test_d": 1.0}), encoding="utf-8")
     assert run_tests._write_seed() == 0
-    assert json.loads(seed.read_text()) == {here: 3.5, f"{here}::test_a": 3.0}
+    assert json.loads(seed.read_text(encoding="utf-8")) == {here: 3.5, f"{here}::test_a": 3.0}

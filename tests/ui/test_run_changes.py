@@ -34,16 +34,16 @@ def _two_steps(root: Path, rid: str, status: str = "paused") -> Path:
     wf = planner.plan_to_workflow(TASK, plan)
     d = root / rid
     (d / "host").mkdir(parents=True)
-    (d / "host" / "workflow.json").write_text(json.dumps(wf))
+    (d / "host" / "workflow.json").write_text(json.dumps(wf), encoding="utf-8")
     (d / "host" / "run.json").write_text(json.dumps({"run_id": rid, "model": "a/b", "max_usd": 2,
-                                                     "started": "2026-11-21T10:00:00+00:00"}))
-    (d / "host" / "status.json").write_text(json.dumps({"status": status, "reason": "pause"}))
+                                                     "started": "2026-11-21T10:00:00+00:00"}), encoding="utf-8")
+    (d / "host" / "status.json").write_text(json.dumps({"status": status, "reason": "pause"}), encoding="utf-8")
     rows = [{"ts": "2026-11-21T10:00:00Z", "event": "host_started", "resumed": False},
             {"ts": "2026-11-21T10:00:01Z", "event": "adapter_started", "entry_id": LEAKS,
              "state": "s1-gitleaks", "entry_point": "scan"},
             {"ts": "2026-11-21T10:00:41Z", "event": "adapter_finished", "entry_id": LEAKS,
              "state": "s1-gitleaks", "status": "completed", "outputs": [], "problems": []}]
-    (d / "audit.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    (d / "audit.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
     return d
 
 
@@ -72,7 +72,7 @@ def test_a_step_moves_to_another_machine_and_model_only_when_applied(ui, ready, 
     assert move["kind"] == "machine" and move["step"] == "s2-gitleaks"
     assert move["machine"] == "pc2" and move["machine_name"] == "PC 2" and move["status"] == "open"
     assert run_changes.title(move) == "Run “tests” on PC 2"
-    wf = json.loads((d / "host" / "workflow.json").read_text())
+    wf = json.loads((d / "host" / "workflow.json").read_text(encoding="utf-8"))
     assert all(n.get("machine") is None for n in wf["nodes"]), "nothing changes until applied"
     status, out = call(ui, "POST", f"/api/entry-runs/{rid}/propose",
                        {"kind": "model", "step": "tests", "model": "chatgpt/gpt-6-luna"})
@@ -87,7 +87,7 @@ def test_a_step_moves_to_another_machine_and_model_only_when_applied(ui, ready, 
     status, out = call(ui, "POST", f"/api/entry-runs/{rid}/proposal",
                        {"id": model["id"], "decision": "not_now"})
     assert status == 200 and out["proposal"]["status"] == "not_now"
-    wf = json.loads((d / "host" / "workflow.json").read_text())
+    wf = json.loads((d / "host" / "workflow.json").read_text(encoding="utf-8"))
     node = next(n for n in wf["nodes"] if n["id"] == "s2-gitleaks")
     assert node["machine"] == "pc2" and not node.get("model")
     # Answered once: a second answer is refused.
@@ -134,7 +134,7 @@ def test_an_applied_change_is_in_the_ledger(ui, ready, monkeypatch, tmp_path):  
     cid = "planner-0123456789abcdef"
     ui_dir = state.host_runs_root / ".ui" / d.name
     ui_dir.mkdir(parents=True)
-    (ui_dir / "started.json").write_text(json.dumps({"plan": {"conversation": cid}}))
+    (ui_dir / "started.json").write_text(json.dumps({"plan": {"conversation": cid}}), encoding="utf-8")
     rec = run_changes.propose(d, "machine", step="tests", machine="pc2")
     status, out = call(ui, "POST", f"/api/entry-runs/{d.name}/proposal",
                        {"id": rec["id"], "decision": "approve"})
@@ -159,7 +159,7 @@ def test_the_view_says_steps_rounds_and_who_asks(ui, ready):  # noqa: F811
     assert v["flow"][0]["entry"] == "gitleaks" and v["progress"] == {"n": 2, "of": 3}
     assert v["rounds"] == []
     # Asking for changes starts the steps again: a new round, counted from its first step.
-    with open(d / "audit.jsonl", "a") as fh:
+    with open(d / "audit.jsonl", "a", encoding="utf-8") as fh:
         fh.write(json.dumps({"ts": "2026-11-21T10:01:00Z", "event": "host_step", "node": "approve",
                              "node_type": "person", "outcome": "revise",
                              "detail": "add a test"}) + "\n")

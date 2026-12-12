@@ -46,7 +46,7 @@ def make_run(root: Path, name: str, calls, *, difficulty: str | None = "routine"
     params = {"agents": {"builder": {"profile": "builder"}}, "objective": SECRET}
     if difficulty:
         params["requirements"] = {"difficulty": difficulty, "work": ["coding"]}
-    (d / "workflow.json").write_text(json.dumps({"version": 4, "parameters": params}))
+    (d / "workflow.json").write_text(json.dumps({"version": 4, "parameters": params}), encoding="utf-8")
     rows = [{"event": "run_start", "ts": ts(0), "objective": SECRET}]
     for i, (model, outcome, failure) in enumerate(calls):
         ident = {"stage": "build", "role": "builder", "ticket_id": "T-1", "builder_id": "b1",
@@ -58,7 +58,7 @@ def make_run(root: Path, name: str, calls, *, difficulty: str | None = "routine"
     rows += list(extra)
     if ended:
         rows.append({"event": "run_end", "ts": ts(999), "spend": {}})
-    (d / "audit.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    (d / "audit.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
     return d
 
 
@@ -175,7 +175,7 @@ def test_each_run_counts_once_and_the_store_holds_no_text(tmp_path):
     s = model_evidence.stats("glm-coding", GLM, "code", "routine")
     assert (s["completed"], s["median_s"]) == (3, 7)
     path = model_evidence._path()
-    text = path.read_text()
+    text = path.read_text(encoding="utf-8")
     assert SECRET not in text and "secret_repo" not in text and "T-1" not in text
     assert "run-done" not in text and "builder" not in text.split("|")[0]
     assert oct(path.stat().st_mode & 0o777) == "0o600"
@@ -193,7 +193,7 @@ def test_each_run_counts_once_and_the_store_holds_no_text(tmp_path):
 def test_a_damaged_store_reads_as_empty(tmp_path):
     p = model_evidence._path()
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text("{not json")
+    p.write_text("{not json", encoding="utf-8")
     assert model_evidence.load() == {"version": 1, "runs": [], "rows": {}}
     assert model_evidence.nudge(pd.ORDERS["deep"], "deep", "hard") == pd.ORDERS["deep"]
 

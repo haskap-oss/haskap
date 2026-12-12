@@ -75,12 +75,12 @@ def make_world(tmp_path, monkeypatch):
         ad = co / "adapters" / "echo_agent_adapter"
         ad.mkdir(parents=True)
         shutil.copytree(harness_root() / "adapters" / "_shared", co / "adapters" / "_shared")
-        (co / "adapters" / "index.yaml").write_text(yaml.safe_dump({"entries": ["echo-agent"]}))
-        (ad / "manifest.yaml").write_text(yaml.safe_dump(_m(**changes)))
-        (ad / "runner.py").write_text(RUNNER)
+        (co / "adapters" / "index.yaml").write_text(yaml.safe_dump({"entries": ["echo-agent"]}), encoding="utf-8")
+        (ad / "manifest.yaml").write_text(yaml.safe_dump(_m(**changes)), encoding="utf-8")
+        (ad / "runner.py").write_text(RUNNER, encoding="utf-8")
         src = co / "catalog_upstream" / "echo-agent"
         src.mkdir(parents=True)
-        (src / name).write_text(agent)
+        (src / name).write_text(agent, encoding="utf-8")
         upstream.write_record(src, repo="https://github.com/e/e", commit=COMMIT, tag="v1",
                               licence="MIT", imported="2026-11-14")
         inst = tmp_path / "inst"
@@ -90,7 +90,7 @@ def make_world(tmp_path, monkeypatch):
         (run_dir / "ws").mkdir(parents=True)
         task = run_dir / "inputs" / "task.md"
         task.parent.mkdir()
-        task.write_text("Say hello.")
+        task.write_text("Say hello.", encoding="utf-8")
         ptmp = Path(tempfile.mkdtemp(prefix="hxn-", dir="/tmp"))
         b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir],
                           base=co).start()
@@ -121,7 +121,7 @@ def _run(w, **kw):
 
 
 def _report(w) -> dict[str, str]:
-    lines = (w["run"] / "out" / "report.md").read_text().splitlines()
+    lines = (w["run"] / "out" / "report.md").read_text(encoding="utf-8").splitlines()
     return dict(x.split(": ", 1) for x in lines if ": " in x)
 
 
@@ -532,11 +532,11 @@ def test_an_entry_starts_only_haskaps_container_sandboxes_through_the_socket(
                    sandbox={"needs": ["container-engine"],
                             "engine_images": [{"ref": ref, "digest": digest}]})
     # The agent reads the image ref from its task file.
-    w["task"].write_text(ref)
+    w["task"].write_text(ref, encoding="utf-8")
     events: list[dict] = []
     outcome = _run(w, on_event=events.append, model="gpt-x")
     assert outcome.status == "completed", outcome
-    seen = json.loads((w["run"] / "out" / "report.md").read_text().split("\n\n", 1)[1])
+    seen = json.loads((w["run"] / "out" / "report.md").read_text(encoding="utf-8").split("\n\n", 1)[1])
     assert seen["api"] and seen["euid"] == "0"
     # A refused command never runs in the container; an unpinned image is refused.
     assert seen["rm_code"] == 126 and "Haskap refused" in seen["rm_err"]

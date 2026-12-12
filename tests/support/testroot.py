@@ -47,7 +47,7 @@ import time
 import uuid
 from pathlib import Path
 
-from harness.runtime import run_control
+from harness.runtime import file_lock, run_control
 
 OWNER_FILE = ".haskap-test-owner"
 PREFIX = "haskap-tests-"
@@ -61,6 +61,8 @@ KEEP_FAILED = 2                        # failed runs' roots kept, newest first
 QUARANTINE_SECONDS = 3600.0
 MAX_TRIES = 200                        # ports offered before a quarantined one is accepted
 KEEP_AT_END = (OWNER_FILE, "logs", "failed")   # what a failed run's root keeps besides test dirs
+# The signal that ends a process at once: Windows has no SIGKILL (its SIGTERM is the same end).
+KILL = getattr(signal, "SIGKILL", signal.SIGTERM)
 
 # ------------------------------------------------------------------ processes
 
@@ -97,12 +99,43 @@ def _cmd_hash(pid: int) -> str | None:
     return hashlib.sha1(raw).hexdigest()[:16] if raw is not None else None
 
 
+# Windows: `pid`'s creation time (100 ns ticks since 1601, which no later process with the number
+# shares), or None when it has ended or cannot be opened. Windows has no /proc; this is the start
+# time identity() compares there.
+def _windows_start(pid: int) -> int | None:
+    import ctypes
+    from ctypes import wintypes
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k32.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
+    k32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    h = k32.OpenProcess(0x1000 | 0x00100000, False, pid)   # QUERY_LIMITED_INFORMATION|SYNCHRONIZE
+    if not h:
+        return None
+    try:
+        if k32.WaitForSingleObject(h, 0) != 0x102:            # WAIT_TIMEOUT: it still runs
+            return None
+        times = [wintypes.FILETIME() for _ in range(4)]
+        if not k32.GetProcessTimes(h, *(ctypes.byref(t) for t in times)):
+            return None
+        return (times[0].dwHighDateTime << 32) | times[0].dwLowDateTime
+    finally:
+        k32.CloseHandle(h)
+
+
 # What makes `pid` this process and not a later one with the same number: its start time and
 # command line (with its group and session).
 # Inputs: settle waits up to about 0.1 s for a process just started, whose command line reads
 #   empty for a moment while the kernel finishes its exec.
 # Returns: the identity dict, or None when it is gone or a zombie.
 def identity(pid: int, *, settle: bool = False) -> dict | None:
+    if sys.platform == "win32":
+        start = _windows_start(pid)
+        return None if start is None else {"pid": pid, "start": start, "cmd": "", "pgid": 0,
+                                           "sid": 0}
     st = _stat(pid)
     if st is None or st["state"] in ("Z", "X"):
         return None
@@ -142,7 +175,7 @@ def base_dir() -> Path:
 # Writes `data` as JSON to `path` atomically (a temp file, then rename).
 def _write_json(path: Path, data: dict) -> None:
     tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(data))
+    tmp.write_text(json.dumps(data), encoding="utf-8")
     os.replace(tmp, path)
 
 
@@ -172,7 +205,7 @@ def read_owner(root: Path | str) -> dict | None:
         marker = root / OWNER_FILE
         if not stat.S_ISREG(os.lstat(marker).st_mode):
             return None
-        data = json.loads(marker.read_text())
+        data = json.loads(marker.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
     if not isinstance(data, dict) or not isinstance(data.get("pid"), int) or not data.get("uuid"):
@@ -339,7 +372,7 @@ def register_process(pid: int, label: str = "", root: Path | None = None) -> boo
              "t": round(time.time(), 2)}
     line = (json.dumps(entry, separators=(",", ":")) + "\n").encode()
     try:
-        fd = os.open(_registry(root), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+        fd = os.open(_registry(root), os.O_WRONLY | os.O_APPEND | os.O_CREAT | file_lock.BINARY, 0o600)
         try:
             os.write(fd, line)
         finally:
@@ -353,7 +386,7 @@ def register_process(pid: int, label: str = "", root: Path | None = None) -> boo
 def recorded(root: Path | str, by: int | None = None) -> list[dict]:
     out = []
     try:
-        text = _registry(Path(root)).read_text()
+        text = _registry(Path(root)).read_text(encoding="utf-8")
     except OSError:
         return out
     for line in text.splitlines():
@@ -437,6 +470,8 @@ def _marked(root: Path, since: int = 0) -> list[tuple[int, int]]:
 # Side effects: signals the process (or its group).
 def signal_verified(pid: int, start: int, sig: int, *, group: bool = False, cmd: str | None = None,
                     marks: list[bytes] | None = None) -> bool:
+    if sys.platform == "win32":
+        return False        # no pidfd to verify through: a worker's job ends what it left
     try:
         fd = os.pidfd_open(pid)
     except OSError:
@@ -468,6 +503,8 @@ def signal_verified(pid: int, start: int, sig: int, *, group: bool = False, cmd:
 # through signal_verified.
 # Returns: what it signalled, as (pid, command line).
 def stop_recorded(root: Path | str, *, by: int | None = None, grace: float = 3.0) -> list[tuple[int, str]]:
+    if sys.platform == "win32":
+        return []           # nothing can be verified by pid there: each worker's job ends it all
     root = Path(root)
     owner = read_owner(root) or {}
     boot = _boot_id()
@@ -525,9 +562,25 @@ def stop_recorded(root: Path | str, *, by: int | None = None, grace: float = 3.0
     while time.monotonic() < deadline and targets():
         time.sleep(0.05)
     if targets():
-        send(signal.SIGKILL)
+        send(KILL)
         time.sleep(0.05)
     return list(signalled.items())
+
+
+# Windows: ends `proc` (a subprocess.Popen of this process, still unreaped, so its pid is surely
+# its own: the Popen holds its handle) and, with `tree`, every process it started (taskkill /T).
+# Windows has no signals but a process's end, so SIGTERM and SIGKILL both end it; whatever a
+# test leaves beyond that ends with its worker's job (scripts/run_tests.py).
+# Returns: True when it was running.
+def _end_tree(proc: subprocess.Popen, tree: bool) -> bool:
+    if proc.poll() is not None:
+        return False
+    if tree:
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True,
+                       check=False, timeout=30)
+    with contextlib.suppress(OSError):
+        proc.kill()
+    return True
 
 
 # A pidfd for `proc` (a subprocess.Popen of this process) taken while it was surely this
@@ -585,6 +638,8 @@ def _group_left(fd: int, pid: int, born: int) -> bool:
 #   has ended (and, with group, its group too).
 # Side effects: signals the process or its group.
 def signal_child(proc: subprocess.Popen, sig: int, *, group: bool = True) -> bool:
+    if sys.platform == "win32":
+        return _end_tree(proc, group)
     pin = _pin(proc)
     if pin is None:
         return False
@@ -611,6 +666,11 @@ def signal_child(proc: subprocess.Popen, sig: int, *, group: bool = True) -> boo
 # reaped before it could be pinned is only reaped (its numbers may be another's now).
 # Inputs: group forces or forbids the group treatment; None decides from the process.
 def stop_process(proc: subprocess.Popen, grace: float = 3.0, *, group: bool | None = None) -> None:
+    if sys.platform == "win32":
+        _end_tree(proc, group is not False)
+        with contextlib.suppress(Exception):
+            proc.wait(timeout=10)
+        return
     pin = _pin(proc)
     if pin is None:
         with contextlib.suppress(Exception):
@@ -642,7 +702,7 @@ def stop_process(proc: subprocess.Popen, grace: float = 3.0, *, group: bool | No
             if not left():
                 break
             time.sleep(0.05)
-        send(signal.SIGKILL)
+        send(KILL)
         with contextlib.suppress(Exception):
             proc.wait(timeout=10)
     finally:
@@ -752,7 +812,7 @@ def install_process_tracker() -> None:
 
 # Appends one outside path to the root's external.jsonl.
 def _record_external(root: Path, entry: dict) -> None:
-    fd = os.open(root / "external.jsonl", os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+    fd = os.open(root / "external.jsonl", os.O_WRONLY | os.O_APPEND | os.O_CREAT | file_lock.BINARY, 0o600)
     try:
         os.write(fd, (json.dumps(entry) + "\n").encode())
     finally:
@@ -767,7 +827,7 @@ def own_external(path: Path | str) -> Path:
     root = current_root()
     if root is not None:
         owner = read_owner(root) or {}
-        (Path(path) / ".haskap-test-external").write_text(owner.get("uuid", ""))
+        (Path(path) / ".haskap-test-external").write_text(owner.get("uuid", ""), encoding="utf-8")
         _record_external(root, {"path": str(Path(path).resolve()), "kind": "dir"})
     return Path(path)
 
@@ -790,7 +850,7 @@ def remove_external(root: Path | str) -> list[Path]:
     owner = read_owner(root) or {}
     removed = []
     try:
-        lines = (root / "external.jsonl").read_text().splitlines()
+        lines = (root / "external.jsonl").read_text(encoding="utf-8").splitlines()
     except OSError:
         return removed
     for line in lines:
@@ -803,7 +863,7 @@ def remove_external(root: Path | str) -> list[Path]:
                 if path.name.startswith("haskap-tools-") and stat.S_ISSOCK(os.lstat(path).st_mode):
                     path.unlink()
                     removed.append(path)
-            elif path.is_dir() and owner.get("uuid") and (path / ".haskap-test-external").read_text() == owner["uuid"]:
+            elif path.is_dir() and owner.get("uuid") and (path / ".haskap-test-external").read_text(encoding="utf-8") == owner["uuid"]:
                 _rmtree(path)
                 removed.append(path)
         except (OSError, ValueError, KeyError, TypeError):
@@ -1017,7 +1077,7 @@ def finish(root: Path, outcome: str, *, keep: list[Path] | None = None,
 def failing_dirs(root: Path | str) -> tuple[list[Path], list[str]]:
     keep, ids = [], []
     for f in sorted((Path(root) / "failed").glob("*.jsonl")):
-        for line in f.read_text().splitlines():
+        for line in f.read_text(encoding="utf-8").splitlines():
             with contextlib.suppress(ValueError, KeyError):
                 row = json.loads(line)
                 keep.append(Path(row["path"]))

@@ -39,7 +39,7 @@ def _write(root: str, files: dict) -> None:
     for rel, text in files.items():
         p = os.path.join(root, rel)
         os.makedirs(os.path.dirname(p), exist_ok=True)
-        with open(p, "w") as fh:
+        with open(p, "w", encoding="utf-8") as fh:
             fh.write(text)
 
 
@@ -54,7 +54,7 @@ def _launch(spec: dict, argv: list[str]) -> None:
     os.unshare(os.CLONE_NEWUSER | os.CLONE_NEWNS)
     for name, text in (("setgroups", "deny"), ("uid_map", f"{uid} {uid} 1"),
                        ("gid_map", f"{gid} {gid} 1")):
-        with open(f"/proc/self/{name}", "w") as f:
+        with open(f"/proc/self/{name}", "w", encoding="utf-8") as f:
             f.write(text)
     if pm._libc.mount(b"none", b"/", None, pm._MS_REC | (1 << 18), None) != 0:   # MS_PRIVATE
         raise pm._err("making the mounts private")
@@ -76,7 +76,7 @@ def _launch(spec: dict, argv: list[str]) -> None:
             if os.path.isdir(os.path.join(where, entry)):
                 os.mkdir(os.path.join(stage, entry))
             else:
-                open(os.path.join(stage, entry), "w").close()
+                open(os.path.join(stage, entry), "w", encoding="utf-8").close()
             if pm._libc.mount(os.path.join(where, entry).encode(),
                               os.path.join(stage, entry).encode(), None,
                               pm._MS_BIND | pm._MS_REC, None) != 0:

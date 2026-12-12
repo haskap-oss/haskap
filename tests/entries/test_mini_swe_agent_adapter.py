@@ -73,7 +73,7 @@ def scenario(run_dir: Path) -> tuple[entry_run.Outcome, list[dict]]:
     ptmp = Path(tempfile.mkdtemp(prefix="hxm-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir]).start()
     task = run_dir / "task.md"
-    task.write_text("Write hello.txt containing 'hello from mini', then submit.\n")
+    task.write_text("Write hello.txt containing 'hello from mini', then submit.\n", encoding="utf-8")
     try:
         outcome = entry_run.run_entry(
             "mini-swe-agent", "solve", proxy_state=proxy.ProxyState({}, generations={}),
@@ -115,7 +115,7 @@ def test_its_configuration_and_options_come_from_the_task(tmp_path):
 
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "my.yaml").write_text("agent:\n  step_limit: 9\n")
+    (ws / "my.yaml").write_text("agent:\n  step_limit: 9\n", encoding="utf-8")
     assert runner.task_settings("Fix it.", ws) == ("Fix it.", "mini.yaml", [])
     assert runner.task_settings("config: mini_textbased\nset: agent.step_limit=40\nFix it.",
                                 ws) == ("Fix it.", "mini_textbased.yaml", ["agent.step_limit=40"])
@@ -135,7 +135,7 @@ def test_it_runs_jailed_makes_a_change_and_is_refused_a_risky_command(tmp_path, 
     (tmp_path / "ws").mkdir()
     outcome, seen = scenario(tmp_path)
     assert outcome.status == "completed", outcome
-    assert (tmp_path / "ws" / "hello.txt").read_text() == "hello from mini\n"
+    assert (tmp_path / "ws" / "hello.txt").read_text(encoding="utf-8") == "hello from mini\n"
     assert all(s["auth"].startswith("Bearer hx-") for s in seen)
     told = json.dumps(seen[2]["body"]["messages"])
     assert "did not allow this command" in told
@@ -155,7 +155,7 @@ def test_a_run_that_submitted_nothing_is_not_reported_as_submitted(tmp_path):
     ctx = SimpleNamespace(outputs_dir=tmp_path)
     said = {}
     for how in ("Submitted", "RepeatedFormatError", "LimitsExceeded"):
-        (tmp_path / "trajectory.traj.json").write_text(json.dumps({"info": {"exit_status": how}}))
+        (tmp_path / "trajectory.traj.json").write_text(json.dumps({"info": {"exit_status": how}}), encoding="utf-8")
         out = runner.RUNNER.interpret(ctx, 0, (), ())
         said[how] = (out.status, out.detail)
     assert said["Submitted"] == ("completed", "mini-swe-agent finished and submitted its work.")
@@ -225,7 +225,7 @@ def _tiny_instance_image(tmp_path: Path, ref: str) -> None:
         "FROM scratch\nCOPY busybox /bin/busybox\n"
         'RUN ["/bin/busybox", "--install", "-s", "/bin"]\n'
         'RUN ["/bin/busybox", "mkdir", "-p", "/testbed", "/tmp"]\n'
-        'RUN ["/bin/busybox", "sh", "-c", "echo original > /testbed/app.txt"]\n')
+        'RUN ["/bin/busybox", "sh", "-c", "echo original > /testbed/app.txt"]\n', encoding="utf-8")
     eng = podman_engine.PodmanEngine(
         tmp_path / "img-work", paths.data_dir() / "container-storage" / "mini-swe-agent",
         way_out=None, writable=[ctx], socket_dir=Path("/tmp"))
@@ -264,7 +264,7 @@ def test_its_swebench_runs_each_instance_on_the_container_daemon(tmp_path, monke
     (ws / "data").mkdir(parents=True)
     (ws / "data" / "test.jsonl").write_text(json.dumps({
         "instance_id": "haskap__tiny-1", "image_name": ref, "repo": "haskap/tiny",
-        "problem_statement": "app.txt should say fixed."}) + "\n")
+        "problem_statement": "app.txt should say fixed."}) + "\n", encoding="utf-8")
     monkeypatch.setattr(sys.modules[__name__], "SCRIPT", BENCH_SCRIPT)
     ScriptedModel.seen = []
     srv = ThreadingHTTPServer(("127.0.0.1", 0), ScriptedModel)
@@ -274,7 +274,7 @@ def test_its_swebench_runs_each_instance_on_the_container_daemon(tmp_path, monke
     task = tmp_path / "task.md"
     # Its benchmark config, its interpreter the image's sh (busybox has no bash).
     task.write_text("config: swebench\nset: environment.interpreter=[\"sh\", \"-c\"]\n"
-                    "swebench: --subset data --split test -w 1\n")
+                    "swebench: --subset data --split test -w 1\n", encoding="utf-8")
     try:
         outcome = entry_run.run_entry(
             "mini-swe-agent", "swebench", proxy_state=proxy.ProxyState({}, generations={}),
@@ -287,13 +287,13 @@ def test_its_swebench_runs_each_instance_on_the_container_daemon(tmp_path, monke
         srv.shutdown()
         shutil.rmtree(ptmp, ignore_errors=True)
     log = tmp_path / "out" / "minisweagent.log"
-    assert outcome.status == "completed", (outcome, log.read_text()[-3000:]
+    assert outcome.status == "completed", (outcome, log.read_text(encoding="utf-8")[-3000:]
                                            if log.exists() else "")
-    preds = json.loads((tmp_path / "out" / "preds.json").read_text())
+    preds = json.loads((tmp_path / "out" / "preds.json").read_text(encoding="utf-8"))
     assert preds["haskap__tiny-1"]["model_patch"].strip() == "the patch", preds
     assert "gave a patch for 1" in outcome.detail
     traj = json.loads((tmp_path / "out" / "haskap__tiny-1" / "haskap__tiny-1.traj.json")
-                      .read_text())
+                      .read_text(encoding="utf-8"))
     told = json.dumps(traj["messages"])
     # Its first command ran in the instance's container (the image's /testbed), the refused
     # one did not, and it was told why.
@@ -398,7 +398,7 @@ def test_its_inspector_is_a_terminal_in_the_preview(tmp_path, monkeypatch):
             "mini-swe-agent-1.1",
         "messages": [{"role": "system", "content": "You are a helpful assistant."},
                      {"role": "user", "content": "Write haskapinspected.txt please."},
-                     {"role": "assistant", "content": "Writing haskapinspected.txt now."}]}))
+                     {"role": "assistant", "content": "Writing haskapinspected.txt now."}]}), encoding="utf-8")
     with preview_run.serving("mini-swe-agent", "inspect", tmp_path, "",
                              runner.INSPECT_PORT) as page:
         assert page.ports == [runner.INSPECT_PORT], page.ports

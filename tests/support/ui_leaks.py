@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import contextlib
 import os
-import signal
 import threading
 import time
 import uuid
@@ -109,7 +108,7 @@ def _cmd(pid: int) -> str:
 def _kill_marked(pid: int, mark: str) -> None:
     st = testroot._stat(pid)
     if st is not None:
-        testroot.signal_verified(pid, st["start"], signal.SIGKILL, group=pid != os.getpgrp(),
+        testroot.signal_verified(pid, st["start"], testroot.KILL, group=pid != os.getpgrp(),
                                  marks=[f"{MARK}={mark}".encode()])
 
 

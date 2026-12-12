@@ -215,7 +215,7 @@ def test_the_jails_own_network_has_one_way_out_it_cannot_change(tmp_path, site):
     gate = way_out.HostsGate((), web=True, web_limit=10, local=False, parent=tmp_path,
                              record=tmp_path / way_out.RECORD, entry_id="probe")
     probe = tmp_path / "probe.py"
-    probe.write_text(PROBE)
+    probe.write_text(PROBE, encoding="utf-8")
     from harness.runtime import netjail_forward
 
     fwd = jail.Forward(socket=gate.path, forwarder=Path(netjail_forward.__file__), port=18080,
@@ -280,10 +280,10 @@ def _run_lychee(tmp_path: Path, limit: int, readme: str = "", task: str = ""):
     (ws / "README.md").write_text(readme or (
         f"# Links\n\n[one](http://{SITE}/one)\n[two](http://{NAME}/two)\n"
         f"[gone](http://{SITE}/gone)\n[private](http://10.0.0.1/x)\n"
-        f"[other port](http://{SITE}:8080/y)\n"))
+        f"[other port](http://{SITE}:8080/y)\n"), encoding="utf-8")
     inputs = {}
     if task:
-        (tmp_path / "task.md").write_text(task)
+        (tmp_path / "task.md").write_text(task, encoding="utf-8")
         inputs["task"] = tmp_path / "task.md"
     state = proxy.ProxyState({}, generations={})
     state.web_limit = limit
@@ -306,7 +306,7 @@ def _run_lychee(tmp_path: Path, limit: int, readme: str = "", task: str = ""):
 def test_lychee_checks_web_links_through_the_way_out(tmp_path, site):
     outcome, events = _run_lychee(tmp_path, limit=20)
     assert outcome.status == "completed", outcome
-    data = json.loads((tmp_path / "out" / "links.json").read_text())
+    data = json.loads((tmp_path / "out" / "links.json").read_text(encoding="utf-8"))
     broken = sorted(e["url"] for errs in data["error_map"].values() for e in errs)
     # The missing page, the private address the gate refused, and the other port.
     assert broken == sorted([f"http://{SITE}/gone", f"http://{SITE}:8080/y",
@@ -354,7 +354,7 @@ def test_lychee_live_checks_real_web_links(tmp_path, monkeypatch):
               "[missing](https://www.iana.org/haskap-no-such-page)\n")
     outcome, _events = _run_lychee(tmp_path, limit=10, readme=readme)
     assert outcome.status == "completed", outcome
-    data = json.loads((tmp_path / "out" / "links.json").read_text())
+    data = json.loads((tmp_path / "out" / "links.json").read_text(encoding="utf-8"))
     broken = sorted(e["url"] for errs in data["error_map"].values() for e in errs)
     assert broken == ["https://www.iana.org/haskap-no-such-page"], data
     rows = way_out.rows(tmp_path)
@@ -376,7 +376,7 @@ def test_on_a_saved_machine_its_network_is_made_there_the_same_way(tmp_path, sit
     run_dir = tmp_path / "run"
     ws = run_dir / "ws"
     ws.mkdir(parents=True)
-    (ws / "README.md").write_text(f"[one](http://{SITE}/one)\n[private](http://10.0.0.1/x)\n")
+    (ws / "README.md").write_text(f"[one](http://{SITE}/one)\n[private](http://10.0.0.1/x)\n", encoding="utf-8")
     try:
         outcome, out, events = on_machine(root, "lychee", run_dir, workspace=ws,
                                           point="check-web")
@@ -384,7 +384,7 @@ def test_on_a_saved_machine_its_network_is_made_there_the_same_way(tmp_path, sit
         shutil.rmtree(root, ignore_errors=True)
         shutil.rmtree(spool, ignore_errors=True)
     assert outcome.status == "completed", outcome
-    broken = sorted(e["url"] for errs in json.loads((out / "links.json").read_text())[
+    broken = sorted(e["url"] for errs in json.loads((out / "links.json").read_text(encoding="utf-8"))[
         "error_map"].values() for e in errs)
     assert broken == ["http://10.0.0.1/x"] and "/one" in _Pages.paths
     assert any(e.get("machine") == "m1" for e in events if e.get("event") == "adapter_started")
@@ -407,9 +407,9 @@ def test_axe_core_checks_a_public_page_the_task_names(tmp_path, site):
 
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "index.html").write_text("<html lang='en'><head><title>x</title></head></html>")
+    (ws / "index.html").write_text("<html lang='en'><head><title>x</title></head></html>", encoding="utf-8")
     task = tmp_path / "task.md"
-    task.write_text(f"url: http://{NAME}/bad.html\n")
+    task.write_text(f"url: http://{NAME}/bad.html\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxw-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     try:
@@ -444,7 +444,7 @@ def test_axe_core_reads_nothing_off_this_computer_for_the_working_copys_pages(tm
     ws.mkdir()
     (ws / "index.html").write_text(
         f"<!doctype html><html><head><title>Shop</title></head><body>"
-        f"<img src='http://{NAME}/a.png'></body></html>")
+        f"<img src='http://{NAME}/a.png'></body></html>", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxw-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     try:
@@ -482,7 +482,7 @@ def test_mermaid_draws_a_picture_from_the_public_web(tmp_path, site):
     ws.mkdir()
     (ws / "logo.mmd").write_text(
         f'flowchart TD\n  A@{{ img: "http://{NAME}/logo.svg", label: "Logo", pos: "t", '
-        'w: 40, h: 40 }\n  A --> B\n')
+        'w: 40, h: 40 }\n  A --> B\n', encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxw-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     try:
@@ -495,7 +495,7 @@ def test_mermaid_draws_a_picture_from_the_public_web(tmp_path, site):
         b.stop()
         shutil.rmtree(ptmp, ignore_errors=True)
     assert outcome.status == "completed", outcome
-    svg = next((tmp_path / "out").rglob("logo.svg")).read_text()
+    svg = next((tmp_path / "out").rglob("logo.svg")).read_text(encoding="utf-8")
     assert "/logo.svg" in _Pages.paths and f"{NAME}/logo.svg" in svg
 
 
@@ -515,9 +515,9 @@ def test_lighthouse_scores_a_public_page_the_task_names(tmp_path, site):
 
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "index.html").write_text("<html lang='en'><head><title>x</title></head></html>")
+    (ws / "index.html").write_text("<html lang='en'><head><title>x</title></head></html>", encoding="utf-8")
     task = tmp_path / "task.md"
-    task.write_text(f"url: http://{NAME}/bad.html\n")
+    task.write_text(f"url: http://{NAME}/bad.html\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxw-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     try:
@@ -531,7 +531,7 @@ def test_lighthouse_scores_a_public_page_the_task_names(tmp_path, site):
         b.stop()
         shutil.rmtree(ptmp, ignore_errors=True)
     assert outcome.status == "completed", outcome
-    got = json.loads((tmp_path / "out" / "lighthouse.json").read_text())
+    got = json.loads((tmp_path / "out" / "lighthouse.json").read_text(encoding="utf-8"))
     assert [p["page"] for p in got["pages"]] == ["bad.html"], got
     assert "/bad.html" in _Pages.paths
 
@@ -550,7 +550,7 @@ def test_axe_core_live_checks_a_real_public_page(tmp_path, monkeypatch):
     ws = tmp_path / "ws"
     ws.mkdir()
     task = tmp_path / "task.md"
-    task.write_text("url: https://www.iana.org/\n")
+    task.write_text("url: https://www.iana.org/\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxw-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     try:
@@ -564,7 +564,7 @@ def test_axe_core_live_checks_a_real_public_page(tmp_path, monkeypatch):
         b.stop()
         shutil.rmtree(ptmp, ignore_errors=True)
     assert outcome.status == "completed", outcome
-    got = json.loads((tmp_path / "out" / "axe-results.json").read_text())
+    got = json.loads((tmp_path / "out" / "axe-results.json").read_text(encoding="utf-8"))
     assert got["pages"][0]["url"].startswith("https://www.iana.org"), got["pages"][0]
     rows = way_out.rows(tmp_path)
     assert rows and all(r["allowed"] for r in rows), rows

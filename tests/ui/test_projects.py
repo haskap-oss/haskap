@@ -78,7 +78,7 @@ def _run(state, run_id: str, objective: str = "", origin: Path | str = "", *,
                      "reused": False})
     # A run that ended (its run_end): Trash holds back a conversation whose run is still going.
     rows.append({"event": "run_end", "ts": "2026-10-19T09:00:00+00:00"})
-    (d / "audit.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    (d / "audit.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
     return run_id
 
 
@@ -368,11 +368,11 @@ def test_a_failed_write_changes_nothing_and_never_duplicates_membership(
                for pid in store["projects"]}
     assert members == {p1: ["spec-x1", "spec-x2"], p2: []}
     assert not [p for p in Path(root).iterdir() if p.name.startswith(".tmp-")]
-    conv.store_path(root).write_text("{not json")
+    conv.store_path(root).write_text("{not json", encoding="utf-8")
     assert conv.read_all(root)["problem"] and conv.read_all(root)["projects"] == {}
     conv.create_project(root, "Fresh")
     kept = [p for p in Path(root).iterdir() if p.name.startswith(conv.STORE_NAME + ".damaged-")]
-    assert len(kept) == 1 and kept[0].read_text() == "{not json"
+    assert len(kept) == 1 and kept[0].read_text(encoding="utf-8") == "{not json"
 
 
 # A project shares context by default (a new one, and one written before the setting existed),
@@ -388,16 +388,16 @@ def test_context_sharing_settings_default_on_persist_and_delete_nothing(state, t
     assert conv.get(root, a)["use_context"] is True
     conv.set_project(root, a, pid)
     # A store written before the fields existed reads them as on.
-    raw = json.loads(conv.store_path(root).read_text())
+    raw = json.loads(conv.store_path(root).read_text(encoding="utf-8"))
     raw["projects"][pid].pop("share_context")
     raw["conversations"][a].pop("use_context")
-    conv.store_path(root).write_text(json.dumps(raw))
+    conv.store_path(root).write_text(json.dumps(raw), encoding="utf-8")
     assert conv.read_all(root)["projects"][pid]["share_context"] is True
     assert conv.get(root, a)["use_context"] is True
     index = Path(root) / "context" / "index.sqlite3"
     index.parent.mkdir(parents=True)
     index.write_bytes(b"derived")
-    (Path(root) / "project_knowledge.json").write_text('{"v": 1, "overrides": {}}')
+    (Path(root) / "project_knowledge.json").write_text('{"v": 1, "overrides": {}}', encoding="utf-8")
     code, out = conversation_list.post(state, f"/api/project/{pid}/context",
                                        {"share_context": False})
     assert code == 200 and out["project"]["share_context"] is False
@@ -442,12 +442,12 @@ def test_a_related_conversation_inherits_use_context_and_a_damaged_store_is_kept
     on = conv.relate(root, "spec-clar3", relation="clarification", of_kind="run",
                      of_id="run-x3", origin="spec-other")
     assert on["use_context"] is True
-    conv.store_path(root).write_text("{not json")
+    conv.store_path(root).write_text("{not json", encoding="utf-8")
     assert conv.read_all(root)["problem"]
     with pytest.raises(conv.ConversationError):
         conv.set_sharing(root, pid, False)
     kept = [p for p in Path(root).iterdir() if p.name.startswith(conv.STORE_NAME + ".damaged-")]
-    assert len(kept) == 1 and kept[0].read_text() == "{not json"
+    assert len(kept) == 1 and kept[0].read_text(encoding="utf-8") == "{not json"
     assert conv.set_use_context(root, "spec-orig2", True)["use_context"] is True
 
 

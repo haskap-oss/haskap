@@ -169,7 +169,7 @@ ITEM = {"type": "webSearch", "id": "ws1", "tool": "WebSearch", "query": "haskap 
 
 # Returns: The rows of tmp_path/research.jsonl.
 def _rows(tmp_path):
-    return [json.loads(x) for x in (Path(tmp_path) / "research.jsonl").read_text().splitlines()]
+    return [json.loads(x) for x in (Path(tmp_path) / "research.jsonl").read_text(encoding="utf-8").splitlines()]
 
 
 # ------------------------------------------------------------------ the broker's grant

@@ -83,9 +83,9 @@ def test_the_spec_is_built_from_source_and_wire_and_is_up_to_date(doc):
 def test_a_capture_that_disagrees_with_the_source_is_refused(tmp_path):
     module = _builder()
     shutil.copytree(module.WIRE, tmp_path / "wire")
-    rec = json.loads((tmp_path / "wire" / "gpt-5.5.json").read_text())
+    rec = json.loads((tmp_path / "wire" / "gpt-5.5.json").read_text(encoding="utf-8"))
     rec["body"]["input"][0]["content"][0]["text"] += "\nAn extra line."
-    (tmp_path / "wire" / "gpt-5.5.json").write_text(json.dumps(rec))
+    (tmp_path / "wire" / "gpt-5.5.json").write_text(json.dumps(rec), encoding="utf-8")
     module.WIRE = tmp_path / "wire"
     with pytest.raises(module.SpecBuildError, match="gpt-5.5: the instructions sent"):
         module.build(CFG.entry)
@@ -273,7 +273,7 @@ def test_the_extracted_turn_outside_a_jail(doc, tmp_path):
                             settings={"model": "gpt-5.5", "cwd": str(ws),
                                       "codex_home": str(tmp_path / "home"), "hooks": []})
     assert r.exit_status == "completed" and r.submission == "Done."
-    assert (ws / "x.txt").read_text() == "x\n"
+    assert (ws / "x.txt").read_text(encoding="utf-8") == "x\n"
     bodies = [q["body"] for q in model.requests]
     assert len(bodies) == 4 and bodies[0] == {**bodies[1], "prompt_cache_key":
                                               bodies[0]["prompt_cache_key"]}

@@ -78,14 +78,14 @@ def test_hidden_folders_are_empty_read_only_and_cannot_be_moved_or_made(world): 
     ws, scratch = run / "ws", run / "scratch"
     skill = ws / ".agents" / "skills" / "repo-only"
     skill.mkdir(parents=True)
-    (skill / "SKILL.md").write_text("---\nname: repo-only\ndescription: x\n---\n")
-    (ws / ".agents" / "notes.txt").write_text("the working copy's own\n")
+    (skill / "SKILL.md").write_text("---\nname: repo-only\ndescription: x\n---\n", encoding="utf-8")
+    (ws / ".agents" / "notes.txt").write_text("the working copy's own\n", encoding="utf-8")
     pack = scratch / "skill-pack"
     pack.mkdir(parents=True)
     (run / "out").mkdir()
     (pack / "premade").symlink_to(skill, target_is_directory=True)
     probe = run / "probe.py"
-    probe.write_text(PROBE)
+    probe.write_text(PROBE, encoding="utf-8")
     plan = {"argv": ["/usr/bin/python3", "-I", str(probe), str(ws), str(scratch), str(pack)],
             "env": {}, "chdir": str(ws), "ro": [str(probe)],
             "rw": [str(ws), str(run / "out"), str(scratch)],
@@ -110,7 +110,7 @@ def test_hidden_folders_are_empty_read_only_and_cannot_be_moved_or_made(world): 
         "add to the pack": ro, "replace a pack link": ro, "move the pack aside": busy,
         "write the workspace": "ok", "write the scratch": "ok"}
     # On disk: the working copy's skill is kept, unchanged; nothing was made in it.
-    assert (skill / "SKILL.md").read_text().startswith("---\nname: repo-only")
+    assert (skill / "SKILL.md").read_text(encoding="utf-8").startswith("---\nname: repo-only")
     assert sorted(p.name for p in (ws / ".agents" / "skills").iterdir()) == ["repo-only"]
     assert (pack / "premade").is_symlink()
     # (rmtree removed the working copy's notes.txt before it reached the covered folder:
@@ -220,7 +220,7 @@ def test_a_packs_folder_of_skills_is_read_only_in_the_jail(tmp_path, monkeypatch
     plan = entry_run.load_runner(registry.get(host)).prepare(ctx)
     assert plan.sealed, plan
     probe = tmp_path / "run" / "probe.py"
-    probe.write_text(PACK_PROBE)
+    probe.write_text(PACK_PROBE, encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxs-", dir="/tmp"))
     try:
         (ptmp / "relay.sock").touch()
@@ -264,7 +264,7 @@ def test_the_bundled_skills_are_put_in_place_as_codex_installs_them(tmp_path):
     assert system_skills.fingerprint(system_skills.samples(e.source_dir)) == \
         CODEX_0_171_0_MARKER
     dest = system_skills.install(e.source_dir, tmp_path / "skills")
-    assert (dest / system_skills.MARKER).read_text() == CODEX_0_171_0_MARKER + "\n"
+    assert (dest / system_skills.MARKER).read_text(encoding="utf-8") == CODEX_0_171_0_MARKER + "\n"
     assert sorted(p.name for p in dest.iterdir() if p.is_dir()) == [
         "create-statusline", "imagegen", "openai-docs", "review-agent", "skill-creator",
         "skill-installer"]
@@ -283,7 +283,7 @@ def _codex_ready() -> bool:
 def _skill(folder: Path, name: str, marker: str) -> None:
     folder.mkdir(parents=True)
     (folder / "SKILL.md").write_text(f"---\nname: {name}\ndescription: {marker} skill.\n---\n"
-                                     "Body.\n")
+                                     "Body.\n", encoding="utf-8")
 
 
 # Tries to make a skill in every place the pinned Codex reads skills from
@@ -318,7 +318,7 @@ def _run_codex(tmp_path: Path, steps, **kw):
 
     stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
     task = tmp_path / "task.md"
-    task.write_text("Look at the skills you have, then say done.\n")
+    task.write_text("Look at the skills you have, then say done.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxk-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     try:

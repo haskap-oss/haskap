@@ -185,7 +185,7 @@ def test_guarddog_scans_an_archive_by_its_http_url(tmp_path, monkeypatch):
     run = tmp_path / "run"
     (run / "ws").mkdir(parents=True)
     url = f"http://{HOST}/evil-helper-0.0.1.tgz"
-    (run / "task.md").write_text(f"package: npm {url}\n")
+    (run / "task.md").write_text(f"package: npm {url}\n", encoding="utf-8")
 
     class Checker:
         run_dir = run
@@ -207,7 +207,7 @@ def test_guarddog_scans_an_archive_by_its_http_url(tmp_path, monkeypatch):
         shutil.rmtree(ptmp, ignore_errors=True)
         server.shutdown()
     assert outcome.status == "completed", outcome
-    [row] = json.loads((run / "out" / "guarddog.json").read_text())["packages"]
+    [row] = json.loads((run / "out" / "guarddog.json").read_text(encoding="utf-8"))["packages"]
     assert row["uri"] == url and not row["result"].get("errors"), row
     assert row["result"]["results"].get("threat-npm-preinstall-script"), row
     assert seen == ["/evil-helper-0.0.1.tgz"]

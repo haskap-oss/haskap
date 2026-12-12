@@ -59,7 +59,7 @@ class MarkSweepTests(unittest.TestCase):
                     "setsid=True);open(sys.argv[1],'w').write(str(p));os._exit(0)")
             subprocess.run([macos_seatbelt.SANDBOX_EXEC, "-p", policy, sys.executable, "-I",
                             "-S", "-c", code, str(pidfile)], check=True, timeout=30)
-            child = int(pidfile.read_text())
+            child = int(pidfile.read_text(encoding="utf-8"))
             try:
                 row = mp.stat(child)
                 self.assertTrue(row and row["state"] != "Z", "the escaped child is running")

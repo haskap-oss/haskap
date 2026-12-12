@@ -61,7 +61,7 @@ def test_a_pages_only_grant_fetches_with_markup_and_may_not_search(fetching):
     assert doc["headers"]["Content-Type"] == "text/html; charset=utf-8"
     assert doc["status"] == 200 and doc["content_type"] == "text/html"
     (row,) = [r for r in search_service.searches(run) if r["status"] == "fetched"]
-    assert (run / row["html_page"]).read_text() == doc["html"]
+    assert (run / row["html_page"]).read_text(encoding="utf-8") == doc["html"]
     assert row["html_page"] == f"pages/{row['sha256']}.html"
     # Without asking, no markup.
     status, doc = _post(p.base_url, search_service.FETCH_PATH, {"url": f"{base}/x"}, token)
@@ -102,8 +102,8 @@ def test_the_tool_saves_the_page_as_served_and_stays_in_its_folder(fetching, tmp
         ("fetch", {"url": f"{base}/again"})])
     assert tools == ["fetch"]
     assert not saved["isError"] and "pages left this run: 1 of 2" in saved["content"][0]["text"]
-    assert (ws / "pages" / "page.html").read_text().startswith("<html>")
-    assert json.loads((ws / "pages" / "page.html.headers.json").read_text())[
+    assert (ws / "pages" / "page.html").read_text(encoding="utf-8").startswith("<html>")
+    assert json.loads((ws / "pages" / "page.html.headers.json").read_text(encoding="utf-8"))[
         "Content-Type"] == "text/html; charset=utf-8"
     assert outside["isError"] and not (tmp_path / "page.html").exists()
     assert not spent["isError"]
@@ -157,7 +157,7 @@ def test_both_runners_name_it_for_a_run_that_holds_its_grant(tmp_path, monkeypat
     monkeypatch.setattr(install, "installed", lambda entry: tmp_path)
     # Its banana server runs on its own Python, in its installation.
     (tmp_path / "venv" / "bin").mkdir(parents=True)
-    (tmp_path / "venv" / "bin" / "python").write_text("")
+    (tmp_path / "venv" / "bin" / "python").write_text("", encoding="utf-8")
     mod = _claude_runner_module()
     settings = {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": []}]}}
     args, code = mod._mcp(_ctx(tmp_path, "claude-seo"), settings, "HOOK")
@@ -165,7 +165,7 @@ def test_both_runners_name_it_for_a_run_that_holds_its_grant(tmp_path, monkeypat
               "banana_portfolio_plan", "banana_portfolio_generate", "banana_typeset"]
     assert args[2:] == [*(f"mcp__banana__{t}" for t in banana),
                         "mcp__haskap-web__fetch", "mcp__haskap-web__search"] and code == {}
-    config = json.loads((tmp_path / "pack-mcp.json").read_text())
+    config = json.loads((tmp_path / "pack-mcp.json").read_text(encoding="utf-8"))
     assert config["mcpServers"]["haskap-web"]["command"] == "/usr/bin/python3"
     from adapters.codex_adapter import runner as codex
 
@@ -180,7 +180,7 @@ def test_claude_seo_is_a_sound_pack_that_reads_pages_through_haskap():
     assert m.kind == "skill-pack" and m.outcome == "Review my site's SEO"
     assert m.upstream.commit == "2e40a5fa6220fc846fcc56d666831fd1315bedc7"
     assert m.upstream.tag == "v2.6.1" and m.upstream.licence == "MIT"
-    assert "MIT License" in (e.source_dir / "LICENSE").read_text()
+    assert "MIT License" in (e.source_dir / "LICENSE").read_text(encoding="utf-8")
     assert e.source_refusal() == "" and packs.problems(e) == []
     offered = [s.name for s in m.pack.skills]
     # Every one of its skills, and its agents on every host.
@@ -196,7 +196,7 @@ def test_claude_seo_is_a_sound_pack_that_reads_pages_through_haskap():
     assert [p.id for p in m.entry_points] == ["audit-page", "audit-site"]
     for host in m.pack.hosts:
         assert m.controls == registry.get(host).manifest.controls
-    text = (e.adapter_dir / "requirements.lock").read_text().replace("\\\n", " ")
+    text = (e.adapter_dir / "requirements.lock").read_text(encoding="utf-8").replace("\\\n", " ")
     reqs = [r for r in text.splitlines() if r.strip() and not r.lstrip().startswith("#")]
     assert all("==" in r and "--hash=sha256:" in r for r in reqs)
     names = {r.split("==")[0] for r in reqs}
@@ -283,7 +283,7 @@ def test_a_run_of_a_pack_that_needs_the_web_holds_its_hosts_search_grant(tmp_pat
 
 def _task(tmp_path: Path) -> Path:
     t = tmp_path / "task.md"
-    t.write_text("Review https://example.com.\n")
+    t.write_text("Review https://example.com.\n", encoding="utf-8")
     return t
 
 
@@ -377,7 +377,7 @@ def test_codex_jailed_reads_a_page_through_haskap_and_runs_claude_seos_checks(
     way = _way_out(stand.port, PAGE, fetched)
     monkeypatch.setattr(entry_run, "_search_grant", lambda *a, **kw: ("hx-fetch", "", ""))
     task = tmp_path / "task.md"
-    task.write_text("Review https://example.com/.\n")
+    task.write_text("Review https://example.com/.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxc-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp,
                       writable=[tmp_path]).start()
@@ -400,7 +400,7 @@ def test_codex_jailed_reads_a_page_through_haskap_and_runs_claude_seos_checks(
     assert fetched, said
     assert [f["doc"] for f in fetched] == [{"url": "https://example.com/", "html": True}]
     assert fetched[0]["auth"] == "Bearer hx-fetch"
-    assert (ws / "page.html").read_text() == PAGE
+    assert (ws / "page.html").read_text(encoding="utf-8") == PAGE
     assert "missing-meta-description" in said, said
     assert (out / "report.md").is_file()
     assert _entry().source_refusal() == ""
@@ -470,7 +470,7 @@ def test_codex_jailed_audit_fetches_through_the_public_web_way_out(tmp_path, mon
              text("Done: report.md.")]
     stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
     task = tmp_path / "task.md"
-    task.write_text(f"Audit http://{name}/.\n")
+    task.write_text(f"Audit http://{name}/.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxc-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp,
                       writable=[tmp_path]).start()

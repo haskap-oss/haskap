@@ -28,7 +28,7 @@ from tests.support.release_standin import Releases, zip_bytes
 PROGRAM = b"#!/bin/sh\necho ffmpeg 9\n"
 MEMBER = "portable_ffmpeg_full/ffmpeg.tar.xz"
 RAW = yaml.safe_load((Path(__file__).resolve().parents[2] / "config/toolchains.yaml")
-                     .read_text())["ffmpeg"]
+                     .read_text(encoding="utf-8"))["ffmpeg"]
 
 
 def _sha(b: bytes) -> str:
@@ -105,7 +105,7 @@ def test_installs_the_program_its_licence_and_source_note_only(served):
         ["ffmpeg", "FFmpeg-GPL-3.0.txt", "SOURCE.txt", toolchains.MARKER,
          toolchain_install.FETCHED_FROM])
     assert (home / "ffmpeg").read_bytes() == PROGRAM and (home / "ffmpeg").stat().st_mode & 0o111
-    assert (home / toolchains.MARKER).read_text().strip() == decl["sha256"]
+    assert (home / toolchains.MARKER).read_text(encoding="utf-8").strip() == decl["sha256"]
     assert toolchains.ffmpeg() == home / "ffmpeg"
     assert "is installed" in toolchain_install.install_ffmpeg()
 

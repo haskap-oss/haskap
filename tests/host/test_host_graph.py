@@ -74,7 +74,7 @@ def test_a_linear_flow_runs_each_node_under_the_runs_controls(tmp_path, monkeypa
     check = next(e for e in evs if isinstance(e, events.HostStep) and e.node == "check")
     assert check.outcome == "passed" and "1 changed file" in check.detail
     assert "required_check:tests passed" in check.detail
-    changes = json.loads((w.run_dir / "host" / graph.CHANGES).read_text())
+    changes = json.loads((w.run_dir / "host" / graph.CHANGES).read_text(encoding="utf-8"))
     assert changes["changed"] == ["app.py"]
     assert (w.run_dir / "host" / graph.CHECKPOINT).is_file()
 
@@ -272,7 +272,7 @@ def test_spend_at_the_ceiling_pauses_before_the_next_entry(tmp_path, monkeypatch
     assert status["status"] == "paused" and status["reason"] == "budget"
     assert status["node"] == "code"
     assert w.ran("researcher") == 1 and w.ran("claude-code") == 0
-    assert json.loads((w.run_dir / "host" / "ledger.json").read_text())["usd"] == 1.0
+    assert json.loads((w.run_dir / "host" / "ledger.json").read_text(encoding="utf-8"))["usd"] == 1.0
 
 
 def test_a_check_fails_an_output_changed_after_it_was_made(tmp_path, monkeypatch):
@@ -287,7 +287,7 @@ def test_a_check_fails_an_output_changed_after_it_was_made(tmp_path, monkeypatch
     pause_request.request_pause(w.run_dir)
     host.start()
     out = host.results()["research"]["outputs"][0]
-    (w.run_dir / out["path"]).write_text("changed")
+    (w.run_dir / out["path"]).write_text("changed", encoding="utf-8")
     status = w.host(data).resume()
     assert status["outcome"] == "external_blocker"
     assert "changed after it was made" in w.host(data).results()["check"]["detail"]

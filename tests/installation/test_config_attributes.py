@@ -106,17 +106,17 @@ def test_config_attribute_references_are_real():
 def test_the_check_would_catch_a_removed_field(tmp_path):
     (tmp_path / "pkg").mkdir()
     (tmp_path / "pkg" / "bad.py").write_text(
-        "def f(config, spec):\n    return config.max_budget_per_agent, spec.no_such_field\n")
-    (tmp_path / "good.py").write_text("def f(config):\n    return config.runs_root\n")
+        "def f(config, spec):\n    return config.max_budget_per_agent, spec.no_such_field\n", encoding="utf-8")
+    (tmp_path / "good.py").write_text("def f(config):\n    return config.runs_root\n", encoding="utf-8")
     (tmp_path / "imported.py").write_text(
-        "from harness.catalog import custom as spec\nspec.anything\n")
+        "from harness.catalog import custom as spec\nspec.anything\n", encoding="utf-8")
     # Module specs and dicts that happen to be called spec or config are not config objects.
     (tmp_path / "loaded.py").write_text(
-        "import importlib.util\nspec = importlib.util.spec_from_file_location('m', 'm.py')\nspec.loader\n")
-    (tmp_path / "answer.py").write_text("def f(r):\n    config = r.get('config')\n    return config.get('x')\n")
+        "import importlib.util\nspec = importlib.util.spec_from_file_location('m', 'm.py')\nspec.loader\n", encoding="utf-8")
+    (tmp_path / "answer.py").write_text("def f(r):\n    config = r.get('config')\n    return config.get('x')\n", encoding="utf-8")
     (tmp_path / "json_data.py").write_text(
-        "import json\nconfig = json.loads('{}')\nconfig.get('slots')\n")
+        "import json\nconfig = json.loads('{}')\nconfig.get('slots')\n", encoding="utf-8")
     (tmp_path / "filename.py").write_text(
-        "def f(work):\n    config = work / 'puppeteer.json'\n    config.write_text('{}')\n")
+        "def f(work):\n    config = work / 'puppeteer.json'\n    config.write_text('{}')\n", encoding="utf-8")
     assert _offenders(tmp_path) == ["pkg/bad.py: config.{max_budget_per_agent}",
                                     "pkg/bad.py: spec.{no_such_field}"]

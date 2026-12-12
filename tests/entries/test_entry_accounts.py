@@ -133,7 +133,7 @@ def test_a_database_servers_certificate_is_trusted_for_its_host_and_port_alone(s
     # Another port: not that server's certificate any more.
     accounts.save("postgres", {"PGPORT": "5433"})
     assert accounts.tls_pin("postgres") == ()
-    assert "_tls_pin" not in json.loads(store.read_text())["accounts"]["postgres"]
+    assert "_tls_pin" not in json.loads(store.read_text(encoding="utf-8"))["accounts"]["postgres"]
     accounts.trust_certificate("postgres", "db.example.org:5433", FP)
     assert accounts.forget_certificate("postgres") and accounts.tls_pin("postgres") == ()
     accounts.trust_certificate("postgres", "db.example.org:5433", FP)

@@ -19,7 +19,7 @@ from harness.subscription import codex_runtime
 @pytest.fixture
 def hung(tmp_path, monkeypatch):
     codex = tmp_path / "codex"
-    codex.write_text("#!/bin/sh\nexec sleep 30\n")
+    codex.write_text("#!/bin/sh\nexec sleep 30\n", encoding="utf-8")
     codex.chmod(0o755)
     monkeypatch.setattr(codex_runtime, "binary", lambda: codex)
     monkeypatch.setattr(codex_runtime, "version", lambda: "0.0.0-standin")
@@ -42,8 +42,8 @@ def test_known_models_is_empty_when_the_listing_does_not_come_in_time(hung):
 # A Codex stand-in whose `debug models` prints listing.
 def _printing(tmp_path, monkeypatch, listing: str):
     codex = tmp_path / "codex"
-    (tmp_path / "listing.txt").write_text(listing)
-    codex.write_text(f"#!/bin/sh\nexec cat {tmp_path / 'listing.txt'}\n")
+    (tmp_path / "listing.txt").write_text(listing, encoding="utf-8")
+    codex.write_text(f"#!/bin/sh\nexec cat {tmp_path / 'listing.txt'}\n", encoding="utf-8")
     codex.chmod(0o755)
     monkeypatch.setattr(codex_runtime, "binary", lambda: codex)
     monkeypatch.setattr(codex_runtime, "version", lambda: "0.0.0-standin")
@@ -66,5 +66,5 @@ def test_a_listing_of_another_shape_is_runtime_unavailable(tmp_path, monkeypatch
 def test_a_listing_of_the_known_shape_is_read_and_a_saved_file_of_another_is_not(tmp_path, monkeypatch):
     home = _printing(tmp_path, monkeypatch, '{"models": [{"slug": "gpt-standin"}]}')
     assert list(codex_runtime.known_models(home)) == ["gpt-standin"]
-    codex_runtime.model_catalog(home).write_text("[1, 2]")
+    codex_runtime.model_catalog(home).write_text("[1, 2]", encoding="utf-8")
     assert codex_runtime.known_models(home) == {}

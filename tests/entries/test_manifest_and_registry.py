@@ -158,12 +158,12 @@ def _checkout(tmp_path, data=None, listed=("echo-agent",)):
     data = data or _m()
     adapters = tmp_path / "adapters"
     (adapters / "echo_agent_adapter").mkdir(parents=True)
-    (adapters / "index.yaml").write_text(yaml.safe_dump({"entries": list(listed)}))
-    (adapters / "echo_agent_adapter" / "manifest.yaml").write_text(yaml.safe_dump(data))
+    (adapters / "index.yaml").write_text(yaml.safe_dump({"entries": list(listed)}), encoding="utf-8")
+    (adapters / "echo_agent_adapter" / "manifest.yaml").write_text(yaml.safe_dump(data), encoding="utf-8")
     src = tmp_path / "catalog_upstream" / "echo-agent"
     (src / "pkg").mkdir(parents=True)
-    (src / "pkg" / "main.py").write_text("print('echo')\n")
-    (src / "LICENSE").write_text("MIT\n")
+    (src / "pkg" / "main.py").write_text("print('echo')\n", encoding="utf-8")
+    (src / "LICENSE").write_text("MIT\n", encoding="utf-8")
     upstream.write_record(src, repo=BASE["upstream"]["repo"], commit=COMMIT, tag="v1.0.0",
                           licence="MIT", imported="2026-11-13")
     return src
@@ -207,7 +207,7 @@ def test_a_listed_entry_without_a_shelf_is_refused(tmp_path):
     with pytest.raises(ValueError, match="names its catalog shelf"):
         registry.entries(tmp_path)
     # The same adapter, not listed, still loads when asked for by its id.
-    (tmp_path / "adapters" / "index.yaml").write_text(yaml.safe_dump({"entries": []}))
+    (tmp_path / "adapters" / "index.yaml").write_text(yaml.safe_dump({"entries": []}), encoding="utf-8")
     assert registry.load_one("echo-agent", tmp_path).manifest.shelf is None
 
 
@@ -230,7 +230,7 @@ def test_a_pinned_commit_the_upstream_folder_does_not_hold_is_refused(tmp_path):
 def test_any_edit_to_the_upstream_copy_is_found(tmp_path):
     src = _checkout(tmp_path)
     e = registry.entries(tmp_path)["echo-agent"]
-    (src / "pkg" / "main.py").write_text("print('patched')\n")
+    (src / "pkg" / "main.py").write_text("print('patched')\n", encoding="utf-8")
     assert "changed since it was imported" in e.source_refusal()
 
 
@@ -241,7 +241,7 @@ def test_a_new_file_or_a_mode_change_is_found_too(tmp_path):
     assert "changed" in e.source_refusal()
     os.chmod(src / "pkg" / "main.py", 0o644)
     assert e.source_refusal() == ""
-    (src / "extra.py").write_text("x = 1\n")
+    (src / "extra.py").write_text("x = 1\n", encoding="utf-8")
     assert "changed" in e.source_refusal()
 
 

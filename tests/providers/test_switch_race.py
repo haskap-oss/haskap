@@ -52,7 +52,7 @@ def _report(name: str, data: dict) -> None:
     print(f"\n{name}: " + json.dumps(data, sort_keys=True))
     if REPORT:
         Path(REPORT).mkdir(parents=True, exist_ok=True)
-        (Path(REPORT) / f"{name}.json").write_text(json.dumps(data, indent=1, sort_keys=True))
+        (Path(REPORT) / f"{name}.json").write_text(json.dumps(data, indent=1, sort_keys=True), encoding="utf-8")
 
 
 # Polls `cond` every 10 ms; fails the test after `seconds` naming `what`.
@@ -65,7 +65,7 @@ def _wait(cond, seconds=60, what="it"):
 
 # Returns the JSON lines of `path` as dicts ([] when it does not exist).
 def _lines(path: Path) -> list[dict]:
-    return [json.loads(x) for x in path.read_text().splitlines() if x.strip()] \
+    return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()] \
         if path.exists() else []
 
 
@@ -80,7 +80,7 @@ def standin(tmp_path, request):
     proc = subprocess.Popen([sys.executable, SCRIPT, "standin", str(log), str(port), str(delay)])
     try:
         _wait(port.exists, 20, "the stand-in")
-        yield {"log": log, "base": f"http://127.0.0.1:{port.read_text()}", "delay": delay}
+        yield {"log": log, "base": f"http://127.0.0.1:{port.read_text(encoding="utf-8")}", "delay": delay}
     finally:
         proc.terminate()
         proc.wait(10)

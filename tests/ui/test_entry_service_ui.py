@@ -63,21 +63,21 @@ def _standin_host(state, root: Path, procs: list):
         d = root / rid / "host"
         d.mkdir(parents=True, exist_ok=True)
         if act == "run":
-            wf = json.loads(Path(argv[argv.index("run") + 1]).read_text())
-            (d / "workflow.json").write_text(json.dumps(wf))
+            wf = json.loads(Path(argv[argv.index("run") + 1]).read_text(encoding="utf-8"))
+            (d / "workflow.json").write_text(json.dumps(wf), encoding="utf-8")
             (d / "run.json").write_text(json.dumps({
                 "run_id": rid, "model": _arg(argv, "--model"),
                 "max_usd": float(_arg(argv, "--max-usd")),
-                "started": time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime())}))
-            (d / "ledger.json").write_text(json.dumps({"usd": 0.0}))
+                "started": time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime())}), encoding="utf-8")
+            (d / "ledger.json").write_text(json.dumps({"usd": 0.0}), encoding="utf-8")
             (root / rid / "audit.jsonl").write_text(json.dumps({
-                "ts": "2026-11-21T10:00:00Z", "event": "host_started", "resumed": False}) + "\n")
+                "ts": "2026-11-21T10:00:00Z", "event": "host_started", "resumed": False}) + "\n", encoding="utf-8")
         (d / "status.json").unlink(missing_ok=True)
         p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)", "host", rid],
                              start_new_session=True, stdin=subprocess.DEVNULL,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         procs.append(p)
-        (d / "live.json").write_text(json.dumps({"pid": p.pid, "since": time.time()}))
+        (d / "live.json").write_text(json.dumps({"pid": p.pid, "since": time.time()}), encoding="utf-8")
         return p
 
     state.host_spawn = spawn
@@ -240,7 +240,7 @@ def test_its_limit_pauses_it_and_a_question_reaches_you(journey, gateway):
         q.write_text(json.dumps({"id": "q-0001", "question": "May I post this summary to #team?",
                                  "choices": [{"label": "Yes", "detail": ""}, {"label": "No", "detail": ""}],
                                  "other": True, "entry_id": "hermes-agent", "step": "run",
-                                 "asked_at": "2026-11-21T10:00:00Z", "max_s": 3600}))
+                                 "asked_at": "2026-11-21T10:00:00Z", "max_s": 3600}), encoding="utf-8")
         services.tick(state)
         page.js("location.hash = '#settings/system'; return 1")
         said = _toast(page, "waiting for your answer")
@@ -254,8 +254,8 @@ def test_its_limit_pauses_it_and_a_question_reaches_you(journey, gateway):
         _shot(page, "gateway-question-panel-1280.png")
         # Its spending limit: the run pauses at it, Setup and the corner say so.
         (folder / "host" / "status.json").write_text(json.dumps({
-            "status": "paused", "reason": "budget", "detail": "the run's allowance is spent"}))
-        (folder / "host" / "ledger.json").write_text(json.dumps({"usd": 5.0}))
+            "status": "paused", "reason": "budget", "detail": "the run's allowance is spent"}), encoding="utf-8")
+        (folder / "host" / "ledger.json").write_text(json.dumps({"usd": 5.0}), encoding="utf-8")
         os.killpg(procs[0].pid, 9)
         procs[0].wait(timeout=10)
         services.tick(state)

@@ -54,7 +54,7 @@ def standin(tmp_path, monkeypatch):
     inst = tmp_path / "inst"
     (inst / "bin").mkdir(parents=True)
     engine = inst / "bin" / "impeccable"
-    engine.write_text(STANDIN)
+    engine.write_text(STANDIN, encoding="utf-8")
     engine.chmod(0o755)
     monkeypatch.setattr(install, "installed", lambda e: inst)
     seen = []
@@ -139,7 +139,7 @@ def test_a_terminal_sign_in_asks_hides_paths_and_never_keeps_the_answer(standin)
     rows = sessions.records("impeccable")
     assert [r["event"] for r in rows][-2:] == ["started", "ended"]
     assert rows[-1]["signed_in"] is True and "hunter2" not in sessions.records_path(
-        "impeccable").read_text()
+        "impeccable").read_text(encoding="utf-8")
     with pytest.raises(ValueError, match="No sign-in is waiting"):
         sessions.send("impeccable", "again")
     # Sign out: the vendor's own command, the same way.

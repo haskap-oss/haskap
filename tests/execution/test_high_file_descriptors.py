@@ -18,7 +18,6 @@ from __future__ import annotations
 import contextlib
 import json
 import os
-import resource
 import socket
 import subprocess
 import sys
@@ -26,6 +25,8 @@ import threading
 import time
 
 import pytest
+
+resource = pytest.importorskip("resource", reason="descriptor limits (RLIMIT_NOFILE) are POSIX's")
 
 from harness.providers import quota_claude
 from harness.runtime import run_control, terminal_net
@@ -148,7 +149,7 @@ def _open_under(folder) -> list[str]:
     gc.collect()
     folder = str(folder)
     bound = {}
-    with open("/proc/net/unix") as fh:
+    with open("/proc/net/unix", encoding="utf-8") as fh:
         for line in fh.read().splitlines()[1:]:
             parts = line.split()
             if len(parts) > 7:
@@ -199,7 +200,7 @@ def test_a_stopped_proxy_keeps_no_descriptor(tmp_path):
     for i in range(15):
         cycle(i)
     assert _open_under(tmp_path) == []
-    assert (tmp_path / "run-14" / "requests.jsonl").read_text().count("call-14") == 1
+    assert (tmp_path / "run-14" / "requests.jsonl").read_text(encoding="utf-8").count("call-14") == 1
 
 
 # Returns: The live threads running a method of one of servers (its accept loop, a connection).
@@ -233,7 +234,7 @@ def _tcp_on(port: int) -> list[str]:
     gc.collect()
     inodes = set()
     for name in ("tcp", "tcp6"):
-        with open(f"/proc/net/{name}") as fh:
+        with open(f"/proc/net/{name}", encoding="utf-8") as fh:
             for line in fh.read().splitlines()[1:]:
                 parts = line.split()
                 if port in (int(parts[1].rsplit(":", 1)[1], 16), int(parts[2].rsplit(":", 1)[1], 16)):

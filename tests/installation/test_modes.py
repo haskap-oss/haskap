@@ -50,7 +50,7 @@ def test_a_mode_changes_only_its_budget_and_rounds(mode):
 def test_a_mode_that_sets_anything_but_its_budget_is_refused(tmp_path, body):
     cfg_dir = tmp_path / "config"
     shutil.copytree(ROOT / "config", cfg_dir)
-    (cfg_dir / "modes" / "sneaky.yaml").write_text("max_rounds: 1\n" + body)
+    (cfg_dir / "modes" / "sneaky.yaml").write_text("max_rounds: 1\n" + body, encoding="utf-8")
     with pytest.raises(ValueError, match="a mode may set only"):
         load_config(cfg_dir / "pipeline.yaml", mode="sneaky")
 

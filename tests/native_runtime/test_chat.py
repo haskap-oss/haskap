@@ -74,7 +74,7 @@ class NativeChatTests(unittest.TestCase):
         file = folder / "provider-fixture"
         # Kernel shebang parsing splits at spaces (the installed venv lives
         # in Application Support). The resolved interpreter is unambiguous.
-        file.write_text("#!" + str(Path(sys.executable).resolve()) + "\n" + program)
+        file.write_text("#!" + str(Path(sys.executable).resolve()) + "\n" + program, encoding="utf-8")
         file.chmod(0o700)
         return file
 
@@ -92,7 +92,7 @@ print(json.dumps({'result':'Hello from a tools-disabled fixture','is_error':Fals
             reply = chat.run_text("claude-code", text, [{"role": "assistant", "text": "Earlier reply"}],
                                   executable_path=fake, environment={"OBSERVED": str(observed)})
             self.assertEqual(reply, "Hello from a tools-disabled fixture")
-            view = json.loads(observed.read_text())
+            view = json.loads(observed.read_text(encoding="utf-8"))
             self.assertNotIn(text, view["args"])
             self.assertEqual(view["cwd_entries"], [])
             self.assertEqual(view["mode"], 0o700)

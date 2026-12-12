@@ -44,9 +44,9 @@ def _dead_root(base: Path, *, status: str = "running", ended: float | None = Non
     out = subprocess.run([sys.executable, "-c", code, str(base)], capture_output=True, text=True,
                          check=True, cwd=ROOT).stdout.strip()
     root = Path(out)
-    marker = json.loads((root / testroot.OWNER_FILE).read_text())
+    marker = json.loads((root / testroot.OWNER_FILE).read_text(encoding="utf-8"))
     marker.update(status=status, ended=ended)
-    (root / testroot.OWNER_FILE).write_text(json.dumps(marker))
+    (root / testroot.OWNER_FILE).write_text(json.dumps(marker), encoding="utf-8")
     return root
 
 
@@ -88,7 +88,7 @@ def test_a_root_is_removed_only_when_it_is_owned_and_its_creator_is_gone(base):
     dead = _dead_root(base)
     unmarked = base / "haskap-tests-handmade"
     unmarked.mkdir()
-    (unmarked / "notes.txt").write_text("not the suite's")
+    (unmarked / "notes.txt").write_text("not the suite's", encoding="utf-8")
     other = base / "not-a-test-root"
     other.mkdir()
 
@@ -98,7 +98,7 @@ def test_a_root_is_removed_only_when_it_is_owned_and_its_creator_is_gone(base):
     assert testroot.remove_root(dead) is True and not dead.exists()
     # Its creator, finishing, may remove it.
     assert testroot.remove_root(live, mine=True) is True and not live.exists()
-    assert (unmarked / "notes.txt").read_text() == "not the suite's"
+    assert (unmarked / "notes.txt").read_text(encoding="utf-8") == "not the suite's"
 
 
 # Checks that a copied marker, a symbolic link to a root and an unreadable marker do not
@@ -107,7 +107,7 @@ def test_a_copied_or_moved_marker_does_not_make_a_directory_ours(base):
     dead = _dead_root(base)
     copy = base / "haskap-tests-copy"
     copy.mkdir()
-    (copy / testroot.OWNER_FILE).write_text((dead / testroot.OWNER_FILE).read_text())
+    (copy / testroot.OWNER_FILE).write_text((dead / testroot.OWNER_FILE).read_text(encoding="utf-8"), encoding="utf-8")
     assert testroot.read_owner(copy) is None and testroot.remove_root(copy) is False and copy.exists()
     link = base / "haskap-tests-link"
     link.symlink_to(dead, target_is_directory=True)
@@ -115,7 +115,7 @@ def test_a_copied_or_moved_marker_does_not_make_a_directory_ours(base):
     # A marker that is not a marker at all (not JSON).
     junk = base / "haskap-tests-junk"
     junk.mkdir()
-    (junk / testroot.OWNER_FILE).write_text("{not json")
+    (junk / testroot.OWNER_FILE).write_text("{not json", encoding="utf-8")
     assert testroot.remove_root(junk) is False and junk.exists()
 
 
@@ -123,7 +123,7 @@ def test_a_copied_or_moved_marker_does_not_make_a_directory_ours(base):
 #   another host's marker is treated as alive.
 def test_a_reused_pid_does_not_keep_a_dead_run_s_root_alive(base):
     root = testroot.create_root(base)
-    marker = json.loads((root / testroot.OWNER_FILE).read_text())
+    marker = json.loads((root / testroot.OWNER_FILE).read_text(encoding="utf-8"))
     assert testroot.owner_alive(marker)
     # The same pid, but it started at another time: another process now.
     assert not testroot.owner_alive({**marker, "start": marker["start"] - 1})
@@ -166,25 +166,25 @@ def test_finishing_a_failed_root_keeps_its_failing_dirs_and_only_the_newest_two_
         root = testroot.create_root(base)
         (root / "tmp").mkdir()
         (root / "logs").mkdir()
-        (root / "logs" / "w0.log").write_text("log")
+        (root / "logs" / "w0.log").write_text("log", encoding="utf-8")
         for name in ("test_ok0", "test_bad0"):
             (root / "w0" / name).mkdir(parents=True)
-            (root / "w0" / name / "f").write_text(name)
+            (root / "w0" / name / "f").write_text(name, encoding="utf-8")
         assert testroot.finish(root, "failed", keep=[root / "w0" / "test_bad0"], failed=["t::bad"]) == root
         return root
 
     first = failed_run()
     assert sorted(p.name for p in first.iterdir()) == [testroot.OWNER_FILE, "logs", "w0"]
     assert sorted(p.name for p in (first / "w0").iterdir()) == ["test_bad0"]
-    assert json.loads((first / testroot.OWNER_FILE).read_text())["status"] == "failed"
+    assert json.loads((first / testroot.OWNER_FILE).read_text(encoding="utf-8"))["status"] == "failed"
     # (this process "finished" them, so they are alive; the next ones see them dead only when
     # their creator is gone, which is the case in a real run: age them by faking the pid.)
     for r in (first,):
-        marker = json.loads((r / testroot.OWNER_FILE).read_text())
-        (r / testroot.OWNER_FILE).write_text(json.dumps({**marker, "start": marker["start"] - 1}))
+        marker = json.loads((r / testroot.OWNER_FILE).read_text(encoding="utf-8"))
+        (r / testroot.OWNER_FILE).write_text(json.dumps({**marker, "start": marker["start"] - 1}), encoding="utf-8")
     second = failed_run()
-    marker = json.loads((second / testroot.OWNER_FILE).read_text())
-    (second / testroot.OWNER_FILE).write_text(json.dumps({**marker, "start": marker["start"] - 1}))
+    marker = json.loads((second / testroot.OWNER_FILE).read_text(encoding="utf-8"))
+    (second / testroot.OWNER_FILE).write_text(json.dumps({**marker, "start": marker["start"] - 1}), encoding="utf-8")
     third = failed_run()
     left = {p.name for p in base.iterdir()}
     assert left == {second.name, third.name}, "the third failed run pushed the oldest out"
@@ -195,7 +195,7 @@ def test_a_passed_or_interrupted_root_is_removed_whole(base):
     for outcome in ("passed", "interrupted"):
         root = testroot.create_root(base)
         (root / "tmp").mkdir()
-        (root / "tmp" / "leftover").write_text("x")
+        (root / "tmp" / "leftover").write_text("x", encoding="utf-8")
         assert testroot.finish(root, outcome) is None
         assert not root.exists()
 
@@ -207,7 +207,7 @@ def test_a_directory_the_run_made_outside_its_root_goes_with_it(base, tmp_path, 
     monkeypatch.setenv(testroot.ENV_ROOT, str(root))
     mine = tmp_path / "switches"
     mine.mkdir()
-    (mine / "scripted.py").write_text("x")
+    (mine / "scripted.py").write_text("x", encoding="utf-8")
     theirs = tmp_path / "somebody-elses"
     theirs.mkdir()
     sock = testroot.tools_socket("infra")
@@ -218,7 +218,7 @@ def test_a_directory_the_run_made_outside_its_root_goes_with_it(base, tmp_path, 
     s.close()
     testroot.own_external(mine)
     # A forged record naming a directory that was never marked is not removed.
-    with open(root / "external.jsonl", "a") as fh:
+    with open(root / "external.jsonl", "a", encoding="utf-8") as fh:
         fh.write(json.dumps({"path": str(theirs), "kind": "dir"}) + "\n")
         fh.write(json.dumps({"path": str(tmp_path), "kind": "dir"}) + "\n")
     testroot.finish(root, "passed")
@@ -251,7 +251,7 @@ def test_the_standin_sign_in_world_removes_its_private_socket_directory(tmp_path
 #   and that the threshold can be set by parameter and environment.
 def test_the_preflight_refuses_below_the_threshold_and_names_what_could_be_pruned(base, monkeypatch):
     dead = _dead_root(base, status="failed", ended=time.time())
-    (dead / "bulk").write_text("x" * 2048)
+    (dead / "bulk").write_text("x" * 2048, encoding="utf-8")
     (base / "haskap-tests-handmade").mkdir()
     monkeypatch.setattr(testroot.shutil, "disk_usage", lambda p: Usage(100 << 30, 97 << 30, 3 << 30))
     message = testroot.preflight(base)
@@ -293,9 +293,9 @@ def _env(tmp_path: Path, **extra) -> dict:
 def _suite(tmp_path: Path, name: str, **tests: str) -> Path:
     where = tmp_path / name
     where.mkdir()
-    (where / "conftest.py").write_text(CONFTEST)
+    (where / "conftest.py").write_text(CONFTEST, encoding="utf-8")
     for fname, body in tests.items():
-        (where / f"test_{fname}.py").write_text(body)
+        (where / f"test_{fname}.py").write_text(body, encoding="utf-8")
     return where
 
 
@@ -334,7 +334,7 @@ def test_prune_stale_removes_only_marked_dead_roots(tmp_path, base):
     live = testroot.create_root(base)
     unmarked = base / "haskap-tests-older"
     unmarked.mkdir()
-    (unmarked / "x").write_text("x")
+    (unmarked / "x").write_text("x", encoding="utf-8")
     sleeper = _sleeper()
     testroot.register_process(sleeper.pid, "test", killed)       # a killed run's recorded child
     try:
@@ -368,7 +368,7 @@ def test_cleanup_stops_only_the_processes_that_still_match_their_record(base):
         entries[lookalike.pid]["start"] -= 1
         entries[reused.pid]["cmd"] = "0" * 16
         entries[2 ** 22 - 3] = {"pid": 2 ** 22 - 3, "start": 1, "cmd": "x", "leader": False, "by": 0}   # never was
-        (root / "procs.jsonl").write_text("".join(json.dumps(e) + "\n" for e in entries.values()))
+        (root / "procs.jsonl").write_text("".join(json.dumps(e) + "\n" for e in entries.values()), encoding="utf-8")
 
         stopped = testroot.stop_recorded(root, grace=2.0)
         assert [pid for pid, _ in stopped] == [mine.pid]
@@ -592,7 +592,7 @@ def test_a_passing_run_leaves_nothing_of_its_own(tmp_path, base):
     code, out = _run(tmp_path, ["-n", "2", "-q", str(suite)])
     assert code == 0, out
     assert list(base.iterdir()) == [], "the root, with the directories nothing removed, is gone"
-    assert _wait_gone([int(x) for x in pids.read_text().split()], 5) == [], "and the children the test left"
+    assert _wait_gone([int(x) for x in pids.read_text(encoding="utf-8").split()], 5) == [], "and the children the test left"
 
 
 # Checks that a failing run keeps only its marker, logs and the failing test's directory,
@@ -607,11 +607,11 @@ def test_a_failing_run_keeps_only_the_failing_tests_dirs_and_the_logs(tmp_path, 
     code, out = _run(tmp_path, ["-n", "2", "-q", str(suite)])
     assert code == 1, out
     [root] = list(base.iterdir())
-    owner = json.loads((root / testroot.OWNER_FILE).read_text())
+    owner = json.loads((root / testroot.OWNER_FILE).read_text(encoding="utf-8"))
     assert owner["status"] == "failed" and any("test_broken" in n for n in owner["failed"])
     found = sorted(str(p.relative_to(root)) for p in root.rglob("*") if p.is_file())
     kept = [f for f in found if f.endswith("evidence")]
-    assert len(kept) == 1 and (root / kept[0]).read_text() == "look here"
+    assert len(kept) == 1 and (root / kept[0]).read_text(encoding="utf-8") == "look here"
     assert not [f for f in found if f.endswith("fine")], "a passing test's directory is not kept"
     assert {f.split("/")[0] for f in found} <= {testroot.OWNER_FILE, "logs", "failed", kept[0].split("/")[0]}
     assert not (root / "tmp").exists() and not (root / "queue").exists() and not (root / "ports").exists()
@@ -643,7 +643,7 @@ def test_an_interrupted_run_removes_its_root_and_stops_its_children(tmp_path, ba
         while not marker.exists() and time.monotonic() < stop:
             time.sleep(0.1)
         assert marker.exists(), "the test never started"
-        pids = [int(x) for x in marker.read_text().split()]
+        pids = [int(x) for x in marker.read_text(encoding="utf-8").split()]
         assert all(_alive(x) for x in pids[:3])
         assert list(base.iterdir()), "a root exists while the run goes"
         os.kill(p.pid, sig)
@@ -673,7 +673,7 @@ def test_a_killed_run_s_worker_ends_itself_and_the_next_start_removes_the_root(t
         while not marker.exists() and time.monotonic() < stop:
             time.sleep(0.1)
         assert marker.exists()
-        pids = [int(x) for x in marker.read_text().split()]
+        pids = [int(x) for x in marker.read_text(encoding="utf-8").split()]
         os.kill(p.pid, signal.SIGKILL)                  # nothing can be done in that process
         p.wait(timeout=10)
         [root] = list(base.iterdir())
@@ -708,10 +708,10 @@ def test_two_runs_at_once_share_nothing_and_both_pass(tmp_path, base):
     out_b, _ = pb.communicate(timeout=120)
     assert pa.returncode == 0, out_a
     assert pb.returncode == 0, out_b
-    one, two = (json.loads((tmp_path / f"{n}.span").read_text()) for n in ("one", "two"))
+    one, two = (json.loads((tmp_path / f"{n}.span").read_text(encoding="utf-8")) for n in ("one", "two"))
     assert one[0] < two[1] and two[0] < one[1], "the two runs overlapped"
     assert list(base.iterdir()) == []
-    durations = json.loads((tmp_path / "cache" / "haskap-durations.json").read_text())
+    durations = json.loads((tmp_path / "cache" / "haskap-durations.json").read_text(encoding="utf-8"))
     assert len(durations) == 2, "each run's times were merged into the shared file, neither lost"
     assert not list((tmp_path / "cache").glob("*.tmp"))
 
@@ -738,7 +738,7 @@ def test_a_plain_pytest_makes_a_root_of_its_own_and_ends_it_the_same_way(tmp_pat
     done = _plain_pytest(tmp_path, suite)
     assert done.returncode == 0, done.stdout + done.stderr
     assert list(base.iterdir()) == []
-    assert _wait_gone([int(pids.read_text())], 5) == []
+    assert _wait_gone([int(pids.read_text(encoding="utf-8"))], 5) == []
 
     broken = _suite(tmp_path, "t", b=(
         "def test_ok(tmp_path):\n"
@@ -751,7 +751,7 @@ def test_a_plain_pytest_makes_a_root_of_its_own_and_ends_it_the_same_way(tmp_pat
     [root] = list(base.iterdir())
     files = sorted(str(p.relative_to(root)) for p in root.rglob("*") if p.is_file())
     assert [f for f in files if f.endswith("evidence")] and not [f for f in files if f.endswith("fine")]
-    assert json.loads((root / testroot.OWNER_FILE).read_text())["status"] == "failed"
+    assert json.loads((root / testroot.OWNER_FILE).read_text(encoding="utf-8"))["status"] == "failed"
 
     # With a --basetemp of the person's own, the failing directories are theirs: no root is kept for them.
     own = _plain_pytest(tmp_path, broken, f"--basetemp={tmp_path / 'mine'}")
@@ -800,7 +800,7 @@ def test_a_browser_a_test_leaves_open_does_not_outlive_its_test_or_its_run(tmp_p
         code, out = _run(tmp_path, ["-n", "2", "-q", str(suite)], **{testroot.ENV_BASE: str(short)})
         assert code == 1 and profile_file.exists(), out
         assert "1 passed" in out and "1 failed" in out, "only the leaking test fails; the next sees it gone: " + out
-        profile = profile_file.read_text().split()[0].encode()
+        profile = profile_file.read_text(encoding="utf-8").split()[0].encode()
         left = [d for d in os.listdir("/proc") if d.isdigit() and profile in _cmdline(d)]
         assert left == [], "no Chrome of that run is left"
     finally:

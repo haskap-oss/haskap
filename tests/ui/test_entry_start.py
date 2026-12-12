@@ -139,7 +139,7 @@ def test_starting_a_scanner_on_the_project(ui, ready):  # noqa: F811
     assert not any(a.startswith("--test-command") for a in argv)
     # One whose files name its runner: the run is given it, for Haskap's checks.
     project = Path(_arg(argv, "--repo"))
-    (project / "go.mod").write_text("module x\n")
+    (project / "go.mod").write_text("module x\n", encoding="utf-8")
     status, out = start_of(ui, LEAKS, {**body, "request_id": "r-2"})
     assert status == 202, out
     assert "--test-command=go test ./..." in started[-1]
@@ -229,16 +229,16 @@ def _waiting(root: Path, rid: str, entry: str = LEAKS) -> Path:
     d = root / rid
     out = d / "host" / "nodes" / "run-1" / "outputs"
     out.mkdir(parents=True)
-    (out / "report.md").write_text("# Report\nAll good.")
+    (out / "report.md").write_text("# Report\nAll good.", encoding="utf-8")
     sha = hashlib.sha256((out / "report.md").read_bytes()).hexdigest()
     wf = host_runs.workflow_of(_manifest(entry), _manifest(entry).entry_points[0], "Look",
                                shared=False, model="")
-    (d / "host" / "workflow.json").write_text(json.dumps(wf))
+    (d / "host" / "workflow.json").write_text(json.dumps(wf), encoding="utf-8")
     (d / "host" / "run.json").write_text(json.dumps({"run_id": rid, "model": "a/b",
-                                                     "max_usd": 2, "started": "2026-11-14T10:00:00+00:00"}))
+                                                     "max_usd": 2, "started": "2026-11-14T10:00:00+00:00"}), encoding="utf-8")
     (d / "host" / "status.json").write_text(json.dumps({
         "status": "waiting", "reason": "person", "node": "approve", "question": "Keep it?",
-        "approval_mode": {"mode": "ask", "mode_name": "Ask", "why": "You decide."}}))
+        "approval_mode": {"mode": "ask", "mode_name": "Ask", "why": "You decide."}}), encoding="utf-8")
     rows = [{"ts": "2026-11-14T10:00:00Z", "event": "host_started", "resumed": False},
             {"ts": "2026-11-14T10:00:01Z", "event": "adapter_started", "entry_id": entry,
              "model": "a/b", "connection": "api_key", "state": "run", "entry_point": "scan"},
@@ -251,7 +251,7 @@ def _waiting(root: Path, rid: str, entry: str = LEAKS) -> Path:
              "node_type": "check", "outcome": "passed", "detail": "checked 1 output(s)"},
             {"ts": "2026-11-14T10:00:03Z", "event": "host_paused", "node": "approve",
              "reason": "person", "question": "Keep it?"}]
-    (d / "audit.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    (d / "audit.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
     return d
 
 
@@ -338,7 +338,7 @@ def test_pause_resume_and_stop_follow_the_runs_state(ui, ready, monkeypatch):  #
         driver.wait()
     monkeypatch.setattr(runs, "describe", real)
     (d / "host" / "status.json").write_text(json.dumps({"status": "paused", "reason": "budget",
-                                                        "detail": "allowance used"}))
+                                                        "detail": "allowance used"}), encoding="utf-8")
     status, v = call(ui, "GET", "/api/entry-runs/host-p1")
     assert v["state"] == "paused" and v["can"]["resume"] and v["reason"] == "budget"
     assert call(ui, "POST", "/api/entry-runs/host-p1/resume", {"max_usd": "x"})[0] == 400
@@ -349,7 +349,7 @@ def test_pause_resume_and_stop_follow_the_runs_state(ui, ready, monkeypatch):  #
     # Stopped by this window after its last status: shown as stopped, and resumable.
     host_runs._PROCS.clear()
     host_runs._write(host_runs._ui_dir(state, "host-p1") / "stopped.json", {"at": time.time() + 5})
-    (d / "host" / "status.json").write_text(json.dumps({"status": "waiting", "reason": "person"}))
+    (d / "host" / "status.json").write_text(json.dumps({"status": "waiting", "reason": "person"}), encoding="utf-8")
     v = call(ui, "GET", "/api/entry-runs/host-p1")[1]
     assert v["state"] == "stopped" and v["can"]["resume"] and not v["can"]["decide"]
     # The run list says so too, so a run you stopped is never notified as stopped unexpectedly.
@@ -370,7 +370,7 @@ def test_resume_checks_the_recorded_process_is_the_runs_driver(ui, ready, monkey
     state, started = ready
     d = _waiting(state.host_runs_root, "host-r1")
     (d / "host" / "status.json").write_text(json.dumps({"status": "paused", "reason": "budget",
-                                                        "detail": "allowance used"}))
+                                                        "detail": "allowance used"}), encoding="utf-8")
     real = runs.describe
     unrelated = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"],
                                  start_new_session=True)
@@ -450,7 +450,7 @@ def test_two_stops_at_once_send_one_sigterm(ui, ready, monkeypatch, tmp_path):  
         while driver.poll() is None and time.monotonic() < deadline:
             time.sleep(0.1)
         assert driver.poll() is not None, "the tree did not end"
-        assert seen.read_text().splitlines() == ["TERM"], seen.read_text()
+        assert seen.read_text(encoding="utf-8").splitlines() == ["TERM"], seen.read_text(encoding="utf-8")
     finally:
         if driver.poll() is None:
             os.killpg(driver.pid, 9)
@@ -491,7 +491,7 @@ def _in_session(sid: int) -> list[int]:
         if not p.name.isdigit():
             continue
         try:
-            if os.getsid(int(p.name)) == sid and (p / "stat").read_text().split()[2] != "Z":
+            if os.getsid(int(p.name)) == sid and (p / "stat").read_text(encoding="utf-8").split()[2] != "Z":
                 out.append(int(p.name))
         except (OSError, IndexError):
             continue

@@ -58,16 +58,16 @@ def world(tmp_path, monkeypatch):
     co = tmp_path / "co"
     adapters = co / "adapters"
     (adapters / "echo_agent_adapter").mkdir(parents=True)
-    (adapters / "index.yaml").write_text(yaml.safe_dump({"entries": ["echo-agent"]}))
+    (adapters / "index.yaml").write_text(yaml.safe_dump({"entries": ["echo-agent"]}), encoding="utf-8")
     src = co / "catalog_upstream" / "echo-agent"
     src.mkdir(parents=True)
-    (src / "tool.go").write_text("package main\n")
+    (src / "tool.go").write_text("package main\n", encoding="utf-8")
     upstream.write_record(src, repo="https://github.com/example/echo", commit=COMMIT,
                           tag="v1", licence="MIT", imported="2026-11-13")
 
     def write(install_section: dict):
         data = _m(install=install_section)
-        (adapters / "echo_agent_adapter" / "manifest.yaml").write_text(yaml.safe_dump(data))
+        (adapters / "echo_agent_adapter" / "manifest.yaml").write_text(yaml.safe_dump(data), encoding="utf-8")
         return registry.entries(co)["echo-agent"]
 
     with Releases(tmp_path / "served") as rel:
@@ -87,7 +87,7 @@ def test_installs_the_pinned_release_into_a_folder_named_by_the_pin(world):
     prog = install.program(entry, dest)
     assert prog.read_bytes() == PROGRAM and prog.stat().st_mode & 0o111
     assert (dest / "data" / "rules.json").read_bytes() == DATA
-    marker = json.loads((dest / install.MARKER).read_text())
+    marker = json.loads((dest / install.MARKER).read_text(encoding="utf-8"))
     assert marker["platform"] == install.platform_key()
     assert marker["downloads"] == [_sha(world["archive"]), _sha(DATA)]
     # Fetched from the stand-in at the pinned URLs' paths, and never run.
@@ -167,7 +167,7 @@ def test_a_zip_keeps_a_link_that_stays_inside_as_a_mac_app_carries_it(world):
     link = next(root.rglob("F.framework"))
     assert (link / "Versions" / "Current").is_symlink()
     assert os.readlink(link / "Versions" / "Current") == "A"
-    assert (link / "lib").read_text() == "lib\n"
+    assert (link / "lib").read_text(encoding="utf-8") == "lib\n"
 
 
 def _inside(root, p) -> bool:
@@ -197,7 +197,7 @@ def test_a_zip_never_makes_the_marker_land_outside_the_installation(world, tmp_p
     work = tmp_path / "entries_id" / "tmpXYZ" / "env"
     work.mkdir(parents=True)
     victim = tmp_path / "entries_id" / "victim"
-    victim.write_text("ORIGINAL\n")
+    victim.write_text("ORIGINAL\n", encoding="utf-8")
     zp = tmp_path / "rel.zip"
     zp.write_bytes(zip_bytes({"bin/tool": (PROGRAM, 0o100755), "a/b": (b"..", 0o120777),
                               "a/b/c": (b"..", 0o120777), "a/b/c/d": (b"..", 0o120777),
@@ -205,7 +205,7 @@ def test_a_zip_never_makes_the_marker_land_outside_the_installation(world, tmp_p
     with pytest.raises(InstallError):
         install._unzip(zp, work)
         install._write_marker(entry, work, {})
-    assert victim.read_text() == "ORIGINAL\n"
+    assert victim.read_text(encoding="utf-8") == "ORIGINAL\n"
 
 
 def test_the_marker_is_never_written_through_a_link(world, tmp_path):
@@ -213,12 +213,12 @@ def test_the_marker_is_never_written_through_a_link(world, tmp_path):
     work = tmp_path / "work"
     work.mkdir()
     victim = tmp_path / "victim"
-    victim.write_text("ORIGINAL\n")
+    victim.write_text("ORIGINAL\n", encoding="utf-8")
     (work / install.MARKER).symlink_to(victim)
     with pytest.raises(InstallError, match="is a link"):
         install._write_marker(entry, work, {})
     install._note_source(work, "mirror")
-    assert victim.read_text() == "ORIGINAL\n"
+    assert victim.read_text(encoding="utf-8") == "ORIGINAL\n"
 
 
 def test_a_program_is_never_made_executable_through_a_link_leading_out(world, tmp_path):
@@ -226,7 +226,7 @@ def test_a_program_is_never_made_executable_through_a_link_leading_out(world, tm
     work.mkdir()
     outside = tmp_path / "outside"
     outside.mkdir()
-    (outside / "tool").write_text("x")
+    (outside / "tool").write_text("x", encoding="utf-8")
     (outside / "tool").chmod(0o600)
     (work / "bin").symlink_to(outside)
     with pytest.raises(InstallError, match="leads out"):
@@ -270,11 +270,11 @@ def test_an_installation_another_process_finished_meanwhile_is_kept(world, monke
     def theirs_first(e, work, fetched):
         marker(e, work, fetched)
         shutil.copytree(work, dest, symlinks=True)       # the other process's rename
-        (dest / "theirs").write_text("in use\n")
+        (dest / "theirs").write_text("in use\n", encoding="utf-8")
 
     monkeypatch.setattr(install, "_write_marker", theirs_first)
     install.install(entry, index_url=world["rel"].url)
-    assert (dest / "theirs").read_text() == "in use\n"
+    assert (dest / "theirs").read_text(encoding="utf-8") == "in use\n"
     assert install.installed(entry) == dest
 
 
@@ -312,7 +312,7 @@ def test_a_platform_it_is_not_pinned_for_is_refused_before_anything_is_fetched(w
 
 def test_an_edited_upstream_copy_is_refused_before_anything_is_fetched(world):
     entry = world["write"](_release(_sha(world["archive"]), _sha(DATA)))
-    (world["src"] / "tool.go").write_text("package patched\n")
+    (world["src"] / "tool.go").write_text("package patched\n", encoding="utf-8")
     with pytest.raises(InstallError, match="changed since it was imported"):
         install.install(entry, index_url=world["rel"].url)
     assert world["rel"].requests == []

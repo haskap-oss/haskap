@@ -1,0 +1,103 @@
+# tests/native_runtime/test_file_lock.py
+# Purpose: harness.runtime.file_lock behaves as flock on every platform: an exclusive lock
+#   keeps another process out (blocking waits, LOCK_NB raises BlockingIOError), shared locks
+#   coexist, LOCK_UN and closing release it, a second lock converts the first, and the lock is
+#   advisory: another process still reads and writes the locked file (on Windows the lock is
+#   on a byte past any file's end, never on the data).
+# Used by: pytest (scripts/run_tests.py collects it). Runs on Linux, macOS and Windows.
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+from harness.runtime import file_lock
+
+ROOT = Path(__file__).resolve().parents[2]
+
+# A second process: tries the lock ``op`` on the file, reads and appends to it, and reports.
+OTHER = r"""
+import sys
+sys.path.insert(0, sys.argv[1])
+from harness.runtime import file_lock
+path, op = sys.argv[2], int(sys.argv[3])
+with open(path, "a+b") as f:
+    f.seek(0)
+    data = f.read()
+    f.write(b"+")
+    f.flush()
+    try:
+        file_lock.flock(f, op)
+        print("locked", data.decode())
+    except BlockingIOError:
+        print("busy", data.decode())
+"""
+
+
+def other(path: Path, op: int, timeout: float = 30) -> str:
+    got = subprocess.run([sys.executable, "-c", OTHER, str(ROOT), str(path), str(op)],
+                         capture_output=True, text=True, timeout=timeout, check=True)
+    return got.stdout.strip()
+
+
+def test_exclusive_keeps_another_process_out_but_not_its_reads(tmp_path):
+    path = tmp_path / "f"
+    path.write_bytes(b"data")
+    with open(path, "rb") as f:
+        file_lock.flock(f.fileno(), file_lock.LOCK_EX)
+        # The other process reads and appends while the lock is held: advisory, as flock.
+        assert other(path, file_lock.LOCK_EX | file_lock.LOCK_NB) == "busy data"
+        assert other(path, file_lock.LOCK_SH | file_lock.LOCK_NB) == "busy data+"
+        file_lock.flock(f.fileno(), file_lock.LOCK_UN)
+        assert other(path, file_lock.LOCK_EX | file_lock.LOCK_NB) == "locked data++"
+    assert path.read_bytes() == b"data+++"
+
+
+def test_shared_locks_coexist_and_a_lock_converts(tmp_path):
+    path = tmp_path / "f"
+    path.write_bytes(b"")
+    with open(path, "rb") as f:
+        file_lock.flock(f, file_lock.LOCK_SH)
+        assert other(path, file_lock.LOCK_SH | file_lock.LOCK_NB).startswith("locked")
+        assert other(path, file_lock.LOCK_EX | file_lock.LOCK_NB).startswith("busy")
+        file_lock.flock(f, file_lock.LOCK_EX)          # converted, never deadlocked
+        file_lock.flock(f, file_lock.LOCK_EX)          # again: still one lock
+        assert other(path, file_lock.LOCK_SH | file_lock.LOCK_NB).startswith("busy")
+    # Closing the file released it.
+    assert other(path, file_lock.LOCK_EX | file_lock.LOCK_NB).startswith("locked")
+
+
+def test_a_blocking_lock_waits_for_the_holder(tmp_path):
+    path = tmp_path / "f"
+    path.write_bytes(b"")
+    hold = ("import sys, time; sys.path.insert(0, sys.argv[1]); from harness.runtime import "
+            "file_lock; f = open(sys.argv[2], 'rb'); file_lock.flock(f, file_lock.LOCK_EX); "
+            "print('held', flush=True); time.sleep(1.5)")
+    holder = subprocess.Popen([sys.executable, "-c", hold, str(ROOT), str(path)],
+                              stdout=subprocess.PIPE, text=True)
+    try:
+        assert holder.stdout.readline().strip() == "held"
+        start = time.monotonic()
+        with open(path, "rb") as f:
+            file_lock.flock(f, file_lock.LOCK_EX)
+            assert time.monotonic() - start > 0.5
+    finally:
+        holder.wait(30)
+
+
+def test_unlocking_what_is_not_locked_and_bad_operations(tmp_path):
+    path = tmp_path / "f"
+    path.write_bytes(b"")
+    fd = os.open(path, os.O_RDWR)
+    try:
+        file_lock.flock(fd, file_lock.LOCK_UN)
+        if sys.platform == "win32":
+            with pytest.raises(ValueError):
+                file_lock.flock(fd, file_lock.LOCK_NB)
+    finally:
+        os.close(fd)

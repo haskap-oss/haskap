@@ -64,7 +64,7 @@ def test_a_cap_that_is_not_a_number_of_dollars_is_refused_and_nothing_is_written
 def test_a_damaged_cap_file_caps_at_nothing_until_it_is_saved_again(text):
     p = private_json.config_dir() / cap.NAME
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(text)
+    p.write_text(text, encoding="utf-8")
     now = cap.current()
     assert now["usd_per_day"] == 0.0 and "saved again" in now["problem"]
     assert cap.refusal(0.0).endswith("not sent")
@@ -75,7 +75,7 @@ def test_a_damaged_day_record_refuses_while_a_cap_is_set():
     assert cap.save(5)["ok"]
     day = cap._day_dir() / f"{cap._today()}.json"
     day.parent.mkdir(parents=True, exist_ok=True)
-    day.write_text(json.dumps({"usd": "a lot"}))
+    day.write_text(json.dumps({"usd": "a lot"}), encoding="utf-8")
     assert "could not be read" in cap.refusal(0.01)
     assert cap.view()["spent_today"] is None
 
@@ -87,12 +87,12 @@ def test_a_damaged_day_record_is_never_written_over_from_nothing(bad):
     assert cap.save(10)["ok"]
     day = cap._day_dir() / f"{cap._today()}.json"
     day.parent.mkdir(parents=True, exist_ok=True)
-    day.write_text(bad)
+    day.write_text(bad, encoding="utf-8")
     cap.add(0.5)
     cap.settle((cap._today(), 0.25), 0.5)
-    assert day.read_text() == bad
+    assert day.read_text(encoding="utf-8") == bad
     assert "could not be read" in cap.refusal(1.0)
-    assert cap.hold(1.0)[0] is None and day.read_text() == bad
+    assert cap.hold(1.0)[0] is None and day.read_text(encoding="utf-8") == bad
 
 
 # The proxy asks the cap for an API request at its worst case (input bound at the input rate,

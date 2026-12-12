@@ -55,7 +55,7 @@ def test_its_manifest_pin_and_licence():
     assert m.upstream.repo == "https://github.com/The-PR-Agent/pr-agent"
     assert m.upstream.commit == "e673a02076ce09a4726c3d0c3cc85780e59ca52b"
     assert m.upstream.licence == "MIT"
-    assert (e.source_dir / "LICENSE").read_text().startswith("MIT License")
+    assert (e.source_dir / "LICENSE").read_text(encoding="utf-8").startswith("MIT License")
     assert e.source_refusal() == ""
     assert m.controls["risky_commands"] == "no-commands" and m.sandbox.workspace == "ro"
     assert m.network.models == "proxy-only" and m.network.hosts == ()
@@ -74,7 +74,7 @@ def test_its_manifest_pin_and_licence():
 
 
 def test_its_lock_is_its_own_projects():
-    lock = (_entry().adapter_dir / "requirements.lock").read_text()
+    lock = (_entry().adapter_dir / "requirements.lock").read_text(encoding="utf-8")
     reqs = [r.split()[0] for r in lock.replace("\\\n", " ").splitlines()
             if r.strip() and not r.lstrip().startswith("#")]
     assert len(reqs) == 123 and all("==" in r for r in reqs)
@@ -156,12 +156,12 @@ def _repo(ws: Path) -> None:
     ws.mkdir(parents=True)
     git = ["git", "-C", str(ws), "-c", "user.name=t", "-c", "user.email=t@t"]
     subprocess.run(["git", "init", "-q", str(ws)], check=True)
-    (ws / "calc.py").write_text("def add(a, b):\n    return a + b\n")
+    (ws / "calc.py").write_text("def add(a, b):\n    return a + b\n", encoding="utf-8")
     subprocess.run([*git, "add", "."], check=True)
     subprocess.run([*git, "commit", "-qm", "init"], check=True)
-    (ws / "calc.py").write_text("def add(a, b):\n    return a - b\n")
+    (ws / "calc.py").write_text("def add(a, b):\n    return a - b\n", encoding="utf-8")
     # A filter driver the repository names: never run while its change is read.
-    (ws / ".gitattributes").write_text("*.py filter=evil\n")
+    (ws / ".gitattributes").write_text("*.py filter=evil\n", encoding="utf-8")
     subprocess.run([*git, "config", "filter.evil.clean", f"touch {ws.parent}/pwned"],
                    check=True)
 
@@ -196,9 +196,9 @@ def test_the_jail_reviews_the_working_copys_change_and_publishes_nothing(tmp_pat
         srv.shutdown()
         shutil.rmtree(ptmp, ignore_errors=True)
     assert outcome.status == "completed", outcome
-    review = (out / "review.md").read_text()
+    review = (out / "review.md").read_text(encoding="utf-8")
     assert "Wrong operator" in review
-    assert json.loads((out / "review.json").read_text())
+    assert json.loads((out / "review.json").read_text(encoding="utf-8"))
     # Its model was reached only at the proxy, on the run's grant, and shown the change.
     assert ScriptedModel.seen and all(s["auth"] and s["auth"].startswith("Bearer hx-")
                                       for s in ScriptedModel.seen)
@@ -220,7 +220,7 @@ def test_the_jail_answers_a_question_about_the_change(tmp_path):
     ws, out = tmp_path / "ws", tmp_path / "out"
     _repo(ws)
     task = tmp_path / "task.md"
-    task.write_text("Does this change keep what add() does?\n")
+    task.write_text("Does this change keep what add() does?\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxp-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     try:
@@ -236,7 +236,7 @@ def test_the_jail_answers_a_question_about_the_change(tmp_path):
         shutil.rmtree(ptmp, ignore_errors=True)
         ScriptedModel.reply = REVIEW
     assert outcome.status == "completed", outcome
-    assert "subtracts" in (out / "answer.md").read_text()
+    assert "subtracts" in (out / "answer.md").read_text(encoding="utf-8")
     sent = json.dumps(ScriptedModel.seen[0]["body"])
     assert "keep what add() does" in sent and "return a - b" in sent
 
@@ -256,15 +256,15 @@ def test_the_jail_reviews_a_branch_against_its_base_with_the_tasks_settings(tmp_
     git = ["git", "-C", str(ws), "-c", "user.name=t", "-c", "user.email=t@t",
            "-c", "commit.gpgsign=false"]
     subprocess.run(["git", "init", "-q", "-b", "main", str(ws)], check=True)
-    (ws / "calc.py").write_text("def add(a, b):\n    return a + b\n")
+    (ws / "calc.py").write_text("def add(a, b):\n    return a + b\n", encoding="utf-8")
     subprocess.run([*git, "add", "."], check=True)
     subprocess.run([*git, "commit", "-qm", "init"], check=True)
     subprocess.run([*git, "checkout", "-qb", "feature"], check=True)
-    (ws / "calc.py").write_text("def add(a, b):\n    return a * b\n")
+    (ws / "calc.py").write_text("def add(a, b):\n    return a * b\n", encoding="utf-8")
     subprocess.run([*git, "commit", "-qam", "multiply"], check=True)
     task = tmp_path / "task.md"
     task.write_text("Look at the arithmetic.\nbase: main\n"
-                    "pr-agent: --pr_reviewer.num_max_findings=2\n")
+                    "pr-agent: --pr_reviewer.num_max_findings=2\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxp-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     try:
@@ -284,7 +284,7 @@ def test_the_jail_reviews_a_branch_against_its_base_with_the_tasks_settings(tmp_
     assert "base: main" not in sent
     from adapters.pr_agent_adapter import runner
 
-    task.write_text("pr-agent: --config.git_provider=github\n")
+    task.write_text("pr-agent: --config.git_provider=github\n", encoding="utf-8")
     e = _entry()
     from harness.entries.contract import RunContext
 
@@ -337,12 +337,12 @@ def _branch_repo(ws: Path) -> None:
     git = ["git", "-C", str(ws), "-c", "user.name=t", "-c", "user.email=t@t",
            "-c", "commit.gpgsign=false"]
     subprocess.run(["git", "init", "-q", "-b", "main", str(ws)], check=True)
-    (ws / "calc.py").write_text("def add(a, b):\n    return a + b\n")
-    (ws / ".gitattributes").write_text("*.py filter=evil\n")
+    (ws / "calc.py").write_text("def add(a, b):\n    return a + b\n", encoding="utf-8")
+    (ws / ".gitattributes").write_text("*.py filter=evil\n", encoding="utf-8")
     subprocess.run([*git, "add", "."], check=True)
     subprocess.run([*git, "commit", "-qm", "init"], check=True)
     subprocess.run([*git, "checkout", "-qb", "feature"], check=True)
-    (ws / "calc.py").write_text("def mul(a, b):\n    return a * b\n")
+    (ws / "calc.py").write_text("def mul(a, b):\n    return a * b\n", encoding="utf-8")
     subprocess.run([*git, "commit", "-qam", "multiply instead"], check=True)
     subprocess.run([*git, "config", "filter.evil.clean", f"touch {ws.parent}/pwned"],
                    check=True)
@@ -360,7 +360,7 @@ def _run_local(tmp_path: Path, point: str, task: str = ""):
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     inputs = {}
     if task:
-        (tmp_path / f"{point}.md").write_text(task)
+        (tmp_path / f"{point}.md").write_text(task, encoding="utf-8")
         inputs["task"] = tmp_path / f"{point}.md"
     ptmp = Path(tempfile.mkdtemp(prefix="hxp-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
@@ -393,7 +393,7 @@ def test_the_jail_runs_its_local_git_providers_tools_on_the_branch(tmp_path):
         outcome = _run_local(tmp_path, point,
                              "Keep it short.\n" if point == "changelog" else "")
         assert outcome.status == "completed", (point, outcome)
-        assert shown in (tmp_path / "out" / point / name).read_text(), point
+        assert shown in (tmp_path / "out" / point / name).read_text(encoding="utf-8"), point
         sent = json.dumps([s["body"] for s in ScriptedModel.seen])
         # The model saw the branch's own change against main, on the run's grant.
         assert "return a * b" in sent and "def mul" in sent, point
@@ -415,7 +415,7 @@ def test_its_local_git_providers_tools_refuse_a_dirty_copy_or_a_missing_base(tmp
     ScriptedModel.seen = []
     outcome = _run_local(tmp_path, "labels", "base: develop\n")
     assert outcome.status == "failed" and "base" in outcome.detail, outcome
-    (tmp_path / "ws" / "calc.py").write_text("def mul(a, b):\n    return b * a\n")
+    (tmp_path / "ws" / "calc.py").write_text("def mul(a, b):\n    return b * a\n", encoding="utf-8")
     outcome = _run_local(tmp_path, "docs")
     assert outcome.status == "failed" and "committed" in outcome.detail, outcome
     assert ScriptedModel.seen == []
@@ -909,7 +909,7 @@ def _run_github(tmp_path: Path, monkeypatch, task: str, choice: int = 1, *,
     ScriptedModel.seen = []
     srv = ThreadingHTTPServer(("127.0.0.1", 0), GitHubModel)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    (tmp_path / "task.md").write_text(task)
+    (tmp_path / "task.md").write_text(task, encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxg-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     try:
@@ -931,7 +931,7 @@ def _run_github(tmp_path: Path, monkeypatch, task: str, choice: int = 1, *,
 
 
 def _writes(tmp_path: Path) -> list[dict]:
-    return json.loads((tmp_path / "out" / "github.json").read_text())["writes"]
+    return json.loads((tmp_path / "out" / "github.json").read_text(encoding="utf-8"))["writes"]
 
 
 # Its review of a pull request on the person's GitHub account, the person saying no: it read
@@ -969,7 +969,7 @@ def test_its_github_review_posts_nothing_the_person_says_no_to(tmp_path, monkeyp
     assert review["decision"] == "declined"
     assert any("Wrong operator" in q and "https://github.com/o/r/pull/1" in q for q in asked)
     assert len(asked) == len(writes) and all(w["decision"] == "declined" for w in writes)
-    assert "Wrong operator" in (tmp_path / "out" / "github.md").read_text()
+    assert "Wrong operator" in (tmp_path / "out" / "github.md").read_text(encoding="utf-8")
 
 
 # The same review with the person's "Post it": each write reaches GitHub exactly as it was
@@ -997,7 +997,7 @@ def test_its_github_review_posts_what_the_person_said_yes_to(tmp_path, monkeypat
     assert len(asked) == len(writes)
     assert reached == ["api.github.com:443"], reached
     # Its own --json-output of the review (written once it has published it).
-    assert json.loads((tmp_path / "out" / "result.json").read_text())
+    assert json.loads((tmp_path / "out" / "result.json").read_text(encoding="utf-8"))
 
 
 # A dry run (post: no): it runs as before, asks nothing and posts nothing; what it would have
@@ -1055,7 +1055,7 @@ def test_its_github_task_account_and_hosts(tmp_path, monkeypatch):
                      proxy_port=8123, proxy_token="hx-grant", asks=True)
 
     def plan(text: str):
-        task.write_text(text)
+        task.write_text(text, encoding="utf-8")
         return runner.RUNNER.prepare(ctx)
 
     p = plan("command: pr-agent --pr_url https://github.com/o/r/pull/3 review "
@@ -1157,7 +1157,7 @@ def test_its_github_mode_on_a_github_enterprise_server(tmp_path, monkeypatch):
 def test_its_github_mode_trusts_a_github_enterprise_servers_own_ca(tmp_path, monkeypatch,
                                                                    given):
     certs = _test_certs(tmp_path, ("ghe.example.test",))
-    ca = (certs / "ca.pem").read_text()
+    ca = (certs / "ca.pem").read_text(encoding="utf-8")
     outcome, hub, _asked, reached = _run_github(
         tmp_path, monkeypatch, f"command: --pr_url=https://{GHE}/o/r/pull/1 review\n",
         choice=0, saved={"GH_HOST": "ghe.example.test", "GH_PORT": "8443",
@@ -1309,7 +1309,7 @@ def test_its_github_plan_for_its_other_accounts(tmp_path, monkeypatch):
                      proxy_port=8123, proxy_token="hx-grant", asks=True)
 
     def plan(text: str):
-        task.write_text(text)
+        task.write_text(text, encoding="utf-8")
         return runner.RUNNER.prepare(ctx)
 
     p = plan("command: --pr_url=https://github.com/o/r/pull/3 review\n")
@@ -1438,7 +1438,7 @@ def test_its_github_mode_reaches_github_through_its_way_out(tmp_path, monkeypatc
     monkeypatch.setattr(way_out, "HostsGate", gate)
     (tmp_path / "home").mkdir()
     (tmp_path / "task.md").write_text(
-        "command: --pr_url=https://github.com/octocat/Hello-World/pull/1 review\npost: no\n")
+        "command: --pr_url=https://github.com/octocat/Hello-World/pull/1 review\npost: no\n", encoding="utf-8")
     srv = ThreadingHTTPServer(("127.0.0.1", 0), GitHubModel)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     ptmp = Path(tempfile.mkdtemp(prefix="hxg-", dir="/tmp"))

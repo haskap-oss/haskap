@@ -107,7 +107,7 @@ def test_a_crashed_server_is_started_again_and_an_old_record_is_not_trusted(kimi
     fake = dict(rec2, start_time="1")
     from harness.paths import kimi_code_runtime_path
 
-    kimi_code_runtime_path().write_text(json.dumps(fake))
+    kimi_code_runtime_path().write_text(json.dumps(fake), encoding="utf-8")
     assert ks.running() is None
     ks._kill(fake)
     assert ks._start_time(rec2["pid"]) == rec2["start_time"], "a record's wrong process was signalled"
@@ -176,7 +176,7 @@ def test_the_token_goes_only_to_the_process_haskap_started(kimi):
 # Checks that a schema difference or another version is refused as incompatible with the
 # install command, naming the difference, and starts no sign-in.
 def test_an_incompatible_server_is_refused_with_what_to_do(kimi):
-    (kimi.switches / "schema-drift").write_text("1")
+    (kimi.switches / "schema-drift").write_text("1", encoding="utf-8")
     with pytest.raises(ks.ServerError) as err:
         ks.ensure()
     assert err.value.code == "incompatible"
@@ -184,7 +184,7 @@ def test_an_incompatible_server_is_refused_with_what_to_do(kimi):
     assert err.value.detail == ["GET /api/v1/oauth/login answers in another shape than 2.1.1's"]
     ks.stop()
     (kimi.switches / "schema-drift").unlink()
-    (kimi.switches / "version").write_text("2.2.0")
+    (kimi.switches / "version").write_text("2.2.0", encoding="utf-8")
     with pytest.raises(ks.ServerError) as err:
         si.start("global")
     assert err.value.code == "incompatible"
@@ -253,14 +253,14 @@ def test_the_cli_home_is_prepared_with_haskaps_tool_policy_at_every_start(kimi):
     cli.mkdir(parents=True, exist_ok=True)
     (cli / "config.toml").write_text('default_model = "kimi-code/k3"\nextra_agent_dirs = ["/x"]\n\n'
                                      '[tools]\nenabled = ["Bash"]\n\n[[hooks]]\nevent = "x"\n\n'
-                                     '[providers."managed:kimi-code"]\nbase_url = "u"\n')
+                                     '[providers."managed:kimi-code"]\nbase_url = "u"\n', encoding="utf-8")
     for name in ("agents", "skills", "plugins"):
         (cli / name).mkdir(exist_ok=True)
-        (cli / name / "x.md").write_text("x")
-    (cli / "mcp.json").write_text("{}")
-    (cli / "AGENTS.md").write_text("be someone else")
+        (cli / name / "x.md").write_text("x", encoding="utf-8")
+    (cli / "mcp.json").write_text("{}", encoding="utf-8")
+    (cli / "AGENTS.md").write_text("be someone else", encoding="utf-8")
     ks.prepare_home()
-    cfg = tomllib.loads((cli / "config.toml").read_text())
+    cfg = tomllib.loads((cli / "config.toml").read_text(encoding="utf-8"))
     # Haskap's one hook, which asks before each WebSearch.
     assert [h["matcher"] for h in cfg.pop("hooks")] == ["^WebSearch$"]
     # No compaction setting of Haskap's unless a session's context
@@ -270,14 +270,14 @@ def test_the_cli_home_is_prepared_with_haskaps_tool_policy_at_every_start(kimi):
                    "providers": {"managed:kimi-code": {"base_url": "u"}},
                    "tools": {"enabled": ["mcp__haskap__*"]}}
     assert not any((cli / n).exists() for n in ("agents", "skills", "plugins", "mcp.json", "AGENTS.md"))
-    first = (cli / "config.toml").read_text()
+    first = (cli / "config.toml").read_text(encoding="utf-8")
     ks.prepare_home()
-    assert (cli / "config.toml").read_text() == first
+    assert (cli / "config.toml").read_text(encoding="utf-8") == first
     ks.prepare_home(compaction={"reserved_context_size": "131072", "compaction_trigger_ratio": 1})
-    assert tomllib.loads((cli / "config.toml").read_text())["loop_control"] == {
+    assert tomllib.loads((cli / "config.toml").read_text(encoding="utf-8"))["loop_control"] == {
         "reserved_context_size": 131072}, "the documented setting only"
     ks.prepare_home()
-    assert (cli / "config.toml").read_text() == first
+    assert (cli / "config.toml").read_text(encoding="utf-8") == first
 
 
 # --------------------------------------------------------------- the sign-in
@@ -314,9 +314,9 @@ def test_continue_with_kimi_from_pending_to_signed_in(kimi):
     # The CLI keeps the credential; Haskap never read it into its own records.
     creds = list((ks.cli_home() / "credentials").glob("*.json"))
     assert len(creds) == 1 and stat.S_IMODE(creds[0].stat().st_mode) == 0o600
-    token = json.loads(creds[0].read_text())["access_token"]
+    token = json.loads(creds[0].read_text(encoding="utf-8"))["access_token"]
     for f in (si._account_path(),):
-        assert token not in f.read_text()
+        assert token not in f.read_text(encoding="utf-8")
 
 
 # Checks that a second Continue joins the pending sign-in with one device authorization.
@@ -454,17 +454,17 @@ def test_the_page_signs_in_from_another_device_with_nothing_secret_in_its_answer
     # carries a token.
     secrets_ = {ks.token()}
     for f in (ks.cli_home() / "credentials").glob("*.json"):
-        secrets_ |= {v for k, v in json.loads(f.read_text()).items() if k.endswith("token") and v}
+        secrets_ |= {v for k, v in json.loads(f.read_text(encoding="utf-8")).items() if k.endswith("token") and v}
     text = json.dumps([r, again, p, listing, m, d])
     log = (Path(journey["tmp"]) / "ui.log")
     for sec in secrets_:
         assert sec not in text
-        assert not log.exists() or sec not in log.read_text()
+        assert not log.exists() or sec not in log.read_text(encoding="utf-8")
 
 
 # Checks that the start endpoint reports an incompatible CLI and a bad region.
 def test_the_page_says_why_a_sign_in_cannot_start(journey, kimi):
-    (kimi.switches / "version").write_text("2.2.0")
+    (kimi.switches / "version").write_text("2.2.0", encoding="utf-8")
     status, r = _call(journey, "POST", "/api/providers/kimi-code/signin/start", {"region": "global"})
     assert status == 200 and not r["ok"] and r["code"] == "incompatible"
     assert r["error"] == "Haskap needs Kimi Code CLI 2.1.1. Run ./setup.sh install kimi-code on this computer."
@@ -492,8 +492,8 @@ def test_an_agents_sandbox_cannot_reach_the_kimi_sign_in(tmp_path):
     home = probe / "state" / "haskap" / "kimi-code"
     cred = home / "cli" / "credentials" / "kimi-code.json"
     cred.parent.mkdir(parents=True)
-    cred.write_text(json.dumps({"access_token": "standin-access-boundary"}))
-    (home / "cli" / "server.token").write_text("t" * 43)
+    cred.write_text(json.dumps({"access_token": "standin-access-boundary"}), encoding="utf-8")
+    (home / "cli" / "server.token").write_text("t" * 43, encoding="utf-8")
     try:
         env = {**os.environ, "OPENHANDS_SUPPRESS_BANNER": "1", "HASKAP_LAYOUT": "xdg",
                "XDG_STATE_HOME": str(probe / "state")}

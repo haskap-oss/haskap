@@ -70,10 +70,10 @@ def test_stale_socket_replaced_but_regular_file_kept(tmp_path):
     wu.unix_listen(path).close()
     wu.unix_listen(path).close()
     regular = tmp_path / "f"
-    regular.write_text("keep")
+    regular.write_text("keep", encoding="utf-8")
     with pytest.raises(OSError, match="not a socket file"):
         wu.unix_listen(str(regular))
-    assert regular.read_text() == "keep"
+    assert regular.read_text(encoding="utf-8") == "keep"
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="posix wrappers")

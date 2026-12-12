@@ -54,12 +54,12 @@ def _git(cwd: Path, *a: str, who: tuple[str, str] = ("t", "t@t")) -> str:
 def _origin(path: Path, who: tuple[str, str], licence: str) -> tuple[str, str, str]:
     path.mkdir(parents=True)
     _git(path, "init", "-q")
-    (path / "LICENSE").write_text(f"{licence}\n\nCopyright (c) 2026 {who[0]}\n")
-    (path / "tool.py").write_text("print('one')\n")
+    (path / "LICENSE").write_text(f"{licence}\n\nCopyright (c) 2026 {who[0]}\n", encoding="utf-8")
+    (path / "tool.py").write_text("print('one')\n", encoding="utf-8")
     _git(path, "add", ".", who=who)
     _git(path, "commit", "-qm", "first", who=who)
     first = _git(path, "rev-parse", "HEAD")
-    (path / "tool.py").write_text("print('two')\n")
+    (path / "tool.py").write_text("print('two')\n", encoding="utf-8")
     _git(path, "commit", "-qam", "second", who=who)
     _git(path, "config", "uploadpack.allowFilter", "true")
     _git(path, "config", "uploadpack.allowAnySHA1InWant", "true")
@@ -82,7 +82,7 @@ def world(tmp_path, monkeypatch):
     co = tmp_path / "co"
     (co / "adapters").mkdir(parents=True)
     (co / "adapters" / "index.yaml").write_text(yaml.safe_dump({"entries": ["echo-a",
-                                                                           "echo-b"]}))
+                                                                           "echo-b"]}), encoding="utf-8")
     for eid, repo, commit, licence, inst in (
             ("echo-a", repo_a, commit_a, "MIT", {
                 "method": "release", "program": "tool-1.0/tool",
@@ -99,7 +99,7 @@ def world(tmp_path, monkeypatch):
         data = _m(id=eid, name=eid, source__path=f"catalog_upstream/{eid}", install=inst,
                   upstream__repo=f"https://github.com/example/{eid}",
                   upstream__commit=commit, upstream__licence=licence)
-        (adapter / "manifest.yaml").write_text(yaml.safe_dump(data))
+        (adapter / "manifest.yaml").write_text(yaml.safe_dump(data), encoding="utf-8")
         # The checkout keeps only each entry's pin record, as the real one does.
         fetched = tmp_path / "import" / eid
         fetched.mkdir(parents=True)
@@ -123,7 +123,7 @@ def world(tmp_path, monkeypatch):
 
 
 def _manifest(world) -> dict:
-    return json.loads((world["out"] / "manifest.json").read_text())
+    return json.loads((world["out"] / "manifest.json").read_text(encoding="utf-8"))
 
 
 def _entry(world, eid: str):
@@ -174,7 +174,7 @@ def test_a_release_file_is_kept_under_its_sha256_with_its_licence(world):
     assert row["status"] == "mirror" and row["licence"] == "MIT"
     assert row["file"] == f"files/{sha}" and row["size"] == len(world["archive"])
     assert row["kind"] == "github-release" and set(row["entries"]) == {"echo-a", "echo-b"}
-    sums = (world["out"] / "files" / "SHA256SUMS").read_text()
+    sums = (world["out"] / "files" / "SHA256SUMS").read_text(encoding="utf-8")
     assert f"{sha}  {sha}\n" in sums
 
 
@@ -201,7 +201,7 @@ def test_upstream_is_used_while_it_is_there(world):
         line = install.install(entry, index_url=world["rel"].url)
         assert "installed at" in line and "mirror" not in line
         assert srv.requests == []                   # the mirror was never asked
-    marker = json.loads((install.installed(entry) / install.MARKER).read_text())
+    marker = json.loads((install.installed(entry) / install.MARKER).read_text(encoding="utf-8"))
     assert marker["fetched_from"] == {"source": "upstream",
                                       "downloads": {_sha(world["archive"]): "upstream"}}
 
@@ -221,7 +221,7 @@ def test_the_mirror_is_used_once_upstream_is_gone(world):
     assert "came from Haskap's mirror" in line
     dest = install.installed(entry)
     assert dest is not None and install.program(entry, dest).read_bytes() == PROGRAM
-    marker = json.loads((dest / install.MARKER).read_text())
+    marker = json.loads((dest / install.MARKER).read_text(encoding="utf-8"))
     assert marker["fetched_from"] == {"source": "mirror",
                                       "downloads": {_sha(world["archive"]): "mirror"}}
     assert upstream.refusal(entry.source_dir, world["commit_a"]) == ""
@@ -264,7 +264,7 @@ def test_a_toolchain_download_falls_back_to_the_mirror(world, monkeypatch, tmp_p
         assert "installed" in toolchain_install.install_uv()
         assert srv.requests == [f"/files/{_sha(archive)}"]
     home = toolchains.install_root() / toolchains.uv_home_dir(decl).name
-    assert json.loads((home / toolchain_install.FETCHED_FROM).read_text()) == {
+    assert json.loads((home / toolchain_install.FETCHED_FROM).read_text(encoding="utf-8")) == {
         "url": decl["url"], "source": "mirror"}
     # Without a mirror the original's own error stands, as before.
     shutil.rmtree(home)

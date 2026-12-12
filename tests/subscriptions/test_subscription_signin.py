@@ -269,10 +269,10 @@ def test_a_host_id_outside_the_documented_formats_is_refused_as_openai_refused_i
 # with mode 0600, and then kept.
 def test_a_stored_host_id_openai_refuses_is_replaced_once_and_then_kept(auth):
     legacy = store._dir() / "host-id"
-    legacy.write_text("haskap-" + secrets.token_hex(16) + "\n")
+    legacy.write_text("haskap-" + secrets.token_hex(16) + "\n", encoding="utf-8")
     a = _sign_in(auth)
     assert openai_signin.valid_host_id(a.host) and a.host.startswith("urn:uuid:")
-    assert legacy.read_text().strip() == a.host
+    assert legacy.read_text(encoding="utf-8").strip() == a.host
     assert stat.S_IMODE(legacy.stat().st_mode) == 0o600
     assert store.load("openai")["ext_agent_host_id"] == a.host
     assert openai_signin.Attempt().host == a.host == openai_signin.host_id()

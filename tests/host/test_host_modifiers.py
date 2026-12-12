@@ -137,7 +137,7 @@ def test_where_deliverables_go(tmp_path, monkeypatch):
     assert kept["ok"] and kept["kept"] == "run_only" and kept["branch"] == ""
     out = tmp_path / "out"
     (tmp_path / "nodes").mkdir()
-    (tmp_path / "nodes" / "report.md").write_text("# hi\n")
+    (tmp_path / "nodes" / "report.md").write_text("# hi\n", encoding="utf-8")
     results = {"research": {"outputs": [{"path": "nodes/report.md"}]}}
     got = apply.deliver_to_folder(run, ["research"], results, str(out))
     assert got == [str(out / "research" / "report.md")]
@@ -197,7 +197,7 @@ def test_they_are_recorded_with_the_run_never_in_its_workflow(tmp_path, monkeypa
 
     wf = tmp_path / "wf.json"
     wf.write_text(json.dumps(_wf({"id": "scan", "type": "entry", "entry": "gitleaks",
-                                  "entry_point": "scan", "workspace": "shared"})))
+                                  "entry_point": "scan", "workspace": "shared"})), encoding="utf-8")
     started: list = []
 
     class FakeHost:
@@ -216,10 +216,10 @@ def test_they_are_recorded_with_the_run_never_in_its_workflow(tmp_path, monkeypa
     rc = cli.cmd_host(cli_args(wf, tmp_path, json.dumps(mods)))
     assert rc == 0
     run_dir = next((tmp_path / "runs").iterdir())
-    saved = json.loads((run_dir / "host" / "run.json").read_text())
+    saved = json.loads((run_dir / "host" / "run.json").read_text(encoding="utf-8"))
     assert saved["modifiers"][0]["settings"] == {"seconds": 90}
     assert started[0].modifiers[0]["kind"] == "time_limit"
-    rows = [json.loads(x) for x in (run_dir / "audit.jsonl").read_text().splitlines()]
+    rows = [json.loads(x) for x in (run_dir / "audit.jsonl").read_text(encoding="utf-8").splitlines()]
     rec = next(events.parse(r) for r in rows if r["event"] == "host_modifiers")
     assert rec.modifiers[0]["words"] == "This step stops after 90 s" and rec.by == "haskap"
     # Refused before anything is made.

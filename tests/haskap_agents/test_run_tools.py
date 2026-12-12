@@ -80,7 +80,7 @@ def test_a_change_is_a_card_and_a_finished_step_is_refused(tmp_path, monkeypatch
     assert [(p["kind"], p["step_name"], p["machine_name"], p["status"], p["by"]) for p in props] \
         == [("machine", "tests", "PC 2", "open", "haskap")]
     assert v["messages"][-1]["proposals"] == [{"run_id": run.name, "id": props[0]["id"]}]
-    wf = json.loads((run / "host" / "workflow.json").read_text())
+    wf = json.loads((run / "host" / "workflow.json").read_text(encoding="utf-8"))
     assert all(n.get("machine") is None for n in wf["nodes"])
 
 

@@ -98,12 +98,12 @@ def jail(tmp_path, monkeypatch):
     ad = co / "adapters" / "echo_agent_adapter"
     ad.mkdir(parents=True)
     shutil.copytree(harness_root() / "adapters" / "_shared", co / "adapters" / "_shared")
-    (co / "adapters" / "index.yaml").write_text(yaml.safe_dump({"entries": ["echo-agent"]}))
-    (ad / "manifest.yaml").write_text(yaml.safe_dump(_manifest()))
-    (ad / "runner.py").write_text(RUNNER)
+    (co / "adapters" / "index.yaml").write_text(yaml.safe_dump({"entries": ["echo-agent"]}), encoding="utf-8")
+    (ad / "manifest.yaml").write_text(yaml.safe_dump(_manifest()), encoding="utf-8")
+    (ad / "runner.py").write_text(RUNNER, encoding="utf-8")
     src = co / "catalog_upstream" / "echo-agent"
     src.mkdir(parents=True)
-    (src / "agent.py").write_text(AGENT)
+    (src / "agent.py").write_text(AGENT, encoding="utf-8")
     upstream.write_record(src, repo="https://github.com/e/e", commit=COMMIT, tag="v1",
                           licence="MIT", imported="2026-11-13")
     inst = tmp_path / "inst"
@@ -113,7 +113,7 @@ def jail(tmp_path, monkeypatch):
     (run_dir / "ws").mkdir(parents=True)
     task = run_dir / "inputs" / "task.md"
     task.parent.mkdir()
-    task.write_text("Sum the budget.")
+    task.write_text("Sum the budget.", encoding="utf-8")
     # The run's copy of a Library item, then the step's, as harness.host.graph stages them.
     sha = __import__("hashlib").sha256(SHEET).hexdigest()
     (run_dir / "ui-library" / sha).mkdir(parents=True)
@@ -141,7 +141,7 @@ def test_a_jailed_agent_reads_its_library_file_and_cannot_change_it(jail):
         model="gpt-x", checker=_Checker(), broker_path=str(w["ptmp"] / broker.SOCKET_NAME),
         tmp=w["ptmp"], base=w["co"])
     assert outcome.status == "completed", outcome
-    got = json.loads((w["run"] / "out" / "report.md").read_text())
+    got = json.loads((w["run"] / "out" / "report.md").read_text(encoding="utf-8"))
     where = str((w["library"] / "budget.xlsx").resolve())
     # Its task says where the file is, read-only and outside its working copy, and what it is.
     assert got["task"].startswith("Sum the budget.\n\nFiles from the person's Library, "

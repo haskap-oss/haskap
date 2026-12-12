@@ -32,7 +32,7 @@ def test_what_a_run_needs_connected_is_found_and_goes_once_connected(tmp_path, m
     rows = [{"status": 403, "reason": images.CONNECT}, {"status": 200, "reason": ""},
             {"status": 403, "reason": gemini.CONNECT},
             {"status": 502, "reason": "no upstream key for kimi"}]
-    (tmp_path / "proxy.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    (tmp_path / "proxy.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
     connected: set[str] = {"kimi"}
     monkeypatch.setattr(run_connect, "_connected", lambda pid: pid in connected)
     monkeypatch.setattr(accounts, "status", lambda ids=None: [_account(False)])
@@ -61,7 +61,7 @@ def test_a_run_that_needed_a_connection_is_offered_connect_in_place(ui, ready,  
     assert status == 202, out
     rid = out["run_id"]
     (host_runs._ui_dir(state, rid) / "output.log").write_text(
-        "the run could not go on: " + images.CONNECT + "\n")
+        "the run could not go on: " + images.CONNECT + "\n", encoding="utf-8")
     monkeypatch.setattr(run_connect, "_connected", lambda pid: False)
     status, v = call(ui, "GET", f"/api/entry-runs/{rid}")
     assert status == 200 and v["state"] == "not_started"
@@ -73,5 +73,5 @@ def test_a_run_that_needed_a_connection_is_offered_connect_in_place(ui, ready,  
     assert "can_again" not in call(ui, "GET", f"/api/entry-runs/{rid}")[1]
     assert call(ui, "POST", f"/api/entry-runs/{rid}/again", {})[0] == 404
     assert len(started) == 1
-    rec = json.loads((host_runs._ui_dir(state, rid) / "started.json").read_text())
+    rec = json.loads((host_runs._ui_dir(state, rid) / "started.json").read_text(encoding="utf-8"))
     assert rec["entry"] == LEAKS

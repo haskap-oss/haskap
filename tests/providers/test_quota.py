@@ -86,7 +86,7 @@ def test_saving_the_key_sends_nothing_and_refresh_reads_only_the_quota(zai):
     assert (s["id"], s["verified"], s["state"]) == ("auto_recharge", False, None)
     assert s["url"] == "https://z.ai/manage-apikey/billing"
     # The key is nowhere in what is kept or shown.
-    assert zai.key not in (quota._path("glm-coding").read_text() + json.dumps(v))
+    assert zai.key not in (quota._path("glm-coding").read_text(encoding="utf-8") + json.dumps(v))
     # The tier is the provider's, everywhere.
     assert accounts.plan_tier("glm-coding") == {"name": "Lite", "source": "provider",
                                                  "choices": []}

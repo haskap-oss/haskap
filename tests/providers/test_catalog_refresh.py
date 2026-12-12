@@ -182,7 +182,7 @@ def test_the_cache_holds_no_secret_and_an_unknown_reason_is_refused(sites):
     with pytest.raises(ValueError):
         catalog_refresh.refresh(why="sometimes")
     catalog_refresh.refresh(why="user")
-    text = catalog_refresh._path().read_text()
+    text = catalog_refresh._path().read_text(encoding="utf-8")
     for key in (provider_standin.GOOD["openai"], provider_standin.GOOD["anthropic"],
                 kimi_standin.PLATFORM_KEY, zai_standin.CODING_KEY):
         assert key not in text

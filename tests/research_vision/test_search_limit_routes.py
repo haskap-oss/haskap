@@ -155,7 +155,7 @@ def test_settings_have_no_strict_limits_and_no_web_search_section():
     assert "strict" not in v and "strict_line" not in v
     root = Path(routes.__file__).resolve().parents[3]
     assert not (root / "harness/ui/page/websearch.js").exists()
-    assert "drawWebSearchSettings" not in (root / "harness/ui/index.html").read_text()
+    assert "drawWebSearchSettings" not in (root / "harness/ui/index.html").read_text(encoding="utf-8")
 
 
 # ------------------------------------------------------------------ the hook and its check
@@ -203,7 +203,7 @@ def test_the_start_check_passes_haskaps_hook_and_fails_one_that_does_not_ask_or_
     with open(_hook_path(), encoding="utf-8") as fh:
         hook_text = fh.read()
     yes.write_text(hook_text.replace(
-        'return 0 if said == "allow" else _block', 'return 0 if said else _block'))
+        'return 0 if said == "allow" else _block', 'return 0 if said else _block'), encoding="utf-8")
     why = sgc.check(shlex.join([sys.executable, "-I", str(yes), str(tmp_path / "gate")]),
                     tmp_path / "gate", tool_name="webrun", id_key="tool_use_id")
     assert why == "Haskap's search hook answered no with exit 0, not 2"
@@ -212,7 +212,7 @@ def test_the_start_check_passes_haskaps_hook_and_fails_one_that_does_not_ask_or_
 # Writes an ask file for call cid that is age seconds old.
 def _old_ask(here, cid: str, tool: str, age: float) -> None:
     ask = here / f"ask-{cid}.json"
-    ask.write_text(json.dumps({"tool_call_id": cid, "tool_name": tool, "tool_input": {}}))
+    ask.write_text(json.dumps({"tool_call_id": cid, "tool_name": tool, "tool_input": {}}), encoding="utf-8")
     t = time.time() - age
     os.utime(ask, (t, t))
 
@@ -245,6 +245,6 @@ def test_an_answer_too_late_for_the_hook_to_read_takes_no_search(tmp_path, runti
         time.sleep(0.02)
     stop.set()
     t.join(5)
-    assert (here / "answer-late").read_text() == search_cap.REFUSED_NOTE
-    assert (here / "answer-fresh").read_text() == "allow"
+    assert (here / "answer-late").read_text(encoding="utf-8") == search_cap.REFUSED_NOTE
+    assert (here / "answer-fresh").read_text(encoding="utf-8") == "allow"
     assert a.allowance.started == 1 and a._permitted == {"fresh"}

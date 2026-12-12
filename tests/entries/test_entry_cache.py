@@ -103,7 +103,7 @@ def test_a_cache_needs_an_installation_of_its_own_its_source_and_its_own_variabl
     with pytest.raises(ValueError, match="filled from huggingface.co"):
         manifest.EntryManifest.model_validate(data)
     # A skill pack's own settings never point the cache's variables elsewhere.
-    raw = yaml.safe_load((_deepspot().adapter_dir / "manifest.yaml").read_text())
+    raw = yaml.safe_load((_deepspot().adapter_dir / "manifest.yaml").read_text(encoding="utf-8"))
     raw["pack"]["env"]["HF_HUB_CACHE"] = "/tmp/elsewhere"
     with pytest.raises(ValueError, match="HF_HUB_CACHE"):
         manifest.EntryManifest.model_validate(raw)
@@ -128,7 +128,7 @@ def test_its_folder_is_beside_its_installations_private_and_removed_by_uninstall
         entry_cache.folder("../x")
     s = entry_cache.Session(e)
     s.begin()
-    (s.files / "x").write_text("x")
+    (s.files / "x").write_text("x", encoding="utf-8")
     s.finish()
     assert (entry_cache.folder("deepspot-m").stat().st_mode & 0o777) == 0o700
     assert (s.files.stat().st_mode & 0o777) == 0o700
@@ -204,7 +204,7 @@ def test_the_real_hub_client_downloads_each_file_once_across_two_launches(tc, hu
         assert n["sha256"] == hashlib.sha256(FILES[n["file"].rsplit("/", 1)[1]]).hexdigest()
     assert "recorded the sha256 of 3 files" in entry_cache.words(done)
     # The record is beside the folder the jail sees, never in it.
-    rec = json.loads((entry_cache.folder(e.id) / entry_cache.RECORD).read_text())
+    rec = json.loads((entry_cache.folder(e.id) / entry_cache.RECORD).read_text(encoding="utf-8"))
     assert len(rec["files"]) == 3 and not (first.files / entry_cache.RECORD).exists()
     # Its second launch: every file checked, unchanged, and nothing downloaded again.
     second = entry_cache.Session(e)
@@ -285,7 +285,7 @@ def test_what_is_not_of_its_pinned_revisions_is_removed_and_no_link_is_followed(
     s.begin()
     _run_client(s.files, hub)
     outside = tmp_path / "outside.txt"
-    outside.write_text("keep me")
+    outside.write_text("keep me", encoding="utf-8")
     repo = s.files / "models--ratschlab--DeepSpotM"
     # Left by the run: another repository, another revision, refs, a partial download, a link
     # out of the cache (and one into another blob folder), a hard link to a file outside, a
@@ -293,13 +293,13 @@ def test_what_is_not_of_its_pinned_revisions_is_removed_and_no_link_is_followed(
     (s.files / "models--other--model" / "blobs").mkdir(parents=True)
     (repo / "snapshots" / OTHER_REV).mkdir()
     (repo / "refs").mkdir()
-    (repo / "refs" / "main").write_text(OTHER_REV)
+    (repo / "refs" / "main").write_text(OTHER_REV, encoding="utf-8")
     (repo / "blobs" / "abc.incomplete").write_bytes(b"half")
     (repo / "snapshots" / REV / "escape").symlink_to(outside)
     (repo / "snapshots" / REV / "sideways").symlink_to("../../../models--other--model/blobs/x")
     os.link(outside, repo / "snapshots" / REV / "hard")
     os.mkfifo(repo / "snapshots" / REV / "pipe")
-    (s.files / "stray.txt").write_text("x")
+    (s.files / "stray.txt").write_text("x", encoding="utf-8")
     locked = s.files / "locked"
     (locked / "inner").mkdir(parents=True)
     locked.chmod(0)
@@ -311,7 +311,7 @@ def test_what_is_not_of_its_pinned_revisions_is_removed_and_no_link_is_followed(
         *(f"{SNAP.as_posix()}/{n}" for n in FILES),
         *(f"models--ratschlab--DeepSpotM/blobs/{hashlib.sha256(b).hexdigest()}"
           for b in FILES.values())]), left
-    assert outside.read_text() == "keep me" and os.stat(outside).st_nlink == 1
+    assert outside.read_text(encoding="utf-8") == "keep me" and os.stat(outside).st_nlink == 1
     assert done["removed"] >= 9
     assert "outside its pinned revisions were removed from its cache" in entry_cache.words(done)
 
@@ -416,7 +416,7 @@ def _broker_req(tmp_path, monkeypatch, pack: str = "deepspot-m"):
     for d in (inst / "venv" / "bin", ws, ptmp):
         d.mkdir(parents=True, exist_ok=True)
     # A stand-in of DeepSpot-M's installed Python environment.
-    (inst / "venv" / "bin" / "python3").write_text("#!/bin/sh\n")
+    (inst / "venv" / "bin" / "python3").write_text("#!/bin/sh\n", encoding="utf-8")
     (ptmp / "relay.sock").touch()
     monkeypatch.setattr(install, "installed", lambda e: inst)
     monkeypatch.setattr(install, "interpreter_root", lambda p: None)
@@ -556,7 +556,7 @@ def jail(tmp_path, monkeypatch, tc):
     co = tmp_path / "co"
     ids = ["weights-agent", "echo-agent"]
     shutil.copytree(harness_root() / "adapters" / "_shared", co / "adapters" / "_shared")
-    (co / "adapters" / "index.yaml").write_text(yaml.safe_dump({"entries": ids}))
+    (co / "adapters" / "index.yaml").write_text(yaml.safe_dump({"entries": ids}), encoding="utf-8")
     for i in ids:
         ad = co / "adapters" / (i.replace("-", "_") + "_adapter")
         ad.mkdir(parents=True)
@@ -566,12 +566,12 @@ def jail(tmp_path, monkeypatch, tc):
             data["network"] = {"models": "proxy-only", "hosts": ["huggingface.co"]}
             data["cache"] = {"holds": "huggingface-hub", "what": "Its stand-in weights",
                              "revisions": [{"repo": "stand/weights", "revision": STAND_REV}]}
-        (ad / "manifest.yaml").write_text(yaml.safe_dump(data))
-        (ad / "runner.py").write_text(RUNNER)
-        (ad / "requirements.lock").write_text("x==1 --hash=sha256:" + "0" * 64 + "\n")
+        (ad / "manifest.yaml").write_text(yaml.safe_dump(data), encoding="utf-8")
+        (ad / "runner.py").write_text(RUNNER, encoding="utf-8")
+        (ad / "requirements.lock").write_text("x==1 --hash=sha256:" + "0" * 64 + "\n", encoding="utf-8")
         src = co / "catalog_upstream" / i
         src.mkdir(parents=True)
-        (src / "agent.py").write_text(AGENT.replace("@REV@", STAND_REV))
+        (src / "agent.py").write_text(AGENT.replace("@REV@", STAND_REV), encoding="utf-8")
         upstream.write_record(src, repo="https://github.com/e/e", commit=COMMIT, tag="v1",
                               licence="MIT", imported="2026-11-13")
     inst = tmp_path / "inst"
@@ -600,7 +600,7 @@ def _jailed(w, entry_id: str, n: int) -> tuple[dict, list[dict]]:
     task = d / "inputs" / "task.md"
     task.parent.mkdir()
     where = entry_cache.folder("weights-agent")
-    task.write_text(f"{where / entry_cache.RECORD} {where / entry_cache.FILES}/stray.txt")
+    task.write_text(f"{where / entry_cache.RECORD} {where / entry_cache.FILES}/stray.txt", encoding="utf-8")
     events: list[dict] = []
     outcome = entry_run.run_entry(
         entry_id, "run", proxy_state=w["state"], proxy_port=w["port"], provider="openai",
@@ -609,7 +609,7 @@ def _jailed(w, entry_id: str, n: int) -> tuple[dict, list[dict]]:
         broker_path=str(w["ptmp"] / broker.SOCKET_NAME), tmp=w["ptmp"], base=w["co"],
         on_event=events.append)
     assert outcome.status == "completed", outcome
-    return json.loads((d / "out" / "report.md").read_text()), [
+    return json.loads((d / "out" / "report.md").read_text(encoding="utf-8")), [
         e for e in events if e.get("control") == "model_cache"]
 
 

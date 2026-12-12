@@ -27,7 +27,7 @@ STATE = Path(os.environ.get("HX_INCUS_STANDIN") or "/nonexistent")
 
 def _log(argv):
     STATE.mkdir(parents=True, exist_ok=True)
-    with open(STATE / "log.jsonl", "a") as fh:
+    with open(STATE / "log.jsonl", "a", encoding="utf-8") as fh:
         fh.write(json.dumps(argv) + "\n")
 
 
@@ -101,7 +101,7 @@ def main(argv):
         # What the machine's Incus answers for each API path ($HX_INCUS_STANDIN/query.json); a
         # path it does not list is refused, as Incus refuses a project-restricted client.
         path = args[1].split(":", 1)[-1]
-        answers = json.loads((STATE / "query.json").read_text())
+        answers = json.loads((STATE / "query.json").read_text(encoding="utf-8"))
         if path not in answers:
             print("Error: Forbidden", file=sys.stderr)
             return 1
@@ -124,7 +124,7 @@ def main(argv):
         d = _inst(args[2])
         (d / "home").mkdir(parents=True, exist_ok=True)
         (d / "state.json").write_text(json.dumps({"config": [], "devices": {}, "running": True,
-                                                  "snapshots": [], "network": True}))
+                                                  "snapshots": [], "network": True}), encoding="utf-8")
         return 0
     if cmd == "stop":
         return 0
@@ -133,14 +133,14 @@ def main(argv):
         (STATE / "images").mkdir(parents=True, exist_ok=True)
         # (Its properties as Incus keeps them: the setup's pin, user.haskap.prepare=...)
         pin = next((a.split("=", 1)[1] for a in args if a.startswith("user.haskap.prepare=")), "")
-        (STATE / "images" / alias).write_text(pin)
+        (STATE / "images" / alias).write_text(pin, encoding="utf-8")
         return 0
     if cmd == "image" and args[1:2] == ["get-property"]:
         # An image this stand-in published says the pin it was given; a machine's (made by its
         # own setup script, which this stand-in does not run) the current setup's.
         made = STATE / "images" / args[2].split(":", 1)[-1]
         if made.exists():
-            print(made.read_text())
+            print(made.read_text(encoding="utf-8"))
         else:
             sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
             from harness.machines import placement
@@ -157,13 +157,13 @@ def main(argv):
         d = _inst(ref)
         (d / "home").mkdir(parents=True, exist_ok=True)
         (d / "state.json").write_text(json.dumps({"config": conf, "devices": {},
-                                                  "running": False, "snapshots": []}))
+                                                  "running": False, "snapshots": []}), encoding="utf-8")
         return 0
     if cmd == "start":
         d = _inst(args[1])
-        st = json.loads((d / "state.json").read_text())
+        st = json.loads((d / "state.json").read_text(encoding="utf-8"))
         st["running"] = True
-        (d / "state.json").write_text(json.dumps(st))
+        (d / "state.json").write_text(json.dumps(st), encoding="utf-8")
         return 0
     if cmd == "config" and args[1:3] == ["device", "add"]:
         ref, dev, kind = args[3], args[4], args[5]
@@ -172,7 +172,7 @@ def main(argv):
             print(f"Error: Haskap may not add a {kind} device", file=sys.stderr)
             return 1
         d = _inst(ref)
-        st = json.loads((d / "state.json").read_text())
+        st = json.loads((d / "state.json").read_text(encoding="utf-8"))
         if kind == "proxy":
             if keys.get("bind") != "instance":
                 print("Error: a proxy device must listen inside the instance", file=sys.stderr)
@@ -189,7 +189,7 @@ def main(argv):
                 time.sleep(0.02)
             keys["pid"] = p.pid
         st["devices"][dev] = {"type": kind, **keys}
-        (d / "state.json").write_text(json.dumps(st))
+        (d / "state.json").write_text(json.dumps(st), encoding="utf-8")
         return 0
     if cmd == "exec":
         d = _inst(args[1])
@@ -220,15 +220,15 @@ def main(argv):
         return 0
     if cmd == "snapshot":
         d = _inst(args[2])
-        st = json.loads((d / "state.json").read_text())
+        st = json.loads((d / "state.json").read_text(encoding="utf-8"))
         if args[1] == "create":
             st["snapshots"].append(args[3])
-        (d / "state.json").write_text(json.dumps(st))
+        (d / "state.json").write_text(json.dumps(st), encoding="utf-8")
         return 0
     if cmd == "delete":
         d = _inst(args[1])
         if (d / "state.json").exists():
-            st = json.loads((d / "state.json").read_text())
+            st = json.loads((d / "state.json").read_text(encoding="utf-8"))
             for dev in st["devices"].values():
                 if dev.get("pid"):
                     try:
@@ -241,7 +241,7 @@ def main(argv):
                         pass
         shutil.rmtree(d, ignore_errors=True)
         (STATE / "deleted").mkdir(parents=True, exist_ok=True)
-        (STATE / "deleted" / d.name).write_text("")
+        (STATE / "deleted" / d.name).write_text("", encoding="utf-8")
         return 0
     print(f"Error: the stand-in does not do {cmd!r}", file=sys.stderr)
     return 1

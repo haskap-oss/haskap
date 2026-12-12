@@ -112,10 +112,10 @@ def _fake_rules(tmp_path: Path) -> Path:
               "problem-based-packs/insecure-transport/js-node"):
         d = inst / "rules" / f
         d.mkdir(parents=True, exist_ok=True)
-        (d / "r.yaml").write_text("rules: []\n")
-        (d / "r.test.yaml").write_text("a: b\n")
-        (d / "r.go").write_text("package main\n")
-    (inst / "opengrep").write_text("")
+        (d / "r.yaml").write_text("rules: []\n", encoding="utf-8")
+        (d / "r.test.yaml").write_text("a: b\n", encoding="utf-8")
+        (d / "r.go").write_text("package main\n", encoding="utf-8")
+    (inst / "opengrep").write_text("", encoding="utf-8")
     return inst
 
 
@@ -149,7 +149,7 @@ def test_the_opengrep_entry_uses_its_rules_only_installed_and_accepted(tmp_path,
     assert all(Path(p) not in plan.ro for p in (inst, inst / "rules"))
     # The person's own rules replace them, as they replace the bundled set.
     task = tmp_path / "task.md"
-    task.write_text("opengrep: --config rules/\n")
+    task.write_text("opengrep: --config rules/\n", encoding="utf-8")
     ctx = _ctx("opengrep", tmp_path)
     ctx = dataclasses.replace(ctx, inputs={"task": task})
     assert _configs(mod.RUNNER.prepare(ctx).argv) == ["rules/"]
@@ -189,8 +189,8 @@ PY = 'def run(user):\n    eval(user)\n'
 def _sample(tmp_path: Path) -> Path:
     ws = tmp_path / "ws"
     ws.mkdir(parents=True)
-    (ws / "main.go").write_text(GO)
-    (ws / "app.py").write_text(PY)
+    (ws / "main.go").write_text(GO, encoding="utf-8")
+    (ws / "app.py").write_text(PY, encoding="utf-8")
     return ws
 
 

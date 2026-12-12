@@ -44,7 +44,7 @@ class InstallationChecks(unittest.TestCase):
                 self.assertFalse((ROOT / 'harness/ui' / name).exists())
 
     def test_font_catalogue(self):
-        catalog = json.loads((ROOT / 'harness/ui/assets/fonts/font-catalog.json').read_text())
+        catalog = json.loads((ROOT / 'harness/ui/assets/fonts/font-catalog.json').read_text(encoding="utf-8"))
         self.assertTrue(catalog)
 
     def test_confinement_capabilities(self):

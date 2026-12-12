@@ -926,7 +926,7 @@ def test_a_service_account_key_file_is_stood_in_for_and_its_grant_signed_again(
         assert {k: v for k, v in doc.items() if k != "private_key"} == \
             {k: v for k, v in json.loads(SA_JSON).items() if k != "private_key"}
         assert SA_PEM not in stand_in
-        (tmp_path / "sa.json").write_text(stand_in)
+        (tmp_path / "sa.json").write_text(stand_in, encoding="utf-8")
         monkeypatch.setenv("HTTPS_PROXY", f"http://127.0.0.1:{g.fwd.port}")
         monkeypatch.setenv("REQUESTS_CA_BUNDLE", g.ca)
         creds = service_account.Credentials.from_service_account_file(
@@ -1672,8 +1672,8 @@ def test_a_pinned_tree_holding_a_key_is_never_shipped(tmp_path, saved):
     clean, dirty = tmp_path / "clean", tmp_path / "dirty"
     for d in (clean, dirty):
         d.mkdir()
-        (d / "a.txt").write_text("nothing here\n")
-    (dirty / "conf.ini").write_text(f"key={SERP}\n")
+        (d / "a.txt").write_text("nothing here\n", encoding="utf-8")
+    (dirty / "conf.ini").write_text(f"key={SERP}\n", encoding="utf-8")
     launch = SimpleNamespace(keys=kp, entry_name="E")
     remote._assert_no_keys(clean, remote.tree_digest(clean), launch)
     with pytest.raises(remote.RemoteRefused, match="would carry one of its account keys"):
@@ -2231,7 +2231,7 @@ def test_a_runs_outputs_from_a_machine_have_their_presigned_urls_signed_again(tm
     url = f"https://{S3_HOST}/reports/r.csv"
     there = tmp_path / "there"
     there.mkdir()
-    (there / "result.md").write_text(f"Get it at {_presign(monkeypatch, ph, url, now)}\n")
+    (there / "result.md").write_text(f"Get it at {_presign(monkeypatch, ph, url, now)}\n", encoding="utf-8")
     here = tmp_path / "here"
     here.mkdir()
 
@@ -2244,7 +2244,7 @@ def test_a_runs_outputs_from_a_machine_have_their_presigned_urls_signed_again(tm
     launch = SimpleNamespace(keys=kp, guard=None)
     monkeypatch.setattr(remote, "spool_dir", lambda: tmp_path)
     assert remote._bring_back(m, plan, launch, "/run", None) == ""
-    assert (here / "result.md").read_text() == \
+    assert (here / "result.md").read_text(encoding="utf-8") == \
         f"Get it at {_presign(monkeypatch, AWS_SECRET, url, now)}\n"
     assert [r["file"] for r in kp.resigned] == ["result.md"]
 
@@ -2274,9 +2274,9 @@ def test_a_presigned_url_that_cannot_be_signed_again_is_said_in_words(
     url = req.prepare().url
     out = tmp_path / "back"
     out.mkdir()
-    (out / "answer.txt").write_text(f"Upload with PUT to {url}\n")
+    (out / "answer.txt").write_text(f"Upload with PUT to {url}\n", encoding="utf-8")
     kp.resigned.extend(intercept.resign_outputs(out, kp))
-    assert (out / "answer.txt").read_text() == f"Upload with PUT to {url}\n"
+    assert (out / "answer.txt").read_text(encoding="utf-8") == f"Upload with PUT to {url}\n"
     (rec,) = kp.resigned
     assert rec["control"] == "presigned_left" and rec["headers"] == ["x-amz-meta-owner"]
     words = host_runs.event_words(rec)
@@ -2484,7 +2484,7 @@ def _node_run(tmp_path, g, script: str, cafile, env: dict) -> str:
     node, mods = _NODE
     (tmp_path / "trust.pem").write_bytes(Path(g.ca).read_bytes() + b"\n"
                                          + Path(cafile).read_bytes())
-    (tmp_path / "run.cjs").write_text(script)
+    (tmp_path / "run.cjs").write_text(script, encoding="utf-8")
     got = subprocess.run(
         [str(node), str(tmp_path / "run.cjs")], cwd=tmp_path, capture_output=True, text=True,
         timeout=120, check=False, env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path),
@@ -2621,7 +2621,7 @@ def test_a_github_enterprise_servers_own_ca_is_trusted_for_its_host_alone(tmp_pa
     got = []
     svc = _Https(tmp_path, [ghe, other], lambda m, p, h, b: (
         got.append((p, h.get("Authorization"))) or (200, {}, b"{}")))
-    private_ca = svc.cafile.read_text()
+    private_ca = svc.cafile.read_text(encoding="utf-8")
     try:
         g = make_gate({"github-enterprise": {"GH_HOST": ghe, "GH_PORT": "8443",
                                              "GH_ENTERPRISE_TOKEN": token},
@@ -2868,7 +2868,7 @@ def test_sharepoints_certificate_assertion_is_signed_again_with_the_real_key(tmp
         # Its certificate as it is; its private key one made for the run, of the same kind.
         assert cert_block in stand_in and key_block not in stand_in
         assert stand_in.startswith("-----BEGIN PRIVATE KEY-----")
-        (tmp_path / "app.pem").write_text(stand_in)
+        (tmp_path / "app.pem").write_text(stand_in, encoding="utf-8")
         token = _node_run(tmp_path, g, _SHAREPOINT_TOKEN, svc.cafile, {
             "SHAREPOINT_CERT_PATH": str(tmp_path / "app.pem"), "SHAREPOINT_TENANT_ID": TENANT,
             "SHAREPOINT_CLIENT_ID": CLIENT,

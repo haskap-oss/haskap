@@ -83,7 +83,7 @@ def serving(entry_id: str, point: str, tmp_path: Path, task_text: str, port: int
     ws = tmp_path / "ws"
     ws.mkdir(exist_ok=True)
     task = tmp_path / "task.md"
-    task.write_text(task_text)
+    task.write_text(task_text, encoding="utf-8")
     srv = ThreadingHTTPServer(("127.0.0.1", 0), _NoModel)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     ptmp = Path(tempfile.mkdtemp(prefix="hxp-", dir="/tmp"))
@@ -108,7 +108,7 @@ def serving(entry_id: str, point: str, tmp_path: Path, task_text: str, port: int
         deadline = time.monotonic() + 180
         while port not in served.ports and time.monotonic() < deadline and run.is_alive():
             try:
-                served.ports = json.loads((served.where / "ports.json").read_text()).get(
+                served.ports = json.loads((served.where / "ports.json").read_text(encoding="utf-8")).get(
                     "ports", [])
             except (OSError, ValueError):
                 pass
