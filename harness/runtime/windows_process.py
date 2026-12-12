@@ -20,6 +20,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import os
 import signal
@@ -250,12 +251,18 @@ def ended(fd: int, wait: float = 0) -> bool:
 #   is ``pid`` or one of these and that was created no earlier than its parent (an older process
 #   names a parent whose pid was reused since).
 def descendants(pid: int, start: str) -> list[int]:
+    return list(_descent(pid, start))
+
+
+# Returns: descendants' pids, each with its creation time as seen (in the order found).
+def _descent(pid: int, start: str) -> dict[int, int]:
     snap = parents()
     born: dict[int, int] = {int(pid): int(start)}
     kids: dict[int, list[int]] = {}
     for p, pp in snap.items():
         kids.setdefault(pp, []).append(p)
-    out, todo = [], [int(pid)]
+    out: dict[int, int] = {}
+    todo = [int(pid)]
     while todo:
         parent = todo.pop()
         for c in kids.get(parent, []):
@@ -265,9 +272,60 @@ def descendants(pid: int, start: str) -> list[int]:
             if st is None or int(st["start"]) < born[parent]:
                 continue
             born[c] = int(st["start"])
-            out.append(c)
+            out[c] = born[c]
             todo.append(c)
     return out
+
+
+# Ends the process ``handle`` holds and every process descending from it, including those they
+#   start while this runs. Returns: the pids it ended (the root's first).
+# Windows does not re-parent a process whose parent ends, so a tree ended process by process
+# loses track of children started meanwhile. So nothing is ended until the whole tree is held:
+# each process found is suspended, and the tree scanned again, until a scan finds none not held
+# (a suspended process starts nothing, and while none has ended every one is found through its
+# parent); then each is ended. A job cannot gather the tree instead: Windows refuses to move a
+# process already in a job of its own (a virtual environment's python.exe puts the interpreter
+# in one) into a job beside others that are not. The scans stop after ``gather`` seconds at the
+# latest, for a tree whose processes cannot be suspended.
+def end_tree(handle: int, wait: float = 5.0, gather: float = 10.0) -> list[int]:
+    root = handle_stat(handle)
+    if root is None or root["state"] == "Z":
+        return []
+    k32 = _api().k32
+    access = _PROCESS_TERMINATE | _PROCESS_SUSPEND_RESUME | _PROCESS_QUERY_LIMITED_INFORMATION         | _SYNCHRONIZE
+    held: dict[int, int] = {root["pid"]: int(handle)}     # pid -> a handle checked to be it
+    try:
+        with contextlib.suppress(OSError):
+            _apply(int(handle), STOP)
+        until = time.monotonic() + gather
+        while time.monotonic() < until:
+            fresh = 0
+            for pid, start in _descent(root["pid"], root["start"]).items():
+                if pid in held:
+                    continue
+                h = _open(pid, access)
+                got = _created(h) if h else None
+                if got is None or int(got[0]) != start:     # ended, or its pid is another's now
+                    if h:
+                        k32.CloseHandle(h)
+                    continue
+                held[pid] = h
+                fresh += 1
+                with contextlib.suppress(OSError):
+                    _apply(h, STOP)
+            if not fresh:
+                break
+        for h in reversed(list(held.values())):
+            with contextlib.suppress(OSError):
+                _apply(h, 9)
+        deadline = time.monotonic() + wait
+        for h in held.values():
+            k32.WaitForSingleObject(h, int(max(0.0, deadline - time.monotonic()) * 1000))
+        return list(held)
+    finally:
+        for pid, h in held.items():
+            if pid != root["pid"]:
+                k32.CloseHandle(h)
 
 
 # Applies ``sig`` to the process ``handle`` holds: suspended (STOP), resumed (CONT), or ended.

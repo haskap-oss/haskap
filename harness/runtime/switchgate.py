@@ -780,9 +780,8 @@ def _children() -> dict[int, list[int]]:
 # kill_tree on Windows, where a process is pinned by the handle its Popen holds (``_handle``,
 # kept until it is reaped): the root is that handle's process, never whatever holds its pid now
 # (a Popen-like object without one, or one reaped already, ends nothing). The tree (the root and
-# what descends from it, each by its creation time: windows_process.descendants) is suspended
-# first so it starts nothing more, scanned again, then every process of it ended deepest first,
-# each only while it is still the process the scan saw (windows_process.send); then waits up to
+# what descends from it, each by its creation time) is gathered into a job and the job ended, so
+# children started while it is killed end with it (windows_process.end_tree); then waits up to
 # ``wait`` seconds until none runs.
 # Returns: The pids of the tree found; empty when proc has ended or cannot be pinned.
 def _windows_kill_tree(proc, wait: float) -> list[int]:
@@ -794,20 +793,10 @@ def _windows_kill_tree(proc, wait: float) -> list[int]:
     root = windows_process.handle_stat(int(handle))
     if root is None or root["pid"] != proc.pid or root["state"] == "Z":
         return []
-    windows_process.send(proc.pid, root["start"], STOP)      # the tree, suspended
-    found: dict[int, str] = {proc.pid: root["start"]}
-    for pid in windows_process.descendants(proc.pid, root["start"]):
-        st = windows_process.stat(pid)
-        if st is not None:
-            found[pid] = st["start"]
-    for pid in reversed(list(found)):
-        windows_process.send(pid, found[pid], KILL)
-    deadline = time.monotonic() + wait
-    while time.monotonic() < deadline and not all(_gone(p) for p in found):
-        time.sleep(0.02)
+    found = windows_process.end_tree(int(handle), wait)
     with contextlib.suppress(Exception):
-        proc.wait(timeout=max(0.0, deadline - time.monotonic()))
-    return list(found)
+        proc.wait(timeout=max(wait, 0.5))
+    return found
 
 # Returns: pid's start time (clock ticks since boot, /proc/<pid>/stat field 22), or None when
 #   it cannot be read.
