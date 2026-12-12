@@ -354,7 +354,7 @@ def _sha(path: Path) -> str:
 
 # Copies ``src`` to ``dest`` (never through a link) and makes the copy read-only.
 def _copy_ro(src: Path, dest: Path) -> None:
-    fd = os.open(src, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    fd = os.open(src, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0))
     with os.fdopen(fd, "rb") as f_in, open(dest, "xb") as f_out:
         shutil.copyfileobj(f_in, f_out, 1024 * 1024)
     os.chmod(dest, 0o444)

@@ -631,7 +631,7 @@ def _result(tool: str, args: dict, text: str, error: bool) -> dict:
 #   file) as text, and its size; ("", 0) when it cannot be read.
 def _end_of(path: Path, limit: int = TAIL_CHARS * 2) -> tuple[str, int]:
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK)
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0) | os.O_NONBLOCK)
     except OSError:
         return "", 0
     try:
@@ -736,7 +736,7 @@ def keep_diff(cid: str, root: Path | None, aid: str, text: str) -> bool:
     try:
         folder.mkdir(parents=True, exist_ok=True, mode=0o700)
         p = folder / f"{aid}.diff"
-        fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0), 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(text[:DIFF_FILE_BYTES])
         return True
@@ -787,7 +787,7 @@ def _append(cid: str, root: Path | None, rec: dict) -> None:
 def _lines(cid: str, root: Path | None) -> list[dict]:
     p = record_path(cid, root)
     try:
-        fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        fd = os.open(p, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0))
     except OSError:
         return []
     try:

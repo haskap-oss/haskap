@@ -170,10 +170,10 @@ class Watch:
             if self._dir is None:
                 return
         with contextlib.suppress(OSError, ValueError):
-            peak = int((self._dir / "memory.peak").read_text().strip())
+            peak = int((self._dir / "memory.peak").read_text(encoding="utf-8").strip())
             self.peak_mb = max(self.peak_mb, peak // (1024 * 1024))
         with contextlib.suppress(OSError, ValueError):
-            for line in (self._dir / "memory.events").read_text().splitlines():
+            for line in (self._dir / "memory.events").read_text(encoding="utf-8").splitlines():
                 k, _, v = line.partition(" ")
                 if k == "oom_kill":
                     self.oom_kills = max(self.oom_kills, int(v))

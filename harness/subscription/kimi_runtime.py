@@ -282,10 +282,10 @@ class AcpRuntime:
                     raise RuntimeUnavailable(str(exc)) from exc
         agents = self.session_home / ".agents" / "agents"
         agents.mkdir(parents=True, exist_ok=True)
-        (agents / "agent.md").write_text(agent_file(self.instructions, self.search))
+        (agents / "agent.md").write_text(agent_file(self.instructions, self.search), encoding="utf-8")
         bridge = ks.kimi_code_home() / "mcp_bridge.py"
-        if not bridge.is_file() or bridge.read_text() != BRIDGE.read_text():
-            bridge.write_text(BRIDGE.read_text())
+        if not bridge.is_file() or bridge.read_text(encoding="utf-8") != BRIDGE.read_text(encoding="utf-8"):
+            bridge.write_text(BRIDGE.read_text(encoding="utf-8"), encoding="utf-8")
         self._bridge = bridge
         argv, ro = ks.cli_argv(found, "acp")
         bound = (str(int(self.max_steps)) if self.max_steps
@@ -649,7 +649,7 @@ class AcpRuntime:
     def _recorded_workdir(self, thread_id: str) -> None:
         p = self.journal(thread_id)
         try:
-            cwd = str(json.loads((p.parents[2] / "state.json").read_text())["cwd"]) if p else ""
+            cwd = str(json.loads((p.parents[2] / "state.json").read_text(encoding="utf-8"))["cwd"]) if p else ""
         except (OSError, ValueError, KeyError, TypeError):
             cwd = ""
         if not cwd:

@@ -43,7 +43,7 @@ def bind_private(srv: socket.socket, path: str) -> None:
         if len(os.fsencode(inner)) > 100 and os.path.isdir("/proc/self/fd"):
             # A path near the socket's length limit (107 bytes on Linux): bound through the
             # folder's own descriptor, a short path to the same place.
-            fd = os.open(where, os.O_RDONLY | os.O_DIRECTORY)
+            fd = os.open(where, os.O_RDONLY | os.O_DIRECTORY | getattr(os, "O_BINARY", 0))
             inner = f"/proc/self/fd/{fd}/s"
         srv.bind(inner)
         os.chmod(inner, 0o600)

@@ -257,7 +257,7 @@ def _sha256(path: str) -> str:
 # Returns: Whether the files at ``a`` and ``b`` hold the same bytes (neither followed as a link).
 def _same_bytes(a: str, b: str) -> bool:
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
-    with os.fdopen(os.open(a, flags), "rb") as fa, os.fdopen(os.open(b, flags), "rb") as fb:
+    with os.fdopen(os.open(a, flags | getattr(os, "O_BINARY", 0)), "rb") as fa, os.fdopen(os.open(b, flags | getattr(os, "O_BINARY", 0)), "rb") as fb:
         while True:
             x, y = fa.read(1 << 20), fb.read(1 << 20)
             if x != y:
@@ -322,10 +322,10 @@ def _clone(src: str, dst: str) -> bool:
         return False
     import fcntl
 
-    flags = os.O_RDONLY | os.O_NOFOLLOW
-    s = os.open(src, flags)
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    s = os.open(src, flags | getattr(os, "O_BINARY", 0))
     try:
-        d = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        d = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0), 0o600)
         try:
             fcntl.ioctl(d, FICLONE, s)
             return True
@@ -342,13 +342,13 @@ def _clone(src: str, dst: str) -> bool:
 # passes or a pass and a prune never work on the store at once.
 @contextlib.contextmanager
 def _locked():
-    import fcntl
+    from harness.runtime import file_lock
 
     folder = _root() / FOLDER
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
-    fd = os.open(folder / "lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    fd = os.open(folder / "lock", os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0), 0o600)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        file_lock.flock(fd, file_lock.LOCK_EX)
         yield folder
     finally:
         os.close(fd)

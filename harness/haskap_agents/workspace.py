@@ -251,7 +251,7 @@ class Workspace:
     # Opens workspace file ``p`` for reading, never through a link, and checks it is still
     # inside the workspace once open.
     def _open(self, p: Path):
-        fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        fd = os.open(p, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0))
         real = os.path.realpath(f"/proc/self/fd/{fd}") if os.path.exists("/proc/self/fd") \
             else os.path.realpath(p)
         base = os.path.realpath(self.dir)
@@ -532,9 +532,9 @@ class Workspace:
                 if not stat.S_ISREG(st.st_mode):
                     raise WorkspaceError(f"{rel} is not a plain file, so it is not written.")
             self._parents(rel)
-            flags = os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC | (
+            flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0) | (
                 os.O_APPEND if append else os.O_TRUNC)
-            fd = os.open(p, flags, 0o600)
+            fd = os.open(p, flags | getattr(os, "O_BINARY", 0), 0o600)
             with os.fdopen(fd, "wb") as f:
                 f.write(data)
             size = os.lstat(p).st_size
@@ -620,12 +620,12 @@ class Workspace:
             taken = [p.name for p in parent.iterdir()] if parent.is_dir() else []
             final = same_name.free_name(base, taken)
             rel = f"{where}/{final}" if where else final
-            fd = os.open(src, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+            fd = os.open(src, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0))
             with os.fdopen(fd, "rb") as f_in:
                 size = os.fstat(f_in.fileno()).st_size
                 self.check_room(size)
-                out = os.open(self.path(rel), os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
-                              | os.O_CLOEXEC, 0o600)
+                out = os.open(self.path(rel), os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+                              | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0), 0o600)
                 with os.fdopen(out, "wb") as f_out:
                     shutil.copyfileobj(f_in, f_out, 1024 * 1024)
             self.note(rel, origin, about)

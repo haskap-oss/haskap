@@ -17,7 +17,6 @@
 from __future__ import annotations
 
 import json
-import resource
 import shutil
 import subprocess
 import sys
@@ -27,6 +26,12 @@ from pathlib import Path
 
 # Sets this process's address-space limit (RLIMIT_AS) to `mb` megabytes.
 def _limit_memory(mb: int) -> None:
+    if sys.platform == "win32":
+        # Windows has no rlimits: a jail's job object holds its memory and processes
+        # (windows_sandbox.Limits); CPU time and file size are not limited there.
+        return
+    import resource
+
     cap = mb * 1024 * 1024
     resource.setrlimit(resource.RLIMIT_AS, (cap, cap))
 

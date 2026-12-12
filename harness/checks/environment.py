@@ -64,7 +64,7 @@ _JS_MANAGERS = (("pnpm-lock.yaml", "pnpm", "pnpm test"), ("yarn.lock", "yarn", "
 # Returns: A file's text (invalid bytes replaced), at most `cap` characters; "" when unreadable.
 def _read(p: Path, cap: int = 200_000) -> str:
     try:
-        return p.read_text(errors="replace")[:cap]
+        return p.read_text(errors="replace", encoding="utf-8")[:cap]
     except OSError:
         return ""
 

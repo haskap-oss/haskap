@@ -87,7 +87,7 @@ def _names() -> dict:
     from harness.paths import state_dir
 
     with contextlib.suppress(OSError, ValueError):
-        got = json.loads((state_dir() / NAMES).read_text())
+        got = json.loads((state_dir() / NAMES).read_text(encoding="utf-8"))
         if isinstance(got, dict):
             return {str(k): str(v) for k, v in got.items() if isinstance(v, str)}
     return {}
@@ -112,7 +112,7 @@ def keep_name(route: str, model: str, name: str) -> None:
     path = state_dir() / NAMES
     with contextlib.suppress(OSError):
         tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(names))
+        tmp.write_text(json.dumps(names), encoding="utf-8")
         os.chmod(tmp, 0o600)
         os.replace(tmp, path)
 

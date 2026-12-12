@@ -547,7 +547,7 @@ def build_kit(into: Path) -> Path:
     kit = Path(into) / "kit"
     for pkg in _KIT_PACKAGES:
         (kit / pkg).mkdir(parents=True, exist_ok=True)
-        (kit / pkg / "__init__.py").write_text("")
+        (kit / pkg / "__init__.py").write_text("", encoding="utf-8")
     for src, dest in _KIT:
         shutil.copyfile(harness_root() / src, kit / dest)
     return kit

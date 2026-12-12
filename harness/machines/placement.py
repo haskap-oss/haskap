@@ -231,7 +231,7 @@ def image_pin(t: Target, call, ref: str) -> str:
 # Errors: incus.IncusError when a step of it fails (the builder is deleted then);
 #   remote.RemoteRefused for a machine's image made by an older setup.
 def ensure_local_image(t: Target, call=None) -> None:
-    import fcntl
+    from harness.runtime import file_lock
 
     call = call or _call
     if not t.local:
@@ -251,8 +251,8 @@ def ensure_local_image(t: Target, call=None) -> None:
 
     lock = cache_dir() / "incus-image.lock"
     lock.parent.mkdir(parents=True, exist_ok=True)
-    with open(lock, "a") as fh:
-        fcntl.flock(fh, fcntl.LOCK_EX)
+    with open(lock, "a", encoding="utf-8") as fh:
+        file_lock.flock(fh, file_lock.LOCK_EX)
         old = ""
         try:
             info = call(["image", "info", f"{t.remote}:{IMAGE}", *t.p()]).stdout or ""

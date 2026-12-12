@@ -26,6 +26,8 @@ ATTACHED: ContextVar[str] = ContextVar("haskap_attached_view", default="")
 
 # Returns: Whether path is root or under it (both real paths, compared by component).
 def _under(path: str, root: str) -> bool:
+    # normcase: Windows compares paths without case (a no-op elsewhere).
+    path, root = os.path.normcase(path), os.path.normcase(root)
     return path == root or path.startswith(root.rstrip(os.sep) + os.sep)
 
 

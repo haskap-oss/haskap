@@ -200,13 +200,13 @@ def valid_host_id(value: str) -> bool:
 def host_id() -> str:
     p = store._dir() / "host-id"
     try:
-        value = p.read_text().strip()
+        value = p.read_text(encoding="utf-8").strip()
         if valid_host_id(value):
             return value
     except OSError:
         pass
     value = f"urn:uuid:{uuid.uuid4()}"
-    p.write_text(value + "\n")
+    p.write_text(value + "\n", encoding="utf-8")
     os.chmod(p, 0o600)
     return value
 

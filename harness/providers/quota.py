@@ -25,7 +25,6 @@
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import hashlib
 import json
 import os
@@ -34,6 +33,7 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
+from harness.runtime import file_lock
 from harness.runtime.language import kept, shown
 from harness.ui.words import Said, saying, saying_text
 
@@ -77,7 +77,7 @@ def _path(route: str) -> Path:
 # The connection's snapshot, or {} when missing, unreadable or not an object.
 def _read(route: str) -> dict:
     try:
-        data = json.loads(_path(route).read_text())
+        data = json.loads(_path(route).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}
@@ -90,7 +90,7 @@ def _write(route: str, data: dict) -> None:
     d.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=d)
     try:
-        os.fchmod(fd, 0o600)
+        file_lock.fchmod(fd, 0o600)
         with os.fdopen(fd, "w") as fh:
             json.dump({**data, "version": 1}, fh, indent=1, sort_keys=True)
         os.replace(tmp, _path(route))
@@ -107,12 +107,12 @@ def _locked(route: str, wait: float = LOCK_WAIT_S):
     d = _dir()
     d.mkdir(parents=True, exist_ok=True)
     p = d / f"{route}.lock"
-    with open(p, "a") as fh:
+    with open(p, "a", encoding="utf-8") as fh:
         os.chmod(p, 0o600)
         until = time.monotonic() + wait
         while True:
             try:
-                fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                file_lock.flock(fh.fileno(), file_lock.LOCK_EX | file_lock.LOCK_NB)
                 break
             except BlockingIOError:
                 if time.monotonic() > until:
@@ -122,7 +122,7 @@ def _locked(route: str, wait: float = LOCK_WAIT_S):
         try:
             yield
         finally:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            file_lock.flock(fh.fileno(), file_lock.LOCK_UN)
 
 
 # ------------------------------------------------------------------ whose account
@@ -327,7 +327,7 @@ def chosen_tier(route: str, cwd: Path | None = None) -> dict | None:
     if not who:
         return None
     try:
-        data = json.loads(_tiers_path().read_text())
+        data = json.loads(_tiers_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
     rec = ((data.get(route) or {}) if isinstance(data, dict) else {}).get(who)
@@ -349,7 +349,7 @@ def set_tier(route: str, tier: str, cwd: Path | None = None) -> dict | None:
                          saying("Connect it first: the plan is kept for that account."))
     with _locked("tiers", wait=10.0):
         try:
-            data = json.loads(_tiers_path().read_text())
+            data = json.loads(_tiers_path().read_text(encoding="utf-8"))
         except (OSError, ValueError):
             data = {}
         data = data if isinstance(data, dict) else {}

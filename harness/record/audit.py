@@ -23,6 +23,7 @@ from harness.paths import guard_write
 from harness.record import events
 from harness.record.events import AuditEvent
 from harness.record.jsonl import MAX_ARTIFACT, parse, read_jsonl, write_all
+from harness.runtime import file_lock
 
 
 # Opens the log once for appending and reading (O_APPEND, O_NOFOLLOW, created with `mode`).
@@ -30,15 +31,15 @@ from harness.record.jsonl import MAX_ARTIFACT, parse, read_jsonl, write_all
 # Errors: PermissionError when access is refused and harness.record.reclaim.after_denied
 #   cannot restore owner access (it is retried once after a restore); other OSError from os.open.
 def _open_held(path: Path, mode: int) -> int:
-    flags = os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_CLOEXEC | os.O_NOFOLLOW
+    flags = os.O_RDWR | os.O_CREAT | os.O_APPEND | file_lock.CLOEXEC | file_lock.NOFOLLOW
     try:
-        return os.open(path, flags, mode)
+        return os.open(path, flags | file_lock.BINARY, mode)
     except PermissionError:
         from harness.record.reclaim import after_denied
 
         if not after_denied(path):
             raise
-        return os.open(path, flags, mode)
+        return os.open(path, flags | file_lock.BINARY, mode)
 
 
 # Returns: The whole file's text read through `fd` from offset 0 (invalid UTF-8 replaced).

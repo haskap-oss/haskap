@@ -1,12 +1,110 @@
 # harness/runtime/file_lock.py
-# Purpose: The os.open flag that refuses to follow a final symbolic link, the same name on
-#   Linux/macOS and Windows (where O_NOFOLLOW does not exist).
-# Used by: harness.entries.run, harness.entries.broker, harness.entries.ask_person.
+# Purpose: Opening and locking files the same way on Linux, macOS and Windows: the os.open flag
+#   that refuses to follow a final symbolic link (NOFOLLOW; Windows has no O_NOFOLLOW), and an
+#   advisory whole-file lock, ``flock(fd, op)`` with flock's operations (LOCK_SH, LOCK_EX,
+#   LOCK_NB, LOCK_UN). On Linux and macOS the lock is fcntl.flock itself. On Windows, where
+#   fcntl does not exist, it is LockFileEx on one byte far beyond any file's end: a Windows lock
+#   is mandatory for the bytes it covers, so locking a byte no file reaches keeps reads and
+#   writes through other handles working, as an advisory flock does (SQLite locks bytes past
+#   the data for the same reason).
+# Used by: harness.entries.run, harness.entries.broker, harness.entries.ask_person (NOFOLLOW);
+#   every module that serialises a shared file across processes and threads (flock:
+#   harness.runtime.private_json, harness.subscription.request_ledger, harness.providers.*,
+#   harness.record.conversations, scripts/run_tests.py, and the rest that imported fcntl for it).
+#
+# As with flock, a lock belongs to the open file (Windows: the handle), is released by LOCK_UN
+# or when the file is closed, and a second lock on the same file converts the first (on
+# Windows by unlocking first, as flock's conversion is not atomic either). LOCK_NB that cannot
+# lock raises BlockingIOError, as fcntl.flock does.
 
 from __future__ import annotations
 
+import errno
 import os
+import sys
 
-# open() flags that Windows lacks are 0 there; O_BINARY (0 on POSIX) keeps os.open from
-# translating line ends in the files these flags are used on.
-NOFOLLOW = getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+# open() flags that Windows lacks are 0 there. O_BINARY (0 on POSIX) is in every one: without
+# it os.open on Windows opens the C runtime's text mode, where os.write turns "\n" into "\r\n"
+# and os.read stops at a Ctrl-Z byte.
+BINARY = getattr(os, "O_BINARY", 0)
+NOFOLLOW = getattr(os, "O_NOFOLLOW", 0) | BINARY
+# Windows needs none: every descriptor Python opens there is already not inherited (PEP 446).
+CLOEXEC = getattr(os, "O_CLOEXEC", 0) | BINARY
+
+
+# Sets open file ``fd``'s permission bits to ``mode`` (os.fchmod). On Windows there are no
+# permission bits to set (Python 3.12 has no os.fchmod there, and 3.13's only toggles the
+# read-only flag): a file is as private as the access list it inherits from its folder, the
+# person's own (as for harness.runtime.winsock_unix's socket files), so nothing is done.
+def fchmod(fd: int, mode: int) -> None:
+    if sys.platform != "win32":
+        os.fchmod(fd, mode)
+
+LOCK_SH, LOCK_EX, LOCK_NB, LOCK_UN = 1, 2, 4, 8
+
+if sys.platform != "win32":
+    import fcntl
+
+    # Locks or unlocks ``fd`` (a descriptor, or an object with fileno()) as ``op`` says.
+    # Errors: BlockingIOError when LOCK_NB could not lock; OSError otherwise.
+    def flock(fd, op: int) -> None:
+        fcntl.flock(fd, op)
+
+else:
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+
+    # The byte locked: past the end of any real file (NTFS's largest is just under 2**64 bytes
+    # in principle, 16 TiB to 256 TiB in practice), so no read or write ever reaches it.
+    _OFFSET = 0x7FFF_FFFF_FFFF_FFF0
+    _LOCKFILE_FAIL_IMMEDIATELY, _LOCKFILE_EXCLUSIVE_LOCK = 0x1, 0x2
+    _ERROR_LOCK_VIOLATION, _ERROR_IO_PENDING, _ERROR_NOT_LOCKED = 33, 997, 158
+
+    class _OVERLAPPED(ctypes.Structure):
+        _fields_ = [("Internal", ctypes.c_size_t), ("InternalHigh", ctypes.c_size_t),
+                    ("Offset", wintypes.DWORD), ("OffsetHigh", wintypes.DWORD),
+                    ("hEvent", wintypes.HANDLE)]
+
+    _k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    _k32.LockFileEx.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD,
+                                wintypes.DWORD, wintypes.DWORD, ctypes.POINTER(_OVERLAPPED)]
+    _k32.LockFileEx.restype = wintypes.BOOL
+    _k32.UnlockFileEx.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD,
+                                  wintypes.DWORD, ctypes.POINTER(_OVERLAPPED)]
+    _k32.UnlockFileEx.restype = wintypes.BOOL
+
+    def _overlapped() -> _OVERLAPPED:
+        return _OVERLAPPED(0, 0, _OFFSET & 0xFFFF_FFFF, _OFFSET >> 32, None)
+
+    def _handle(fd) -> int:
+        return msvcrt.get_osfhandle(fd if isinstance(fd, int) else fd.fileno())
+
+    def _unlock(handle: int) -> bool:
+        if _k32.UnlockFileEx(handle, 0, 1, 0, ctypes.byref(_overlapped())):
+            return True
+        err = ctypes.get_last_error()
+        if err != _ERROR_NOT_LOCKED:
+            raise ctypes.WinError(err)
+        return False
+
+    # Locks or unlocks ``fd`` (a descriptor, or an object with fileno()) as ``op`` says.
+    # Errors: BlockingIOError when LOCK_NB could not lock; OSError otherwise; ValueError for
+    #   an operation that names neither LOCK_SH, LOCK_EX nor LOCK_UN.
+    def flock(fd, op: int) -> None:
+        handle = _handle(fd)
+        if op & LOCK_UN:
+            _unlock(handle)
+            return
+        if not op & (LOCK_SH | LOCK_EX):
+            raise ValueError(f"flock needs LOCK_SH, LOCK_EX or LOCK_UN, not {op!r}")
+        _unlock(handle)                     # a lock this file already holds is converted
+        flags = _LOCKFILE_EXCLUSIVE_LOCK if op & LOCK_EX else 0
+        if op & LOCK_NB:
+            flags |= _LOCKFILE_FAIL_IMMEDIATELY
+        if _k32.LockFileEx(handle, flags, 0, 1, 0, ctypes.byref(_overlapped())):
+            return
+        err = ctypes.get_last_error()
+        if op & LOCK_NB and err in (_ERROR_LOCK_VIOLATION, _ERROR_IO_PENDING):
+            raise BlockingIOError(errno.EWOULDBLOCK, "the file is locked by another holder")
+        raise ctypes.WinError(err)

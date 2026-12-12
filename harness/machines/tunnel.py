@@ -82,9 +82,9 @@ def their_keys(host: str, port: int, theirs: Path | None = None) -> list[str]:
 def pin(host: str, port: int, lines: list[str]) -> None:
     f = known_hosts()
     name = host_name(host, port)
-    keep = [ln for ln in f.read_text().splitlines() if ln.split(" ", 1)[0] != name]
+    keep = [ln for ln in f.read_text(encoding="utf-8").splitlines() if ln.split(" ", 1)[0] != name]
     tmp = f.with_name(f.name + ".new")
-    tmp.write_text("".join(f"{ln}\n" for ln in [*keep, *lines]))
+    tmp.write_text("".join(f"{ln}\n" for ln in [*keep, *lines]), encoding="utf-8")
     os.chmod(tmp, 0o600)
     os.replace(tmp, f)
 

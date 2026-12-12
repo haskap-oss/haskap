@@ -44,7 +44,7 @@ def declared(tree: Path) -> tuple[list[str], list[str], list[str]]:
         import tomllib
 
         try:
-            project = (tomllib.loads(py.read_text(errors="replace")[:500_000])
+            project = (tomllib.loads(py.read_text(errors="replace", encoding="utf-8")[:500_000])
                        .get("project") or {})
         except (ValueError, OSError):
             project = {}
@@ -66,7 +66,7 @@ def declared(tree: Path) -> tuple[list[str], list[str], list[str]]:
 def _requirement_names(p: Path) -> list[str]:
     out = []
     try:
-        lines = p.read_text(errors="replace")[:200_000].splitlines()
+        lines = p.read_text(errors="replace", encoding="utf-8")[:200_000].splitlines()
     except OSError:
         return out
     for line in lines:

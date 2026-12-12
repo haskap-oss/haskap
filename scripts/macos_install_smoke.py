@@ -35,7 +35,7 @@ def _checkout_copy(entry_id: str, at: Path) -> Path:
     if entry is None:
         raise SystemExit(f"FAIL: no catalog entry named {entry_id!r}")
     (at / "adapters").mkdir(parents=True)
-    (at / "adapters" / "index.yaml").write_text(yaml.safe_dump({"entries": [entry_id]}))
+    (at / "adapters" / "index.yaml").write_text(yaml.safe_dump({"entries": [entry_id]}), encoding="utf-8")
     shutil.copytree(entry.adapter_dir, at / "adapters" / entry.adapter_dir.name, symlinks=True)
     if entry.source_dir is not None:
         shutil.copytree(entry.source_dir, at / "catalog_upstream" / entry.source_dir.name,

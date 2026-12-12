@@ -162,7 +162,7 @@ def write_plugin(dest: Path, skills: dict[str, dict[str, bytes]], *,
                 raise Refused(f"the skill {name} names a file outside itself: {rel}")
             target = dest / "skills" / name / Path(*parts)
             target.parent.mkdir(parents=True, exist_ok=True)
-            fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0), 0o600)
             with os.fdopen(fd, "wb") as f:
                 f.write(data)
     # The same skills where Codex reads a home's skills ($HOME/.agents/skills), in a home of
@@ -175,7 +175,7 @@ def write_plugin(dest: Path, skills: dict[str, dict[str, bytes]], *,
         for rel, data in files.items():
             target = home / ".agents" / "skills" / name / Path(*PurePosixPath(rel).parts)
             target.parent.mkdir(parents=True, exist_ok=True)
-            fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0), 0o600)
             with os.fdopen(fd, "wb") as f:
                 f.write(data)
     (home / ".agents" / "skills").mkdir(parents=True, exist_ok=True)
@@ -316,7 +316,7 @@ class SkillService:
                      "cwd": cwd, **r} for r in copilot_sessions.record_rows(req)]
             with contextlib.suppress(OSError):
                 fd = os.open(self.record, os.O_WRONLY | os.O_APPEND | os.O_CREAT
-                             | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644)
+                             | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0), 0o644)
                 try:
                     os.write(fd, "".join(json.dumps(r) + "\n" for r in rows).encode("utf-8"))
                 finally:
@@ -346,8 +346,8 @@ class SkillService:
                 or [{"ts": ts, "entry_id": self.entry_id, "status": "none", "call": n,
                      "cwd": cwd}])
         with contextlib.suppress(OSError):
-            fd = os.open(self.record, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW
-                         | os.O_CLOEXEC, 0o644)
+            fd = os.open(self.record, os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+                         | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0), 0o644)
             try:
                 os.write(fd, "".join(json.dumps(r) + "\n" for r in rows).encode("utf-8"))
             finally:

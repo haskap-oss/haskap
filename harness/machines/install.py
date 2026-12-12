@@ -66,7 +66,7 @@ def install_incus(*, opener=urllib.request.urlopen) -> str:
 
         came = _original_or_mirror(decl["url"], decl["sha256"], attempt)
         binary.chmod(0o755)
-        (new / toolchains.MARKER).write_text(decl["sha256"] + "\n")
+        (new / toolchains.MARKER).write_text(decl["sha256"] + "\n", encoding="utf-8")
         _note_fetched(new, decl["url"], came)
         shutil.rmtree(dest, ignore_errors=True)
         new.rename(dest)
@@ -104,7 +104,7 @@ def ansible_playbook() -> Path | None:
     home = ansible_home()
     exe = home / "env" / "bin" / "ansible-playbook"
     try:
-        marker = (home / toolchains.MARKER).read_text().strip()
+        marker = (home / toolchains.MARKER).read_text(encoding="utf-8").strip()
     except OSError:
         return None
     return exe if exe.is_file() and marker == digest else None
@@ -150,7 +150,7 @@ def install_ansible(*, runner=subprocess.run) -> str:
             if p.returncode != 0:
                 err = [ln for ln in (p.stderr or "").splitlines() if ln.strip()][-1:]
                 _refuse(f"refused: installing Ansible failed: {err[0] if err else 'uv failed'}")
-        (new / toolchains.MARKER).write_text(digest + "\n")
+        (new / toolchains.MARKER).write_text(digest + "\n", encoding="utf-8")
         if not (new / "env" / "bin" / "ansible-playbook").is_file():
             _refuse("refused: the Ansible environment has no ansible-playbook")
         shutil.rmtree(dest, ignore_errors=True)

@@ -58,6 +58,7 @@ import yaml
 
 from harness.machines import local_vm, registry, ssh_machine, tunnel
 from harness.machines.registry import MachineError
+from harness.runtime import file_lock
 from harness.runtime.language import kept, shown
 from harness.ui.words import N_, known_saying, saying, saying_text, tr, tr_known
 
@@ -158,7 +159,7 @@ def _save(**change) -> dict:
 
 def _meminfo() -> str:
     try:
-        return Path("/proc/meminfo").read_text()
+        return Path("/proc/meminfo").read_text(encoding="utf-8")
     except OSError:
         return ""
 
@@ -222,7 +223,7 @@ def kvm_problem(dev: str = "/dev/kvm") -> str:
                            "module loaded, or Haskap itself runs in a VM or container that does "
                            "not pass KVM through"))
     try:
-        fd = os.open(dev, os.O_RDWR | os.O_CLOEXEC)
+        fd = os.open(dev, os.O_RDWR | file_lock.CLOEXEC)
         os.close(fd)
     except OSError:
         return kept(saying("your user cannot open /dev/kvm. Haskap never uses sudo for it: add "
@@ -375,10 +376,10 @@ def keys(keygen=None) -> dict:
     d = secrets_dir()
     keygen(d / "id_ed25519", "haskap-pc-vm-login")
     keygen(d / "host_ed25519", "haskap-pc-vm-host")
-    host_pub = (d / "host_ed25519.pub").read_text().strip()
+    host_pub = (d / "host_ed25519.pub").read_text(encoding="utf-8").strip()
     tunnel.pin(HOST_ALIAS, 22, [f"{HOST_ALIAS} {' '.join(host_pub.split()[:2])}"])
-    return {"login": d / "id_ed25519", "login_pub": (d / "id_ed25519.pub").read_text().strip(),
-            "host": (d / "host_ed25519").read_text(), "host_pub": host_pub}
+    return {"login": d / "id_ed25519", "login_pub": (d / "id_ed25519.pub").read_text(encoding="utf-8").strip(),
+            "host": (d / "host_ed25519").read_text(encoding="utf-8"), "host_pub": host_pub}
 
 
 # The guest's SSH server: Haskap's user alone, its key alone (root's, outside its home), no
@@ -474,7 +475,7 @@ def write_seed(iso: Path, user: str, meta: str, iso_tool: str, *, call=subproces
     work.mkdir(mode=0o700)
     try:
         for name, text in (("user-data", user), ("meta-data", meta)):
-            (work / name).write_text(text)
+            (work / name).write_text(text, encoding="utf-8")
             os.chmod(work / name, 0o600)
         head = [iso_tool, "-as", "mkisofs"] if Path(iso_tool).name == "xorriso" else [iso_tool]
         p = call([*head, "-quiet", "-output", str(iso), "-volid", "cidata", "-joliet", "-rock",
@@ -555,7 +556,7 @@ def argv(qemu: str, conf: dict, *, port: int, first_boot: bool = False) -> list[
 #   QEMU on this VM's disk is not it).
 def pid() -> int:
     try:
-        n = int(_paths()["pid"].read_text().strip())
+        n = int(_paths()["pid"].read_text(encoding="utf-8").strip())
     except (OSError, ValueError):
         return 0
     with contextlib.suppress(ChildProcessError, OSError):
@@ -563,7 +564,7 @@ def pid() -> int:
             return 0
     try:
         cmd = Path(f"/proc/{n}/cmdline").read_bytes().split(b"\0")
-        st = Path(f"/proc/{n}/stat").read_text()
+        st = Path(f"/proc/{n}/stat").read_text(encoding="utf-8")
     except OSError:
         return 0
     if st.rsplit(")", 1)[-1].split()[:1] == ["Z"]:
@@ -656,7 +657,7 @@ def start(*, popen=subprocess.Popen, wait=None, tools_=None) -> dict:
         with open(p["log"], "ab") as log:
             proc = popen(cmd, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                          start_new_session=True, env=subprocess_env())
-        p["pid"].write_text(str(proc.pid))
+        p["pid"].write_text(str(proc.pid), encoding="utf-8")
         try:
             (wait or wait_ssh)(FIRST_BOOT_WAIT if first else BOOT_WAIT, proc)
         except MachineError:
@@ -680,7 +681,7 @@ def wait_ssh(seconds: float, proc=None, *, ssh_run=tunnel.run) -> None:
         if proc is not None and proc.poll() is not None:
             tail = ""
             with contextlib.suppress(OSError, IndexError):
-                tail = _paths()["log"].read_text(errors="replace").strip().splitlines()[-1]
+                tail = _paths()["log"].read_text(errors="replace", encoding="utf-8").strip().splitlines()[-1]
             if not tail[:300]:
                 raise MachineError("This PC's Linux VM did not start: QEMU ended")
             raise MachineError("This PC's Linux VM did not start: {why}", why=tail[:300])
@@ -749,7 +750,7 @@ def _alive(n: int) -> bool:
     except OSError:
         return False
     with contextlib.suppress(OSError):
-        if Path(f"/proc/{n}/stat").read_text().rsplit(")", 1)[-1].split()[:1] == ["Z"]:
+        if Path(f"/proc/{n}/stat").read_text(encoding="utf-8").rsplit(")", 1)[-1].split()[:1] == ["Z"]:
             return False
     return True
 

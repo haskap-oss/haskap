@@ -25,7 +25,10 @@ import stat
 from collections.abc import Iterator
 from pathlib import Path, PurePosixPath
 
-_DIR = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+# Windows has none of the last three (and os.open takes no dir_fd there), so an anchored open
+# fails there with the OSError Windows gives for opening a folder, never a weaker open.
+_DIR = (os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_CLOEXEC", 0))
 
 
 # Raised when a path component is a symlink, a component that must be a directory is not
@@ -54,7 +57,7 @@ def parts_of(rel: str | PurePosixPath) -> list[str]:
 #   OSError (for example FileNotFoundError) through os.open.
 def open_anchor(root: Path | str) -> int:
     try:
-        return os.open(root, _DIR)
+        return os.open(root, _DIR | getattr(os, "O_BINARY", 0))
     except OSError as exc:
         if exc.errno in (errno.ELOOP, errno.ENOTDIR):
             raise UnsafePath(exc.errno, f"{root} is not a directory") from None
@@ -70,7 +73,7 @@ def open_anchor(root: Path | str) -> int:
 #   someone else is accepted only if it is still a real directory when reopened.
 def descend(fd: int, name: str, *, create: bool = False) -> int:
     try:
-        return os.open(name, _DIR, dir_fd=fd)
+        return os.open(name, _DIR | getattr(os, "O_BINARY", 0), dir_fd=fd)
     except FileNotFoundError:
         if not create:
             raise
@@ -118,8 +121,8 @@ def read_bytes(root: Path | str, rel: str) -> bytes | None:
     try:
         with parent_of(root, rel) as (d, name):
             try:
-                fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
-                             | os.O_CLOEXEC, dir_fd=d)
+                fd = os.open(name, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | os.O_NONBLOCK
+                             | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0), dir_fd=d)
             except FileNotFoundError:
                 return None
             try:
@@ -151,8 +154,8 @@ def write_bytes(root: Path | str, rel: str, data: bytes, *, mode: int = 0o644) -
         try:
             # Not O_TRUNC at open: a FIFO or device planted here is refused
             # below, before anything is truncated or written.
-            fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
-                         | os.O_CLOEXEC, mode, dir_fd=d)
+            fd = os.open(name, os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | os.O_NONBLOCK
+                         | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0), mode, dir_fd=d)
         except OSError as exc:
             if exc.errno in (errno.ELOOP, errno.ENXIO):
                 raise UnsafePath(exc.errno, f"{rel} is a link or not a file") from None

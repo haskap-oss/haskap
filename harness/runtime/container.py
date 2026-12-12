@@ -42,6 +42,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
 
+from harness.runtime import file_lock
 from harness.runtime.jail import Root
 
 # The largest manifest or config read, and the largest image (all layers, compressed).
@@ -485,7 +486,7 @@ def _extract(rootfs: Path, tar: tarfile.TarFile, m: tarfile.TarInfo, parts: list
     elif m.isreg():
         _clear(dest)
         src = tar.extractfile(m)
-        fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL | file_lock.NOFOLLOW, 0o600)
         with os.fdopen(fd, "wb") as out:
             if src is not None:
                 shutil.copyfileobj(src, out, 1 << 20)

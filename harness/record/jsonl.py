@@ -40,15 +40,15 @@ MAX_ARTIFACT = 128 << 20
 #   owner access once (harness.record.reclaim.after_denied) and retries: a confined agent
 #   can change a record's mode although Landlock refuses it the content.
 def read_text_safely(path: Path, *, cap: int = MAX_ARTIFACT) -> str:
-    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0)
     try:
-        fd = os.open(path, flags)
+        fd = os.open(path, flags | getattr(os, "O_BINARY", 0))
     except PermissionError:
         from harness.record.reclaim import after_denied
 
         if not after_denied(path):
             raise
-        fd = os.open(path, flags)
+        fd = os.open(path, flags | getattr(os, "O_BINARY", 0))
     try:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode):
@@ -89,8 +89,8 @@ def append(path: Path, rec: dict) -> None:
     body = json.dumps(rec, sort_keys=True, default=str)
     # O_RDWR (not O_WRONLY) so the last byte can be read back; O_APPEND still forces every
     # write to the end, so a concurrent append cannot be overwritten.
-    flags = os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_CLOEXEC
-    fd = os.open(p, flags, 0o600)
+    flags = os.O_RDWR | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0)
+    fd = os.open(p, flags | getattr(os, "O_BINARY", 0), 0o600)
     try:
         size = os.fstat(fd).st_size
         prefix = "\n" if size and os.pread(fd, 1, size - 1) != b"\n" else ""

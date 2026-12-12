@@ -72,6 +72,7 @@ from langgraph.types import Command, interrupt
 from harness.host import workflow as hw
 from harness.host.checkpoint import FileSaver
 from harness.record import events
+from harness.runtime import file_lock
 
 # The host's folder in the run folder, and the files in it.
 HOST_DIR = "host"
@@ -218,7 +219,7 @@ def write_json(path: Path, data: Any) -> None:
 def claim(path: Path) -> bool:
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600))
+        os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | file_lock.NOFOLLOW, 0o600))
     except FileExistsError:
         return False
     return True

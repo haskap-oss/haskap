@@ -61,7 +61,6 @@
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import hashlib
 import json
 import os
@@ -91,7 +90,7 @@ from harness.github.publishing import (
 )
 from harness.github.remote import GITHUB_WEB, git_url, repo_of
 from harness.host import change_message
-from harness.runtime import host_git
+from harness.runtime import file_lock, host_git
 
 HOST_DIR = "host"
 PUBLISH = "publish"
@@ -172,7 +171,7 @@ def follow_up_of(settings: dict) -> dict | None:
 def _append(run_dir: Path, rec: dict) -> dict:
     rec = {"ts": datetime.now(UTC).isoformat(timespec="seconds"), **rec}
     p = _folder(run_dir) / JOURNAL
-    fd = os.open(p, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC,
+    fd = os.open(p, os.O_WRONLY | os.O_APPEND | os.O_CREAT | file_lock.NOFOLLOW | file_lock.CLOEXEC,
                  0o600)
     try:
         os.write(fd, (json.dumps(rec, ensure_ascii=False) + "\n").encode("utf-8"))
@@ -187,10 +186,10 @@ def _append(run_dir: Path, rec: dict) -> dict:
 @contextlib.contextmanager
 def _locked(run_dir: Path):
     p = _folder(run_dir) / "lock"
-    fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    fd = os.open(p, os.O_WRONLY | os.O_CREAT | file_lock.NOFOLLOW | file_lock.CLOEXEC, 0o600)
     try:
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            file_lock.flock(fd, file_lock.LOCK_EX | file_lock.LOCK_NB)
         except OSError:
             raise refuse("another publishing step of this run is under way", "busy",
                          "wait for it to finish") from None
@@ -247,8 +246,9 @@ def facts(run_dir: Path) -> dict:
 def _not_publishable(run_dir: Path, f: dict) -> str:
     live = _read(Path(run_dir) / HOST_DIR / "live.json")
     if isinstance(live, dict) and live.get("pid"):
-        with contextlib.suppress(OSError, ValueError, TypeError):
-            os.kill(int(live["pid"]), 0)
+        from harness.runtime import run_control
+
+        if run_control.pid_alive(live["pid"]):
             return "the run is still running; publish once it has stopped or ended"
     cand, applied = f["candidate"], f["applied"]
     tip = host_git.run(cand.get("frozen") or "/nonexistent", "rev-parse", "--verify",

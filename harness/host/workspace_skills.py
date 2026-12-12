@@ -253,7 +253,7 @@ def _rel(path: Path, root: Path) -> str:
 # Errors: Refused for a link, anything but a regular file, or one larger than MAX_FILE_BYTES.
 def _read(path: Path, root: Path) -> bytes:
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0))
     except OSError as exc:
         raise Refused(f"{_rel(path, root)} cannot be read as a file: {exc.strerror}") from None
     try:
@@ -321,7 +321,7 @@ def _sha256(data: bytes) -> str:
 # Writes ``data`` at ``path`` (its folders made), read-only.
 def _write(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0),
                  0o444)
     try:
         os.write(fd, data)

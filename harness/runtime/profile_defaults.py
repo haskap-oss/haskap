@@ -50,8 +50,8 @@ from typing import Any
 
 from harness.catalog import capabilities
 from harness.providers import eligibility
+from harness.runtime import file_lock, role_setup
 from harness.runtime import recommend as rc
-from harness.runtime import role_setup
 from harness.runtime.agent_profiles import MAX_BACKUPS
 from harness.runtime.model_orders import ORDERS
 from harness.runtime.recommend import Option, Seat
@@ -925,7 +925,7 @@ def _write_json(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=path.parent)
     try:
-        os.fchmod(fd, 0o600)
+        file_lock.fchmod(fd, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(data, fh, indent=1, sort_keys=True)
             fh.flush()

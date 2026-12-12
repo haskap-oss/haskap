@@ -143,9 +143,10 @@ def command_for(spec: AgentJail, args: list[str], cwd: str) -> list[str] | str:
 
 # Returns: Whether ``path`` is ``root`` or inside it.
 def _inside(path: str, roots) -> bool:
-    real = os.path.realpath(path)
-    return any(real == os.path.realpath(r) or real.startswith(os.path.realpath(r) + "/")
-               for r in roots)
+    # normcase: on Windows either separator and any case name one place; elsewhere a no-op.
+    real = os.path.normcase(os.path.realpath(path))
+    return any(real == r or real.startswith(r.rstrip(os.sep) + os.sep)
+               for r in (os.path.normcase(os.path.realpath(r)) for r in roots))
 
 
 # The launcher of one entry run's agent jails: serves the socket bound into the

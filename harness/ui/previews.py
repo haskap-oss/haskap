@@ -26,6 +26,7 @@ import time
 import urllib.parse
 from pathlib import Path
 
+from harness.runtime import file_lock
 from harness.ui.words import tr
 
 DIR = "haskap-preview"
@@ -204,7 +205,7 @@ def connect(where: Path) -> socket.socket:
             # (No such descriptors: a computer that is not Linux, serving a run on a machine.)
             s.connect(str(Path(where) / "bridge.sock"))
             return s
-        fd = os.open(where, os.O_PATH | os.O_DIRECTORY)
+        fd = os.open(where, os.O_PATH | os.O_DIRECTORY | file_lock.BINARY)
         try:
             s.connect(f"/proc/self/fd/{fd}/bridge.sock")
         finally:

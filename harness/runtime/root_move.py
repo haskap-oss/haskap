@@ -24,7 +24,6 @@ from __future__ import annotations
 import contextlib
 import ctypes
 import errno
-import fcntl
 import json
 import os
 import re
@@ -35,7 +34,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from harness import paths
-from harness.runtime import storage
+from harness.runtime import file_lock, storage
 
 MARKER = ".haskap-root.json"
 POINTER = ".haskap-moved.json"
@@ -58,7 +57,7 @@ def _sandboxed() -> bool:
 # Fsyncs a directory so a rename in it is durable.
 # Errors: OSError through os.open or os.fsync.
 def _fsync_dir(path: Path) -> None:
-    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | file_lock.BINARY)
     try:
         os.fsync(fd)
     finally:
@@ -77,7 +76,7 @@ def _fsync_dir(path: Path) -> None:
 # and its count is not checked.
 def _write_durable(path: Path, data: bytes, mode: int = 0o600) -> None:
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, mode)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | file_lock.NOFOLLOW, mode)
     try:
         os.write(fd, data)
         os.fsync(fd)
@@ -163,9 +162,9 @@ def holds_data(home: Path) -> bool:
 # Side effects: Creates the lock file (0600 less the umask) if missing; blocks until free.
 @contextlib.contextmanager
 def _locked(home: Path):
-    fd = os.open(home / LOCK, os.O_RDWR | os.O_CREAT, 0o600)
+    fd = os.open(home / LOCK, os.O_RDWR | os.O_CREAT | file_lock.BINARY, 0o600)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        file_lock.flock(fd, file_lock.LOCK_EX)
         yield
     finally:
         os.close(fd)
@@ -328,7 +327,7 @@ def _git_check(root: Path, olds: list[str]) -> tuple[list[str], dict]:
         with contextlib.suppress(OSError):
             problems += [f"{repo}: remote {u} is in the earlier place"
                          for u in (m.group(1).strip().strip('"')
-                                   for m in _URL_LINE.finditer(cfg.read_text(errors="replace")))
+                                   for m in _URL_LINE.finditer(cfg.read_text(errors="replace", encoding="utf-8")))
                          if _names_old(u, olds)]
     return problems, summary
 

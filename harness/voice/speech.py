@@ -412,7 +412,7 @@ def find() -> Installed | None:
         return None
     home = home_dir(decl)
     try:
-        if (home / toolchains.MARKER).read_text().strip() != digest(decl):
+        if (home / toolchains.MARKER).read_text(encoding="utf-8").strip() != digest(decl):
             return None
     except OSError:
         return None
@@ -520,7 +520,7 @@ def install(progress=None) -> str:
         if japanese_files(decl):
             info["japanese"] = {k: (decl.get(JAPANESE) or {}).get(k) for k in ("name", "licence")}
             info["japanese"].update(_unpack_japanese(home, decl))
-        (home / runtime.INFO).write_text(json.dumps(info, indent=1) + "\n")
+        (home / runtime.INFO).write_text(json.dumps(info, indent=1) + "\n", encoding="utf-8")
         inst = _installed_at(home, decl)
         heard = self_check(rt, inst)
         info["check"] = {"said": CHECK_SENTENCE, "seconds": heard}
@@ -541,8 +541,8 @@ def install(progress=None) -> str:
             info["japanese"] = {**info.get("japanese", {}), **got}
             if not got.get("available"):
                 shutil.rmtree(home / JAPANESE, ignore_errors=True)
-        (home / runtime.INFO).write_text(json.dumps(info, indent=1) + "\n")
-        (home / toolchains.MARKER).write_text(digest(decl) + "\n")
+        (home / runtime.INFO).write_text(json.dumps(info, indent=1) + "\n", encoding="utf-8")
+        (home / toolchains.MARKER).write_text(digest(decl) + "\n", encoding="utf-8")
         shutil.rmtree(dest, ignore_errors=True)
         home.rename(dest)
     return f"The voices are installed at {dest}"

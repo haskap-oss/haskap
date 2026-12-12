@@ -41,7 +41,7 @@ from collections import Counter
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from harness.runtime import text_words
+from harness.runtime import file_lock, text_words
 from harness.tool_search import library
 
 DEFAULT_K = 20
@@ -148,7 +148,7 @@ def save_index(index: dict, path: Path | None = None) -> None:
         rows[sid] = {"pinned": row["pinned"], "digest": row["digest"],
                      "vector": base64.b64encode(v.tobytes()).decode()}
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | file_lock.BINARY, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         json.dump({"format": INDEX_FORMAT, "model": index["model"], "dim": index["dim"],
                    "rows": rows}, fh)

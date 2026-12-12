@@ -310,7 +310,7 @@ def export_tree(git_dir: Path, sha: str, dest: Path) -> Path:
     room = Path(tempfile.mkdtemp(prefix="haskap-export-"))
     try:
         host_git.out(room, "init", "-q", "--bare")
-        (room / "objects" / "info" / "alternates").write_text(f"{common / 'objects'}\n")
+        (room / "objects" / "info" / "alternates").write_text(f"{common / 'objects'}\n", encoding="utf-8")
         # --work-tree: the repository is bare.
         for args in (("read-tree", tree), ("checkout-index", "--all", "--force")):
             proc = host_git.run(room, f"--attr-source={EMPTY_TREE}", "-c",

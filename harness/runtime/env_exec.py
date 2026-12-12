@@ -14,7 +14,6 @@
 
 import json
 import os
-import resource
 import sys
 
 
@@ -44,6 +43,8 @@ def read_env(fd: int) -> dict:
 def main(argv: list[str]) -> None:
     # No core dump from the program it becomes (it would hold the jail's memory, tokens
     # included); soft and hard, so it cannot raise it again.
+    import resource
+
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     if len(argv) < 3 or argv[1] != "--":
         raise SystemExit("usage: env_exec.py FD -- COMMAND [ARGS...]")

@@ -26,6 +26,8 @@ import socket
 import threading
 from pathlib import Path
 
+from harness.runtime import file_lock
+
 # The in-jail bridge's socket in its folder (preview_bridge.py's).
 BRIDGE = "bridge.sock"
 # The folder of the run's scratch the bridge keeps it in.
@@ -111,7 +113,7 @@ def _connect(s: socket.socket, bridge: Path) -> None:
     if not os.path.isdir("/proc/self/fd"):
         s.connect(str(bridge))
         return
-    fd = os.open(bridge.parent, os.O_PATH | os.O_DIRECTORY)
+    fd = os.open(bridge.parent, os.O_PATH | os.O_DIRECTORY | file_lock.BINARY)
     try:
         s.connect(f"/proc/self/fd/{fd}/{bridge.name}")
     finally:

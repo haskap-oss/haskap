@@ -326,10 +326,10 @@ class CopilotRuntime:
         d.mkdir(parents=True, exist_ok=True)
         os.chmod(d, 0o700)
         self._agent_path().write_text(agent_file(self._name, self.instructions,
-                                                 self.tools_socket is not None))
+                                                 self.tools_socket is not None), encoding="utf-8")
         bridge = cli.copilot_home() / "mcp_bridge.py"
-        if not bridge.is_file() or bridge.read_text() != BRIDGE.read_text():
-            bridge.write_text(BRIDGE.read_text())
+        if not bridge.is_file() or bridge.read_text(encoding="utf-8") != BRIDGE.read_text(encoding="utf-8"):
+            bridge.write_text(BRIDGE.read_text(encoding="utf-8"), encoding="utf-8")
         if self.tools_socket is not None:
             # The CLI reaches Haskap's tools only through the session's gate (the request grant).
             if self.gate is None:
@@ -337,7 +337,7 @@ class CopilotRuntime:
             mcp = {"mcpServers": {MCP_SERVER: {
                 "type": "local", "command": cli.system_python(),
                 "args": ["-I", str(bridge), str(self.gate.path)], "tools": ["*"]}}}
-            (d / "mcp.json").write_text(json.dumps(mcp, indent=1))
+            (d / "mcp.json").write_text(json.dumps(mcp, indent=1), encoding="utf-8")
         self.boundary = {"runtime": "copilot", "cli_version": str(found.get("version") or ""),
                          "sandbox": "bwrap", "writable": str(cli.copilot_home()),
                          "sockets": [str(self.gate.path)] if self.gate else [],
@@ -687,7 +687,7 @@ def _end(proc: subprocess.Popen, hard: bool = False) -> None:
 # Returns: The CLI's final usage file (``--usage-output-file``), or {}.
 def _usage_file(path: Path) -> dict:
     try:
-        data = json.loads(path.read_text())
+        data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}

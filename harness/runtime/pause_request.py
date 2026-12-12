@@ -24,7 +24,7 @@ def request_pause(run_dir: Path, by: str = "owner") -> Path:
     path = Path(run_dir) / PAUSE_FILE
     tmp = path.with_name(f".{PAUSE_FILE}.tmp")
     tmp.write_text(json.dumps({"requested_at": datetime.now(UTC).isoformat(timespec="seconds"),
-                               "by": by}))
+                               "by": by}), encoding="utf-8")
     os.replace(tmp, path)
     return path
 
@@ -33,6 +33,6 @@ def request_pause(run_dir: Path, by: str = "owner") -> Path:
 # Returns: the parsed pause.json, or None when there is none or it cannot be read.
 def pause_requested(run_dir: Path) -> dict | None:
     try:
-        return json.loads((Path(run_dir) / PAUSE_FILE).read_text())
+        return json.loads((Path(run_dir) / PAUSE_FILE).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None

@@ -30,7 +30,6 @@
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import json
 import os
 import shutil
@@ -40,7 +39,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from harness.paths import claude_code_home, glm_coding_home, local_only
-from harness.runtime import toolchains
+from harness.runtime import file_lock, toolchains
 from harness.runtime.run_env import subprocess_env
 
 PROVIDER = "claude-code"
@@ -470,14 +469,14 @@ class SignInHold:
         path = home(profile) / SIGNIN_LOCK
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
-            fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+            fd = os.open(path, os.O_RDWR | os.O_CREAT | file_lock.BINARY, 0o600)
         except OSError:
             return
         fh = os.fdopen(fd, "r+b")
         began = time.monotonic()
         while True:
             try:
-                fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                file_lock.flock(fh.fileno(), file_lock.LOCK_EX | file_lock.LOCK_NB)
                 break
             except BlockingIOError:
                 if time.monotonic() - began > wait:
@@ -507,7 +506,7 @@ class SignInHold:
         fh, self._fh = self._fh, None
         if fh is not None:
             with contextlib.suppress(OSError):
-                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+                file_lock.flock(fh.fileno(), file_lock.LOCK_UN)
             fh.close()
 
     def __enter__(self):

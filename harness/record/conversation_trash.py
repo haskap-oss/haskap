@@ -24,7 +24,6 @@
 
 from __future__ import annotations
 
-import fcntl
 import json
 import os
 import re
@@ -32,6 +31,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from harness import paths as _paths
+from harness.runtime import file_lock
 
 # How long a conversation stays in Trash before it is deleted permanently.
 RETENTION_DAYS = 30
@@ -157,9 +157,9 @@ def record(tickets_root: Path, event: str, sid: str, *, at: datetime, by: str,
     path.parent.mkdir(parents=True, exist_ok=True)
     line = {"event": event, "id": sid, "at": stamp(at), "by": by, "runs": list(runs or []),
             **extra}
-    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | file_lock.NOFOLLOW, 0o600)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        file_lock.flock(fd, file_lock.LOCK_EX)
         os.write(fd, (json.dumps(line, sort_keys=True) + "\n").encode())
         os.fsync(fd)
     finally:

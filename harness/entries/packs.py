@@ -36,6 +36,7 @@ import yaml
 
 from harness.entries import registry
 from harness.entries.manifest import EntryManifest
+from harness.runtime import file_lock
 
 # A connection's provider (the route of "route/model") and the client protocol of the host
 # that speaks to it with an API key: an Anthropic key is Claude Code's, an OpenAI key Codex's.
@@ -1152,13 +1153,13 @@ def _write_new(d: int, name: str, data: bytes, mode: int) -> None:
     import os
 
     _clear(d, name)
-    fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+    fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | file_lock.NOFOLLOW | file_lock.CLOEXEC,
                  0o600, dir_fd=d)
     try:
         view = memoryview(data)
         while view:
             view = view[os.write(fd, view):]
-        os.fchmod(fd, mode)
+        file_lock.fchmod(fd, mode)
     finally:
         os.close(fd)
 
@@ -1184,19 +1185,19 @@ def _copy_into(src: Path, d: int, skip: tuple[str, ...]) -> None:
         elif stat.S_ISDIR(st.st_mode):
             sub = _folder_at(d, entry.name)
             try:
-                os.fchmod(sub, stat.S_IMODE(os.fstat(sub).st_mode) | 0o700)
+                file_lock.fchmod(sub, stat.S_IMODE(os.fstat(sub).st_mode) | 0o700)
                 _copy_into(Path(entry.path), sub, skip)
-                os.fchmod(sub, stat.S_IMODE(st.st_mode) | 0o700)
+                file_lock.fchmod(sub, stat.S_IMODE(st.st_mode) | 0o700)
             finally:
                 os.close(sub)
         elif stat.S_ISREG(st.st_mode):
             _clear(d, entry.name)
-            fd = os.open(entry.name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
-                         | os.O_CLOEXEC, 0o600, dir_fd=d)
+            fd = os.open(entry.name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | file_lock.NOFOLLOW
+                         | file_lock.CLOEXEC, 0o600, dir_fd=d)
             try:
                 with open(entry.path, "rb") as fin, os.fdopen(fd, "wb", closefd=False) as fout:
                     shutil.copyfileobj(fin, fout)
-                os.fchmod(fd, stat.S_IMODE(st.st_mode) | 0o200)
+                file_lock.fchmod(fd, stat.S_IMODE(st.st_mode) | 0o200)
                 os.utime(fd, ns=(st.st_atime_ns, st.st_mtime_ns))
             finally:
                 os.close(fd)

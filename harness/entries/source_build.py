@@ -128,7 +128,7 @@ def build(entry, b, work: Path, dest: Path, scratch: Path,
     for d in (home, tmp):
         d.mkdir(parents=True, exist_ok=True)
     empty = scratch / "empty"
-    empty.write_text("")
+    empty.write_text("", encoding="utf-8")
     empty.chmod(0o444)
     source = dest / b.source
     folders, tool_env, ro = _tools(b, shared)

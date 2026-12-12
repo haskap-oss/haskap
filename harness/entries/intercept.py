@@ -22,6 +22,8 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from harness.runtime import file_lock
+
 ROUTES = "routes.json"
 CA_FILE = "ca.pem"
 BUNDLE = "bundle.pem"
@@ -143,7 +145,7 @@ def _leaf(ca_key, ca_name, host: str) -> bytes:
 
 
 def _write(path: Path, data: bytes) -> None:
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | file_lock.BINARY, 0o600)
     with os.fdopen(fd, "wb") as f:
         f.write(data)
 
@@ -1000,7 +1002,7 @@ class KeyGate:
         bundle = system + (b"\n" if system and not system.endswith(b"\n") else b"") + self.ca_pem
         for name, data in ((CA_FILE, self.ca_pem), (BUNDLE, bundle),
                            (JAVA_STORE, _java_store(bundle))):
-            fd = os.open(where / name, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+            fd = os.open(where / name, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | file_lock.BINARY, 0o644)
             with os.fdopen(fd, "wb") as f:
                 f.write(data)
         return where

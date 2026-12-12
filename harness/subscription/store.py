@@ -13,7 +13,6 @@
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import json
 import os
 import tempfile
@@ -21,6 +20,7 @@ import time
 from pathlib import Path
 
 from harness.paths import guard_write, subscriptions_path
+from harness.runtime import file_lock
 
 PROVIDERS = ("openai",)
 # Fields that are credentials or identify the registration. Never shown,
@@ -52,7 +52,7 @@ def _path(provider: str, *, create: bool = True) -> Path:
 # secrets must not leave the process; ``public`` is the shown view.
 def load(provider: str) -> dict | None:
     try:
-        return json.loads(_path(provider, create=False).read_text())
+        return json.loads(_path(provider, create=False).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
 
@@ -68,7 +68,7 @@ def save(provider: str, record: dict) -> None:
     p = _path(provider)
     fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=p.parent)
     try:
-        os.fchmod(fd, 0o600)
+        file_lock.fchmod(fd, 0o600)
         with os.fdopen(fd, "w") as fh:
             json.dump(record, fh, indent=1, sort_keys=True)
             fh.flush()
@@ -99,13 +99,13 @@ def update(provider: str, **fields) -> dict | None:
 @contextlib.contextmanager
 def locked(provider: str):
     lock = _dir() / f".{provider}.lock"
-    with open(lock, "a") as fh:
+    with open(lock, "a", encoding="utf-8") as fh:
         os.chmod(lock, 0o600)
-        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+        file_lock.flock(fh.fileno(), file_lock.LOCK_EX)
         try:
             yield
         finally:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            file_lock.flock(fh.fileno(), file_lock.LOCK_UN)
 
 
 # The sign-in's state from its record.

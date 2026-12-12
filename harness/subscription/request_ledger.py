@@ -31,13 +31,14 @@
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import json
 import os
 import threading
 import time
 import uuid
 from pathlib import Path
+
+from harness.runtime import file_lock
 
 FILE = "request_ledger.jsonl"
 
@@ -229,14 +230,14 @@ class Book:
                 yield _Tx(self, None)
                 return
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            fd = os.open(self.path, os.O_RDWR | os.O_CREAT | os.O_APPEND, 0o644)
+            fd = os.open(self.path, os.O_RDWR | os.O_CREAT | os.O_APPEND | file_lock.BINARY, 0o644)
             try:
-                fcntl.flock(fd, fcntl.LOCK_EX)
+                file_lock.flock(fd, file_lock.LOCK_EX)
                 self._sync(fd)
                 yield _Tx(self, fd)
             finally:
                 with contextlib.suppress(OSError):
-                    fcntl.flock(fd, fcntl.LOCK_UN)
+                    file_lock.flock(fd, file_lock.LOCK_UN)
                 os.close(fd)
 
 

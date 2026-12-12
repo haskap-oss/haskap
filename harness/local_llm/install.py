@@ -164,7 +164,7 @@ def _vllm_env(r, home: Path, work: Path, progress=None) -> dict:
     if uv is None:
         raise InstallError("refused: uv is not installed; run ./setup.sh first")
     req = harness_root() / r.requirements
-    text = req.read_text() if req.is_file() else ""
+    text = req.read_text(encoding="utf-8") if req.is_file() else ""
     wheel = r.wheel or {}
     if not wheel.get("sha256") or f"sha256:{wheel['sha256']}" not in text \
             or f"vllm=={r.version}" not in text:
@@ -261,8 +261,8 @@ def install_runtime(r, progress=None) -> str:
         if progress is not None:
             progress(r.download_bytes)
         info["check"] = check_runtime(r, home)
-        (home / catalogue.INFO).write_text(json.dumps(info, indent=1) + "\n")
-        (home / toolchains.MARKER).write_text(digest + "\n")
+        (home / catalogue.INFO).write_text(json.dumps(info, indent=1) + "\n", encoding="utf-8")
+        (home / toolchains.MARKER).write_text(digest + "\n", encoding="utf-8")
         shutil.rmtree(dest, ignore_errors=True)
         home.rename(dest)
     return f"{r.label} {r.version} installed at {dest}; its self-check said: {info['check']}"
@@ -338,15 +338,15 @@ def install_model(r, m, progress=None, check=True) -> str:
         info = {"format": 1, "digest": catalogue.model_digest(m), "id": m.id, "runtime": r.id,
                 "model": {"label": m.label, "served": m.served, "family": m.family,
                           "licence": m.licence, "source": m.source, "revision": m.revision}}
-        (home / catalogue.INFO).write_text(json.dumps(info, indent=1) + "\n")
+        (home / catalogue.INFO).write_text(json.dumps(info, indent=1) + "\n", encoding="utf-8")
         if check:
             try:
                 info["check"] = server.trial(r, m, m_home=home)
             except server.ServerError as exc:
                 raise InstallError(f"refused: {m.label} did not pass its self-check: {exc}") \
                     from None
-            (home / catalogue.INFO).write_text(json.dumps(info, indent=1) + "\n")
-        (home / toolchains.MARKER).write_text(catalogue.model_digest(m) + "\n")
+            (home / catalogue.INFO).write_text(json.dumps(info, indent=1) + "\n", encoding="utf-8")
+        (home / toolchains.MARKER).write_text(catalogue.model_digest(m) + "\n", encoding="utf-8")
         shutil.rmtree(dest, ignore_errors=True)
         home.rename(dest)
     said = (info.get("check") or {}).get("answer", "")

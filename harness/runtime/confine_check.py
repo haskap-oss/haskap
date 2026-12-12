@@ -47,7 +47,8 @@ _CONFINED = ("terminal", "archive", "check", "git")
 _SECCOMP_GET_ACTION_AVAIL = 2
 _RET_USER_NOTIF = 0x7FC00000
 _SECCOMP_NR = {"x86_64": 317, "aarch64": 277}
-_libc = ctypes.CDLL(None, use_errno=True)
+# Windows has no C library to load by name, and none of the seccomp it is used for here.
+_libc = ctypes.CDLL(None, use_errno=True) if sys.platform != "win32" else None
 
 
 # Raised when something an agent controls was not started because it could not be started
@@ -65,6 +66,8 @@ class ConfinementRefused(RuntimeError):
 # SECCOMP_RET_USER_NOTIF), which confine_net's connection supervisor needs.
 # Returns: False on a machine other than x86_64 and aarch64.
 def notify_available() -> bool:
+    if _libc is None:                   # Windows: no seccomp
+        return False
     nr = _SECCOMP_NR.get(os.uname().machine)
     if nr is None:
         return False
@@ -489,7 +492,7 @@ def host() -> dict:
                 'native_confinement':summary, 'problems':found}
     system = ""
     try:
-        for line in Path("/etc/os-release").read_text().splitlines():
+        for line in Path("/etc/os-release").read_text(encoding="utf-8").splitlines():
             if line.startswith("PRETTY_NAME="):
                 system = line.partition("=")[2].strip().strip('"')
     except OSError:

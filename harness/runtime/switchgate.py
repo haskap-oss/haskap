@@ -746,7 +746,7 @@ def _children() -> dict[int, list[int]]:
         if not d.isdigit():
             continue
         try:
-            stat = Path(f"/proc/{d}/stat").read_text()
+            stat = Path(f"/proc/{d}/stat").read_text(encoding="utf-8")
         except OSError:
             continue
         ppid = int(stat.rsplit(")", 1)[1].split()[1])
@@ -762,16 +762,21 @@ def _start_time(pid: int) -> str | None:
         st = macos_process.stat(pid)
         return st["start"] if st else None
     try:
-        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[19]
+        return Path(f"/proc/{pid}/stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()[19]
     except (OSError, IndexError):
         return None
 
 
-# Sends sig (SIGKILL unless given) to pid only while it is still the process that had start
+# The signal that ends a process at once. Windows has no SIGKILL: there os.kill with SIGTERM
+# is TerminateProcess, which is the same immediate end.
+KILL = getattr(signal, "SIGKILL", signal.SIGTERM)
+
+
+# Sends sig (KILL unless given) to pid only while it is still the process that had start
 # time start: the pid is pinned with a pidfd before the start time is compared, so a pid reused
 # since the scan is left alone. Without pidfd support the comparison is made just before os.kill.
 # Errors: None raised (ended processes and permission errors are ignored).
-def _kill_same(pid: int, start: str | None, sig: int = signal.SIGKILL) -> None:
+def _kill_same(pid: int, start: str | None, sig: int = KILL) -> None:
     if start is None:
         return
     if sys.platform == "darwin":
@@ -809,7 +814,7 @@ def _held(pid: int, wait: float = 0.5) -> None:
     deadline = time.monotonic() + wait
     while time.monotonic() < deadline:
         try:
-            state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
+            state = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()[0]
         except (OSError, IndexError):
             return
         if state in ("T", "t", "Z", "X"):
@@ -824,7 +829,7 @@ def _gone(pid: int) -> bool:
         st = macos_process.stat(pid)
         return st is None or st["state"] in ("Z", "X")
     try:
-        state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
+        state = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()[0]
     except OSError:
         return True
     return state in ("Z", "X")
@@ -869,7 +874,7 @@ def kill_tree(proc, wait: float = 5.0) -> list[int]:
                     _held(k)
             for p in reversed(pids):
                 _kill_same(p, starts[p])
-            run_control.signal_group(fd, proc.pid, signal.SIGKILL)
+            run_control.signal_group(fd, proc.pid, KILL)
         finally:
             os.close(fd)
     with contextlib.suppress(Exception):

@@ -151,7 +151,7 @@ def index(runs_roots: list[Path], tickets_root: Path) -> list[dict]:
     if attachment_root.is_dir():
         for directory in sorted(p for p in attachment_root.iterdir() if p.is_dir()):
             try:
-                record = json.loads((directory / "record.json").read_text())
+                record = json.loads((directory / "record.json").read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 continue
             session = str(record.get("session_id") or "")

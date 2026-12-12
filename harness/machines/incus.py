@@ -61,7 +61,7 @@ def client() -> Path | None:
     if toolchains.is_darwin() or not d.get("version") or not binary.is_file():
         return None
     try:
-        marker = (home() / toolchains.MARKER).read_text().strip()
+        marker = (home() / toolchains.MARKER).read_text(encoding="utf-8").strip()
     except OSError:
         return None
     return binary if marker == d.get("sha256") else None

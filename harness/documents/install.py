@@ -106,8 +106,8 @@ def install_documents() -> str:
 
         licences.write_notices(home)
         (home / runtime.INFO).write_text(json.dumps(
-            {"format": 1, "digest": digest, "versions": versions}, indent=1) + "\n")
-        (home / toolchains.MARKER).write_text(digest + "\n")
+            {"format": 1, "digest": digest, "versions": versions}, indent=1) + "\n", encoding="utf-8")
+        (home / toolchains.MARKER).write_text(digest + "\n", encoding="utf-8")
         shutil.rmtree(dest, ignore_errors=True)
         home.rename(dest)
     runtime._PROBED.clear()

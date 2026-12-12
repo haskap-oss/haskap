@@ -334,10 +334,10 @@ def _write(connection: str, entry: dict | None, section: str = "refusals") -> No
     path = _path()
     path.parent.mkdir(parents=True, exist_ok=True)
     lock = path.with_name(NAME + ".lock")
-    import fcntl
+    from harness.runtime import file_lock
 
-    with open(lock, "a") as fh:
-        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+    with open(lock, "a", encoding="utf-8") as fh:
+        file_lock.flock(fh.fileno(), file_lock.LOCK_EX)
         try:
             doc = {s: _read(s) for s in ("refusals", "confirmed")}
             got = doc[section]
@@ -349,7 +349,7 @@ def _write(connection: str, entry: dict | None, section: str = "refusals") -> No
                 got[connection] = entry
             private_json.write_json(path, {"version": 1, **doc})
         finally:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            file_lock.flock(fh.fileno(), file_lock.LOCK_UN)
 
 
 # Records the refusal a runtime's failed webSearch item reports, when its message is a

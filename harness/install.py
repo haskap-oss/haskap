@@ -618,7 +618,7 @@ def install_path() -> Path:
 # Returns: The port saved in install.json when it is 1024 to 65535, else None.
 def saved_port() -> int | None:
     try:
-        port = int(json.loads(install_path().read_text()).get("port"))
+        port = int(json.loads(install_path().read_text(encoding="utf-8")).get("port"))
     except (OSError, ValueError, TypeError, AttributeError):
         return None
     return port if 1024 <= port <= 65535 else None
@@ -707,7 +707,7 @@ def _listening_inodes(port: int) -> set[str]:
     out = set()
     for table in ("/proc/net/tcp", "/proc/net/tcp6"):
         try:
-            lines = Path(table).read_text().splitlines()[1:]
+            lines = Path(table).read_text(encoding="utf-8").splitlines()[1:]
         except OSError:
             continue
         for line in lines:
@@ -797,7 +797,7 @@ def running(port: int) -> dict | None:
     if pid is None or pid <= 0 or not is_haskap_ui(pid, port):
         return None
     try:
-        rec = json.loads(service_path(port).read_text())
+        rec = json.loads(service_path(port).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         rec = {}
     if rec.get("pid") != pid:
@@ -941,7 +941,7 @@ def start(port: int, *, extra_args: list[str] = ()) -> dict:
     deadline = time.time() + START_SECONDS
     while time.time() < deadline:
         if proc.poll() is not None:
-            tail = log_path(port).read_text(errors="replace").splitlines()[-5:]
+            tail = log_path(port).read_text(errors="replace", encoding="utf-8").splitlines()[-5:]
             raise RuntimeError("Haskap stopped while starting: " + " | ".join(tail)[-600:])
         if healthy(port, timeout=1):
             return rec

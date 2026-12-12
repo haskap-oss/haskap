@@ -180,6 +180,19 @@ class WinJail:
 
 _BEFORE = r"(?:(?<=^)|(?<=[=:,;\s\"'(\[])|(?<=://))"
 _AFTER = r"(?=$|[/\\:,;\s\"')\]])"
+# The rest of a path after a named place, up to where the path ends.
+_TAIL = r"((?:[/\\][^\s:,;\"')\]]*)?)"
+
+
+# Returns: ``value`` (a place named in a jail's layout) as a Linux-style name: on Windows a
+#   pathlib path of one ("/tmp/w" made a WindowsPath is "\tmp\w": rooted, with no drive) is
+#   given back with "/" again; anything else (a real path of this PC: "C:\...", "\\server\...")
+#   unchanged.
+def _named(value) -> str:
+    s = str(value)
+    if os.sep == "\\" and s.startswith("\\") and not s.startswith("\\\\"):
+        return s.replace("\\", "/")
+    return s
 
 
 def _rewrite(value: str, aliases: list[tuple[str, str]]) -> str:
@@ -187,9 +200,18 @@ def _rewrite(value: str, aliases: list[tuple[str, str]]) -> str:
                        and "localhost" not in value):
         return value
     pattern = re.compile(_BEFORE + "(" + "|".join(re.escape(k) for k, _v in aliases) + ")"
-                         + _AFTER)
+                         + _AFTER + _TAIL)
     table = dict(aliases)
-    return pattern.sub(lambda m: table[m.group(1)], value)
+
+    # The real place, and the rest of the path below it with this PC's separator when the real
+    # place is a Windows path ("/tmp/mine" -> "C:\...\tmp\mine"; a host:port's path stays).
+    def sub(m: re.Match) -> str:
+        real, tail = table[m.group(1)], m.group(2)
+        if tail and "\\" in real and ntpath.isabs(real):
+            tail = tail.replace("/", "\\")
+        return real + tail
+
+    return pattern.sub(sub, value)
 
 
 # Returns: Whether Linux-style named place ``path`` is ``parent`` or below it.
@@ -368,7 +390,7 @@ def _build(layout: JailSpec, inner: Sequence[str], home: str, scratch: Path, nam
     groups = list(layout.mounts)
     i = 0
     while i < len(groups):
-        g = tuple(str(x) for x in groups[i])
+        g = tuple(_named(x) for x in groups[i])
         op = g[0]
         if op in ("--bind-try", "--ro-bind-try") and len(g) == 3:
             # Bound when it is there, left out when it is not, as bubblewrap's -try does.
@@ -383,7 +405,7 @@ def _build(layout: JailSpec, inner: Sequence[str], home: str, scratch: Path, nam
             else:
                 bind(g[1], g[2], op == "--bind")
         elif op == "--tmpfs" and len(g) == 2:
-            nxt = tuple(str(x) for x in groups[i + 1]) if i + 1 < len(groups) else ()
+            nxt = tuple(_named(x) for x in groups[i + 1]) if i + 1 < len(groups) else ()
             if nxt == ("--remount-ro", g[1]):
                 # Covered empty and read-only (hidden): denied outright, when it is there.
                 if os.path.exists(g[1]):
@@ -432,7 +454,7 @@ def _build(layout: JailSpec, inner: Sequence[str], home: str, scratch: Path, nam
         grant(os.path.dirname(script), "read")
         port = free_port()
         forward = {"port": port, "socket": sock, "script": script}
-        aliases[layout.forward.inside] = sock
+        aliases[_named(layout.forward.inside)] = sock
         for host in ("127.0.0.1", "localhost"):
             aliases[f"{host}:{layout.forward.port}"] = f"{host}:{port}"
         if layout.forward.ca is not None:
@@ -447,12 +469,12 @@ def _build(layout: JailSpec, inner: Sequence[str], home: str, scratch: Path, nam
     ordered = sorted(aliases.items(), key=lambda kv: -len(kv[0]))
     # A real folder of this PC is used where it is; a place the jail makes (its /tmp) is
     # rewritten to its private folder.
-    raw = str(layout.chdir)
+    raw = _named(layout.chdir)
     made_here = any(_under(raw, r) and not os.path.isdir(r) for r in JAIL_ROOTS)
     chdir = raw if os.path.isdir(raw) and not made_here else _rewrite(raw, ordered)
     if not any(_within(chdir, p) for p, a in grants.items() if a != "deny"):
         raise Unsupported(f"its working directory {layout.chdir} is not one it may use")
-    run = [_rewrite(str(a), ordered) for a in inner]
+    run = [_rewrite(_named(a) if isinstance(a, os.PathLike) else str(a), ordered) for a in inner]
     if not run:
         raise Unsupported("it names no program to run")
     plan = {

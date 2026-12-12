@@ -162,7 +162,7 @@ def _alive(pid: int) -> bool:
         os.kill(pid, 0)
     except OSError:
         return False
-    return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+    return Path(f"/proc/{pid}/stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()[0] != "Z"
 
 
 def main() -> int:
@@ -273,7 +273,7 @@ def main() -> int:
                             str(first.get("reason") or "it did not start"))
         else:
             try:
-                pids = json.loads(pids_file.read_text())
+                pids = json.loads(pids_file.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 pids = {}
             started_pids += [int(p) for p in pids.values()]
@@ -299,7 +299,7 @@ def main() -> int:
         else:
             started_pids.append(int(first.get("pid") or 0))
             try:
-                pids = json.loads(escaped_file.read_text())
+                pids = json.loads(escaped_file.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 pids = {}
             child = int(pids.get("child") or 0)

@@ -168,12 +168,19 @@ BUILT = os.path.join(_ROOT, "native", "exec_guard", "target", "release", BINARY)
 # Chooses the supervisor: "python", "rust", or unset (Rust when its binary is there).
 BACKEND_ENV = "HASKAP_EXEC_GUARD"
 
-_libc = ctypes.CDLL(None, use_errno=True)
-
-
 # Raised when the filter or the supervisor cannot be set up; nothing runs unchecked then.
 class Unavailable(RuntimeError):
     pass
+
+
+# Windows has no C library to load by name (and no seccomp): every call through it refuses,
+# so this module imports there and the exec-time check is refused there, never skipped.
+class _NoLibc:
+    def __getattr__(self, name: str):
+        raise Unavailable(f"{name} is Linux's; the exec-time command check cannot run here")
+
+
+_libc = ctypes.CDLL(None, use_errno=True) if sys.platform != "win32" else _NoLibc()
 
 
 # struct sock_fprog: the filter program's length and its instructions' address.
@@ -349,7 +356,7 @@ def _argv(mem: int, addr: int) -> list[bytes]:
 # Opens ``path`` as the process whose root is ``root`` (an O_PATH descriptor) sees it.
 # Returns: An O_PATH descriptor of the file. Errors: OSError with the lookup's errno.
 def _open_in_root(root: int, path: str) -> int:
-    how = _OpenHow(os.O_PATH | os.O_CLOEXEC, 0, _RESOLVE_IN_ROOT | _RESOLVE_NO_MAGICLINKS)
+    how = _OpenHow(os.O_PATH | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0), 0, _RESOLVE_IN_ROOT | _RESOLVE_NO_MAGICLINKS)
     fd = _libc.syscall(ctypes.c_long(_SYS_OPENAT2), root, os.fsencode(path),
                        ctypes.byref(how), ctypes.sizeof(how))
     if fd < 0:
@@ -431,7 +438,7 @@ def _resolve(tid: int, dirfd: int, path: str, flags: int) -> _Program:
             if not base.startswith("/"):
                 raise OSError(errno.ENOENT, "no directory", base)
             path = base.rstrip("/") + "/" + path
-        root = os.open(f"/proc/{tid}/root", os.O_PATH | os.O_DIRECTORY | os.O_CLOEXEC)
+        root = os.open(f"/proc/{tid}/root", os.O_PATH | os.O_DIRECTORY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0))
         try:
             fd = _open_in_root(root, path)
         finally:
@@ -466,7 +473,7 @@ def _shebang(prog: _Program, tid: int, where: str) -> None:
             if not words:
                 return
             try:
-                root = os.open(f"/proc/{tid}/root", os.O_PATH | os.O_DIRECTORY | os.O_CLOEXEC)
+                root = os.open(f"/proc/{tid}/root", os.O_PATH | os.O_DIRECTORY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0))
                 try:
                     fd = _open_in_root(root, os.fsdecode(words[0]))
                 finally:
@@ -1047,7 +1054,7 @@ class ExecGuard:
             self._theirs = None
         if self.record is not None:
             self._out = os.open(self.record, os.O_WRONLY | os.O_APPEND | os.O_CREAT
-                                | os.O_CLOEXEC, 0o600)
+                                | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0), 0o600)
         self._chan.settimeout(timeout)
         try:
             msg, fds, _flags, _addr = socket.recv_fds(self._chan, 1, 1)
@@ -1073,7 +1080,7 @@ class ExecGuard:
             self._theirs = None
         if self.record is not None:
             self._out = os.open(self.record, os.O_WRONLY | os.O_APPEND | os.O_CREAT
-                                | os.O_CLOEXEC, 0o600)
+                                | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0), 0o600)
         self._chan.settimeout(timeout)
         try:
             msg = self._chan.recv(1)
@@ -1213,7 +1220,7 @@ class ExecGuard:
             dirfd = ctypes.c_int32(n.args[0] & 0xFFFFFFFF).value if execveat else _AT_FDCWD
             pptr, aptr = (n.args[1], n.args[2]) if execveat else (n.args[0], n.args[1])
             flags = int(n.args[4]) if execveat else 0
-            mem = os.open(f"/proc/{tid}/mem", os.O_RDONLY | os.O_CLOEXEC)
+            mem = os.open(f"/proc/{tid}/mem", os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0))
             try:
                 path = os.fsdecode(_cstring(mem, pptr, 4096))
                 argv = [os.fsdecode(a) for a in _argv(mem, aptr)]

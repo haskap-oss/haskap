@@ -32,7 +32,6 @@
 from __future__ import annotations
 
 import errno
-import fcntl
 import fnmatch
 import hashlib
 import http.client
@@ -56,7 +55,7 @@ from pathlib import Path, PurePosixPath
 
 from harness.entries.registry import Entry
 from harness.entries.upstream import move_dir
-from harness.runtime import mirror, toolchains
+from harness.runtime import file_lock, mirror, toolchains
 from harness.runtime.language import kept as said_kept
 from harness.runtime.run_env import subprocess_env
 from harness.runtime.toolchain_install import INSTALLERS, InstallError, npm_ci, npm_run
@@ -413,9 +412,9 @@ def _replace(entry: Entry, work: Path, dest: Path) -> None:
 def _entry_lock(entry: Entry):
     lock = install_dir(entry).parent.parent / f".lock-{entry.id}"
     lock.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    fd = os.open(lock, os.O_RDWR | os.O_CREAT | file_lock.NOFOLLOW, 0o600)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        file_lock.flock(fd, file_lock.LOCK_EX)
         yield
     finally:
         os.close(fd)
@@ -437,7 +436,7 @@ def _staging(entry: Entry, parent: Path):
             if d.is_symlink() or not d.is_dir():
                 continue
             try:
-                fd = os.open(d / ".live", os.O_RDWR | os.O_NOFOLLOW)
+                fd = os.open(d / ".live", os.O_RDWR | file_lock.NOFOLLOW)
             except FileNotFoundError:
                 try:
                     stale = time.time() - d.stat().st_mtime > 3600
@@ -449,7 +448,7 @@ def _staging(entry: Entry, parent: Path):
             except OSError:
                 continue
             try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                file_lock.flock(fd, file_lock.LOCK_EX | file_lock.LOCK_NB)
             except OSError:
                 continue    # its install is still working
             else:
@@ -457,8 +456,8 @@ def _staging(entry: Entry, parent: Path):
             finally:
                 os.close(fd)
         tmp = tempfile.mkdtemp(dir=parent)
-        live = os.open(Path(tmp) / ".live", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-        fcntl.flock(live, fcntl.LOCK_EX)
+        live = os.open(Path(tmp) / ".live", os.O_RDWR | os.O_CREAT | file_lock.NOFOLLOW, 0o600)
+        file_lock.flock(live, file_lock.LOCK_EX)
     try:
         yield tmp
     finally:
@@ -2033,7 +2032,7 @@ def _unzip(archive: Path, dest: Path, strip: int = 0, only: tuple[str, ...] = ()
             out.parent.mkdir(parents=True, exist_ok=True)
             with z.open(info) as src, _open_new(out) as dst:
                 shutil.copyfileobj(src, dst)
-                os.fchmod(dst.fileno(), 0o755 if (info.external_attr >> 16) & 0o111 else 0o644)
+                file_lock.fchmod(dst.fileno(), 0o755 if (info.external_attr >> 16) & 0o111 else 0o644)
         for parts, target in links:
             out = dest.joinpath(*parts)
             _within(real, out.parent, archive, parts)
@@ -2073,7 +2072,7 @@ def _within(root: Path, path: Path, archive: Path, parts) -> None:
 #   ``path`` itself.
 # Errors: OSError (ELOOP when ``path`` is a link).
 def _open_new(path: Path):
-    return os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW,
+    return os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | file_lock.NOFOLLOW,
                              0o644), "wb")
 
 
@@ -2084,9 +2083,9 @@ def _chmod_inside(work: Path, path: Path, mode: int) -> None:
     if not _inside(work.resolve(), path.parent):
         _refuse(f"refused: {path.relative_to(work)} is reached through a link that leads out of "
                 "its installation")
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    fd = os.open(path, os.O_RDONLY | file_lock.NOFOLLOW | os.O_NONBLOCK)
     try:
-        os.fchmod(fd, mode)
+        file_lock.fchmod(fd, mode)
     finally:
         os.close(fd)
 

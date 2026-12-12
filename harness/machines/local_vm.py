@@ -347,7 +347,7 @@ def check_signature(binary: Path, tool=_tool) -> str:
     how = "published"
     if code != 0 or not entitled():
         plist = binary.with_name("vz.entitlements")
-        plist.write_text(_ENTITLEMENTS_PLIST)
+        plist.write_text(_ENTITLEMENTS_PLIST, encoding="utf-8")
         code, out = tool(["/usr/bin/codesign", "--force", "--sign", "-", "--entitlements",
                           str(plist), str(binary)])
         if code != 0:
@@ -376,7 +376,7 @@ def runner() -> Path | None:
     d = pins()["vfkit"]
     binary = runner_home() / str(d.get("binary") or "vfkit")
     try:
-        marker = (runner_home() / toolchains.MARKER).read_text().strip()
+        marker = (runner_home() / toolchains.MARKER).read_text(encoding="utf-8").strip()
     except OSError:
         return None
     return binary if d.get("sha256") and marker == d["sha256"] and binary.is_file() else None
@@ -405,8 +405,8 @@ def install_runner(*, opener=urllib.request.urlopen, tool=_tool, progress=None) 
                  progress=progress)
         os.chmod(binary, 0o755)
         how = check_signature(binary, tool)
-        (work / "SIGNATURE").write_text(how + "\n")
-        (work / toolchains.MARKER).write_text(d["sha256"] + "\n")
+        (work / "SIGNATURE").write_text(how + "\n", encoding="utf-8")
+        (work / toolchains.MARKER).write_text(d["sha256"] + "\n", encoding="utf-8")
         shutil.rmtree(dest, ignore_errors=True)
         work.rename(dest)
     finally:
@@ -466,12 +466,12 @@ def keys(keygen=_keygen) -> dict:
     d = secrets_dir()
     keygen(d / "id_ed25519", "haskap-vm-login")
     keygen(d / "host_ed25519", "haskap-vm-host")
-    host_pub = (d / "host_ed25519.pub").read_text().strip()
+    host_pub = (d / "host_ed25519.pub").read_text(encoding="utf-8").strip()
     kh = d / "known_hosts"
-    kh.write_text(f"{HOST_ALIAS} {' '.join(host_pub.split()[:2])}\n")
+    kh.write_text(f"{HOST_ALIAS} {' '.join(host_pub.split()[:2])}\n", encoding="utf-8")
     os.chmod(kh, 0o600)
-    return {"login": d / "id_ed25519", "login_pub": (d / "id_ed25519.pub").read_text().strip(),
-            "host": (d / "host_ed25519").read_text(), "host_pub": host_pub}
+    return {"login": d / "id_ed25519", "login_pub": (d / "id_ed25519.pub").read_text(encoding="utf-8").strip(),
+            "host": (d / "host_ed25519").read_text(encoding="utf-8"), "host_pub": host_pub}
 
 
 _SSHD_CONFIG = f"""# Haskap's SSH server in this VM: reached only over the VM's own socket, by Haskap's key.
@@ -627,7 +627,7 @@ def argv(binary: Path, conf: dict, *, mac: str, first_boot: bool = False) -> lis
 # Returns: The runner's process id when the VM is running, else 0.
 def pid() -> int:
     try:
-        n = int(_paths()["pid"].read_text().strip())
+        n = int(_paths()["pid"].read_text(encoding="utf-8").strip())
         os.kill(n, 0)
     except (OSError, ValueError):
         return 0
@@ -669,7 +669,7 @@ def create(*, progress=None, opener=urllib.request.urlopen, tool=_tool) -> dict:
         archive.unlink()
         user, meta = cloud_init(keys())
         for path, text in ((p["user_data"], user), (p["meta_data"], meta)):
-            path.write_text(text)
+            path.write_text(text, encoding="utf-8")
             os.chmod(path, 0o600)
         mac = "52:54:00:" + ":".join(f"{b:02x}" for b in os.urandom(3))
         _save(created=time.time(), mac=mac, booted=False, ready=False,
@@ -701,7 +701,7 @@ def start(*, popen=subprocess.Popen, wait=None) -> dict:
             proc = popen(cmd, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                          start_new_session=True,
                          env={"PATH": "/usr/bin:/bin", "HOME": str(Path.home())})
-        p["pid"].write_text(str(proc.pid))
+        p["pid"].write_text(str(proc.pid), encoding="utf-8")
         try:
             (wait or wait_ssh)(FIRST_BOOT_WAIT if first else BOOT_WAIT, proc)
         except MachineError:
@@ -709,7 +709,7 @@ def start(*, popen=subprocess.Popen, wait=None) -> dict:
             raise
         if first:
             # The first-boot data held the guest's host key: not kept once it has booted.
-            p["user_data"].write_text("#cloud-config\n{}\n")
+            p["user_data"].write_text("#cloud-config\n{}\n", encoding="utf-8")
             _save(booted=True)
         _touch()
         return {"pid": proc.pid, "boot_s": round(time.monotonic() - began, 1)}
@@ -724,7 +724,7 @@ def wait_ssh(seconds: float, proc=None) -> None:
         if proc is not None and proc.poll() is not None:
             tail = ""
             with contextlib.suppress(OSError):
-                tail = _paths()["log"].read_text(errors="replace").strip().splitlines()[-1]
+                tail = _paths()["log"].read_text(errors="replace", encoding="utf-8").strip().splitlines()[-1]
             ended = tail[:300] or known_saying(N_("its runner ended"))
             if last:
                 raise MachineError("The Linux VM did not start: {why} (its last SSH answer: "

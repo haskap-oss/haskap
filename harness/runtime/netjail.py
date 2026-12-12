@@ -61,7 +61,7 @@ def _namespaces() -> None:
         _fail(f"a user and network namespace of its own could not be made ({exc})")
     for name, text in (("setgroups", "deny"), ("uid_map", f"0 {uid} 1"),
                        ("gid_map", f"0 {gid} 1")):
-        with open(f"/proc/self/{name}", "w") as f:
+        with open(f"/proc/self/{name}", "w", encoding="utf-8") as f:
             f.write(text)
 
 

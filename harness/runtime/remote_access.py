@@ -39,6 +39,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from harness.paths import config_dir
+from harness.runtime import file_lock
 
 
 # Returns the setting's path, <settings folder>/remote-access.json.
@@ -154,7 +155,7 @@ def _write(data: dict) -> None:
     os.chmod(path.parent, 0o700)
     fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=path.parent)
     try:
-        os.fchmod(fd, 0o600)
+        file_lock.fchmod(fd, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(data, fh)
         os.replace(tmp, path)
@@ -393,7 +394,7 @@ def write_trust_files() -> Path:
 def _write_public(path: Path, text: str) -> None:
     fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=path.parent)
     try:
-        os.fchmod(fd, 0o644)
+        file_lock.fchmod(fd, 0o644)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(text)
         os.replace(tmp, path)
@@ -430,7 +431,7 @@ def save_caddyfile(origin: str, upstream_port: int, extra: list[str] | tuple[str
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=path.parent)
     try:
-        os.fchmod(fd, 0o644)
+        file_lock.fchmod(fd, 0o644)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(caddyfile(origin, upstream_port, extra))
         os.replace(tmp, path)
@@ -653,7 +654,7 @@ def _write_private(path: Path, key) -> None:
                             serialization.NoEncryption())
     fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=path.parent)
     try:
-        os.fchmod(fd, 0o600)
+        file_lock.fchmod(fd, 0o600)
         with os.fdopen(fd, "wb") as fh:
             fh.write(pem)
         os.replace(tmp, path)

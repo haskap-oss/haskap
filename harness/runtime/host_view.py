@@ -408,7 +408,7 @@ def identity_files(prefix: Path, shell: str | None = None) -> dict[str, Path]:
     for name, lines in (("passwd", users.values()), ("group", groups.values())):
         f = prefix.with_name(f"{prefix.name}.{name}")
         f.unlink(missing_ok=True)
-        f.write_text("".join(line + "\n" for line in lines))
+        f.write_text("".join(line + "\n" for line in lines), encoding="utf-8")
         f.chmod(0o444)
         out[name] = f
     return out

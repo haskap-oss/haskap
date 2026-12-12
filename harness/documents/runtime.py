@@ -70,7 +70,7 @@ def home_dir(decl: dict | None = None) -> Path:
 # Returns: The digest in a folder's marker (stripped), or "" when unreadable.
 def _marker(home: Path) -> str:
     try:
-        return (home / toolchains.MARKER).read_text().strip()
+        return (home / toolchains.MARKER).read_text(encoding="utf-8").strip()
     except OSError:
         return ""
 
@@ -84,7 +84,7 @@ def find() -> Runtime | None:
     if _marker(home) != digest(decl) or not (home / READERS).is_dir():
         return None
     try:
-        meta = json.loads((home / INFO).read_text())
+        meta = json.loads((home / INFO).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         meta = {}
     return Runtime(home=home, readers=home / READERS,

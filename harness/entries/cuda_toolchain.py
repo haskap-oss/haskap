@@ -34,6 +34,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from harness.paths import harness_root
+from harness.runtime import file_lock
 
 DECLARED = "config/cuda-toolchains.yaml"
 # The marker written last into a prepared toolchain's folder: its pin.
@@ -117,13 +118,12 @@ def ready(name: str) -> Path | None:
 
 @contextmanager
 def _lock(where: Path):
-    import fcntl
 
     where.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(where.parent / f".lock-{where.name}", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW,
+    fd = os.open(where.parent / f".lock-{where.name}", os.O_RDWR | os.O_CREAT | file_lock.NOFOLLOW,
                  0o600)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        file_lock.flock(fd, file_lock.LOCK_EX)
         yield
     finally:
         os.close(fd)

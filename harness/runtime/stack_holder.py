@@ -73,7 +73,7 @@ def _namespaces() -> None:
         _fail(f"a user and network namespace of its own could not be made ({exc})")
     for name, text in (("setgroups", "deny"), ("uid_map", f"0 {uid} 1"),
                        ("gid_map", f"0 {gid} 1")):
-        with open(f"/proc/self/{name}", "w") as f:
+        with open(f"/proc/self/{name}", "w", encoding="utf-8") as f:
             f.write(text)
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         req = struct.pack("16sH14s", b"lo", 0, b"")

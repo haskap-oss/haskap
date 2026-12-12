@@ -26,7 +26,6 @@ import array
 import base64
 import json
 import os
-import resource
 import sys
 
 MARK = "HASKAP_SMART_TURN "
@@ -35,6 +34,12 @@ MARK = "HASKAP_SMART_TURN "
 # Lowers this process's limits (CPU seconds, memory MB, largest file MB; no core files). Threads
 # stay allowed: ONNX Runtime runs on a few.
 def _limit(limits) -> None:
+    if sys.platform == "win32":
+        # Windows has no rlimits: a jail's job object holds its memory and processes
+        # (windows_sandbox.Limits); CPU time and file size are not limited there.
+        return
+    import resource
+
     try:
         cpu, mem, fsize = (int(x) for x in limits)
     except (TypeError, ValueError):

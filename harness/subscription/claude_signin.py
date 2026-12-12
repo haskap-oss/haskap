@@ -96,7 +96,7 @@ def _account_path() -> Path:
 # ``other_method``), or None. No secret.
 def account() -> dict | None:
     try:
-        rec = json.loads(_account_path().read_text())
+        rec = json.loads(_account_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
     return rec if isinstance(rec, dict) and rec.get("state") in (

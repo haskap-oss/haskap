@@ -193,8 +193,8 @@ class GatewayRuntime(crt.ClaudeRuntime):
         except cc.Unavailable as exc:
             raise crt.RuntimeUnavailable(str(exc)) from exc
         bridge = cc.home(self.profile) / "mcp_bridge.py"
-        if not bridge.is_file() or bridge.read_text() != crt.BRIDGE.read_text():
-            bridge.write_text(crt.BRIDGE.read_text())
+        if not bridge.is_file() or bridge.read_text(encoding="utf-8") != crt.BRIDGE.read_text(encoding="utf-8"):
+            bridge.write_text(crt.BRIDGE.read_text(encoding="utf-8"), encoding="utf-8")
         self._bridge = bridge
         self.auth = {"auth_method": "haskap_grant", "subscription": "", "org": ""}
         self.boundary = {"runtime": self.profile.route, "cli_version": found["version"],

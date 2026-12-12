@@ -91,7 +91,7 @@ def file_url(source: str, revision: str, path: str) -> str:
 # Returns: The digest in a folder's marker (stripped), or "" when unreadable.
 def _marker(home: Path) -> str:
     try:
-        return (home / toolchains.MARKER).read_text().strip()
+        return (home / toolchains.MARKER).read_text(encoding="utf-8").strip()
     except OSError:
         return ""
 

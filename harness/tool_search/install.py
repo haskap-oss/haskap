@@ -225,8 +225,8 @@ def install_tool_search() -> str:
         info = {"format": 1, "digest": digest, "versions": versions,
                 "model": {k: model.get(k) for k in ("name", "licence", "source", "revision")},
                 "licence_file": model.get("licence_file"), "check": checked}
-        (home / runtime.INFO).write_text(json.dumps(info, indent=1) + "\n")
-        (home / toolchains.MARKER).write_text(digest + "\n")
+        (home / runtime.INFO).write_text(json.dumps(info, indent=1) + "\n", encoding="utf-8")
+        (home / toolchains.MARKER).write_text(digest + "\n", encoding="utf-8")
         shutil.rmtree(dest, ignore_errors=True)
         home.rename(dest)
     return (f"Tool search installed at {dest} (PyTorch {versions.get('torch')}, "

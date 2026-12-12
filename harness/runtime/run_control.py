@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import errno
 import json
 import os
@@ -42,7 +43,7 @@ def boot_id() -> str:
         from harness.runtime import macos_process
         return macos_process.boot_id()
     try:
-        return Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+        return Path("/proc/sys/kernel/random/boot_id").read_text(encoding="utf-8").strip()
     except OSError:
         return ""
 
@@ -55,7 +56,7 @@ def proc_stat(pid: int) -> dict | None:
         from harness.runtime import macos_process
         return macos_process.stat(pid)
     try:
-        raw = Path(f"/proc/{int(pid)}/stat").read_text()
+        raw = Path(f"/proc/{int(pid)}/stat").read_text(encoding="utf-8")
         f = raw.rsplit(")", 1)[1].split()
         return {"state": f[0], "ppid": int(f[1]), "pgrp": int(f[2]), "session": int(f[3]),
                 "start": f[19]}
@@ -363,13 +364,83 @@ def end_tree(root: Identity, *, deadline: float, term: bool = True,
     return killed
 
 
+# Returns: Whether process ``pid`` runs on this computer: signal 0 on Linux and macOS (any
+#   OSError, PermissionError too, is no), and on Windows an open handle to it that has not been
+#   signalled (windows_sandbox.process_alive). Never os.kill(pid, 0) on Windows: there os.kill
+#   ends the process (TerminateProcess) whatever the signal.
+def pid_alive(pid) -> bool:
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return False
+    if sys.platform == "win32":
+        from harness.runtime import windows_sandbox
+
+        return windows_sandbox.process_alive(pid)
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
+# Windows: a new job object that ends every process in it, and every process those start, when
+# its last handle is closed (JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE): what a process group and
+# killpg are on Linux. Its handle is the caller's to close (close_job).
+# Errors: windows_sandbox.WindowsSandboxError off Windows or when Windows refuses.
+def kill_on_close_job() -> int:
+    from harness.runtime import windows_sandbox as ws
+
+    api = ws._api()
+    job = api.CreateJobObjectW(None, None)
+    info = ws.limit_info(ws.Limits())
+    try:
+        api.SetInformationJobObject(job, ws.JobObjectExtendedLimitInformation,
+                                    ctypes.byref(info), ctypes.sizeof(info))
+    except BaseException:
+        api.CloseHandle(job)
+        raise
+    return job
+
+
+# Windows: puts ``proc`` (a subprocess.Popen of this process, still running) in ``job``
+# (kill_on_close_job); what it starts from then on is in the job too.
+# Errors: windows_sandbox.WindowsSandboxError when Windows refuses (the process has ended).
+def join_job(job: int, proc) -> None:
+    from harness.runtime import windows_sandbox as ws
+
+    api = ws._api()
+    handle = api.OpenProcess(_PROCESS_SET_QUOTA | _PROCESS_TERMINATE, False, proc.pid)
+    if not handle:
+        raise ws.WindowsSandboxError(ctypes.get_last_error(), "OpenProcess failed")
+    try:
+        api.AssignProcessToJobObject(job, handle)
+    finally:
+        api.CloseHandle(handle)
+
+
+# Windows: closes ``job`` (kill_on_close_job), ending every process still in it.
+def close_job(job: int) -> None:
+    from harness.runtime import windows_sandbox as ws
+
+    with contextlib.suppress(OSError):
+        ws._api().CloseHandle(job)
+
+
+_PROCESS_TERMINATE, _PROCESS_SET_QUOTA = 0x0001, 0x0100
+
+
 # Pins proc (a subprocess.Popen of this process) with a pidfd while it is still this process's
 # child, running or ended but not reaped: only then is its pid surely its own.
 # Returns: (the pidfd, which the caller closes, and the child's Identity), or None when it was
 #   reaped already (its pid may be another process's now) or cannot be pinned.
 # The start time is read after the pidfd is opened and before waitid shows the pinned process
-# is still this process's child, so both refer to the child.
+# is still this process's child, so both refer to the child. Windows has no pidfd and needs
+# none: a Popen holds its process's handle until it is reaped, so the pid cannot be reused
+# meanwhile; None there, and the caller signals the Popen itself.
 def pin_child(proc) -> tuple[int, Identity] | None:
+    if sys.platform == "win32":
+        return None
     if sys.platform == "darwin":
         st, boot = proc_stat(proc.pid), boot_id()
         if st is None or st["ppid"] != os.getpid() or not boot or proc.returncode is not None:
@@ -498,7 +569,7 @@ def _native_receipt(pid: int, token: str) -> bool:
     from harness.paths import state_dir
     path = state_dir() / "native-processes" / f"{int(pid)}.json"
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0))
         with os.fdopen(fd) as fh:
             if os.fstat(fh.fileno()).st_uid != os.getuid() or os.fstat(fh.fileno()).st_mode & 0o077:
                 return False

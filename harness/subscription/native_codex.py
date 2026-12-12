@@ -693,7 +693,7 @@ def chat_catalog(binary: Path, directory: Path, env: dict[str, str]) -> Path:
                       "token_budget"):
                 messages.pop(k, None)
     out = Path(directory) / "models.json"
-    out.write_text(json.dumps(catalog))
+    out.write_text(json.dumps(catalog), encoding="utf-8")
     return out
 
 

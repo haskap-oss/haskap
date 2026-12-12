@@ -67,7 +67,7 @@ def binary() -> Path | None:
             return None
         home = home_dir(decl)
         exe = home / "bin" / "git"
-        if exe.is_file() and (home / toolchains.MARKER).read_text().strip() == decl["sha256"]:
+        if exe.is_file() and (home / toolchains.MARKER).read_text(encoding="utf-8").strip() == decl["sha256"]:
             return exe
     except Exception:  # noqa: BLE001 - no own git found: the PATH git, version-checked, is used
         return None
@@ -163,7 +163,7 @@ def install() -> str:
             raise InstallError(f"refused: the built git says {said!r}"
                                + (f" ({problem})" if problem else "")
                                + f", not git version {version}; nothing was installed")
-        (home / toolchains.MARKER).write_text(decl["sha256"] + "\n")
+        (home / toolchains.MARKER).write_text(decl["sha256"] + "\n", encoding="utf-8")
         shutil.rmtree(dest, ignore_errors=True)
         home.rename(dest)
     return (f"git {version} built for Haskap at {dest} (source checked against its pinned "

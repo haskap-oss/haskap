@@ -22,7 +22,6 @@ from __future__ import annotations
 import fnmatch
 import json
 import os
-import pty
 import random
 import re
 import shutil
@@ -350,6 +349,8 @@ class UnifiedExec:
         # Each command in a Landlock domain of its own (confined), as the original's run through
         # its confined login shell.
         if tty:
+            import pty  # POSIX only; imported here so this module imports on Windows too
+
             master, slave = pty.openpty()
             proc = subprocess.Popen(argv, cwd=cwd, env=self.env, stdin=slave, stdout=slave,
                                     stderr=slave, start_new_session=True, close_fds=True,

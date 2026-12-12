@@ -28,7 +28,6 @@
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import json
 import os
 import tempfile
@@ -36,6 +35,7 @@ import time
 from pathlib import Path
 
 from harness import providers
+from harness.runtime import file_lock
 
 FILE = "catalog-refresh.json"
 EXPIRY_S = 24 * 3600
@@ -68,7 +68,7 @@ def _write(rows: dict) -> None:
     p.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=p.parent)
     try:
-        os.fchmod(fd, 0o600)
+        file_lock.fchmod(fd, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump({"version": 1, "routes": rows}, fh, indent=1, sort_keys=True)
         os.replace(tmp, p)
@@ -82,9 +82,9 @@ def _write(rows: dict) -> None:
 def _locked():
     p = _path().with_suffix(".lock")
     p.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(p, os.O_RDWR | os.O_CREAT, 0o600)
+    fd = os.open(p, os.O_RDWR | os.O_CREAT | file_lock.BINARY, 0o600)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        file_lock.flock(fd, file_lock.LOCK_EX)
         yield
     finally:
         os.close(fd)

@@ -491,8 +491,8 @@ class ClaudeRuntime:
         except cc.Unavailable as exc:
             raise RuntimeUnavailable(str(exc)) from exc
         bridge = cc.home(self.profile) / "mcp_bridge.py"
-        if not bridge.is_file() or bridge.read_text() != BRIDGE.read_text():
-            bridge.write_text(BRIDGE.read_text())
+        if not bridge.is_file() or bridge.read_text(encoding="utf-8") != BRIDGE.read_text(encoding="utf-8"):
+            bridge.write_text(BRIDGE.read_text(encoding="utf-8"), encoding="utf-8")
         self._bridge = bridge
         if self.mac_glm:
             from harness.subscription import glm_macos

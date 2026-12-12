@@ -45,8 +45,8 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as d:
         src = Path(d) / "src"
         src.mkdir()
-        (src / "in.txt").write_text("hello")
-        (src / "p.py").write_text(PROGRAM)
+        (src / "in.txt").write_text("hello", encoding="utf-8")
+        (src / "p.py").write_text(PROGRAM, encoding="utf-8")
         layout = jail.JailSpec(chdir=src, mounts=(jail.ro(src),))
         made = windows_jail.build(layout, [sys.executable, "-I", str(src / "p.py"), str(src),
                                            os.path.expanduser("~")])

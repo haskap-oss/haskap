@@ -135,7 +135,7 @@ def installed(c: Choice) -> bool:
     if c.default:
         return runtime.find() is not None
     try:
-        return (home_dir(c) / toolchains.MARKER).read_text().strip() == digest(c)
+        return (home_dir(c) / toolchains.MARKER).read_text(encoding="utf-8").strip() == digest(c)
     except OSError:
         return False
 
@@ -159,7 +159,7 @@ def settings_file() -> Path:
 #   none or unreadable.
 def saved() -> dict:
     try:
-        raw = json.loads(settings_file().read_text())
+        raw = json.loads(settings_file().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
     return raw if isinstance(raw, dict) else {}
@@ -293,11 +293,11 @@ def install_choice(cid: str, progress=None) -> str:
         info = {"format": 1, "digest": digest(c), "id": c.id,
                 "model": {"name": c.name, "kind": c.kind, "licence": c.licence,
                           "source": c.source, "revision": c.revision}}
-        (home / runtime.INFO).write_text(json.dumps(info, indent=1) + "\n")
+        (home / runtime.INFO).write_text(json.dumps(info, indent=1) + "\n", encoding="utf-8")
         heard = self_check(c, rt, home)
         info["check"] = {"heard": heard}
-        (home / runtime.INFO).write_text(json.dumps(info, indent=1) + "\n")
-        (home / toolchains.MARKER).write_text(digest(c) + "\n")
+        (home / runtime.INFO).write_text(json.dumps(info, indent=1) + "\n", encoding="utf-8")
+        (home / toolchains.MARKER).write_text(digest(c) + "\n", encoding="utf-8")
         shutil.rmtree(dest, ignore_errors=True)
         home.rename(dest)
     return f"{c.name} installed at {dest}; the check clip was heard as: {heard!r}"

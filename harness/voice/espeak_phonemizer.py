@@ -38,7 +38,6 @@ import glob
 import json
 import os
 import re
-import resource
 import sys
 
 MARK = "HASKAP_ESPEAK "
@@ -53,6 +52,12 @@ IPA_TIED = 0x02 | 0x80 | (ord("^") << 8)
 
 
 def _limit(limits) -> None:
+    if sys.platform == "win32":
+        # Windows has no rlimits: a jail's job object holds its memory and processes
+        # (windows_sandbox.Limits); CPU time and file size are not limited there.
+        return
+    import resource
+
     try:
         cpu, mem, fsize = (int(x) for x in limits)
     except (TypeError, ValueError):

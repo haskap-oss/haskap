@@ -105,7 +105,7 @@ class _Out:
         where = self.folder("/".join(parts[:-1])) if len(parts) > 1 else self.dest
         path = os.path.join(where, parts[-1])
         try:
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0),
                          0o600)
         except FileExistsError:
             self.skip(rel, "an entry of the same name came first")
@@ -317,7 +317,7 @@ def run(req: dict) -> dict:
         import shutil
 
         os.makedirs(os.path.dirname(save_to), mode=0o700, exist_ok=True)
-        fd = os.open(save_to, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+        fd = os.open(save_to, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0),
                      0o600)
         with os.fdopen(fd, "wb") as dst:
             for name, src in (("output", out_path), ("errors", err_path)):

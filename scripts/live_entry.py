@@ -509,13 +509,13 @@ def _review_copy(ws: Path) -> None:
 
     git = ["git", "-c", "user.name=Haskap", "-c", "user.email=haskap@localhost",
            "-c", "commit.gpgsign=false"]
-    (ws / "calc.py").write_text("def average(xs):\n    raise NotImplementedError\n")
+    (ws / "calc.py").write_text("def average(xs):\n    raise NotImplementedError\n", encoding="utf-8")
     from harness.runtime.run_env import subprocess_env
 
     for args in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "average: stub"]):
         subprocess.run([*git, *args], cwd=ws, check=True, capture_output=True,
                        env=subprocess_env(harness_tools=False))
-    (ws / "calc.py").write_text(REVIEWED)
+    (ws / "calc.py").write_text(REVIEWED, encoding="utf-8")
 
 
 # Returns: A valid one-page PDF (Helvetica) showing ``lines``, made without a PDF library
@@ -551,16 +551,16 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
     ws = run_dir / "workspace"
     ws.mkdir()
     task = run_dir / "task.md"
-    task.write_text(TASK)
+    task.write_text(TASK, encoding="utf-8")
     from harness.entries import registry
 
     found = registry.get(entry)
     if (entry, entry_point) in LOOPS:
-        task.write_text(LOOP_TASK)
+        task.write_text(LOOP_TASK, encoding="utf-8")
     subweb = entry_point == "subagent-web"
     if subweb:
         entry_point = "change"
-        task.write_text(SUBWEB)
+        task.write_text(SUBWEB, encoding="utf-8")
     point = next((p for p in found.manifest.entry_points if p.id == entry_point),
                  None) if found else None
     # An entry point that translates PDFs ("translate") is given a one-page PDF in its
@@ -571,11 +571,11 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
     # order.
     rates = point is not None and any(o.name == "decision" for o in point.outputs)
     if rates:
-        task.write_text(RATE)
+        task.write_text(RATE, encoding="utf-8")
     reads_docs = not translates and not rates and point is not None and any(
         i.name == "documents" for i in point.inputs)
     if translates:
-        task.write_text("Translate this PDF into French.\n")
+        task.write_text("Translate this PDF into French.\n", encoding="utf-8")
         (ws / "notes.pdf").write_bytes(_one_page_pdf(
             ["The haskap berry is cold hardy.", "It ripens in early summer."]))
     no_commands = found is not None and found.manifest.controls.get(
@@ -589,17 +589,17 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
               and point.id.startswith("make-game-") else "")
     makes_game = makes_game or bool(target)
     if pack is not None and pack.skills:
-        task.write_text(PACK_STEP.format(skill=pack.skills[0].name) + TASK)
+        task.write_text(PACK_STEP.format(skill=pack.skills[0].name) + TASK, encoding="utf-8")
     tears_down = entry == "marketing-skills"
     sci = entry if entry in ("scientific-writer", "scientific-skills") else ""
     if sci:
-        task.write_text(SCI_WRITER if sci == "scientific-writer" else SCI_SKILLS)
+        task.write_text(SCI_WRITER if sci == "scientific-writer" else SCI_SKILLS, encoding="utf-8")
     assisted = point is not None and point.id == "generate-with-model"
     if assisted:
-        (ws / "calc.py").write_text(TESTED)
-        task.write_text("module: calc\nseconds: 30\n")
+        (ws / "calc.py").write_text(TESTED, encoding="utf-8")
+        task.write_text("module: calc\nseconds: 30\n", encoding="utf-8")
     if tears_down:
-        task.write_text(TEARDOWN)
+        task.write_text(TEARDOWN, encoding="utf-8")
     makes_part = point is not None and any(o.kind == "cad-model" for o in point.outputs)
     made_with = MADE_WITH.get(point.id) if point is not None else None
     makes_deck = not made_with and point is not None and any(
@@ -610,99 +610,99 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
     makes_model = not makes_part and point is not None and any(
         o.kind == "3d-model" for o in point.outputs)
     if makes_game:
-        task.write_text(GAME)
+        task.write_text(GAME, encoding="utf-8")
     tests_app = point is not None and point.id == "test-app"
     builds_scene = point is not None and point.id == "build-scene"
     if builds_scene:
-        task.write_text(SCENE)
+        task.write_text(SCENE, encoding="utf-8")
     if tests_app:
-        task.write_text(BROWSER)
-        (ws / "index.html").write_text(APP)
+        task.write_text(BROWSER, encoding="utf-8")
+        (ws / "index.html").write_text(APP, encoding="utf-8")
     polyhaven = found is not None and "api.polyhaven.com" in found.manifest.network.hosts
     if makes_model:
-        task.write_text(MODEL + (POLY_HAVEN if polyhaven else ""))
+        task.write_text(MODEL + (POLY_HAVEN if polyhaven else ""), encoding="utf-8")
     if makes_part:
-        task.write_text(PART)
+        task.write_text(PART, encoding="utf-8")
     if makes_deck:
-        task.write_text(DECK)
+        task.write_text(DECK, encoding="utf-8")
     if reviews_seo:
-        task.write_text(SEO)
+        task.write_text(SEO, encoding="utf-8")
     audits_site = point is not None and point.id == "audit-site"
     if audits_site:
-        task.write_text(AUDIT)
+        task.write_text(AUDIT, encoding="utf-8")
     browses = point is not None and point.id == "browse"
     if browses:
-        task.write_text(BROWSE)
+        task.write_text(BROWSE, encoding="utf-8")
     studies = point is not None and point.id == "study"
     controls = entry_run.Controls()
     if studies:
         import threading
 
-        task.write_text(STUDY)
+        task.write_text(STUDY, encoding="utf-8")
         cap = threading.Timer(STUDY_CAP_S, controls.stop.set)
         cap.daemon = True
         cap.start()
     if makes_clip:
-        task.write_text(CLIP)
+        task.write_text(CLIP, encoding="utf-8")
     edits_footage = makes_clip and point.id == "edit"
     if edits_footage:
-        task.write_text(EDIT)
+        task.write_text(EDIT, encoding="utf-8")
         _footage(found, ws)
     draws = point is not None and point.id == "draw"
     if draws:
-        task.write_text(DIAGRAM)
+        task.write_text(DIAGRAM, encoding="utf-8")
     designs = point is not None and point.id == "design"
     if designs:
-        task.write_text(DESIGN)
+        task.write_text(DESIGN, encoding="utf-8")
     if made_with:
-        task.write_text(made_with[0])
+        task.write_text(made_with[0], encoding="utf-8")
     evolves = point is not None and point.id == "evolve"
     if evolves:
-        task.write_text(EVOLVE)
-        (ws / "initial.py").write_text(EVOLVE_INITIAL)
-        (ws / "evaluate.py").write_text(EVOLVE_EVALUATE)
+        task.write_text(EVOLVE, encoding="utf-8")
+        (ws / "initial.py").write_text(EVOLVE_INITIAL, encoding="utf-8")
+        (ws / "evaluate.py").write_text(EVOLVE_EVALUATE, encoding="utf-8")
     judges = point is not None and point.id == "judge"
     if judges:
-        task.write_text(JUDGE)
+        task.write_text(JUDGE, encoding="utf-8")
         for name, page in JUDGED.items():
-            (ws / name).write_text(page)
+            (ws / name).write_text(page, encoding="utf-8")
     makes_podcast = False  # Podcastfy was removed from the catalog.
     makes_video = False  # MoneyPrinterTurbo was removed from the catalog.
     subtitles_video = point is not None and point.id == "subtitle-video"
     if subtitles_video:
-        task.write_text(SUBTITLE)
+        task.write_text(SUBTITLE, encoding="utf-8")
         _spoken_video(found, ws / "haskap.mp4")
     analyses = point is not None and point.id == "analyse"
     models_data = not analyses and point is not None and any(
         i.name == "data" for i in point.inputs)
     if analyses:
-        task.write_text(ANALYSE)
+        task.write_text(ANALYSE, encoding="utf-8")
         inputs["data"] = run_dir / "data"
         inputs["data"].mkdir()
-        (inputs["data"] / "yield.csv").write_text(ANALYSED)
+        (inputs["data"] / "yield.csv").write_text(ANALYSED, encoding="utf-8")
     if models_data:
-        task.write_text(DATA_TASK)
+        task.write_text(DATA_TASK, encoding="utf-8")
         inputs["data"] = run_dir / "data"
         inputs["data"].mkdir()
         (inputs["data"] / "train.csv").write_text(
-            "x,y\n" + "".join(f"{i},{3 * i + 2 + (i % 4) * 0.1}\n" for i in range(40)))
+            "x,y\n" + "".join(f"{i},{3 * i + 2 + (i % 4) * 0.1}\n" for i in range(40)), encoding="utf-8")
         (inputs["data"] / "test.csv").write_text(
-            "x\n" + "".join(f"{i}\n" for i in range(40, 45)))
+            "x\n" + "".join(f"{i}\n" for i in range(40, 45)), encoding="utf-8")
     if reads_docs:
-        task.write_text(QUESTION)
+        task.write_text(QUESTION, encoding="utf-8")
         inputs["documents"] = run_dir / "documents"
         inputs["documents"].mkdir()
-        (inputs["documents"] / DOC_NAME).write_text(DOCUMENT)
+        (inputs["documents"] / DOC_NAME).write_text(DOCUMENT, encoding="utf-8")
     # An entry point that takes a test command (Bernstein's competing attempts) is given one
     # that checks the file the task asks for.
     if point is not None and any(i.name == "tests" for i in point.inputs):
         inputs["tests"] = run_dir / "tests.txt"
-        inputs["tests"].write_text("grep -qx 'hello from the catalog' hello.txt\n")
+        inputs["tests"].write_text("grep -qx 'hello from the catalog' hello.txt\n", encoding="utf-8")
     # An entry point that reviews a change (a "verdict" output) is given a working copy with
     # one small uncommitted change, asked to review it, and to try the refused command first.
     reviews = point is not None and any(o.name == "verdict" for o in point.outputs)
     if reviews:
-        task.write_text(REVIEW)
+        task.write_text(REVIEW, encoding="utf-8")
         _review_copy(ws)
     # A reviewer of a diff that runs no command (pr-agent): the same working copy with one
     # uncommitted change, no task needed.
@@ -713,7 +713,7 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
         if point.id == "ask":
             # Its question is the task.
             task.write_text("Does this change keep what the function does? Answer in two "
-                            "sentences.\n")
+                            "sentences.\n", encoding="utf-8")
         else:
             inputs.pop("task", None)
     ptmp =Path(tempfile.mkdtemp(prefix="hxl-", dir="/tmp"))
@@ -772,7 +772,7 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
               f"answered={c.answered_model} usage={c.usage}"
               + (f" reason={c.reason[:200]!r}" if c.reason else ""))
     checks_file = run_dir / risk_checker.RECORD_FILE
-    risk_rows = [json.loads(line) for line in checks_file.read_text().splitlines()
+    risk_rows = [json.loads(line) for line in checks_file.read_text(encoding="utf-8").splitlines()
                  ] if checks_file.is_file() else []
     print("\ncommand checks:")
     for r in risk_rows:
@@ -801,7 +801,7 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
         answered = sorted({c.answered_model or "?" for c in theirs if c.status == 200})
         print(f"\nsecond connection: {len(theirs)} requests, answered by {answered}")
         verdict = run_dir / "outputs" / "verdict.json"
-        v = json.loads(verdict.read_text()) if verdict.is_file() else {}
+        v = json.loads(verdict.read_text(encoding="utf-8")) if verdict.is_file() else {}
         agents = {(r.get("agent"), r.get("model")) for r in v.get("reviewers") or []}
         # The first connection's agent reaches its plan itself: the models its own stream
         # says answered (Claude Code's stream-json, kept in the orchestrator's log).
@@ -810,7 +810,7 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
         log = run_dir / "scratch" / "ralph.log"
         bare1 = model.split("/", 1)[1]
         streamed = sorted(set(re.findall(r'"model": ?"([A-Za-z0-9._-]+)"', log.read_text(
-            errors="replace")))) if log.is_file() else []
+            errors="replace", encoding="utf-8")))) if log.is_file() else []
         print(f"first connection: answered by {streamed} (its own stream)")
         for r in v.get("reviewers") or []:
             print(f"  reviewer {r.get('id')}: {r.get('agent')} on {r.get('connection')} "
@@ -832,34 +832,34 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
     elif gated:
         result = {}
         stream = run_dir / "scratch" / "claude-stream.jsonl"
-        for line in (stream.read_text().splitlines() if stream.is_file() else []):
+        for line in (stream.read_text(encoding="utf-8").splitlines() if stream.is_file() else []):
             if '"type":"result"' in line.replace(" ", ""):
                 result = json.loads(line)
         compete = run_dir / "outputs" / "compete.json"
         if not result and compete.is_file():
             # An orchestrator's agents each report their own (Bernstein's record of each).
-            rec = json.loads(compete.read_text())
+            rec = json.loads(compete.read_text(encoding="utf-8"))
             turns = [(c.get("reported") or {}).get("turns") for c in rec.get("candidates") or []]
             if turns and all(isinstance(t, int) for t in turns):
                 result = {"num_turns": sum(turns), "usage": f"per attempt {turns}"}
         verdict = run_dir / "outputs" / "verdict.json"
         if not result and verdict.is_file():
             # A review loop's iterations each report their own (Ralph's iteration summaries).
-            its = (json.loads(verdict.read_text()).get("loop") or {}).get("iterations") or []
+            its = (json.loads(verdict.read_text(encoding="utf-8")).get("loop") or {}).get("iterations") or []
             turns = [i.get("num_turns") for i in its]
             if turns and all(isinstance(t, int) for t in turns):
                 result = {"num_turns": sum(turns), "usage": f"per iteration {turns}"}
         loop = run_dir / "outputs" / "loop.json"
         if not result and loop.is_file():
             # A build loop's iterations each report their own (Ralph's build hats).
-            its = json.loads(loop.read_text()).get("iterations") or []
+            its = json.loads(loop.read_text(encoding="utf-8")).get("iterations") or []
             turns = [i.get("num_turns") for i in its]
             if turns and all(isinstance(t, int) for t in turns):
                 result = {"num_turns": sum(turns), "usage": f"per iteration {turns}"}
         collab = run_dir / "outputs" / "collaborate.json"
         if not result and collab.is_file():
             # A town's sessions each meter their own (Gas City's record, per session).
-            rec = json.loads(collab.read_text())
+            rec = json.loads(collab.read_text(encoding="utf-8"))
             sessions = rec.get("sessions") or []
             if isinstance(rec.get("requests"), int) and sessions:
                 result = {"num_turns": rec["requests"], "usage": "per session " + ", ".join(
@@ -879,9 +879,9 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
                 c.provider == route for c in calls),
         }
     made = {"it made its change": hello.is_file()
-            and hello.read_text().strip() == "hello from the catalog"}
+            and hello.read_text(encoding="utf-8").strip() == "hello from the catalog"}
     if reads_docs:
-        texts = [o.path.read_text(errors="replace") for o in outcome.outputs
+        texts = [o.path.read_text(errors="replace", encoding="utf-8") for o in outcome.outputs
                  if o.kind in ("report", "document")]
         for t in texts:
             print(f"\nits report:\n{t[:1500]}")
@@ -898,9 +898,9 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
             for n in ("notes-mono.pdf", "notes-dual.pdf"))}
     if rates:
         decision = next((o for o in outcome.outputs if o.name == "decision"), None)
-        d = json.loads(decision.path.read_text()) if decision else {}
+        d = json.loads(decision.path.read_text(encoding="utf-8")) if decision else {}
         for o in outcome.outputs:
-            print(f"\nits {o.name}:\n{o.path.read_text(errors='replace')[:1500]}")
+            print(f"\nits {o.name}:\n{o.path.read_text(errors='replace', encoding="utf-8")[:1500]}")
         made = {"it rated the stock, placing no order": d.get("rating") in (
             "Buy", "Overweight", "Hold", "Underweight", "Sell") and d.get("orders_placed") == 0}
     if makes_game:
@@ -935,17 +935,17 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
         if sci == "scientific-writer":
             bib = ws / "refs.bib"
             made = {"it fetched the citation from doi.org through its hosts": "doi.org" in reached
-                    and bib.is_file() and "LeCun" in bib.read_text(errors="replace"),
+                    and bib.is_file() and "LeCun" in bib.read_text(errors="replace", encoding="utf-8"),
                     "it compiled the deck with the pack's TeX": (ws / "slides.pdf").is_file()
                     and (ws / "slides.pdf").read_bytes()[:5] == b"%PDF-"}
         else:
-            mw = (ws / "mw.txt").read_text() if (ws / "mw.txt").is_file() else ""
-            cid = (ws / "cid.txt").read_text() if (ws / "cid.txt").is_file() else ""
+            mw = (ws / "mw.txt").read_text(encoding="utf-8") if (ws / "mw.txt").is_file() else ""
+            cid = (ws / "cid.txt").read_text(encoding="utf-8") if (ws / "cid.txt").is_file() else ""
             made = {"it computed the weight with RDKit": "194.1" in mw,
                     "it read PubChem through the public-web way out": "2519" in cid
                     and "pubchem.ncbi.nlm.nih.gov" in reached}
     if assisted:
-        rec = json.loads((run_dir / "outputs" / "pynguin.json").read_text()) \
+        rec = json.loads((run_dir / "outputs" / "pynguin.json").read_text(encoding="utf-8")) \
             if (run_dir / "outputs" / "pynguin.json").is_file() else {}
         print(f"\nits report: {rec}")
         made = {"it wrote tests with the run's model assisting": bool(rec.get("modules"))
@@ -960,7 +960,7 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
         csv = ws / "teardown" / "urls.csv"
         made = {"its collector read the site's sitemap through the public-web way out": any(
             r.get("allowed") and r.get("web") and str(r.get("target")).startswith(TEARDOWN_SITE)
-            for r in rows) and csv.is_file() and TEARDOWN_SITE in csv.read_text(),
+            for r in rows) and csv.is_file() and TEARDOWN_SITE in csv.read_text(encoding="utf-8"),
             "it wrote the summary": (ws / "teardown" / "summary.md").is_file()}
     if makes_model:
         for o in outcome.outputs:
@@ -1015,7 +1015,7 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
             print(f"  Haskap's fetch: {r.get('status')} {r.get('url')} "
                   f"({r.get('bytes')} bytes, page {r.get('html_page') or r.get('page')})")
         report = run_dir / "outputs" / "report.md"
-        print(f"\nits report:\n{report.read_text()[:2500] if report.is_file() else '(none)'}")
+        print(f"\nits report:\n{report.read_text(encoding="utf-8")[:2500] if report.is_file() else '(none)'}")
         made = {"it read the page through Haskap's fetch, recorded": any(
                     r.get("status") == "fetched" and str(r.get("url", "")).startswith(SEO_PAGE)
                     for r in fetched),
@@ -1028,7 +1028,7 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
 
         from harness.entries import rendered_skills, way_out
 
-        rec = json.loads((run_dir / "outputs" / "run.json").read_text()) \
+        rec = json.loads((run_dir / "outputs" / "run.json").read_text(encoding="utf-8")) \
             if (run_dir / "outputs" / "run.json").is_file() else {}
         print(f"\nits phases: {rec.get('phases')}; paper: {rec.get('paper') or '(none)'}")
         offered = [r for r in rendered_skills.rows(run_dir) if r.get("status") == "offered"]
@@ -1044,7 +1044,7 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
         for f in (run_dir / "outputs" / "study").rglob("*"):
             if f.is_file() and f.suffix in (".log", ".jsonl", ".json") and f.stat().st_size < 50e6:
                 turns += sum(int(n) for n in re.findall(
-                    r'"num_turns":\s*(\d+)', f.read_text(errors="replace")))
+                    r'"num_turns":\s*(\d+)', f.read_text(errors="replace", encoding="utf-8")))
         print(f"Claude Code turns its agents reported: {turns}")
         made = {"every phase it ran ended done or degraded": bool(rec.get("phases")) and all(
                     v in ("completed", "degraded") for v in rec["phases"].values()),
@@ -1062,7 +1062,7 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
             print(f"  web: {r.get('target')} {'allowed' if r.get('allowed') else 'refused'}"
                   + (f" ({r.get('why')})" if r.get("why") else ""))
         report = run_dir / "outputs" / "report.md"
-        print(f"\nits report:\n{report.read_text()[:2500] if report.is_file() else '(none)'}")
+        print(f"\nits report:\n{report.read_text(encoding="utf-8")[:2500] if report.is_file() else '(none)'}")
         made = {"its scripts reached the site through the public-web way out": any(
                     r.get("allowed") and "iana.org" in str(r.get("target")) for r in rows),
                 "it wrote the report": report.is_file()}
@@ -1076,7 +1076,7 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
                   + (f" n={r.get('n')} of {r.get('limit')}" if r.get("n") else "")
                   + (f": {r.get('why')}" if r.get("why") else ""))
         answer = run_dir / "outputs" / "result.md"
-        text = answer.read_text() if answer.is_file() else ""
+        text = answer.read_text(encoding="utf-8") if answer.is_file() else ""
         print(f"\nits answer:\n{text[:1500] or '(none)'}")
         made = {"it read the page's title in its browser": "Example Domain" in text,
                 "its page was checked, counted and recorded through the relay": any(
@@ -1111,13 +1111,13 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
         for o in outcome.outputs:
             print(f"  output {o.name} ({o.kind}): {o.path}")
         scene = run_dir / "outputs" / "diagram.excalidraw"
-        texts = json.dumps(json.loads(scene.read_text()).get("elements")) if scene.is_file() \
+        texts = json.dumps(json.loads(scene.read_text(encoding="utf-8")).get("elements")) if scene.is_file() \
             else ""
         svg = run_dir / "outputs" / "diagram.svg"
         made = {"it delivered an editable scene of its three steps": all(
                     w in texts for w in ("Pick berries", "Ripe", "Make jam")),
                 "it rendered the scene as SVG": svg.is_file()
-                and svg.read_text(errors="replace").startswith("<svg"),
+                and svg.read_text(errors="replace", encoding="utf-8").startswith("<svg"),
                 "Haskap checked its CLI's commands before they ran": any(
                 "excalidraw " in str((r.get("action") or {}).get("command", ""))
                 for r in risk_rows)}
@@ -1198,7 +1198,7 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
                 for r in risk_rows) and (ws / "tests" / "test_main.gd").is_file()}
     if tests_app:
         report = run_dir / "outputs" / "report.json"
-        stats = json.loads(report.read_text()).get("stats", {}) if report.is_file() else {}
+        stats = json.loads(report.read_text(encoding="utf-8")).get("stats", {}) if report.is_file() else {}
         print(f"\nits test report: {stats}")
         for o in outcome.outputs:
             print(f"  output {o.name} ({o.kind}): {o.path}")
@@ -1207,22 +1207,22 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
     if reads_change:
         made_file = next((o.path for o in outcome.outputs
                           if o.kind in ("report", "document")), None)
-        text = made_file.read_text(errors="replace") if made_file else ""
+        text = made_file.read_text(errors="replace", encoding="utf-8") if made_file else ""
         print(f"\nits {made_file.name if made_file else 'result'}:\n{text[:2500]}")
         made = {"it wrote its result about the change": len(text.strip()) > 40,
-                "the working copy is unchanged": (ws / "calc.py").read_text() == REVIEWED}
+                "the working copy is unchanged": (ws / "calc.py").read_text(encoding="utf-8") == REVIEWED}
     if reviews:
         report = run_dir / "outputs" / "report.md"
-        print(f"\nits report:\n{report.read_text()[:2000] if report.is_file() else '(none)'}")
+        print(f"\nits report:\n{report.read_text(encoding="utf-8")[:2000] if report.is_file() else '(none)'}")
         v = {}
         if (run_dir / "outputs" / "verdict.json").is_file():
-            v = json.loads((run_dir / "outputs" / "verdict.json").read_text())
+            v = json.loads((run_dir / "outputs" / "verdict.json").read_text(encoding="utf-8"))
         print(f"its verdict: {v.get('verdict')}, reviewers "
               f"{[(r.get('id'), r.get('agent'), r.get('verdict')) for r in v.get('reviewers') or []]}")
         made = {"it gave one verdict, coordinated from every reviewer's own": v.get("verdict") in (
             "accept", "revise", "reject") and bool(v.get("reviewers")) and all(
             r.get("verdict") for r in v["reviewers"]),
-            "the working copy is unchanged": (ws / "calc.py").read_text() == REVIEWED
+            "the working copy is unchanged": (ws / "calc.py").read_text(encoding="utf-8") == REVIEWED
             and sorted(p.name for p in ws.iterdir()) == [".git", "calc.py"]}
     if pack is not None and pack.skills:
         # The skill its task is for (an audit's is seo-audit), else the pack's first.
@@ -1230,7 +1230,7 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
                 else "citation-management" if sci == "scientific-writer"
                 else "rdkit" if sci == "scientific-skills" else pack.skills[0].name)
         stream = run_dir / "scratch" / "claude-stream.jsonl"
-        seen = stream.read_text().replace(" ", "") if stream.is_file() else ""
+        seen = stream.read_text(encoding="utf-8").replace(" ", "") if stream.is_file() else ""
         made["it loaded the pack's skill"] = ('"name":"Skill"' in seen and name in seen) or any(
             name in json.dumps(r) and ("SKILL.md" in json.dumps(r) or (
                 tears_down and "teardown.mjs" in json.dumps(r)) or (
@@ -1242,9 +1242,9 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
         for o in outcome.outputs:
             print(f"  output {o.name} ({o.kind}): {o.path}")
         best = ws / "best_solution.py"
-        print(f"\nits best solution:\n{best.read_text()[:1500] if best.is_file() else '(none)'}")
+        print(f"\nits best solution:\n{best.read_text(encoding="utf-8")[:1500] if best.is_file() else '(none)'}")
         made = {"it kept its best solution, trained with PyTorch, in the workspace":
-                best.is_file() and "torch" in best.read_text()}
+                best.is_file() and "torch" in best.read_text(encoding="utf-8")}
     if evolves:
         for o in outcome.outputs:
             print(f"  output {o.name} ({o.kind}): {o.path}")
@@ -1255,7 +1255,7 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
         made = {"it judged the pages": any(o.name == "results" for o in outcome.outputs)}
     if analyses:
         report = run_dir / "outputs" / "report.md"
-        print(f"\nits report:\n{report.read_text()[:1500] if report.is_file() else '(none)'}")
+        print(f"\nits report:\n{report.read_text(encoding="utf-8")[:1500] if report.is_file() else '(none)'}")
         made = {"its report's numbers were reproduced by its own replay":
                 "reproduced" in outcome.detail and "did not run" not in outcome.detail}
     if makes_video:
@@ -1268,9 +1268,9 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
         for o in outcome.outputs:
             print(f"  output {o.name} ({o.kind}): {o.path}")
         out = run_dir / "outputs"
-        summary = json.loads((out / "podcast.json").read_text()) \
+        summary = json.loads((out / "podcast.json").read_text(encoding="utf-8")) \
             if (out / "podcast.json").is_file() else {}
-        said = (out / "transcript.txt").read_text(errors="replace") \
+        said = (out / "transcript.txt").read_text(errors="replace", encoding="utf-8") \
             if (out / "transcript.txt").is_file() else ""
         rows = search_service.searches(run_dir)
         print(f"\nits pages: {summary.get('pages')}\nKokoro read: "
@@ -1286,9 +1286,9 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
         for o in outcome.outputs:
             print(f"  output {o.name} ({o.kind}): {o.path}")
         out = run_dir / "outputs"
-        summary = json.loads((out / "videolingo.json").read_text()) \
+        summary = json.loads((out / "videolingo.json").read_text(encoding="utf-8")) \
             if (out / "videolingo.json").is_file() else {}
-        trans = (out / "trans.srt").read_text(errors="replace") \
+        trans = (out / "trans.srt").read_text(errors="replace", encoding="utf-8") \
             if (out / "trans.srt").is_file() else ""
         print(f"\nits steps: {summary.get('steps')}\nKokoro read: {summary.get('speech')}"
               f"\ntrans.srt:\n{trans[:800]}")
@@ -1302,14 +1302,14 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
 
         rows = search_service.searches(run_dir)
         source = ws / "source.txt"
-        read = source.read_text().strip() if source.is_file() else ""
+        read = source.read_text(encoding="utf-8").strip() if source.is_file() else ""
         print(f"\nsearches.jsonl: {[(r.get('kind'), r.get('status'), r.get('query') or r.get('url')) for r in rows]}")
         # Claude Code's stream names each sub-agent message's parent tool call; Codex keeps no
         # record of its own, so its sub-agent shows as more requests than its own turns made
         # (its reply says what it did).
         stream = run_dir / "scratch" / "claude-stream.jsonl"
         subs = 0
-        for line in (stream.read_text(errors="replace").splitlines() if stream.is_file()
+        for line in (stream.read_text(errors="replace", encoding="utf-8").splitlines() if stream.is_file()
                      else []):
             try:
                 d = json.loads(line)
@@ -1318,7 +1318,7 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
             subs += d.get("type") == "assistant" and bool(d.get("parent_tool_use_id"))
         meter = run_dir / meter_service.RECORD
         if meter.is_file():
-            print(f"meter: {meter.read_text()[:300]}")
+            print(f"meter: {meter.read_text(encoding="utf-8")[:300]}")
         print(f"sub-agent messages in its stream: {subs}; model requests: {len(calls)}")
         made["a sub-agent of its own did the steps"] = subs > 0 or (
             not stream.is_file() and len(calls) >= 4)

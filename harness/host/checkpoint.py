@@ -91,7 +91,7 @@ class FileSaver(InMemorySaver):
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp, self.path)
-        fd = os.open(self.path.parent, os.O_RDONLY)
+        fd = os.open(self.path.parent, os.O_RDONLY | getattr(os, "O_BINARY", 0))
         try:
             os.fsync(fd)
         finally:

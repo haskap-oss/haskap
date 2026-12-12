@@ -53,7 +53,6 @@ import hashlib
 import json
 import os
 import platform
-import resource
 import shutil
 import signal
 import stat
@@ -214,7 +213,7 @@ def _binfmt() -> tuple:
             os.unshare(os.CLONE_NEWUSER | os.CLONE_NEWNS)
             for name, text in (("setgroups", "deny"), ("uid_map", f"0 {uid} 1"),
                                ("gid_map", f"0 {gid} 1")):
-                with open(f"/proc/self/{name}", "w") as f:
+                with open(f"/proc/self/{name}", "w", encoding="utf-8") as f:
                     f.write(text)
             libc = ctypes.CDLL(None, use_errno=True)
             libc.mount.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p,
@@ -339,7 +338,7 @@ def pack(paths: list[str]) -> int:
 # archive's sha256 and each regular file's, by its name in the tar.
 def packto(dest: str, paths: list[str]) -> int:
     files = {}
-    fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0), 0o600)
     with os.fdopen(fd, "wb") as fh, tarfile.open(fileobj=fh, mode="w") as tar:
         for i, p in enumerate(paths):
             if not os.path.lexists(p):
@@ -670,16 +669,16 @@ class _Watch:
             return
         base = "/sys/fs/cgroup/" + self._cg.lstrip("/")
         try:
-            with open(base + "/memory.peak") as fh:
+            with open(base + "/memory.peak", encoding="utf-8") as fh:
                 self.peak = max(self.peak, int(fh.read().strip() or 0))
         except (OSError, ValueError):
             try:
-                with open(base + "/memory.current") as fh:
+                with open(base + "/memory.current", encoding="utf-8") as fh:
                     self.peak = max(self.peak, int(fh.read().strip() or 0))
             except (OSError, ValueError):
                 pass
         try:
-            with open(base + "/memory.events") as fh:
+            with open(base + "/memory.events", encoding="utf-8") as fh:
                 for line in fh:
                     k, _, v = line.partition(" ")
                     if k == "oom_kill" and int(v or 0) > 0:
@@ -1194,6 +1193,8 @@ def run() -> int:
 def main(argv: list) -> int:
     # No core dump, from this agent or anything it starts (the jail and its X server inherit
     # the limit, soft and hard): one would hold the memory of a run and its tokens.
+    import resource
+
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     cmd, args = (argv[0], argv[1:]) if argv else ("", [])
     if cmd == "probe":

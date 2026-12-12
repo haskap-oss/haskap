@@ -31,7 +31,6 @@
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import os
 import re
 import sqlite3
@@ -65,6 +64,8 @@ def _ro(db: Path) -> str:
 
 @contextlib.contextmanager
 def _locked(db: Path):
+    import fcntl  # Hermes Agent runs on Linux and macOS only
+
     lock = db.with_name(db.name + ".merge-lock")
     with open(lock, "a") as fh:
         fcntl.flock(fh.fileno(), fcntl.LOCK_EX)

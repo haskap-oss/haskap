@@ -865,7 +865,7 @@ def builtin_agents() -> dict[str, CustomAgent]:
         got: dict[str, CustomAgent] = {}
         for bid in BUILTIN_IDS:
             try:
-                a = CustomAgent.model_validate(json.loads((BUILTIN_DIR / f"{bid}.json").read_text()))
+                a = CustomAgent.model_validate(json.loads((BUILTIN_DIR / f"{bid}.json").read_text(encoding="utf-8")))
             except (OSError, ValueError):
                 continue
             if a.id == bid:

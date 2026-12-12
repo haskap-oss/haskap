@@ -61,6 +61,7 @@ import threading
 from datetime import UTC, datetime
 from pathlib import Path
 
+from harness.runtime import file_lock
 from harness.subscription import zai_gate
 from harness.subscription.zai_gate import CONNECT_TIMEOUT, MAX_HEADER
 
@@ -336,8 +337,8 @@ class HostsGate(zai_gate.Gate):
                **({"app_target": True} if app_target else {}),
                **({"why": why} if why else {})}
         with contextlib.suppress(OSError):
-            fd = os.open(self.record, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW
-                         | os.O_CLOEXEC, 0o644)
+            fd = os.open(self.record, os.O_WRONLY | os.O_APPEND | os.O_CREAT | file_lock.NOFOLLOW
+                         | file_lock.CLOEXEC, 0o644)
             try:
                 os.write(fd, (json.dumps(row) + "\n").encode("utf-8"))
             finally:

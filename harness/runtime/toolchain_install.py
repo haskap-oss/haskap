@@ -97,7 +97,7 @@ def _original_or_mirror(url: str, sha256: str, attempt) -> str:
 
 # Writes FETCHED_FROM into the new toolchain folder ``folder``.
 def _note_fetched(folder: Path, url: str, source: str) -> None:
-    (folder / FETCHED_FROM).write_text(json.dumps({"url": url, "source": source}) + "\n")
+    (folder / FETCHED_FROM).write_text(json.dumps({"url": url, "source": source}) + "\n", encoding="utf-8")
 
 
 # Refuses a declaration that cannot be installed on this machine (toolchains.unavailable: on
@@ -145,7 +145,7 @@ def install_node() -> str:
         if not unpacked.is_dir():
             _refuse(f"refused: {archive.name} does not unpack to {dest.name}; nothing was "
                     "installed")
-        (unpacked / toolchains.MARKER).write_text(node_decl["sha256"] + "\n")
+        (unpacked / toolchains.MARKER).write_text(node_decl["sha256"] + "\n", encoding="utf-8")
         _note_fetched(unpacked, node_decl["url"], came)
         shutil.rmtree(dest, ignore_errors=True)
         unpacked.rename(dest)
@@ -186,7 +186,7 @@ def install_uv() -> str:
             tar.extractall(unpacked, filter="data")
         if not (unpacked / decl["binary"]).is_file():
             _refuse(f"refused: {archive.name} does not hold {decl['binary']}; nothing was installed")
-        (unpacked / toolchains.MARKER).write_text(decl["sha256"] + "\n")
+        (unpacked / toolchains.MARKER).write_text(decl["sha256"] + "\n", encoding="utf-8")
         _note_fetched(unpacked, decl["url"], came)
         shutil.rmtree(dest, ignore_errors=True)
         unpacked.rename(dest)
@@ -232,7 +232,7 @@ def install_entry_python(version: str) -> Path:
         if not (unpacked / decl["binary"]).is_file():
             _refuse(f"refused: Python {decl['version']}'s archive does not hold "
                     f"{decl['binary']}; nothing was installed")
-        (unpacked / toolchains.MARKER).write_text(decl["sha256"] + "\n")
+        (unpacked / toolchains.MARKER).write_text(decl["sha256"] + "\n", encoding="utf-8")
         _note_fetched(unpacked, decl["url"], came)
         shutil.rmtree(dest, ignore_errors=True)
         unpacked.rename(dest)
@@ -310,7 +310,7 @@ def install_pinned_tool(name: str) -> Path:
         if not (unpacked / decl["binary"]).is_file():
             _refuse(f"refused: {name}'s archive does not hold {decl['binary']}; nothing was "
                     "installed")
-        (unpacked / toolchains.MARKER).write_text(decl["sha256"] + "\n")
+        (unpacked / toolchains.MARKER).write_text(decl["sha256"] + "\n", encoding="utf-8")
         _note_fetched(unpacked, decl["url"], came)
         shutil.rmtree(dest, ignore_errors=True)
         unpacked.rename(dest)
@@ -487,7 +487,7 @@ def _install_package(decl: dict, dest: Path) -> str:
             (unpacked / "bin" / decl["command"]).symlink_to(
                 os.path.relpath(binary, unpacked / "bin"))
         # Every pinned digest matched above, so this marker is the pin itself.
-        (unpacked / toolchains.MARKER).write_text(toolchains.package_marker(decl) + "\n")
+        (unpacked / toolchains.MARKER).write_text(toolchains.package_marker(decl) + "\n", encoding="utf-8")
         _note_fetched(unpacked, decl["url"], came)
         shutil.rmtree(dest, ignore_errors=True)
         unpacked.rename(dest)
@@ -520,8 +520,8 @@ def npm_ci(work: Path, node_bin: Path, scratch: Path, *, timeout: float = 900,
            optional: bool = False, legacy_peer_deps: bool = False
            ) -> subprocess.CompletedProcess:
     empty, empty_global = scratch / "npmrc", scratch / "npmrc-global"
-    empty.write_text("")
-    empty_global.write_text("")
+    empty.write_text("", encoding="utf-8")
+    empty_global.write_text("", encoding="utf-8")
     env = {"PATH": f"{node_bin}:/usr/bin:/bin", "HOME": str(scratch),
            "npm_config_cache": str(scratch / "cache"), "npm_config_userconfig": str(empty),
            "npm_config_globalconfig": str(empty_global), "npm_config_update_notifier": "false",
@@ -551,8 +551,8 @@ def npm_ci(work: Path, node_bin: Path, scratch: Path, *, timeout: float = 900,
 def npm_run(work: Path, node_bin: Path, scratch: Path, script: str, *,
             timeout: float = 1800) -> subprocess.CompletedProcess:
     empty, empty_global = scratch / "npmrc", scratch / "npmrc-global"
-    empty.write_text("")
-    empty_global.write_text("")
+    empty.write_text("", encoding="utf-8")
+    empty_global.write_text("", encoding="utf-8")
     env = {"PATH": f"{node_bin}:/usr/bin:/bin", "HOME": str(scratch),
            "npm_config_cache": str(scratch / "cache"), "npm_config_userconfig": str(empty),
            "npm_config_globalconfig": str(empty_global), "npm_config_update_notifier": "false",
@@ -613,10 +613,10 @@ def install_kimi_code() -> str:
         if proc.returncode != 0:
             _refuse("refused: npm ci did not install the pinned Kimi Code CLI: "
                              + (proc.stderr.strip().splitlines() or ["no detail"])[-1])
-        installed = json.loads((work / "node_modules" / decl["package"] / "package.json").read_text())
+        installed = json.loads((work / "node_modules" / decl["package"] / "package.json").read_text(encoding="utf-8"))
         if installed.get("version") != decl["version"] or not (work / decl["entry"]).is_file():
             _refuse("refused: npm ci installed another version of the Kimi Code CLI")
-        (work / toolchains.MARKER).write_text(decl["lockfile_sha256"] + "\n")
+        (work / toolchains.MARKER).write_text(decl["lockfile_sha256"] + "\n", encoding="utf-8")
         shutil.rmtree(dest, ignore_errors=True)
         work.rename(dest)
     return (f"Kimi Code CLI {decl['version']} installed at {dest} (every package checked "
@@ -644,7 +644,7 @@ def chrome_app() -> Path | None:
     decl = toolchains.declared().get("browser") or {}
     home = toolchains.install_root() / f"chrome-{toolchains.platform_tag()}"
     try:
-        marker = (home / toolchains.MARKER).read_text().strip()
+        marker = (home / toolchains.MARKER).read_text(encoding="utf-8").strip()
     except OSError:
         return None
     app = home / str(decl.get("app") or "Google Chrome.app")
@@ -822,7 +822,7 @@ def _install_chrome_mac() -> str:
         code, version = _mac_tool([str(executable), "--version"], timeout=60)
         if code != 0:
             _refuse(f"refused: the copied Chrome does not run: {version.strip()[:300]}")
-        (staged / toolchains.MARKER).write_text(_chrome_marker(decl) + "\n")
+        (staged / toolchains.MARKER).write_text(_chrome_marker(decl) + "\n", encoding="utf-8")
         shutil.rmtree(dest, ignore_errors=True)
         staged.rename(dest)
     return (f"{version.strip()} installed at {dest} (Google's Developer ID signature, team "
@@ -964,7 +964,7 @@ def download_chrome(dest_dir: Path) -> tuple[Path, str]:
                if line.startswith("[GNUPG:] VALIDSIG ")]
     if check.returncode != 0 or want.replace(" ", "") not in signers:
         _refuse("refused: Google's repository index is not signed by the pinned key")
-    listed = _sha256_section(release.read_text())
+    listed = _sha256_section(release.read_text(encoding="utf-8"))
     arch = _DEB_ARCH.get(toolchains.machine(), "amd64")
     path = f"main/binary-{arch}/Packages.gz"
     if path not in listed:
@@ -1128,7 +1128,7 @@ def install_ffmpeg() -> str:
             _refuse(f"refused: the pinned FFmpeg build's ffmpeg has sha256 {got}, not the "
                     f"pinned {decl.get('ffmpeg_sha256')}; nothing was installed")
         (unpacked / "ffmpeg").chmod(0o755)
-        (unpacked / toolchains.MARKER).write_text(decl["sha256"] + "\n")
+        (unpacked / toolchains.MARKER).write_text(decl["sha256"] + "\n", encoding="utf-8")
         _note_fetched(unpacked, decl["url"], came)
         shutil.rmtree(dest, ignore_errors=True)
         unpacked.rename(dest)

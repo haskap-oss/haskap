@@ -169,7 +169,7 @@ def find() -> Installed | None:
         return None
     home = home_dir(p)
     try:
-        if (home / toolchains.MARKER).read_text().strip() != digest(p):
+        if (home / toolchains.MARKER).read_text(encoding="utf-8").strip() != digest(p):
             return None
     except OSError:
         return None
@@ -280,8 +280,8 @@ def install(progress=None) -> str:
                 "model": {k: p.get(k) for k in ("name", "licence", "source")},
                 "statement": {"sha256": statement_sha256()},
                 "check": {"said": CHECK[1], "seconds": seconds}}
-        (home / runtime.INFO).write_text(json.dumps(info, indent=1, ensure_ascii=False) + "\n")
-        (home / toolchains.MARKER).write_text(digest(p) + "\n")
+        (home / runtime.INFO).write_text(json.dumps(info, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+        (home / toolchains.MARKER).write_text(digest(p) + "\n", encoding="utf-8")
         shutil.rmtree(dest, ignore_errors=True)
         home.rename(dest)
     return f"The Hebrew voice is installed at {dest}"

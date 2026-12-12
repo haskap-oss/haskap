@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import os
+import platform
 from copy import deepcopy
 from functools import lru_cache
 from pathlib import Path
@@ -26,32 +27,33 @@ DECLARED = "config/toolchains.yaml"
 # The machines the pins cover, (system, machine) to the platform tag of its toolchain
 # directories' names (the publishers' own: node-v26-linux-arm64, claude-code-darwin-arm64).
 PLATFORMS = {("Linux", "x86_64"): "linux-x64", ("Linux", "aarch64"): "linux-arm64",
-             ("Darwin", "aarch64"): "darwin-arm64", ("Darwin", "x86_64"): "darwin-x64"}
+             ("Darwin", "aarch64"): "darwin-arm64", ("Darwin", "x86_64"): "darwin-x64",
+             ("Windows", "x86_64"): "win32-x64", ("Windows", "aarch64"): "win32-arm64"}
 
 # The key of each platform's block inside a declaration in config/toolchains.yaml. A
 # declaration's own keys are x86_64 Linux's, so linux-x64 has no block; ARM64 Linux's block
-# keeps its original name "aarch64".
+# keeps its original name "aarch64". Windows blocks pin what runs natively there (today the
+# desktop installer's python_runtime).
 BLOCKS = {"linux-arm64": "aarch64", "darwin-arm64": "darwin-arm64", "darwin-x64": "darwin-x64",
-          # Windows blocks pin only what the desktop installer bundles (python_runtime); the
-          # backend itself never runs on Windows, so no PLATFORMS entry resolves to them.
           "win32-x64": "win32-x64", "win32-arm64": "win32-arm64"}
 BLOCK_KEYS = frozenset(BLOCKS.values())
 
-# The keys a declaration without a block for this Mac loses on macOS: its base keys name
-# x86_64 Linux artifacts, which must never be installed on a Mac.
+# The keys a declaration without a block for this Mac or Windows PC loses there: its base keys
+# name x86_64 Linux artifacts, which must never be installed on either.
 _PER_MACHINE_KEYS = ("url", "sha256", "sha512", "shasum", "binary", "binary_sha256", "package")
 
 
 # Returns this computer's machine name as the kernel reports it, with AMD64 and arm64 (the
-# names other systems use) given as x86_64 and aarch64.
+# names other systems use, Windows' among them) given as x86_64 and aarch64.
 def machine() -> str:
-    m = os.uname().machine
-    return {"AMD64": "x86_64", "amd64": "x86_64", "arm64": "aarch64"}.get(m, m)
+    m = os.uname().machine if hasattr(os, "uname") else platform.machine()
+    return {"AMD64": "x86_64", "amd64": "x86_64", "arm64": "aarch64",
+            "ARM64": "aarch64"}.get(m, m)
 
 
-# Returns this computer's operating system as the kernel names it (Linux, Darwin, ...).
+# Returns this computer's operating system as the kernel names it (Linux, Darwin, Windows).
 def system() -> str:
-    return os.uname().sysname
+    return os.uname().sysname if hasattr(os, "uname") else platform.system()
 
 
 # Returns whether this is macOS.
@@ -67,8 +69,9 @@ def platform_tag() -> str:
 
 # Resolves one declaration for a platform tag: the platform's block (BLOCKS) replaces the keys
 # it names, and every block is removed. linux-x64 keeps the base keys; so does ARM64 Linux
-# without a block (as before). On macOS, a declaration that has per-machine blocks but none
-# for this Mac keeps none of its per-machine keys and gets "unavailable" saying so; a block
+# without a block (as before). On macOS and Windows, a declaration that has per-machine blocks
+# but none for this computer keeps none of its per-machine keys and gets "unavailable" saying
+# so (a declaration with no blocks at all is the same everywhere); a block
 # may also set "unavailable" itself. The installers refuse such a declaration.
 def resolve(decl, tag: str):
     if not isinstance(decl, dict) or not BLOCK_KEYS & set(decl):
@@ -77,7 +80,7 @@ def resolve(decl, tag: str):
     out = {k: v for k, v in decl.items() if k not in BLOCK_KEYS}
     if isinstance(own, dict):
         out.update(own)
-    elif tag.startswith("darwin-"):
+    elif tag.startswith(("darwin-", "win32-")):
         for k in _PER_MACHINE_KEYS:
             out.pop(k, None)
         out["unavailable"] = f"config/toolchains.yaml pins no {tag} build of this"
@@ -161,7 +164,7 @@ MARKER = ".haskap-sha256"
 # Returns the digest recorded in a toolchain directory's marker file (stripped), or None when it cannot be read.
 def _marker(home: Path) -> str | None:
     try:
-        return (home / MARKER).read_text().strip()
+        return (home / MARKER).read_text(encoding="utf-8").strip()
     except OSError:
         return None
 

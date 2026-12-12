@@ -37,7 +37,7 @@ import time
 import unicodedata
 from pathlib import Path
 
-from harness.runtime import private_json
+from harness.runtime import file_lock, private_json
 from harness.ui.words import Said, said_error_text
 
 # A Crew ID: an Iroh endpoint id, the hex of an Ed25519 public key.
@@ -176,7 +176,7 @@ class Place:
             path.parent.mkdir(parents=True, exist_ok=True)
             os.chmod(path.parent, 0o700)
             raw = secrets.token_bytes(32)
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | file_lock.BINARY, 0o600)
             with os.fdopen(fd, "wb") as fh:
                 fh.write(raw)
                 fh.flush()
