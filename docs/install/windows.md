@@ -46,9 +46,9 @@ in about a second.
 
 These catalog entries name Windows, and each installs there: auto-editor, gitleaks, opengrep
 (and its rules), OSV-Scanner, Ruff, ShellCheck, typos and Vale (gitleaks has also been run
-confined from start to end). Every download is checked against its pinned digest. Tar archives are unpacked by Haskap itself, because the last Python
-3.12 installer for Windows (3.12.10) has the known `tarfile` filter bypasses; nothing in one
-becomes a link.
+confined from start to end). Every download is checked against its pinned digest. Tar
+archives are unpacked by Haskap itself, because the last Python 3.12 installer for Windows
+(3.12.10) has the known `tarfile` filter bypasses; nothing in one becomes a link.
 
 Some pinned sources have paths longer than Windows' old 260-character limit (opengrep's tests
 do). Haskap tells git to accept them; Python needs Windows' long paths setting on (off by default;
