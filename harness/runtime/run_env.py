@@ -55,10 +55,13 @@ def script_dirs() -> list[str]:
 #   directory on sys.path, and suites run from a worktree must import their package.
 #   grant values are added last, so they are the only credentials that pass.
 #   Under a test (harness.paths.test_mode), HASKAP_TEST_MODE=1 is set, from an
-#   explicit base too, so the child refuses the person's own data as well.
+#   explicit base too, so the child refuses the person's own data as well. On Windows
+#   WINDOWS_SYSTEM_ENV is kept, from an explicit base too.
 # Errors: ValueError for a grant name that credential_names() does not list.
 # Where Homebrew keeps the programs it installs on a Mac (Apple silicon, then Intel).
 MAC_TOOL_DIRS = ("/opt/homebrew/bin", "/usr/local/bin")
+# The variables naming where Windows is, which every Windows program needs (none is a secret).
+WINDOWS_SYSTEM_ENV = ("SYSTEMROOT", "WINDIR", "SYSTEMDRIVE")
 
 
 def subprocess_env(
@@ -75,6 +78,13 @@ def subprocess_env(
         env.pop(name)
     if test_mode():
         env[TEST_MODE_ENV] = "1"
+    if sys.platform == "win32":
+        # Where Windows itself is, from an explicit base too: without SYSTEMROOT a program
+        # cannot load Winsock's providers (WSAEPROVIDERFAILUREINIT, then failed name lookups).
+        have = {n.upper() for n in env}
+        for name in WINDOWS_SYSTEM_ENV:
+            if name not in have and os.environ.get(name):
+                env[name] = os.environ[name]
     existing = [p for p in env.get("PATH", "").split(os.pathsep) if p]
     if not harness_tools:
         ours = set(script_dirs())

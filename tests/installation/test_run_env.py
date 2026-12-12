@@ -20,6 +20,7 @@ from pathlib import Path
 
 import pytest
 
+from harness.runtime import run_env
 from harness.runtime.run_env import script_dirs, subprocess_env
 from harness.runtime.testing import run_tests
 
@@ -508,3 +509,16 @@ def test_the_ui_s_spawn_never_hands_on_its_own_environment(tmp_path, monkeypatch
     # Python itself may add LC_CTYPE (its C locale coercion); nothing else is added.
     got = seen(env=given)
     assert {k: got[k] for k in given} == given and set(got) - set(given) <= {"LC_CTYPE"}
+
+
+# On Windows the variables naming where Windows is are kept, from an explicit base too: without
+# SYSTEMROOT a child cannot load Winsock (WSAEPROVIDERFAILUREINIT, failed name lookups).
+def test_windows_keeps_where_windows_is(monkeypatch):
+    monkeypatch.setattr(run_env.sys, "platform", "win32")
+    monkeypatch.setenv("SYSTEMROOT", r"C:\Windows")
+    monkeypatch.setenv("WINDIR", r"C:\Windows")
+    env = run_env.subprocess_env({"PATH": r"C:\bin"}, harness_tools=False)
+    assert env["SYSTEMROOT"] == r"C:\Windows" and env["WINDIR"] == r"C:\Windows"
+    # One the caller gave, in any case, stays as given.
+    env = run_env.subprocess_env({"PATH": r"C:\bin", "SystemRoot": r"D:\Win"})
+    assert env["SystemRoot"] == r"D:\Win" and "SYSTEMROOT" not in env

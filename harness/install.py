@@ -1006,21 +1006,25 @@ def start(port: int, *, extra_args: list[str] = ()) -> dict:
     keep_log_size(log_path(port))
     log = open(log_path(port), "ab")  # noqa: SIM115 - handed to the child for its life
     argv = [sys.executable, "-m", "harness.cli", "ui", "--port", str(int(port)), *extra_args]
-    kw = {"cwd": str(root), "stdin": subprocess.DEVNULL, "stdout": log,
-          "stderr": subprocess.STDOUT,
-          "env": subprocess_env({**os.environ, "PYTHONUNBUFFERED": "1"}, cwd=root)}
     if sys.platform == "win32":
         # Windows has no session to leave: the UI is started with no console (closing the
         # terminal setup ran in would end it otherwise) and, where the terminal's job allows,
         # outside that job (a terminal may end its job's processes when it closes).
         detached = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
-        try:
-            proc = subprocess.Popen(argv, creationflags=detached
-                                    | subprocess.CREATE_BREAKAWAY_FROM_JOB, **kw)
-        except PermissionError:
-            proc = subprocess.Popen(argv, creationflags=detached, **kw)
+        tries = [{"creationflags": detached | subprocess.CREATE_BREAKAWAY_FROM_JOB},
+                 {"creationflags": detached}]
     else:
-        proc = subprocess.Popen(argv, start_new_session=True, **kw)
+        tries = [{"start_new_session": True}]
+    for n, flags in enumerate(tries):
+        try:
+            proc = subprocess.Popen(argv, cwd=str(root), stdin=subprocess.DEVNULL, stdout=log,
+                                    stderr=subprocess.STDOUT,
+                                    env=subprocess_env({**os.environ, "PYTHONUNBUFFERED": "1"},
+                                                       cwd=root), **flags)
+            break
+        except PermissionError:         # the terminal's job allows no breakaway
+            if n == len(tries) - 1:
+                raise
     log.close()
     from harness.runtime import run_control
 

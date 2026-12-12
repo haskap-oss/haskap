@@ -737,6 +737,16 @@ def _pinned_interpreter(version: str) -> str:
     return f"{decl['version']}+{decl.get('release', '')}" if decl.get("version") else ""
 
 
+# Returns: The folder of the virtual environment ``where``'s programs: bin, on Windows Scripts.
+def venv_bin(where: Path) -> Path:
+    return Path(where) / ("Scripts" if sys.platform == "win32" else "bin")
+
+
+# Returns: The virtual environment ``where``'s interpreter (bin/python, Scripts\python.exe).
+def venv_python(where: Path) -> Path:
+    return venv_bin(where) / ("python.exe" if sys.platform == "win32" else "python")
+
+
 # Returns: The interpreter to build an entry's environment from for ``version`` ("3.12"):
 #   Haskap's own, pinned Python when it is that version (no lookup, nothing downloaded); the
 #   Python config/toolchains.yaml pins for entries of that version (entry_python_*), installed
@@ -747,7 +757,8 @@ def _pinned_interpreter(version: str) -> str:
 #   installed.
 def python_for(version: str) -> str:
     if version == f"{sys.version_info.major}.{sys.version_info.minor}":
-        own = Path(sys.base_prefix) / "bin" / f"python{version}"
+        own = Path(sys.base_prefix) / ("python.exe" if sys.platform == "win32"
+                                       else f"bin/python{version}")
         if own.is_file():
             return str(own)
     if _pinned_interpreter(version):
@@ -837,7 +848,7 @@ def _venv_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str = "") -> 
     # temporary folder's python.
     uv_run("venv", "--quiet", "--relocatable", "--python", python_for(m.python),
            str(work / "venv"))
-    py = str(work / "venv" / "bin" / "python")
+    py = str(venv_python(work / "venv"))
     index = ["--index-url", index_url] if index_url else []
     uv_run("pip", "install", "--quiet", "--python", py, "--require-hashes", "--no-deps",
            "--only-binary", ":all:", *index, "-r", str(lock))
@@ -887,7 +898,7 @@ def _environments_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str =
         if layered:
             _layer_over(where, work / "venv")
         for lock in locks:
-            uv_run(name, "pip", "install", "--quiet", "--python", str(where / "bin" / "python"),
+            uv_run(name, "pip", "install", "--quiet", "--python", str(venv_python(where)),
                    "--require-hashes", "--no-deps", "--only-binary", ":all:", *index,
                    "-r", str(lock))
 
@@ -971,7 +982,7 @@ def _environments_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str =
                 install=work, build_path=build_path, cuda=cuda)
         except (py_source_build.BuildError, OSError, subprocess.TimeoutExpired) as exc:
             _refuse(f"refused: {entry.manifest.name}'s {name} environment: {exc}")
-        uv_run(name, "pip", "install", "--quiet", "--python", str(dest / "bin" / "python"),
+        uv_run(name, "pip", "install", "--quiet", "--python", str(venv_python(dest)),
                "--no-deps", "--no-index", "--offline", *map(str, wheels))
         _future_safe_scripts(dest)
 
@@ -1602,7 +1613,7 @@ def _place(d, got: Path, work: Path) -> None:
         target.mkdir(parents=True, exist_ok=True)
         try:
             with _deb_data(got) as tar:
-                tar.extractall(target, filter=_tar_filter(d.strip, d.only, d.skip))
+                _extract_tar(tar, target, d.strip, d.only, d.skip, Path(d.url))
         except (tarfile.TarError, OSError) as exc:
             _refuse(f"refused: {Path(d.url).name} could not be unpacked: {exc}")
     elif getattr(d, "debs", False):
@@ -1613,7 +1624,7 @@ def _place(d, got: Path, work: Path) -> None:
         try:
             with tarfile.open(got, {"tar.xz": "r:xz", "tar.bz2": "r:bz2"}.get(d.unpack, "r:gz")) \
                     as tar:
-                tar.extractall(target, filter=_tar_filter(d.strip, d.only, d.skip))
+                _extract_tar(tar, target, d.strip, d.only, d.skip, Path(d.url))
         except (tarfile.TarError, OSError) as exc:
             _refuse(f"refused: {Path(d.url).name} could not be unpacked: {exc}")
 
@@ -1640,7 +1651,7 @@ def _untar_member(got: Path, d, target: Path) -> None:
             with tarfile.open(inner, "r:xz" if d.member.endswith(".xz") else "r:gz") as tar:
                 if d.only and not any(_wanted(m.name, d.only) for m in tar.getmembers()):
                     _refuse(f"refused: {name}'s {d.member} holds none of {', '.join(d.only)}")
-                tar.extractall(target, filter=_tar_filter(d.strip, d.only, d.skip))
+                _extract_tar(tar, target, d.strip, d.only, d.skip, Path(d.url))
         except (tarfile.TarError, OSError) as exc:
             _refuse(f"refused: {name}'s {d.member} could not be unpacked: {exc}")
 
@@ -1663,7 +1674,7 @@ def _untar_debs(got: Path, d, target: Path) -> None:
                     with outer.extractfile(member) as src, inner.open("wb") as out:
                         shutil.copyfileobj(src, out)
                     with _deb_data(inner) as tar:
-                        tar.extractall(target, filter=_tar_filter(d.strip, d.only, d.skip))
+                        _extract_tar(tar, target, d.strip, d.only, d.skip, Path(d.url))
                     inner.unlink()
                     done += 1
         except (tarfile.TarError, OSError) as exc:
@@ -2111,6 +2122,112 @@ def _wanted(name: str, only: tuple[str, ...], skip: tuple[str, ...] = ()) -> boo
         return True
     parts = PurePosixPath(name).parts
     return any(parts[:len(PurePosixPath(o).parts)] == PurePosixPath(o).parts for o in only)
+
+
+# Unpacks the open ``tar`` (downloaded as ``archive``) into ``dest``, its first ``strip``
+#   folders left out (with ``only``, just those members; without ``skip``'s): through tarfile's
+#   "data" filter (_tar_filter); on Windows by _untar_plain, which needs no filter.
+# Errors: InstallError for a member that would land outside ``dest`` or is no plain file.
+def _extract_tar(tar, dest: Path, strip: int, only: tuple[str, ...], skip: tuple[str, ...],
+                 archive: Path) -> None:
+    if sys.platform == "win32":
+        _untar_plain(tar, dest, strip, only, skip, archive)
+    else:
+        tar.extractall(dest, filter=_tar_filter(strip, only, skip))
+
+
+# The names Windows gives its devices: a file so named (with any extension) is the device.
+_WINDOWS_DEVICES = frozenset({"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
+                              *(f"COM{i}" for i in range(10)), *(f"LPT{i}" for i in range(10))})
+
+
+# Windows: unpacks ``tar`` as _extract_tar says, writing only folders and plain files, so it
+#   needs no extraction filter (the Python 3.12 Windows installers end at 3.12.10, whose filter
+#   has the bypasses _tar_filter names, all through links). Each name is checked first: no
+#   absolute path, drive, "..", backslash, colon (a stream), trailing dot or space, or device
+#   name. No link is made (Windows lets only an administrator or Developer Mode make one): a
+#   hard link is a copy of the member it names, written earlier inside; a symbolic link one of
+#   what it leads to inside the archive, once all else is written; any other kind is refused.
+# Errors: InstallError.
+def _untar_plain(tar, dest: Path, strip: int, only: tuple[str, ...], skip: tuple[str, ...],
+                 archive: Path) -> None:
+    dest.mkdir(parents=True, exist_ok=True)
+    real = dest.resolve()
+
+    def checked(name: str) -> tuple[str, ...]:
+        parts = PurePosixPath(name).parts
+        bad = (name.startswith("/") or "\\" in name or ".." in parts
+               or any(":" in s or s != s.rstrip(" .") or s.split(".")[0].upper() in _WINDOWS_DEVICES
+                      for s in parts))
+        if bad:
+            _refuse(f"refused: {archive.name} holds {name!r}, which is not a plain file inside it")
+        return parts[strip:]
+
+    written: dict[tuple[str, ...], Path] = {}
+    links: list[tuple[tuple[str, ...], tuple[str, ...]]] = []
+    for member in tar:
+        if not _wanted(member.name, only, skip):
+            continue
+        parts = checked(member.name)
+        if not parts:
+            continue
+        out = dest.joinpath(*parts)
+        _within(real, out.parent, archive, parts)
+        if member.isdir():
+            out.mkdir(parents=True, exist_ok=True)
+        elif member.isreg():
+            out.parent.mkdir(parents=True, exist_ok=True)
+            src = tar.extractfile(member)
+            with src, _open_new(out) as dst:
+                shutil.copyfileobj(src, dst)
+                file_lock.fchmod(dst.fileno(), 0o755 if member.mode & 0o111 else 0o644)
+            written[parts] = out
+        elif member.islnk():
+            to = checked(member.linkname)
+            if to not in written:
+                _refuse(f"refused: {archive.name} holds {member.name!r}, a link to what it "
+                        "does not hold before it")
+            out.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(written[to], out)
+            written[parts] = out
+        elif member.issym():
+            # Where it leads, from its own folder, step by step: never above what is unpacked.
+            at = list(parts[:-1])
+            for step in member.linkname.split("/"):
+                if step == "..":
+                    if not at:
+                        _refuse(f"refused: {archive.name} holds {member.name!r}, a link that "
+                                "leads out of it")
+                    at.pop()
+                elif step not in ("", "."):
+                    at.append(step)
+            if member.linkname.startswith("/") or not at:
+                _refuse(f"refused: {archive.name} holds {member.name!r}, a link that leads out "
+                        "of it")
+            links.append((parts, tuple(at)))
+        else:
+            _refuse(f"refused: {archive.name} holds {member.name!r}, which is not a plain file "
+                    "inside it")
+    # Each link as a copy of what it leads to (a link to a link followed, at most as many times
+    # as there are links); one that leads to nothing here is left out, as a dangling link is.
+    for _ in range(len(links)):
+        left = []
+        for parts, to in links:
+            src = dest.joinpath(*to)
+            if to in written or (src.is_dir() and _inside(real, src)):
+                out = dest.joinpath(*parts)
+                _within(real, out.parent, archive, parts)
+                out.parent.mkdir(parents=True, exist_ok=True)
+                if src.is_dir():
+                    shutil.copytree(src, out, dirs_exist_ok=True)
+                else:
+                    shutil.copyfile(src, out)
+                    written[parts] = out
+            else:
+                left.append((parts, to))
+        if len(left) == len(links):
+            break
+        links = left
 
 
 # Returns: The extraction filter for a tar unpacked with its first ``strip`` folders left
