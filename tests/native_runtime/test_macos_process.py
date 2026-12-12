@@ -85,6 +85,7 @@ class MarkSweepTests(unittest.TestCase):
 
 # Inside a jail getpwuid has no Open Directory to ask (KeyError "uid not found: 501"); the
 # modules a jailed program imports still load, both naming the same marks from $HOME.
+@unittest.skipIf(sys.platform == "win32", "macOS's jail marks, found by uid")
 class MarkDirWithoutThePasswordDatabase(unittest.TestCase):
     def test_both_modules_fall_back_to_home_and_never_to_a_relative_path(self):
         import pwd

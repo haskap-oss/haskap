@@ -23,6 +23,10 @@ from harness.entries import broker, install, registry
 from harness.entries.contract import RunContext
 from harness.subscription import native_codex
 
+# Mac or Linux only: Windows has none of it.
+pytestmark = pytest.mark.skipif(sys.platform == "win32",
+                                reason="Codex as the native Mac app's host agent (on Linux and macOS; no Windows build is pinned)")
+
 TOKEN = "hx-" + "a" * 32
 
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import shutil
 import socket
+import sys
 import tempfile
 import threading
 import types
@@ -18,6 +19,10 @@ from pathlib import Path
 import pytest
 
 from harness.runtime import jail, macos_jail, macos_seatbelt, winsock_unix
+
+# Mac or Linux only: Windows has none of it.
+pytestmark = pytest.mark.skipif(sys.platform == "win32",
+                                reason="the macOS jail's Seatbelt policy, made of POSIX paths and uids")
 
 
 @pytest.fixture

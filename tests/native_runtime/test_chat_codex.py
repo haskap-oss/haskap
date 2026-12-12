@@ -20,8 +20,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import ClassVar
 
+import pytest
+
 from harness.subscription import native_codex
 from harness.subscription.codex_runtime import FEATURES_OFF
+
+# Mac or Linux only: Windows has none of it.
+pytestmark = pytest.mark.skipif(sys.platform == "win32",
+                                reason="the native Mac app's Codex chat (desktop/native-macos), whose stand-in CLIs are shell scripts")
 
 ROOT = Path(__file__).resolve().parents[2]
 RUNTIME = ROOT / "desktop/native-macos/runtime"

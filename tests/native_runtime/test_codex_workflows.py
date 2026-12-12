@@ -11,10 +11,15 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+import pytest
 from seatbelt_check import sandbox_denies
 
 from harness.subscription import codex_runtime as cr
 from harness.subscription import native_codex as native
+
+# Mac or Linux only: Windows has none of it.
+pytestmark = pytest.mark.skipif(sys.platform == "win32",
+                                reason="the native Mac app's Codex (POSIX paths, /usr/bin/env)")
 
 
 class NativeCodexWorkflowTests(unittest.TestCase):

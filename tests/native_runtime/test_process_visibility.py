@@ -176,6 +176,7 @@ class ProcessVisibility(unittest.TestCase):
             self.assertTrue(done.stdout.strip(), argv)
 
 
+@unittest.skipIf(sys.platform == "win32", "the Mac's developer tools folders in its Seatbelt policy")
 class DeveloperToolsGrant(unittest.TestCase):
     """The /usr/bin xcrun shims can load the active developer directory, and nothing wider."""
 
