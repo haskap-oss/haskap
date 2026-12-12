@@ -91,6 +91,7 @@ def test_protected_aces_hide_seal_and_pin():
             assert mask & 0xF0000000 == 0 and not flags & ws.INHERITED_ACE
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows' access lists")
 def test_a_protecting_grant_needs_what_it_restores(tmp_path):
     g = ws.Grant(path=str(tmp_path), sid="S-1-15-2-1", access="seal")
     with pytest.raises(ValueError, match="restore"):

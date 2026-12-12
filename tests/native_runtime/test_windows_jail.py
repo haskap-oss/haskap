@@ -94,6 +94,7 @@ def test_a_hidden_folder_and_a_covered_program_are_denied(place):
 # what is in it, as a stat everywhere on Linux and macOS); the drive's root is left alone, a
 # place given keeps what it was given, and a hidden folder the jail could not read anyway is
 # not changed at all.
+@pytest.mark.skipif(os.name != "nt", reason="Windows' access lists")
 def test_the_folders_above_a_given_place_may_only_be_looked_at(place):
     deep = place.work / "a" / "b"
     deep.mkdir(parents=True)
