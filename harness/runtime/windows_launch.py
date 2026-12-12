@@ -131,7 +131,10 @@ def run(plan_path: Path) -> int:
     elif plan.get("inherit_env"):
         # A confined command (windows_jail.confine_argv): the environment this launcher was
         # started with, the jail's own places over it.
-        env = merged_env(dict(os.environ), env)
+        from harness.runtime.windows_jail import _rewrite
+
+        names = [tuple(a) for a in plan.get("aliases") or []]
+        env = merged_env({k: _rewrite(v, names) for k, v in os.environ.items()}, env)
     ledger = Ledger(Path(plan["ledger"]))
     container = None
     grants: list = []

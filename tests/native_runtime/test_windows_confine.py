@@ -96,6 +96,24 @@ def test_git_runs_confined_in_a_copy_and_reads_nothing_else(tmp_path):
 
 
 @ready
+def test_a_jails_program_gets_its_callers_environment_with_named_places_rewritten(tmp_path):
+    # As bubblewrap passes its caller's environment on (harness.runtime.jail.argv): a provider
+    # runtime's settings reach it, and a place the jail names (/tmp/...) is where it really is.
+    from harness.runtime import jail
+
+    work = tmp_path / "w"
+    work.mkdir()
+    layout = jail.JailSpec(chdir=work, mounts=(jail.rw(work),))
+    show = "import os; print(os.environ['HASKAP_PROBE']); print(os.environ['HASKAP_PLACE'])"
+    argv = jail.argv(layout, [sys.executable, "-I", "-c", show], missing=RuntimeError("no"))
+    got = subprocess.run(argv, capture_output=True, text=True, timeout=120, check=False,
+                         env={**os.environ, "HASKAP_PROBE": "given", "HASKAP_PLACE": "/tmp/x"})
+    probe, place = got.stdout.split()
+    assert probe == "given"
+    assert not place.startswith("/tmp") and place.endswith("\\tmp\\x")
+
+
+@ready
 def test_the_callers_environment_reaches_the_program(tmp_path):
     from harness.runtime import confine
 

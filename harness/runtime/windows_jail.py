@@ -518,6 +518,10 @@ def argv(layout: JailSpec, inner: Sequence[str], *, missing: Exception) -> list[
     if problem():
         raise missing
     made = build(layout, inner)
+    # As bubblewrap passes its caller's environment on, the program is given the environment
+    # its launcher is started with (its named places rewritten), the jail's own places over it.
+    made.plan["inherit_env"] = True
+    made.plan["aliases"] = [list(a) for a in made.aliases]
     made.write_plan(None)
     _kept.append(made)
     if len(_kept) == 1:
@@ -570,6 +574,7 @@ def argv_inheriting(layout: JailSpec, inner: Sequence[str]) -> list[str]:
         raise RuntimeError(f"the Windows sandbox cannot be used here: {problem()}")
     made = build(layout, inner)
     made.plan["inherit_env"] = True
+    made.plan["aliases"] = [list(a) for a in made.aliases]
     made.write_plan(None)
     _kept.append(made)
     if len(_kept) == 1:
