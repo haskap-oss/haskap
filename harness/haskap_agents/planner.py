@@ -761,6 +761,14 @@ class Planner(Conversation):
                     return f"Question {k}: {why}", True
                 qs.append({"n": k, **got})
                 continue
+            if sets == "key_use":
+                # Haskap writes the question about a saved key itself: its name, its service,
+                # and the same choices every time (with the typed Other).
+                got, why = key_question(str(q.get("key") or ""))
+                if why:
+                    return f"Question {k}: {why}", True
+                qs.append({"n": k, **got})
+                continue
             if text and len(opts) == 1 and opts[0]["label"]:
                 # A question with one choice decides nothing: leave it out (the planner asked
                 # where it runs with this PC as the only machine).
@@ -1839,7 +1847,11 @@ def run_keys_note() -> str:
             "values. A run is given only the ones the person ticks at its Start, as lines of "
             "the .env file in its working folder; a step whose code needs one reads it from "
             "there by its name, so name it in that step's task, and keep to what the person "
-            "said each key is for.\n\n")
+            "said each key is for. Before a plan uses a key that says nothing of what it is "
+            "for, and misusing it could cost money or touch real data (a payment, cloud, "
+            "email or AI provider's key), ask once with ask_questions and a question "
+            '{"sets": "key_use", "key": "<its name>"} (Haskap words it); the answer is kept '
+            "with the key.\n\n")
 
 
 # ---- entries not installed on this computer (harness.entries.install_queue)
@@ -1864,6 +1876,46 @@ def _entry(entry_id: str):
         return registry.get(entry_id)
     except ValueError:
         return None
+
+
+# What a saved key may be used for, as each of the key question's choices says it (kept with
+# the key as its words: harness.runtime.run_keys).
+KEY_USES = {"test": "A test or sandbox key: steps may use it for anything the plan needs.",
+            "live": "A live key: use it only for what the plan's steps say, never to spend money "
+                    "or change real data beyond that."}
+
+
+# Returns: (the question about saved key ``name`` ({"question", "sets": "key_use", "key",
+#   "options"}), ""), or (None, why it cannot be asked: no such key, or it says already).
+def key_question(name: str) -> tuple[dict | None, str]:
+    from harness.runtime import run_keys
+
+    k = next((x for x in run_keys.listing() if x["name"] == name), None)
+    if k is None:
+        return None, f"a key question names a saved key for runs ('key'), not {name!r}"
+    if k["about"]:
+        return None, (f"{name} already says what it is for (\"{k['about']}\"): there is nothing "
+                      "to ask; keep to it")
+    said = f"What may {name} ({', '.join(k['hosts'])}) be used for?"
+    opts = [{"label": "It's a test key: use it freely", "detail": KEY_USES["test"],
+             "value": "test"},
+            {"label": "It's a live key: only what the plan says", "detail": KEY_USES["live"],
+             "value": "live"}]
+    return {"question": said, "sets": "key_use", "key": name, "options": opts}, ""
+
+
+# Saves what the person answered about saved key ``name`` (``a``: a choice's value, or their
+#   own words under Other) with the key. Returns: What Haskap is told of it.
+def _key_use_answered(name: str, a: dict) -> str:
+    from harness.runtime import run_keys
+
+    words = a["label"] if a.get("other") else KEY_USES.get(a.get("value"), a["label"])
+    try:
+        run_keys.set_about(name, words)
+    except ValueError as exc:
+        return (f"What the person said about {name} was not kept with the key ({exc}); keep "
+                "to it in this plan all the same.")
+    return f"{name} is kept as: {words} Keep to that in the plan."
 
 
 # Returns: (the install question about listed entry ``entry_id`` ({"question", "sets":
@@ -2145,6 +2197,10 @@ def answer_survey(cid: str, answers, *, root: Path | None = None, opener=None) -
                     "answer": a["value"], "label": a["label"], "other": bool(a.get("other")),
                     **({"remembered": True} if kept else {})}
                 continue
+            if q.get("sets") == "key_use":
+                # What a saved key is for: kept with the key (harness.runtime.run_keys), so it is
+                # asked once, and Haskap is told it with the key's name from then on.
+                continue
             if q.get("sets") == "install":
                 # Whether to install an entry not installed here: kept by the entry (the latest
                 # answer counts), read by propose_task; "Install it" starts its install below.
@@ -2157,6 +2213,8 @@ def answer_survey(cid: str, answers, *, root: Path | None = None, opener=None) -
     conv.person_says(said)
     notes, wait = [], []
     for q, a in zip(s["questions"], got, strict=True):
+        if q.get("sets") == "key_use":
+            notes.append(_key_use_answered(q["key"], a))
         if q.get("sets") != "install":
             continue
         if a.get("value") == INSTALL_IT and not a.get("other"):

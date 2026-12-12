@@ -7,7 +7,8 @@
 #   by the secrets scan (naming the key, never its value) and refused before publishing; the
 #   plan's Start offering the keys and passing only the names ticked, refused for a run on a
 #   machine; and Haskap told the keys' names and what the person said each is for, never their
-#   values (what a key is for refused when it holds a key, editable without the value).
+#   values (what a key is for refused when it holds a key, editable without the value); and
+#   Haskap's key question, asked once, keeping the answer with the key.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -178,5 +179,38 @@ def test_start_offers_the_keys_and_passes_only_the_names_ticked(ui, world):  # n
         assert st == 202, out
         argv = world["started"][0]
         assert _arg(argv, "--run-keys") == "STRIPE_SECRET_KEY" and KEY not in " ".join(argv)
+    finally:
+        run_keys.remove("STRIPE_SECRET_KEY")
+
+
+@pytest.mark.parametrize("answer, kept", [
+    ({"choice": 0}, "A test or sandbox key"), ({"choice": 1}, "A live key"),
+    ({"other": "Only for the staging bucket"}, "Only for the staging bucket")])
+def test_haskap_asks_once_what_a_key_is_for_and_keeps_the_answer(tmp_path, answer, kept):
+    from harness.haskap_agents import planner
+    from tests.haskap_agents.test_haskap_agents import CLAUDE, _error, opener
+
+    run_keys.save("STRIPE_SECRET_KEY", KEY, "api.stripe.com")
+    try:
+        ask = {"questions": [{"question": "x", "sets": "key_use", "key": "STRIPE_SECRET_KEY"}]}
+        op, made = opener([[("call", "ask_questions", {"questions": [
+                                {"question": "x", "sets": "key_use", "key": "NOT_SAVED"}]}),
+                            ("call", "ask_questions", ask), ("text", "One question first.")],
+                           [("call", "ask_questions", ask), ("text", "ok")]])
+        view = planner.start("Take payments in the shop", CLAUDE, root=tmp_path, opener=op)
+        assert "not 'NOT_SAVED'" in _error(made[0].results[0])[1]
+        [survey] = view["surveys"]
+        q = survey["questions"][0]
+        assert q["question"] == "What may STRIPE_SECRET_KEY (api.stripe.com) be used for?"
+        assert [o["value"] for o in q["options"]] == ["test", "live"] and q["key"] == "STRIPE_SECRET_KEY"
+        assert "key_use" in planner.run_keys_note() and KEY not in json.dumps(view)
+        planner.answer_survey(view["id"], [answer], root=tmp_path, opener=op)
+        about = run_keys.listing()[0]["about"]
+        assert about.startswith(kept) and run_keys.values(["STRIPE_SECRET_KEY"]) == {
+            "STRIPE_SECRET_KEY": KEY}
+        assert "STRIPE_SECRET_KEY is kept as: " + about in made[0].texts[1]
+        # Asked once: the key says what it is for now.
+        assert "already says what it is for" in _error(made[0].results[2])[1]
+        assert f'it is for: "{about}"' in planner.run_keys_note()
     finally:
         run_keys.remove("STRIPE_SECRET_KEY")

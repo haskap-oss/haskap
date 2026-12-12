@@ -20,6 +20,8 @@
 #   listing() -> [{"name", "hosts", "about", "ai", "masked", "at"}]: every key, never a value.
 #   save(name, value, hosts, about="") -> None (an empty value keeps a saved key's own, so its
 #     addresses and what it is for can change without it); remove(name) -> bool.
+#   set_about(name, about) -> None: what a saved key is for, as the person answered Haskap's
+#     question about it (harness.haskap_agents.planner.key_question).
 #   values(names) -> {name: value}: the only function that returns values, for the run that was
 #     given them (harness.host.run_key_files).
 #   hosts(names) -> [host]: the addresses those keys are for, each once.
@@ -185,6 +187,18 @@ def save(name: str, value: str, hosts, about: str = "") -> None:
             raise ValueError(tr("Haskap keeps at most {n} keys for runs.", n=MOST_KEYS))
         keys[n] = {"value": v, "hosts": hs, "about": _about(about, v, keys),
                    "at": round(time.time(), 3)}
+        _write(keys)
+
+
+# Sets what saved key ``name`` is for (``about``), keeping its value and addresses.
+# Errors: ValueError for a key not saved, or words _about refuses.
+def set_about(name: str, about: str) -> None:
+    with _locked():
+        keys = _read()
+        k = keys.get(str(name))
+        if k is None:
+            raise ValueError(tr("There is no such key."))
+        k["about"] = _about(about, k["value"], keys)
         _write(keys)
 
 

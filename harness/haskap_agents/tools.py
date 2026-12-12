@@ -409,7 +409,7 @@ RESEARCH_SCHEMA = _obj({
 # answer's option value (or the person's own words, under Other) becomes that setting.
 # (Spreading models over families is set on Agents and workflows, not a question.)
 SETS = ("model", "second_model", "machine", "works_on", "memory", "guests",
-        "max_usd", "licence", "install", "other")
+        "max_usd", "licence", "install", "key_use", "other")
 SURVEY_SCHEMA = _obj({
     "questions": {"type": "array", "minItems": 1, "maxItems": 8, "items": _obj({
         "question": _STR,
@@ -427,17 +427,21 @@ SURVEY_SCHEMA = _obj({
                                  "limits its use: Haskap words the question and its options), "
                                  "install (whether to install `entry`, an entry not installed "
                                  "here, so the plan can use it: Haskap words the question and "
-                                 "its options), other (nothing: you read the answer)")},
+                                 "its options), key_use (what the person's saved key for runs "
+                                 "`key` may be used for, when it has no words saying so: Haskap "
+                                 "words the question and its options, and saves the answer with "
+                                 "the key), other (nothing: you read the answer)")},
         "entry": {**_STR, "description": ("For sets licence: the id of the entry whose licence "
                                           "limits its use; for sets install: the id of the entry "
                                           "not installed here")},
         "alternative": {**_STR, "description": ("For sets licence, optional: the id of a free "
                                                 "entry to offer instead")},
+        "key": {**_STR, "description": "For sets key_use: the saved key's name"},
         "options": {"type": "array", "minItems": 2, "maxItems": 6, "items": _obj(
             {"label": _STR, "detail": _STR, "value": _STR}, ["label"]),
             "description": "The choices, your recommended one first; the person can always "
                            "type an answer of their own instead (Other). Not for sets "
-                           "licence or install: Haskap gives their options."}},
+                           "licence, install or key_use: Haskap gives their options."}},
         ["question"])}}, ["questions"])
 
 WORKFLOW_SCHEMA = _obj({
