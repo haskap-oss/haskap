@@ -195,6 +195,32 @@ def test_a_rate_limit_names_itself_and_the_wait(monkeypatch):
     assert a["retry_in"] == uc.FAIL_TTL and 0 < a["force_in"] <= uc.FORCE_GAP
 
 
+def test_a_summary_keeps_a_word_that_fits_and_drops_markup():
+    assert uc._plain("hello world", 11) == "hello world"
+    assert uc._plain("hello world", 8) == "hello…"
+    text = "See <b>the note</b> \u202eand <script>bad()</script> that."
+    plain = uc._plain(text, 200)
+    assert plain == "See the note and bad() that."
+    assert "<" not in plain and "\u202e" not in plain
+
+
+def test_a_timeout_is_named(monkeypatch):
+    def slow(req, timeout=None):
+        raise urllib.error.URLError(TimeoutError("timed out"))
+
+    monkeypatch.setattr(uc.urllib.request, "urlopen", slow)
+    a = uc.check()
+    assert a["error_kind"] == "timeout" and a["error"] == "GitHub did not answer in time."
+
+
+def test_http_429_is_a_rate_limit_even_with_an_empty_body(monkeypatch):
+    def fake(req, timeout=None):
+        raise urllib.error.HTTPError(req.full_url, 429, "too many", None, io.BytesIO(b""))
+
+    monkeypatch.setattr(uc.urllib.request, "urlopen", fake)
+    assert uc.check()["error_kind"] == "rate_limit"
+
+
 def test_a_certificate_failure_and_a_dns_failure_are_named(monkeypatch):
     def tls(req, timeout=None):
         raise urllib.error.URLError(ssl.SSLError("CERTIFICATE_VERIFY_FAILED"))
