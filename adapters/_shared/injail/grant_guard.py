@@ -92,11 +92,13 @@ def install(*, forked: bool = False) -> dict:
             if isinstance(os.environ, _Held):
                 os.environ.forget()
 
-        os.register_at_fork(after_in_child=after_fork)
+        if hasattr(os, "register_at_fork"):
+            os.register_at_fork(after_in_child=after_fork)
     elif dumpable_off:
         # A child made by fork alone is dumpable again (it may exec a program the exec check
         # must read); it is not confined, as it runs this program's own code.
-        os.register_at_fork(after_in_child=confine.dumpable_again)
+        if hasattr(os, "register_at_fork"):
+            os.register_at_fork(after_in_child=confine.dumpable_again)
     version = 0 if getattr(child, "unconfined", False) else confine.abi()
     _INSTALLED.update(dumpable=dumpable_off, held=sorted(held), landlock=version)
     return dict(_INSTALLED)
