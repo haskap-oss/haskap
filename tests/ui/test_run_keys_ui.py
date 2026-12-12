@@ -1,6 +1,6 @@
 # tests/ui/test_run_keys_ui.py
 # Purpose: Checks the Keys for runs card in a real Chrome (harness/ui/page/run_keys.js): in
-#   Settings, Models it says no keys yet; Add a key asks for the name, the key value (a password
+#   Settings, Keys it says no keys yet; Add a key asks for the name, the key value (a password
 #   field, emptied once saved) and the service's address; a bad name is said and nothing saved;
 #   a saved key shows its name, address, the AI-provider mark for a model provider's address and
 #   a masked tail (never its value); Remove takes it away. Nothing scrolls sideways on a phone.
@@ -22,11 +22,11 @@ pytestmark = [pytest.mark.browser,
               pytest.mark.skipif(confine.abi() < 6, reason="no Landlock ABI 6")]
 
 KEY = "sk-proj-abcdefghijklmnopqrstuvwx"
-CARD = """const c = await until(() => document.getElementById('models-run-keys'), 20000);
+CARD = """const c = await until(() => document.getElementById('run-keys'), 20000);
   return {text: c.innerText, rows: [...c.querySelectorAll('[data-part=run-key]')].map(r => r.innerText.replace(/\\s+/g, ' ').trim()),
     form: !c.querySelector('.rk-form').hidden, value: (c.querySelector('[data-part=run-key-value]') || {}).value || '',
     type: (c.querySelector('[data-part=run-key-value]') || {}).type, wide: document.documentElement.scrollWidth, win: innerWidth}"""
-FILL = """const c = document.getElementById('models-run-keys');
+FILL = """const c = document.getElementById('run-keys');
   c.querySelector('[data-part=run-keys-add]').click();
   const set = (p, v) => { const i = c.querySelector('[data-part=' + p + ']'); i.value = v; i.dispatchEvent(new Event('input')); };
   set('run-key-name', %s); set('run-key-value', %s); set('run-key-hosts', %s);
@@ -38,11 +38,11 @@ def test_a_key_is_added_shown_masked_and_removed(journey, tmp_path):
     page = _page(journey, tmp_path)
     try:
         page.size(1280, 900)
-        page.js("location.hash = '#settings/models'; await until(() => document.getElementById('models-run-keys'), 20000); return 1")
+        page.js("location.hash = '#settings/keys'; await until(() => document.getElementById('run-keys'), 20000); return 1")
         empty = page.js(CARD)
         page.js(FILL % (json.dumps("lower"), json.dumps(KEY), json.dumps("api.openai.com")))
         refused = page.js(CARD)
-        page.js("const c = document.getElementById('models-run-keys');"
+        page.js("const c = document.getElementById('run-keys');"
                 " c.querySelector('.rk-form .row button:not(.primary)').click(); return 1")
         page.js(FILL % (json.dumps("OPENAI_API_KEY"), json.dumps(KEY), json.dumps("api.openai.com")))
         saved = page.js(CARD)

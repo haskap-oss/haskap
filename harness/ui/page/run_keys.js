@@ -1,12 +1,12 @@
 // harness/ui/page/run_keys.js
-// Purpose: Settings, Models: the Keys for runs card. API keys a run's own code calls a service
+// Purpose: Settings, Keys: the Keys for runs card. API keys a run's own code calls a service
 //   with (a data-collection script's AI key, a payment or map service the project uses), one list
 //   for every run, as the Library is (harness.runtime.run_keys). Each key shows its name, the
 //   service's addresses and a masked tail, with Remove; Add a key asks for the name its code
 //   reads it by, its value and the service's address. A run is given the keys ticked at its
 //   Start (page/plan.js runKeysPick); a key for a model provider is marked, since what the run's
 //   code spends on it is outside Haskap's spending cap.
-// Used by: index.html drawModelsSettings (runKeysCard), page/plan.js (runKeysPick); reads GET
+// Used by: index.html renderSettings's Keys section (runKeysCard), page/plan.js (runKeysPick); reads GET
 //   /api/run-keys, saves with POST /api/run-keys and removes with POST /api/run-keys/remove
 //   (harness.ui.run_keys_routes).
 
@@ -35,7 +35,7 @@ const runKeyWhere = k => (k.hosts || []).join(', ') + (k.ai ? ' · ' + T('AI pro
 
 // Returns: the Keys for runs card, drawn once the keys are read.
 async function runKeysCard(){
-  const card = setCard(T('Keys for runs'), T('API keys a run’s own code calls a service with, such as an AI key for collecting data or a payment service’s test key. A run gets only the ones you tick at its Start, in a .env file in its working folder while it runs, and may reach the service’s address. Its steps’ agents can read them, so use test or limited keys. A change that holds a key’s value is never published.'), 'models-run-keys');
+  const card = setCard(T('Keys for runs'), T('API keys a run’s own code calls a service with, such as an AI key for collecting data or a payment service’s test key. A run gets only the ones you tick at its Start, in a .env file in its working folder while it runs, and may reach the service’s address. Its steps’ agents can read them, so use test or limited keys. A change that holds a key’s value is never published.'), 'run-keys');
   const list = el('ul', 'rk-list'); list.dataset.part = 'run-keys-list';
   const notes = setStatus('run-keys-status');
   const add = el('button', 'small', T('Add a key')); add.type = 'button'; add.dataset.part = 'run-keys-add';

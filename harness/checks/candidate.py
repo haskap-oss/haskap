@@ -233,8 +233,8 @@ def _secrets_detail(secrets) -> str:
     named = sorted({f.excerpt.removeprefix("the value of your key ") for f in secrets
                     if f.kind == "run_key"})
     return f"{len(secrets)} finding(s)" + (
-        f"; the change holds the value of your key {', '.join(named)} (Settings, Models, Keys "
-        "for runs), and is never published with it" if named else "")
+        f"; the change holds the value of your key {', '.join(named)} (Settings, Keys), and is "
+        "never published with it" if named else "")
 
 
 # Returns: Why the tests check says what it says: collected nothing, passed,

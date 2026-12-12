@@ -196,7 +196,7 @@ printed** and **Stop here**.
 
 Some work needs a run's own code to call a service with your key: a data-collection script
 calling an AI provider, or a site under test calling a payment service in test mode. Save such
-keys once in **Settings > Models > Keys for runs**, each with the name its code reads it by
+keys once in **Settings > Keys**, each with the name its code reads it by
 (`OPENAI_API_KEY`) and the address of its service (`api.openai.com`). Haskap keeps them in one
 file only your user can read (`run-keys.json` in Haskap's settings folder), hidden from every
 run's sandbox, and scrubs their values from conversations as the page shows them. A step that
