@@ -417,9 +417,17 @@ def _parallel(opts, args: list[str], junit: str, base: Path, guard: dict) -> int
         tty, last = sys.stdout.isatty(), 0.0
         space_said: set = set()
         last_space, out_of_space = 0.0, False
+        ended: set[int] = set()
         while any(p.poll() is None for p, _ in procs):
             time.sleep(0.5)
             now = time.monotonic()
+            # A worker that ends while others run is said at once, with its exit status: the
+            # report comes only when all are done, and what ended it is easiest to find now.
+            for n, (p, _) in enumerate(procs):
+                if p.poll() is not None and n not in ended:
+                    ended.add(n)
+                    print(("\n" if tty else "") + f"run_tests: worker {n} ended with "
+                          f"{p.returncode} at {time.monotonic() - start:.0f} s", flush=True)
             # The free space, again every 10 seconds: the temp directory is shared.
             if now - last_space >= 10 and not out_of_space:
                 last_space = now
