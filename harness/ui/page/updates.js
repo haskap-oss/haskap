@@ -23,6 +23,12 @@ const UPDATES_CSS = `
 .upd-btn:disabled{opacity:.7;cursor:default}
 .upd-btn.bad{background:var(--st-failed);border-color:var(--st-failed);color:var(--st-on,#fff)}
 .upd-new{font-size:12px;text-align:center;color:var(--dim);background:none;border:0;cursor:pointer;text-decoration:underline;padding:2px;font-family:inherit}
+.upd-sum{margin:0;font-size:12px;line-height:1.4;text-align:center;color:var(--dim);overflow-wrap:anywhere}
+.set-card>.upd-note{margin:0;padding:0 20px 14px}
+.set-card>.upd-note[hidden]{display:none}
+.set-card>.upd-note p{margin:0 0 4px;font-size:12.5px;line-height:1.4;color:var(--dim);overflow-wrap:anywhere}
+.set-card>.upd-note p:last-child{margin-bottom:0}
+@media(max-width:620px){.set-card>.upd-note{padding-inline:16px}}
 .upd-cmd{display:flex;gap:8px;align-items:center}
 .upd-cmd code{flex:1;min-width:0;padding:8px 10px;background:var(--panel);border:1px solid var(--line);border-radius:6px;overflow-wrap:anywhere;user-select:all}
 `;
@@ -31,7 +37,7 @@ const UPDATES_CSS = `
 const UPDATE_STATES = ['none', 'available', 'downloading', 'verifying', 'installing', 'manual', 'failed'];
 const UPDATE_NOTES = /^https:\/\/github\.com\/haskap-oss\/[Hh]askap\/releases\/tag\/(?!\.+$)[A-Za-z0-9._+-]+$/;
 // The state in force (cleaned), and what repaints when it changes (the sidebar button, the Settings row).
-let updState = {state: 'none', version: '', current: '', notes: '', progress: null, message: '', command: ''};
+let updState = {state: 'none', version: '', current: '', notes: '', title: '', summary: '', progress: null, message: '', command: ''};
 const updWatchers = new Set();
 
 // Returns: raw as a text of at most max characters ('' for anything but a string).
@@ -45,8 +51,37 @@ function updClean(raw){
   const notes = updText(r.notes, 300);
   const p = typeof r.progress === 'number' && isFinite(r.progress) ? Math.min(1, Math.max(0, r.progress)) : null;
   return {state, version: updText(r.version, 64), current: updText(r.current, 64),
-    notes: UPDATE_NOTES.test(notes) ? notes : '', progress: p,
+    notes: UPDATE_NOTES.test(notes) ? notes : '', title: updText(r.title, 140),
+    summary: updText(r.summary, 400), progress: p,
     message: updText(r.message, 1000), command: updText(r.command, 500)};
+}
+
+// A wait, in words, for how long until the next update check.
+function updWait(seconds){
+  const s = Math.max(0, Math.round(Number(seconds) || 0));
+  if (s >= 3600) {
+    const n = Math.max(1, Math.round(s / 3600));
+    return n === 1 ? T('1 hour{#until the next update check}') : T('{n} hours{#until the next update check}', {n});
+  }
+  if (s >= 60) {
+    const n = Math.max(1, Math.round(s / 60));
+    return n === 1 ? T('1 minute{#until the next update check}') : T('{n} minutes{#until the next update check}', {n});
+  }
+  return s === 1 ? T('1 second{#until the next update check}') : T('{n} seconds{#until the next update check}', {n});
+}
+
+// Why GitHub could not be asked, and how long until another check.
+function updFailure(a){
+  const kind = a && a.error_kind;
+  const why = kind === 'rate_limit' ? T("GitHub's rate limit was reached.{#why an update check failed}")
+    : kind === 'tls' ? T("The connection's certificate could not be verified.{#why an update check failed}")
+    : kind === 'dns' ? T("GitHub's name could not be looked up.{#why an update check failed}")
+    : T('Could not check for updates.');
+  const force = a && Number(a.force_in);
+  const retry = a && Number(a.retry_in);
+  if (force > 0) return why + ' ' + T('You can check again in {when}.', {when: updWait(force)});
+  if (retry > 0) return why + ' ' + T('Haskap will check again in {when}.', {when: updWait(retry)});
+  return why;
 }
 
 // Opens the release notes in the browser (the desktop host asks before opening an outside page).
@@ -61,6 +96,8 @@ function updDialog(s){
     ? T('Haskap {version} is available. To update, run this command in the folder Haskap is installed in, then start Haskap again.', {version: s.version})
     : T('Haskap {version} is available.', {version: s.version}));
   body.append(el('p', null, text));
+  if (s.title) body.append(el('p', null, s.title));
+  if (s.summary) body.append(el('p', 'upd-sum', s.summary));
   if (s.command) {
     const row = el('div', 'upd-cmd'); row.append(el('code', null, s.command));
     const copy = el('button', 'ghost small', T('Copy')); copy.type = 'button';
@@ -102,6 +139,10 @@ function updPaint(){
   b.disabled = busy; if (s.state === 'failed' && s.message) b.title = s.message;
   b.onclick = () => { if (s.state === 'manual') updDialog(s); else requestDesktopAction('haskap://app/update'); };
   box.append(b);
+  if (!busy && s.state !== 'failed') {
+    if (s.title) box.append(el('p', 'upd-sum', s.title));
+    if (s.summary) box.append(el('p', 'upd-sum', s.summary));
+  }
   if (s.notes && !busy && s.state !== 'failed') { const n = el('button', 'upd-new', T("What's new")); n.type = 'button'; n.onclick = () => updOpenNotes(s.notes); box.append(n); }
 }
 
@@ -121,7 +162,7 @@ async function updHost(){
 //   release exists; {enabled:false} and errors as state "none" with the answer kept apart.
 async function updAsk(force){
   const a = await api('/api/update' + (force ? '?force=1' : ''));
-  if (a && a.available) HaskapUpdates.set({state: 'manual', version: a.latest, current: a.current, notes: a.notes, command: a.command, message: a.message});
+  if (a && a.available) HaskapUpdates.set({state: 'manual', version: a.latest, current: a.current, notes: a.notes, title: a.title, summary: a.summary, command: a.command, message: a.message});
   return a;
 }
 
@@ -139,11 +180,19 @@ async function drawUpdateSettings(page){
   const card = setCard(T('Software update'), null, 'update-card');
   const btn = el('button', null, T('Check for updates')); btn.type = 'button'; btn.id = 'update-check';
   const status = setStatus('update-status');
+  const note = el('div', 'upd-note'); note.id = 'update-note'; note.hidden = true;
+  const showNote = (title, summary) => {
+    note.replaceChildren();
+    if (title) note.append(el('p', null, title));
+    if (summary) note.append(el('p', null, summary));
+    note.hidden = !title && !summary;
+  };
   const say = s => {
     const w = {none: T('Haskap is up to date.'), available: T('Version {version} is available.', {version: s.version}),
       downloading: T('Downloading update…'), verifying: T('Checking the update…'), installing: T('Installing… Haskap restarts'),
       manual: T('Version {version} is available.', {version: s.version}), failed: T('Update failed — retry')};
     status.textContent = w[s.state] || '';
+    showNote(s.title, s.summary);
   };
   // Forgotten at the first state after the card left the page (no observer kept running).
   const watch = s => { if (!document.contains(card)) { updWatchers.delete(watch); return; } say(s); };
@@ -156,12 +205,13 @@ async function drawUpdateSettings(page){
     btn.disabled = true;
     try {
       const a = await updAsk(true);
-      status.textContent = !a.enabled ? T('Update checks are turned off.') : a.error ? T('Could not check for updates.')
+      status.textContent = !a.enabled ? T('Update checks are turned off.') : a.error ? updFailure(a)
         : a.available ? T('Version {version} is available.', {version: a.latest}) : T('Haskap is up to date.');
+      showNote(a.available ? (a.title || '') : '', a.available ? (a.summary || '') : '');
     } catch (e) { status.textContent = T('Could not check for updates.'); }
     btn.disabled = false;
   };
-  card.append(setRow(T('Installed: {version}', {version: version || '?'}), null, btn), setRow(null, null, status));
+  card.append(setRow(T('Installed: {version}', {version: version || '?'}), null, btn), setRow(null, null, status), note);
   page.append(card);
   if (updState.state !== 'none') say(updState);
 }

@@ -17,8 +17,11 @@ from __future__ import annotations
 import json
 import os
 import re
+import socket
+import ssl
 import threading
 import time
+import urllib.error
 import urllib.request
 from datetime import UTC, datetime
 from pathlib import Path
@@ -64,11 +67,36 @@ def version_key(text: str):
     return core, (0, parts)
 
 
-# Returns: The release list's newest published release as (version without the v, html_url),
-#   drafts and tags that are not versions ignored, and pre-releases unless ``prereleases`` (a
-#   stable Haskap is offered stable releases only, as the desktop app's updater does); None when
-#   there is none.
-def latest_release(releases, prereleases: bool = True) -> tuple[str, str] | None:
+# Returns: A short plain sentence from a release's title or notes (markdown fences, links and
+#   heading marks removed), cut on a word at ``limit`` characters, or "".
+def _plain(value, limit: int) -> str:
+    text = value if isinstance(value, str) else ""
+    text = re.sub(r"```.*?```", " ", text, flags=re.DOTALL)
+    text = re.sub(r"\[([^\]\n]+)\]\([^)]+\)", r"\1", text)
+    text = re.sub(r"^[#>*_\-\s]+", "", text, flags=re.MULTILINE)
+    text = re.sub(r"\s+", " ", text).strip()
+    text = "".join(ch for ch in text if ch.isprintable())
+    if len(text) <= limit:
+        return text
+    cut = text[:limit].rsplit(" ", 1)[0].rstrip(".,;:")
+    return (cut or text[:limit].rstrip()) + "…"
+
+
+# Returns: (title, summary) for a release object. The title is its name when that name is not
+#   just the tag; the summary is the start of its body.
+def _blurb(release: dict) -> tuple[str, str]:
+    tag = str(release.get("tag_name") or "").lstrip("v")
+    title = _plain(release.get("name"), 120)
+    if title.lower() in {tag.lower(), f"v{tag}".lower()}:
+        title = ""
+    return title, _plain(release.get("body"), 320)
+
+
+# Returns: The release list's newest published release as (version without the v, html_url,
+#   title, summary), drafts and tags that are not versions ignored, and pre-releases unless
+#   ``prereleases`` (a stable Haskap is offered stable releases only, as the desktop app's
+#   updater does); None when there is none.
+def latest_release(releases, prereleases: bool = True) -> tuple[str, str, str, str] | None:
     best = None
     for r in releases if isinstance(releases, list) else []:
         if not isinstance(r, dict) or r.get("draft"):
@@ -78,8 +106,9 @@ def latest_release(releases, prereleases: bool = True) -> tuple[str, str] | None
         if key is not None and not prereleases and (r.get("prerelease") or key[1] != (1,)):
             continue
         if key is not None and (best is None or key > best[0]):
-            best = (key, tag.lstrip("v"), str(r.get("html_url") or ""))
-    return (best[1], best[2]) if best else None
+            title, summary = _blurb(r)
+            best = (key, tag.lstrip("v"), str(r.get("html_url") or ""), title, summary)
+    return (best[1], best[2], best[3], best[4]) if best else None
 
 
 # Returns: Whether the checkout root holds a .git directory (a worktree's file counts too).
@@ -91,20 +120,63 @@ def _now() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+class _RateLimit(Exception):
+    pass
+
+
 # Returns: The releases list from GitHub (a list of objects).
-# Errors: OSError/ValueError/TypeError (network, a bad status, a bad body).
+# Errors: _RateLimit when GitHub says to wait; OSError/ValueError/TypeError otherwise
+#   (network, a bad status, a bad body).
 def _fetch() -> list:
     req = urllib.request.Request(RELEASES_URL, headers={
         "User-Agent": "Haskap-update-check", "Accept": "application/vnd.github+json"})
     with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
-        body = json.loads(resp.read(MAX_BYTES).decode("utf-8"))
-    if not isinstance(body, list):  # e.g. {"message": "API rate limit exceeded"}
+        raw = resp.read(MAX_BYTES)
+    body = json.loads(raw.decode("utf-8"))
+    if isinstance(body, dict) and "rate limit" in str(body.get("message") or "").lower():
+        raise _RateLimit()
+    if not isinstance(body, list):
         raise TypeError("GitHub's answer is not a release list")
     return body
 
 
-# Returns: {enabled, current, latest, available, notes, command, message, checked_at}, or
-#   {enabled: False}; {available: False, error} when GitHub could not be asked. Never raises.
+# Returns: (kind, sentence) for a failed check. kind is rate_limit, tls, dns or other.
+def _failure(exc: BaseException) -> tuple[str, str]:
+    if isinstance(exc, _RateLimit):
+        return "rate_limit", "GitHub's rate limit was reached."
+    if isinstance(exc, urllib.error.HTTPError):
+        try:
+            raw = exc.read(4096).decode("utf-8", "replace")
+        except Exception:  # noqa: BLE001 - the body is only a hint
+            raw = ""
+        if exc.code in (403, 429) and "rate limit" in raw.lower():
+            return "rate_limit", "GitHub's rate limit was reached."
+        return "other", f"GitHub answered {exc.code}."
+    reason = getattr(exc, "reason", exc)
+    text = f"{type(exc).__name__}: {exc}"
+    if isinstance(reason, ssl.SSLError) or "CERTIFICATE_VERIFY_FAILED" in text:
+        return "tls", "The connection's certificate could not be verified."
+    if isinstance(reason, socket.gaierror) or "name or service not known" in text.lower() \
+            or "nodename nor servname" in text.lower():
+        return "dns", "GitHub's name could not be looked up."
+    return "other", text[:200]
+
+
+def _wait(answer: dict, now: float) -> dict:
+    if "error" not in answer or not _CACHE:
+        return answer
+    out = dict(answer)
+    out["retry_in"] = max(0, int(_CACHE[0] + _CACHE[1] - now))
+    out["force_in"] = max(0, int(FORCE_GAP - (now - _LAST_FORCE[0])))
+    return out
+
+
+# Returns: {enabled, current, latest, available, notes, title, summary, command, message,
+#   checked_at}, or {enabled: False}. title and summary are the release's own name and the
+#   start of its notes, so the page can show them without opening GitHub. When GitHub could
+#   not be asked: {available: False, error, error_kind, retry_in, force_in}. error_kind is
+#   rate_limit, tls, dns or other; retry_in is how long this answer is kept (seconds) and
+#   force_in is how long until Check for updates will ask again. Never raises.
 def check(force: bool = False) -> dict:
     from harness import VERSION_LABEL
     from harness.runtime import desktop_host
@@ -117,15 +189,18 @@ def check(force: bool = False) -> dict:
             _LAST_FORCE[0] = now
             _CACHE.clear()
         if _CACHE and now - _CACHE[0] < _CACHE[1]:
-            return _CACHE[2]
+            return _wait(_CACHE[2], now)
         base = {"enabled": True, "current": VERSION_LABEL, "latest": "", "available": False,
-                "notes": "", "command": "", "message": "", "checked_at": _now()}
+                "notes": "", "title": "", "summary": "", "command": "", "message": "",
+                "checked_at": _now()}
         try:
             cur_key = version_key(VERSION_LABEL)
             got = latest_release(_fetch(), prereleases=cur_key is None or cur_key[1] != (1,))
             if got:
-                latest, url = got
+                latest, url, title, summary = got
                 base["latest"] = latest
+                base["title"] = title
+                base["summary"] = summary
                 cur, new = version_key(VERSION_LABEL), version_key(latest)
                 base["available"] = bool(cur is not None and new is not None and new > cur)
                 base["notes"] = url if _NOTES.fullmatch(url) else ""
@@ -136,10 +211,11 @@ def check(force: bool = False) -> dict:
                     base["message"] = f"Download the new version from {RELEASES_PAGE}"
             ttl = OK_TTL
         except Exception as e:  # noqa: BLE001 - the page's answer, never an exception
-            base.update(available=False, error=f"{type(e).__name__}: {e}"[:200])
+            kind, detail = _failure(e)
+            base.update(available=False, error=detail, error_kind=kind)
             ttl = FAIL_TTL
         _CACHE[:] = [now, ttl, base]
-        return base
+        return _wait(base, now)
 
 
 # Forgets the remembered answer and the forced-check clock (tests).
