@@ -261,5 +261,8 @@
  "Update to {version}…": "{version} にアップデート…",
  "Check for updates…": "アップデートを確認…",
  "Download the new version from its release page.": "新しいバージョンは、そのリリースページからダウンロードしてください。",
- "This release has no package Haskap can install itself. Download it from its release page.": "このリリースには Haskap が自分でインストールできるパッケージがありません。リリースページからダウンロードしてください。"
+ "This release has no package Haskap can install itself. Download it from its release page.": "このリリースには Haskap が自分でインストールできるパッケージがありません。リリースページからダウンロードしてください。",
+ "Also install the Experiments: Crews and voice calls (about {size})": "実験的機能もインストール: クルーと音声通話（約 {size}）",
+ "Working with people you trust, each on their own Haskap, and voice calls in a group chat. They are still being shaped. You can add them later in Settings, System.": "信頼できる人と、それぞれ自分の Haskap で一緒に作業する機能と、グループチャットでの音声通話です。まだ開発途中です。あとから「設定」の「システム」で追加できます。",
+ "Experiments: Crews and voice calls": "実験的機能: クルーと音声通話"
 }

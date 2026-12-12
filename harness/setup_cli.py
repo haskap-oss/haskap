@@ -6,7 +6,7 @@
 # What ./setup.sh runs once Haskap's own Python environment exists:
 #
 #     harness setup run [--port N] [--no-browser] [--no-start] [--required-only] [--restart]
-#                       [--size light|medium|full]
+#                       [--size light|medium|full] [--experiments]
 #     harness setup status [--json]
 #     harness setup link            a new setup link for the running Haskap
 #     harness setup recover-owner   a recovery link: a new password for the existing owner
@@ -68,6 +68,9 @@ def register(subparsers) -> None:
                         "alone, what Haskap's own agents need, and voice input), medium (also the "
                         "everyday entries, the document readers and tool search) or full (every "
                         "entry); what is installed already is kept")
+    r.add_argument("--experiments", action="store_true",
+                   help="also install the Experiments: Crews and voice calls in a group chat "
+                        "(the voices and the stage's tools; harness.experiments)")
     r.set_defaults(func=cmd_run)
 
     s = sub.add_parser("status", help="what is installed, what is set up, and whether Haskap "
@@ -520,8 +523,24 @@ def _say_sudo_skipped(found: list) -> None:
 # Returns: The components as found afterwards.
 # Side effects: As install_component and install_entries; writes the progress file, its state
 #   "done" at the end, "stopped" when interrupted (re-raised).
-def _install_size(size: str, found: list, failed: list) -> list:
-    parts = setup_sizes.parts(size)
+# Installs the Experiments (harness.experiments), said as the other parts are; a failure is added
+#   to ``failed``. Returns: Whether they installed.
+def _install_experiments(failed: list) -> bool:
+    from harness import experiments as exp
+
+    _say("")
+    _say(f"  {exp.NAME} ({exp.FEATURE}) ...")
+    started = time.monotonic()
+    ok, line = install.install_component(exp.ID)
+    _say(("    " if ok else "    !! ") + line)
+    _say(f"    {exp.NAME}: {'completed' if ok else 'failed'} in {time.monotonic() - started:.1f}s")
+    if not ok:
+        failed.append((exp.NAME, line))
+    return ok
+
+
+def _install_size(size: str, found: list, failed: list, experiments: bool = False) -> list:
+    parts = setup_sizes.parts(size, experiments=experiments)
     prog = setup_progress.start(size, parts)
     by_id = {c.id: c for c in found}
     sudo = desktop_host.kind() != desktop_host.NATIVE_LINUX
@@ -532,7 +551,7 @@ def _install_size(size: str, found: list, failed: list) -> list:
     try:
         for part in parts:
             pid = part["id"]
-            if pid in ("haskap", "entries"):
+            if pid in ("haskap", "entries", "experiments"):
                 continue
             mine = [by_id[c] for c in wanted if setup_sizes.part_of(c) == pid and c in by_id]
             for c in mine:
@@ -562,6 +581,10 @@ def _install_size(size: str, found: list, failed: list) -> list:
         if install_entries([ENTRY + i for i in ids], size=size, progress=prog):
             failed.append((f"some of {setup_sizes.NAMES[size]}'s catalog entries", ""))
         prog.finish("entries")
+        if experiments:
+            prog.begin("experiments")
+            ok = _install_experiments(failed)
+            prog.finish("experiments", ok=ok)
     except BaseException:
         prog.close("stopped")
         raise
@@ -623,8 +646,9 @@ def _run(args: argparse.Namespace) -> int:
         return 1
     failed: list[tuple[str, str]] = []
     size = getattr(args, "size", None)
+    experiments = bool(getattr(args, "experiments", False))
     if size:
-        found = _install_size(size, found, failed)
+        found = _install_size(size, found, failed, experiments)
     elif not args.required_only:
         todo = [c for c in found if c.installable and c.state != "ready"
                 and not _needs_sudo_here(c.id)]
@@ -647,6 +671,8 @@ def _run(args: argparse.Namespace) -> int:
         _say("")
         if install_entries([ENTRIES_POPULAR]):
             failed.append(("some of the popular catalog entries", ""))
+        if experiments:
+            _install_experiments(failed)
     _say("")
     _say("This computer:")
     _say(install.report(found))

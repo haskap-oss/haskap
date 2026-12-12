@@ -282,7 +282,7 @@ def test_the_speaker_passes_supertonic(monkeypatch, tmp_path):
 
 
 # A call in German or Korean with no voices of its language here says where to get them (Settings,
-# Voice and look); in another language, or once they are installed, it says nothing.
+# Voice & look); in another language, or once they are installed, it says nothing.
 def test_a_call_in_german_or_korean_says_where_its_voices_are(world, monkeypatch):
     from harness.voice import call_route
 

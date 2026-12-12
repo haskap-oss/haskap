@@ -1149,9 +1149,18 @@ def install_ansible() -> str:
     return put()
 
 
+# Installs the Experiments (Crews and voice calls: harness.experiments): voice input when
+# missing, the voices and the stage's tools. Returns: A line for the person.
+def install_experiments() -> str:
+    from harness import experiments
+
+    return experiments.install()
+
+
 INSTALLERS = {"uv": install_uv, "node": install_node, "codex": install_codex, "kimi-code": install_kimi_code,
               "claude-code": install_claude_code, "chrome": install_chrome,
               "documents": install_documents,
               "git": install_git, "voice": install_voice, "ffmpeg": install_ffmpeg,
               "incus": install_incus, "ansible": install_ansible,
-              "tool-search": install_tool_search, "copilot": install_copilot}
+              "tool-search": install_tool_search, "copilot": install_copilot,
+              "experiments": install_experiments}

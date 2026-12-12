@@ -96,15 +96,19 @@ Options (with no command):
   --required-only    install only what Haskap cannot start without (no catalog entry)
   --size SIZE        install exactly one size (what is installed already is kept):
                        light   the model clients (Codex, Claude Code, the Kimi Code CLI, the
-                               GitHub Copilot CLI, Node), the 10 most popular catalog entries
-                               that need only a model connection, the entries Haskap's own
-                               agents need, and voice input with its lightest speech model
-                       medium  also the popular catalog entries, the document readers and
-                               tool search
+                               GitHub Copilot CLI, Node), a few catalog entries hand-picked by
+                               the Haskap team that need only a model connection, the entries
+                               Haskap's own agents need, and voice input with its lightest
+                               speech model
+                       medium  also the everyday catalog entries of every shelf, the document
+                               readers and tool search
                        full    every catalog entry
+                     (docs/install/sizes.md)
                      config/install_sizes.json says each one's size. Without --size, setup
                      installs every tool, the popular catalog entries and those Haskap's
                      own agents need.
+  --experiments      also install the Experiments: Crews and voice calls in a group chat,
+                     still being shaped (docs/install/sizes.md#experiments)
   --restart          restart a running Haskap for this checkout when it is idle
 EOF
 }
@@ -133,7 +137,7 @@ if [ "$COMMAND" = run ]; then
 	i=0
 	while [ "$i" -lt "${#ARGS[@]}" ]; do
 		case "${ARGS[$i]}" in
-		--no-browser | --no-start | --required-only | --restart) ;;
+		--no-browser | --no-start | --required-only | --restart | --experiments) ;;
 		--size | --size=*)
 			n="${ARGS[$i]#--size}"
 			n="${n#=}"

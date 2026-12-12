@@ -114,7 +114,7 @@ def add_parser(sub) -> None:
                    help="how this run goes, never stored in the workflow: a JSON list of "
                         "{kind, step, settings} (harness.host.modifiers), or @file holding one")
     r.add_argument("--run-keys", default="", metavar="NAME,...",
-                   help="the names of the keys for runs (Settings, Machines and keys) given to this "
+                   help="the names of the keys for runs (Settings, Machines & keys) given to this "
                         "run: in its working folder's .env while it runs, their services' "
                         "addresses reachable by its steps (harness.runtime.run_keys)")
     r.add_argument("--modifiers-by", choices=("haskap", "person"), default="haskap",

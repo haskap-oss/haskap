@@ -1,6 +1,6 @@
 # tests/ui/test_run_keys_ui.py
 # Purpose: Checks the Keys for runs card in a real Chrome (harness/ui/page/run_keys.js): in
-#   Settings, Machines and keys it says no keys yet; Add a key opens a pop-up asking for the
+#   Settings, Machines & keys it says no keys yet; Add a key opens a pop-up asking for the
 #   name, the key value (a password field), the service's address and what it is for; a bad
 #   name is said and nothing saved; a saved key shows its name, address, the AI-provider mark
 #   for a model provider's address, a masked tail (never its value) and what it is for; Edit

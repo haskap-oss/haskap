@@ -259,7 +259,7 @@ def _not_publishable(run_dir: Path, f: dict) -> str:
         return "Haskap's checks of the change did not pass"
     leaked = _run_key_in(cand)
     if leaked:
-        return (f"the change holds the value of your key {leaked} (Settings, Machines and keys): "
+        return (f"the change holds the value of your key {leaked} (Settings, Machines & keys): "
                 "it is never published")
     repo = Path(str(applied.get("repo") or "/nonexistent"))
     now = host_git.run_confined(repo, "rev-parse", "--verify", "--quiet",

@@ -272,6 +272,17 @@ def _own_state_dir(tmp_path_factory, monkeypatch):
 # Autouse, per test: gives harness.runtime.credentials fresh copies of its process-wide
 #   stores, so credentials an in-process CLI run imported do not appear connected in the
 #   next test.
+# The Experiments (Crews and voice calls: harness.experiments) are on in every test, as most
+# tests of those features need; tests/installation/test_experiments.py checks them off.
+@pytest.fixture(autouse=True)
+def _experiments_on(monkeypatch, request):
+    if request.node.get_closest_marker("experiments_off"):
+        return
+    from harness import experiments
+
+    monkeypatch.setattr(experiments, "on", lambda: True)
+
+
 # Every agent acts on its own (its Acts on its own pill on: harness.haskap_agents.acting), for the
 # tests of agents joining in by themselves; by default each asks the person first.
 @pytest.fixture

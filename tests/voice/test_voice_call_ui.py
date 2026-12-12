@@ -174,7 +174,7 @@ def _themed(page) -> dict:
     return got
 
 
-def test_a_voice_call_in_a_conversation(auth, world, tmp_path):
+def test_a_voice_call_in_a_conversation(auth, world, tmp_path, acting_on):
     cid, eng = world["cid"], world["engine"]
     auth.enroll()
     session = auth.sign_in()

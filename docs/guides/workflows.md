@@ -196,7 +196,7 @@ printed** and **Stop here**.
 
 Some work needs a run's own code to call a service with your key: a data-collection script
 calling an AI provider, or a site under test calling a payment service in test mode. Save such
-keys once in **Settings > Machines and keys**, on the **Keys for runs** card, each with the name
+keys once in **Settings > Machines & keys**, on the **Keys for runs** card, each with the name
 its code reads it by (`OPENAI_API_KEY`), the address of its service (`api.openai.com`) and, in
 your own words, what it is for ("deploys to Lambda, test account only"). **Edit** changes the
 address or what it is for; leave **Key value** empty to keep the saved value. Haskap keeps them in one
@@ -268,7 +268,7 @@ no code ends with **Look at what it made**.
 
 For a project on GitHub, **Approve** pushes the change to a new branch (named
 `haskap/...`) and opens a pull request, unless **When you approve, open a pull
-request** (Settings, Machines and keys) is off: then the change stays on a branch on this
+request** (Settings, Machines & keys) is off: then the change stays on a branch on this
 computer, and a pull request can be opened later from Deliverables. Nothing is
 pushed to the default branch, and nothing is force-pushed.
 

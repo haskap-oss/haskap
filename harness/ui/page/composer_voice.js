@@ -79,7 +79,9 @@ function composerVoiceAttach(){
     // Voice mode's call button: a voice call in the conversation with Haskap shown now
     // (page/voice_call.js), or, on a fresh chat whose first message could be sent (Haskap has a
     // connection), one that starts its conversation; plain dictation stays the round button's.
-    call: {available: () => !!window.HaskapCall && (!!convId() || (callFresh() && !!callConnection())),
+    // (A voice call is one of the Experiments: index.html experimentsOn.)
+    call: {available: () => !!window.HaskapCall && (typeof experimentsOn !== 'function' || experimentsOn())
+      && (!!convId() || (callFresh() && !!callConnection())),
       start: () => (convId() ? window.HaskapCall.start(convId()) : callFromFresh())},
     // The model picker (page/composer_models.js): the models the connection's own client lists;
     // choosing one sets this conversation's model and Haskap's for new ones.

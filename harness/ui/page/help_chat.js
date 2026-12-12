@@ -64,7 +64,7 @@ html[data-help-side=left] .help-chat{transform-origin:22px calc(100% + 34px)}
 (() => { const s = document.createElement('style'); s.id = 'help-chat-css'; s.textContent = HELP_CHAT_CSS; document.head.append(s); })();
 let helpChat = {open: false, busy: false, data: null, panel: null, fab: null};
 
-// Returns: whether the person wants the Help button shown (Settings, Voice and look; this browser,
+// Returns: whether the person wants the Help button shown (Settings, Voice & look; this browser,
 // on unless turned off).
 function helpChatWanted(){ return store.get('help-button', '1') !== '0'; }
 

@@ -1,5 +1,5 @@
 # tests/voice/test_voice_ready_ui.py
-# Purpose: Checks the microphone's ready state in headless Chrome: while the chosen speech model is being checked, the mic button, the call button and a Talk control say "Getting voice ready…" (the call button disabled) and recording starts by itself once it is ready; with no model downloaded they point to Settings, Voice and look.
+# Purpose: Checks the microphone's ready state in headless Chrome: while the chosen speech model is being checked, the mic button, the call button and a Talk control say "Getting voice ready…" (the call button disabled) and recording starts by itself once it is ready; with no model downloaded they point to Settings, Voice & look.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # A composer made with the page's own HaskapComposer.create (its round mic button and voice mode's

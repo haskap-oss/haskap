@@ -20,14 +20,15 @@ function text(value,max=400){return typeof value==='string'?value.replace(/[\u00
 function count(value){return typeof value==='number'&&Number.isFinite(value)&&value>=0?Math.floor(value):0;}
 function readJSON(file){try{return JSON.parse(fs.readFileSync(file,'utf8'));}catch{return null;}}
 // The choice: {size: the size being or last installed, state: 'installing' | 'installed',
-// installed: the largest size that finished (null before one has)}, or null.
+// installed: the largest size that finished (null before one has), experiments: whether the
+// Experiments (Crews and voice calls) were chosen with it}, or null.
 function readChoice(userData){
   const raw=readJSON(path.join(userData,CHOICE));if(!raw||typeof raw!=='object')return null;
   const state=raw.state==='installing'||raw.state==='installed'?raw.state:null;const chosen=size(raw.size);
-  return state&&chosen?{size:chosen,state,installed:size(raw.installed)}:null;
+  return state&&chosen?{size:chosen,state,installed:size(raw.installed),experiments:raw.experiments===true}:null;
 }
 function writeChoice(userData,value){
-  const out={size:size(value.size),state:value.state==='installed'?'installed':'installing',installed:size(value.installed)};
+  const out={size:size(value.size),state:value.state==='installed'?'installed':'installing',installed:size(value.installed),experiments:value.experiments===true};
   if(!out.size)throw Error('Unknown install size.');
   fs.mkdirSync(userData,{recursive:true});const file=path.join(userData,CHOICE),temporary=file+'.'+process.pid;
   fs.writeFileSync(temporary,JSON.stringify(out)+'\n',{mode:0o600});fs.renameSync(temporary,file);return out;
@@ -39,7 +40,7 @@ function legacyInstalled(dataHome){try{return fs.statSync(path.join(dataHome,'to
 // chosen and did not finish), 'installed' (a size finished, or an earlier installation).
 function mode(userData,dataHome){
   const choice=readChoice(userData);
-  if(choice&&choice.state==='installing')return{mode:'resume',size:choice.size,installed:choice.installed};
+  if(choice&&choice.state==='installing')return{mode:'resume',size:choice.size,installed:choice.installed,experiments:choice.experiments};
   if(choice)return{mode:'installed',size:choice.installed||choice.size,installed:choice.installed||choice.size};
   return legacyInstalled(dataHome)?{mode:'installed',size:null,installed:null}:{mode:'first',size:null,installed:null};
 }
@@ -54,7 +55,9 @@ function readSizes(root){
       entries:(Array.isArray(s.entries)?s.entries:[]).slice(0,500).map(e=>({id:text(e&&e.id,80),name:text(e&&e.name,120),nonfree:Boolean(e&&e.area==='non-free')})),
       for_agents:(Array.isArray(s.for_agents)?s.for_agents:[]).slice(0,500).map(e=>text(e,80)),sources:(Array.isArray(s.sources)?s.sources:[]).slice(0,100).map(e=>text(e&&e.name,120))};
   }
-  return{default:size(raw.default)||'medium',sizes};
+  // The Experiments (Crews and voice calls), offered beside any size.
+  const x=raw.experiments&&typeof raw.experiments==='object'?raw.experiments:null;
+  return{default:size(raw.default)||'medium',sizes,experiments:x?{name:text(x.name,120),bytes:count(x.bytes)}:null};
 }
 // `setup.sh check --json`'s output (its last line that is a JSON object), checked: only the
 // known checks and states, words capped, numbers as numbers.

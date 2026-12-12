@@ -4,7 +4,7 @@
 //   Rounded or Pill), borders, shadows, fonts and text size, density and a background. This
 //   module keeps the person's choice on this browser, writes it to the page as CSS variables and
 //   attributes on <html> (data-material, data-corners, data-borders, data-shadows), draws the
-//   theme tiles in Settings, Voice and look, and keeps the person's own themes.
+//   theme tiles in Settings, Voice & look, and keeps the person's own themes.
 // Used by: Production page assembly, Settings (index.html drawLookSettings) and the theme
 //   pop-up (page/theme_wizard.js, through window.HaskapAppearance).
 // Local only: preferences affect presentation; no backend requests.
@@ -600,7 +600,7 @@
   const BACKGROUND_NAMES={off:T('None'),aurora:T('Aurora'),silk:T('Silk'),tide:T('Tide'),fog:T('Fog'),clouds:T('Clouds'),northern:T('Northern lights'),shader:T('Your shader'),code:T('Your code'),video:T('Your video'),image:T('Your picture')};
   // The name Settings shows for background b: one of the person's own by the name it was given.
   const backgroundName=b=>['shader','code','video','image'].includes(b?.effect)&&b.name?b.name:(BACKGROUND_NAMES[b?.effect]||T('None'));
-  // Settings, Voice and look: every theme as a tile (built-in first, then the person's own with
+  // Settings, Voice & look: every theme as a tile (built-in first, then the person's own with
   // Edit, Duplicate and Delete under each), Create a theme, the background, the sidebar's width
   // and Reset appearance. Choosing a tile applies that theme at once, on this browser.
   function mount(container){host=make('div','appearance-studio');host.dataset.part='appearance-studio';container.append(host);

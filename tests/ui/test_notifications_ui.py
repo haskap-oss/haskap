@@ -243,7 +243,7 @@ def test_settings_notifications(ui, tmp_path):  # noqa: F811
             kinds: [...document.querySelectorAll('[data-part=notif-kinds] tbody tr')].map(r => [r.dataset.kind, r.querySelector('input').checked, r.querySelector('input').disabled]),
             times: document.querySelector('[data-part=notif-quiet-times]').hidden, tray: !!document.getElementById('notif-tray'),
             text: document.querySelector('[data-part=settings-body]').innerText}""")
-        assert got["nav"] == ["Models", "Machines and keys", "Memory", "Voice and look", "Notifications", "Access & devices", "Crews", "System"], got
+        assert got["nav"] == ["Models", "Machines & keys", "Memory", "Voice & look", "Notifications", "Access & devices", "Crews", "System"], got
         assert got["current"] == "Notifications" and got["heading"] == "Notifications", got
         assert got["system"] == ["false", '"Off"'] and got["sound"] == ["false", '"Off"'] and got["quiet"] == ["false", '"Off"'], got
         assert got["kinds"] == [["approval", True, True], ["question", True, True], ["failed", True, True], ["done", False, True]], got

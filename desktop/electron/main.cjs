@@ -61,11 +61,11 @@ function notifyInstalled(){if(!Notification||typeof Notification.isSupported!=='
   note.on('click',()=>{shownNotes.delete(note);showMain();});note.on('close',()=>shownNotes.delete(note));note.show();return true;}
 // Installs ``size`` (the first start's choice, a resumed one, or Install more…): recorded first,
 // so a closed or restarted app resumes it; it only adds to what is installed.
-async function startInstall(size){
+async function startInstall(size,experiments=false){
   if(busy||backend!=='native')return;const userData=app.getPath('userData');
-  setupFlow.writeChoice(userData,{size,state:'installing',installed:setupState&&setupState.installed});setupState=setupFlow.mode(userData,dataHome);
+  setupFlow.writeChoice(userData,{size,state:'installing',installed:setupState&&setupState.installed,experiments});setupState=setupFlow.mode(userData,dataHome);
   try{nativeRoot=runtime.prepareRoot(source,userData,{backend});}catch(_){/* startBackend reports it */}
-  more=false;installSize=size;installFailed=false;refreshProgress();return startBackend('run',{size});
+  more=false;installSize=size;installFailed=false;refreshProgress();return startBackend('run',{size,experiments});
 }
 function verifySender(event){if(!startup||event.sender!==startup.webContents||!event.senderFrame||event.senderFrame!==startup.webContents.mainFrame||!(event.senderFrame.url===policy.STARTUP||event.senderFrame.url===policy.REMOVE))throw Error('This action is available only from the bundled startup views.');}
 async function openExternal(raw){const url=policy.externalURL(raw);if(!url)return;const owner=workspace&&!workspace.isDestroyed()?workspace:startup;const choice=await dialog.showMessageBox(owner,{type:'question',buttons:[t('Cancel'),t('Open link')],defaultId:0,cancelId:0,message:t('Open this external link?'),detail:url.href});if(choice.response===1)await shell.openExternal(url.href);}
@@ -259,15 +259,15 @@ function createWorkspace(url){const parsed=policy.backendURL(url);if(!parsed)thr
   workspace.on('close',event=>{if(keepInTray&&!quitting&&Tray){event.preventDefault();ensureTray();workspace.hide();}});workspace.on('focus',()=>{if(workspace&&!workspace.isDestroyed())workspace.flashFrame(false);});
   guardWindow(workspace,workspace.webContents.session,allowedOrigin);workspace.once('ready-to-show',()=>{workspace.show();if(startup&&!startup.isDestroyed())startup.close();});workspace.on('closed',()=>{workspace=null;updateApplicationMenu();});workspace.webContents.on('did-finish-load',()=>{updateApplicationMenu();pushUpdateState();});workspace.webContents.on('did-fail-load',(_event,code,_description,_url,isMainFrame)=>{if(isMainFrame&&code!==-3){createStartup();status('Haskap OSS stopped responding. Use Start Haskap to reconnect; your saved data is preserved.');}});void workspace.loadURL(url);
 }
-async function startBackend(action='run',{size=null}={}){
+async function startBackend(action='run',{size=null,experiments=false}={}){
   if(busy)return;
   // The Linux desktop's first start: nothing runs before a size is chosen in the startup
   // window; a chosen size that did not finish installs again; later starts keep the size.
-  if(action==='run'&&!size&&backend==='native'&&setupState){if(setupState.mode==='first'){createStartup();return;}if(setupState.mode==='resume')return startInstall(setupState.size);if(setupState.installed)size=setupState.installed;}
+  if(action==='run'&&!size&&backend==='native'&&setupState){if(setupState.mode==='first'){createStartup();return;}if(setupState.mode==='resume')return startInstall(setupState.size,setupState.experiments===true);if(setupState.installed)size=setupState.installed;}
   const installing=Boolean(size&&installSize===size);
   busy=true;updateApplicationMenu();createStartup();status(localApi?'Starting the local API. No VM is used.':installing?'Installing Haskap. You can close this window; installing carries on.':'Starting Haskap’s isolated backend. First setup can take several minutes.');
   let resultMessage='Backend action completed.',resultLog='';
-  try{nativeRoot=runtime.prepareRoot(source,app.getPath('userData'),{backend});const output=await runtime.launch(nativeRoot,action,{backend,dataHome,...(size?{size}:{}),onOutput:text=>{if(installing){refreshProgress();watchProgress();}status(localApi?'Starting the local API…':installing?'Installing Haskap…':'Starting Haskap’s isolated backend…',{log:text});}});if(action==='run'||action==='link'||action==='recover-owner'){const url=policy.bootLink(output);if(!url)throw Error(t('Haskap OSS started but gave no address to open. See Startup details.'));backendStarted=true;if(backend==='native')void runtime.removeOldCopies(app.getPath('userData'),nativeRoot);
+  try{nativeRoot=runtime.prepareRoot(source,app.getPath('userData'),{backend});const output=await runtime.launch(nativeRoot,action,{backend,dataHome,...(size?{size,experiments}:{}),onOutput:text=>{if(installing){refreshProgress();watchProgress();}status(localApi?'Starting the local API…':installing?'Installing Haskap…':'Starting Haskap’s isolated backend…',{log:text});}});if(action==='run'||action==='link'||action==='recover-owner'){const url=policy.bootLink(output);if(!url)throw Error(t('Haskap OSS started but gave no address to open. See Startup details.'));backendStarted=true;if(backend==='native')void runtime.removeOldCopies(app.getPath('userData'),nativeRoot);
       const unseen=installing&&!(startup&&!startup.isDestroyed()&&startup.isVisible()&&startup.isFocused()),hadWorkspace=Boolean(workspace&&!workspace.isDestroyed());
       if(installing)finishInstall(size);
       createWorkspace(url);resultMessage='Haskap’s workspace is ready.';
@@ -305,7 +305,7 @@ if(!app.requestSingleInstanceLock())app.quit();else{
     ipcMain.handle('haskap:check',async event=>{verifySender(event);if(backend!=='native')throw Error('The computer check is part of the Linux app’s first start.');if(busy)throw Error(t('Haskap is busy.'));
       nativeRoot=runtime.prepareRoot(source,app.getPath('userData'),{backend});offerCache=null;const sizes=offer();
       const output=await runtime.launch(nativeRoot,'check',{backend,dataHome});return{check:setupFlow.parseCheck(output),sizes,installed:setupState?setupState.installed:null,more};});
-    ipcMain.handle('haskap:install',(event,raw)=>{verifySender(event);const size=setupFlow.size(raw);if(!size)throw Error('Unknown install size.');if(backend!=='native')throw Error('Install sizes are part of the Linux app’s first start.');if(busy)throw Error(t('Haskap is busy.'));return startInstall(size);});
+    ipcMain.handle('haskap:install',(event,raw,experiments)=>{verifySender(event);const size=setupFlow.size(raw);if(!size)throw Error('Unknown install size.');if(backend!=='native')throw Error('Install sizes are part of the Linux app’s first start.');if(busy)throw Error(t('Haskap is busy.'));return startInstall(size,experiments===true);});
     ipcMain.handle('haskap:close-window',event=>{verifySender(event);if(installSize&&busy)hideWhileInstalling();else if(startup&&!startup.isDestroyed())startup.close();});
     ipcMain.handle('haskap:documentation',(event,name)=>{verifySender(event);if(!Object.hasOwn(docs,name))throw Error('Unknown documentation link.');return openExternal(docs[name]);});
   ipcMain.handle('haskap:remove',(event,mode,phrase)=>{verifySender(event);if(event.senderFrame.url!==policy.REMOVE)throw Error('Removal requires the confirmation page.');if(mode!=='app'&&mode!=='all')throw Error('Unknown removal mode.');if(mode==='all'&&phrase!==removal.CONFIRM_ALL)throw Error(t('Type {phrase} to confirm.',{phrase:removal.CONFIRM_ALL}));return performRemoval(mode);});

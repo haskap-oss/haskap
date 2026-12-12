@@ -60,7 +60,7 @@ key. See [Network permissions](security.md#network-permissions).
 
 **Execution computer.** The Linux computer that runs Haskap. All work (runs,
 model requests, tools, the sandbox and the records) happens there, or on a
-machine added in Settings, Machines and keys. Another device needs only a browser.
+machine added in Settings, Machines & keys. Another device needs only a browser.
 
 **Host (of a crew).** The person whose Haskap holds a crew's conversation, its plan and its
 runs: the person who started it. Members' Haskaps keep copies that follow it. See

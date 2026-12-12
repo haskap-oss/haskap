@@ -93,6 +93,8 @@ let crewsState = null, crewsReadAt = 0;
 let crewYou = '';
 // Reads GET /api/crews again. Returns: the state (null when it could not be read).
 async function crewsLoad(){
+  // Crews is one of the Experiments (index.html experimentsOn): nothing to read while they are off.
+  if (typeof experimentsOn === 'function' && !experimentsOn()) return crewsState;
   try { const d = await api('/api/crews'); if (d && !d.error) { crewsNote(d); } }
   catch (_) { /* signed out, or Haskap not reachable: the last state stays */ }
   return crewsState;

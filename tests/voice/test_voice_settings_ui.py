@@ -1,5 +1,5 @@
 # tests/voice/test_voice_settings_ui.py
-# Purpose: Checks Settings, Voice and look, Voice in headless Chrome: every pinned Whisper size listed smallest first with its size and state at once (✓ Downloaded and in use, Downloading · 45% with Cancel, a failed download with why, downloaded with Delete, Not downloaded with Download), a model not downloaded cannot be picked, picking a downloaded one switches, the plain line that nothing is sent anywhere, Haskap's voice row; at a desk's and a phone's width, light and dark.
+# Purpose: Checks Settings, Voice & look, Voice in headless Chrome: every pinned Whisper size listed smallest first with its size and state at once (✓ Downloaded and in use, Downloading · 45% with Cancel, a failed download with why, downloaded with Delete, Not downloaded with Download), a model not downloaded cannot be picked, picking a downloaded one switches, the plain line that nothing is sent anywhere, Haskap's voice row; at a desk's and a phone's width, light and dark.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # The real server with the owner signed in; voice input, the downloads and the checks are

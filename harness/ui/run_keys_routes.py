@@ -1,6 +1,6 @@
 # harness/ui/run_keys_routes.py
 # Purpose: The API of the person's keys for runs (harness.runtime.run_keys), for the Keys for runs
-#   card in Settings, Machines and keys: every key (never a value: its name, the service's
+#   card in Settings, Machines & keys: every key (never a value: its name, the service's
 #   addresses, what it is for, whether one is a model provider's, and a masked tail), saving one
 #   and removing one.
 # Used by: harness.ui.agents_routes (hands these paths here, after the owner's session and the

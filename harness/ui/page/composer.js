@@ -198,7 +198,7 @@
 
     // Whether the microphone can listen (page/voice.js watchReady): until the chosen speech model
     // is downloaded and checked, the round button and the call button say "Getting voice
-    // ready…"; with none downloaded they point to Settings, Voice and look.
+    // ready…"; with none downloaded they point to Settings, Voice & look.
     let ready = {state: 'unknown'};
     function paintReady() {
       const st = ready.state;

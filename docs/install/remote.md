@@ -4,7 +4,7 @@ The **execution computer** is the computer that runs Haskap. All work happens th
 
 Haskap listens only on `127.0.0.1` on the execution computer. Another device reaches it through one way only: an [HTTPS gateway](#https-gateway) that Haskap starts on the execution computer. Every browser signs in as the owner there too: email address and password, then a code emailed to the owner ([access.md](access.md#signing-in)). The gateway also lets in only a device with one of Haskap's [device certificates](#device-certificates).
 
-[Machines](#machines) in **Settings > Machines and keys** are a different thing: other computers a step can run on.
+[Machines](#machines) in **Settings > Machines & keys** are a different thing: other computers a step can run on.
 
 ## HTTPS gateway
 

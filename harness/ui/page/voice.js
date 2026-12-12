@@ -14,7 +14,7 @@
 // released after every recording. Nothing is stored in the browser. Until the chosen speech model
 // is downloaded and checked (the status's "ready", harness.voice.choices.readiness), Talk says
 // "Getting voice ready…" and starts once it is ready; with none downloaded it points to Settings,
-// Voice and look. HaskapVoice.watchReady tells other parts (the composer's mic and call buttons)
+// Voice & look. HaskapVoice.watchReady tells other parts (the composer's mic and call buttons)
 // the same; HaskapVoice.record records until Stop for Settings' Test your setup.
 (function () {
   'use strict';

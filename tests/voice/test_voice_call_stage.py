@@ -34,7 +34,7 @@ def _lines(tmp_path, cid):
     return [m for m in _messages(tmp_path, cid) if m["who"] == "system"]
 
 
-def test_a_guest_has_no_stage_tools_and_asks_haskap_to_show(tmp_path):
+def test_a_guest_has_no_stage_tools_and_asks_haskap_to_show(tmp_path, acting_on):
     # Sessions in the order they open: the Critic's, then Haskap's reply to it.
     cid, op, made = _conversation(
         tmp_path,

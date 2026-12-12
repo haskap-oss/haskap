@@ -44,6 +44,20 @@ A size only adds: nothing installed is removed, whatever you choose later. In th
 needs. From source, `./setup.sh install entry:<id>` installs one entry and
 `./setup.sh install entries:all` every one ([Installing entries](../guides/entries.md#installing-entries)).
 
+## Experiments
+
+Crews (working with people you trust, each on their own Haskap: [Crews](../guides/crews.md))
+and voice calls in a group chat are Haskap's **Experiments**: still being shaped, so no size
+installs them. The install-size step of the desktop app's first start offers them with a
+checkbox, **Also install the Experiments**; from source, `./setup.sh --experiments` adds them.
+Later, **Settings > System > Experiments** installs them, or turns them off. Installing them
+downloads the voices calls speak with and the tools a call's stage draws and shows slides with
+(about 240 MB); Crews needs no download of its own.
+
+Until they are installed, and after **Turn off**, Haskap shows neither: no Crews section in
+Settings, no **Make it a crew**, no voice call button, and their routes refuse. Turning them
+off keeps what was downloaded, so turning them on again is at once.
+
 ## How an entry gets into Light or Medium
 
 The two smaller sizes are listed by hand in `config/install-tiers.yaml`; stars and downloads

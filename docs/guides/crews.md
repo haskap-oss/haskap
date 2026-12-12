@@ -5,6 +5,11 @@ The person who starts it hosts it: the conversation, its plan and its runs stay 
 Haskap. Each member's Haskap keeps a copy that follows it, and what a member says there goes
 to the host's Haskap. Crews is off unless you turn it on.
 
+Crews is one of Haskap's [Experiments](../install/sizes.md#experiments), with voice calls: it
+shows only once the Experiments are installed, from the install-size step of the desktop
+app's first start (`./setup.sh --experiments`), or later from **Settings > System >
+Experiments**.
+
 Crews runs on Linux x86-64 and ARM64 (glibc 2.28 or later), macOS on Apple silicon and Windows
 x64. Elsewhere Settings, Crews says it cannot run on this computer yet.
 

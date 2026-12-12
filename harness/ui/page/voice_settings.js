@@ -1,5 +1,5 @@
 // harness/ui/page/voice_settings.js
-// Purpose: Settings → Voice and look → Voice: every speech model Haskap pins (Whisper's sizes,
+// Purpose: Settings → Voice & look → Voice: every speech model Haskap pins (Whisper's sizes,
 //   smallest first, then Parakeet) with its state (✓ Downloaded, Downloading · 45% with Cancel,
 //   Not downloaded with Download), the one in use marked and picked only once downloaded, Delete
 //   for a downloaded one not in use; whether the microphone is ready; "Clean up background noise
@@ -101,7 +101,7 @@ function voiceStateTag(x){
   return setTag(T('Not downloaded'));
 }
 
-// Draws Settings → Voice and look → Voice into card (see the file's header).
+// Draws Settings → Voice & look → Voice into card (see the file's header).
 // Returns: a Promise that resolves when drawn (a load failure is drawn as a problem line).
 // Side effects: Download, Cancel, picking, Delete, the switches and Test your setup post to the voice route;
 //   the status is read every second while a download runs or voice is getting ready; the

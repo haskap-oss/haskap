@@ -155,20 +155,20 @@ def voices_hint(lang: str) -> str:
         if not hebrew.pin() or hebrew.find() is not None:
             return ""
         return tr("Hebrew replies are not said aloud yet. Its voice is for non-commercial use "
-                  "only: to turn it on, confirm that in Settings, Voice and look.")
+                  "only: to turn it on, confirm that in Settings, Voice & look.")
     if code not in speakable.SUPERTONIC or not supertonic.pin() or supertonic.find() is not None:
         return ""
     if code == "de":
         return tr("German replies are said with the English voices. For German voices, read and "
-                  "accept Supertonic 3’s licence in Settings, Voice and look.")
+                  "accept Supertonic 3’s licence in Settings, Voice & look.")
     if code == "id":
         return tr("Indonesian replies are said with the English voices. For Indonesian voices, "
-                  "read and accept Supertonic 3’s licence in Settings, Voice and look.")
+                  "read and accept Supertonic 3’s licence in Settings, Voice & look.")
     if code == "ar":
         return tr("Arabic replies are not said aloud yet. For Arabic voices, read and accept "
-                  "Supertonic 3’s licence in Settings, Voice and look.")
+                  "Supertonic 3’s licence in Settings, Voice & look.")
     return tr("Korean replies are not said aloud yet. For Korean voices, read and accept "
-              "Supertonic 3’s licence in Settings, Voice and look.")
+              "Supertonic 3’s licence in Settings, Voice & look.")
 
 
 # Returns: Where the Hebrew voice stands (harness.voice.hebrew.state).

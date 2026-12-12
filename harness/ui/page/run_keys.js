@@ -1,5 +1,5 @@
 // harness/ui/page/run_keys.js
-// Purpose: Settings, Machines and keys: the Keys for runs card. API keys a run's own code calls a service
+// Purpose: Settings, Machines & keys: the Keys for runs card. API keys a run's own code calls a service
 //   with (a data-collection script's AI key, a payment or map service the project uses), one list
 //   for every run, as the Library is (harness.runtime.run_keys). Each key shows its name, the
 //   service's addresses, what it is for and a masked tail, with Edit and Remove; Add a key opens a

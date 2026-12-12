@@ -1,5 +1,5 @@
 # tests/voice/test_voice_download_ui.py
-# Purpose: Checks Download and Cancel in Settings, Voice and look in headless Chrome: Download starts a model's download in the background with its percent read over the page's polling, Cancel stops it and nothing of it is kept (said so even when the cancel ends before its answer is written), and a download that finishes shows ✓ Downloaded and can then be picked (it never switches by itself).
+# Purpose: Checks Download and Cancel in Settings, Voice & look in headless Chrome: Download starts a model's download in the background with its percent read over the page's polling, Cancel stops it and nothing of it is kept (said so even when the cancel ends before its answer is written), and a download that finishes shows ✓ Downloaded and can then be picked (it never switches by itself).
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # The real server with the owner signed in; voice input and the downloads are stand-ins

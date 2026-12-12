@@ -5,7 +5,7 @@
 #
 # The sidebar keeps to the history, the Catalog, Agents and workflows, Library and Help pages,
 # a compact repository switcher and one Settings entry.
-# Settings has eight sections (Models, Machines and keys, Memory, Voice and look, Notifications, Access & devices, Crews,
+# Settings has eight sections (Models, Machines & keys, Memory, Voice & look, Notifications, Access & devices, Crews,
 # System), each
 # a few cards of rows, long parts under a chevron.
 # Agents and workflows is a page of its own, never inside the Settings layout,
@@ -96,7 +96,7 @@ def test_the_sidebar_is_history_a_repository_switcher_and_settings(journey, tmp_
 
 # Settings opens on Models: what is connected (one row each, opening to its details) and what
 # can be connected (one line each, Connect opening a pop-up), each section with its own lead, in
-# the order Models, Machines, Memory, Voice and look, Notifications, Access & devices, Crews, System; keyboard opening
+# the order Models, Machines, Memory, Voice & look, Notifications, Access & devices, Crews, System; keyboard opening
 # moves focus to the heading, a theme tile applies a theme kept in this browser; there is no
 # back button, and the bar shows no second page name.
 def test_settings_has_a_section_per_purpose_and_returns_to_where_you_were(journey, tmp_path):
@@ -139,7 +139,7 @@ def test_settings_has_a_section_per_purpose_and_returns_to_where_you_were(journe
             limits: !!document.getElementById('machine-limits'),
             tools: /used by/.test(document.querySelector('[data-part=settings]').innerText),
             disclosures: document.querySelectorAll('[data-part=settings] details').length}""")
-        # Voice and look: every theme as a tile drawn in its own style, Create a theme (a pop-up),
+        # Voice & look: every theme as a tile drawn in its own style, Create a theme (a pop-up),
         # the speech model.
         page.js("document.getElementById('settings-nav-look').click();"
                 " await until(() => document.getElementById('theme-terminal') && document.getElementById('voice-settings'), 15000); return 1")
@@ -190,7 +190,7 @@ def test_settings_has_a_section_per_purpose_and_returns_to_where_you_were(journe
     # (The one of catalog runs, page/request_limit.js; the old engine's row of that name is gone.)
     assert ai["text"].count("Model requests per run") == 1
     # Settings holds settings only: no Library in its section list.
-    assert ai["nav"] == ai["titles"] == ["Models", "Machines and keys", "Memory", "Voice and look", "Notifications",
+    assert ai["nav"] == ai["titles"] == ["Models", "Machines & keys", "Memory", "Voice & look", "Notifications",
                                          "Access & devices", "Crews", "System"]
     assert "Approval" not in ai["nav"] and "Appearance" not in ai["nav"]
     assert ai["current"] == "Models"
@@ -205,15 +205,15 @@ def test_settings_has_a_section_per_purpose_and_returns_to_where_you_were(journe
     assert machines["hash"] == "#settings/machines" and machines["lead"] == ai["leads"]["machines"]
     assert machines["local"] and machines["add"] and machines["checker"] and not machines["limits"]
     assert not machines["tools"] and machines["disclosures"] == 0
-    assert look["hash"] == "#settings/look" and look["title"] == "Voice and look"
+    assert look["hash"] == "#settings/look" and look["title"] == "Voice & look"
     assert look["tiles"][:3] == ["Opal", "Opal · Ocean", "Graphite"] and len(look["tiles"]) == 10, look
     assert look["create"] == "Create a theme" and not look["fold"] and look["studio"] and look["voice"], look
     assert system["hash"] == "#settings/system" and system["title"] == "System" and system["lead"] == ai["leads"]["system"]
     # (Installed entries comes last, and only when an installed entry has something to set up:
     # tests/ui/test_entry_setup_ui.py.)
     assert [c for c in system["cards"] if c != "Installed entries"] == [
-        "Conversations", "Language", "Storage", "This installation"], system
-    assert not system["look"], "the appearance studio moved to Voice and look"
+        "Conversations", "Language", "Experiments", "Storage", "This installation"], system
+    assert not system["look"], "the appearance studio moved to Voice & look"
     assert not appearance["dark"] and appearance["stored"] == "terminal" and appearance["pressed"] == "true" and appearance["hide"], appearance
     assert chrome == {"back": False, "title": "hidden", "tab": "Settings"}, chrome
 

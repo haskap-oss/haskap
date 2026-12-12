@@ -1,6 +1,6 @@
 # harness/voice/choices.py
 # Purpose: The speech models one may choose for voice input: the pinned list with each one's state, downloading one in the background (and cancelling it), picking a downloaded one, deleting one, checking its files before use, and whether the microphone is ready.
-# Used by: harness.voice.route (Settings, Voice and look, Voice: /api/voice/status and the
+# Used by: harness.voice.route (Settings, Voice & look, Voice: /api/voice/status and the
 #   ops "download", "cancel", "choose", "remove" of /api/voice/transcribe), harness.voice.transcribe
 #   (the model in use; the fallback; the check before use), harness.voice.speech,
 #   tests/voice/test_voice_choices.py, tests/voice/test_voice_models.py.
@@ -495,7 +495,7 @@ SETTINGS_ADDRESS = "#settings/look/voice"
 
 # Returns: What the microphone says when no speech model is downloaded.
 def _none_words() -> str:
-    return tr("No speech model is downloaded yet. Download one in Settings, Voice and look, and "
+    return tr("No speech model is downloaded yet. Download one in Settings, Voice & look, and "
               "it runs on this computer.")
 
 

@@ -1687,6 +1687,16 @@ def _planner_page_form(opts: dict) -> dict:
 
 
 # Returns: The request's Content-Length, 0 when it is missing, not a number or negative.
+# Returns: Whether the Experiments are on (harness.experiments.on; off when it cannot be read).
+def _experiments_on() -> bool:
+    try:
+        from harness import experiments
+
+        return experiments.on()
+    except Exception:  # noqa: BLE001 - a page that cannot tell hides them
+        return False
+
+
 def _content_length(headers) -> int:
     try:
         return max(0, int(headers.get("Content-Length") or 0))
@@ -2351,6 +2361,12 @@ class Handler(BaseHTTPRequestHandler):
         if entries_routes.get(self, path, query) or workspace_routes.get(self, path, query) \
                 or agents_routes.get(self, path, query) or notifications_routes.get(self, path, query):
             return None
+        # Settings, System, Experiments, and the gate of what they hold (Crews, voice calls)
+        # while they are off (harness.ui.experiments_routes).
+        from harness.ui import experiments_routes
+
+        if experiments_routes.get(self, path, query) or experiments_routes.refused(self, path):
+            return None
         # Crews (harness.ui.crews_routes): Settings, Crews and each crew.
         from harness.ui import crews_routes
 
@@ -2433,6 +2449,9 @@ class Handler(BaseHTTPRequestHandler):
                 # Behind the desktop app's container the host name is the container's
                 # id; the page then says "the execution computer" (desktop_host).
                 "host_name": desktop_host.display_host_name(socket.gethostname()),
+                # Whether the Experiments (Crews and voice calls) are on: the page shows them
+                # only then (harness.experiments).
+                "experiments": _experiments_on(),
                 # "container", "native" or "": whether a desktop app's window, not a
                 # browser, shows this page (harness.runtime.desktop_host.kind).
                 "desktop_host": desktop_host.kind(),
@@ -2713,6 +2732,10 @@ class Handler(BaseHTTPRequestHandler):
 
             return self._json(*voice_route.answer(
                 _content_length(self.headers), self.rfile))
+        from harness.ui import experiments_routes
+
+        if experiments_routes.refused(self, path):
+            return None
         if path in ("/api/voice/call", "/api/voice/voices"):
             # The voice call (harness.voice.call_route): JSON like every other write, the
             # microphone's pieces base64-encoded; read there, before the small JSON body
@@ -2763,6 +2786,8 @@ class Handler(BaseHTTPRequestHandler):
 
         if entries_routes.post(self, path, body) or workspace_routes.post(self, path, body) \
                 or agents_routes.post(self, path, body) or notifications_routes.post(self, path, body):
+            return None
+        if experiments_routes.post(self, path, body):
             return None
         from harness.ui import crews_routes
 
@@ -3241,11 +3266,14 @@ def serve(*, config: PipelineConfig, config_path: Path, tickets_root: Path,
     from harness.runtime import remote_access
 
     remote_access.start_upkeep()
-    # Crews (harness.crews): its connection, only when the person turned Crews on.
+    # Crews (harness.crews): its connection, only when the Experiments are on
+    # (harness.experiments) and the person turned Crews on.
     try:
+        from harness import experiments
         from harness.crews import node as crews_node
 
-        crews_node.start_current(state=state)
+        if experiments.on():
+            crews_node.start_current(state=state)
     except Exception as exc:  # noqa: BLE001 - Settings, Crews says why it is not running
         print(f"starting Crews failed: {type(exc).__name__}: {exc}", file=sys.stderr)
     # The pull requests runs opened that are still open, a pull request still to open after an

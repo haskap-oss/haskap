@@ -138,7 +138,7 @@ def voice_world(tmp_path, monkeypatch):
     gate.set()
 
 
-# Opens Settings, Voice and look at the Voice card (signed in), and waits for the model list.
+# Opens Settings, Voice & look at the Voice card (signed in), and waits for the model list.
 def open_voice(page, auth, session) -> None:
     # Opened at its address, so the app's start draws it once: an address set while the app
     # is still starting is drawn, then drawn again when its start renders (the card replaced

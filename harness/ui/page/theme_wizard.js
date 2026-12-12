@@ -32,7 +32,7 @@
 //   Nothing changes on the page until Save (or Use this background): the preview alone shows
 //   the draft. Code never runs in this page: shaders only through WebGL, code files only in the
 //   sealed frame (page/ambient_background.js).
-// Used by: page/appearance_studio.js (Settings, Voice and look), through window.HaskapThemeWizard.
+// Used by: page/appearance_studio.js (Settings, Voice & look), through window.HaskapThemeWizard.
 // Uses: window.HaskapAppearance (page/appearance_studio.js), window.HaskapBackdrop
 //   (page/ambient_background.js), setPop and setSwitch (page/settings_kit.js), post.
 (() => {

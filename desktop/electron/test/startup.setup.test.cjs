@@ -234,14 +234,14 @@ test('host: installing records the size first, so a closed or restarted app resu
   const h=host({profile,launch:async(_r,action)=>{if(action==='run'){await gate;return 'http://127.0.0.1:8765/#setup=x';}return '';}});await tick();
   const pending=h.handlers.get('haskap:install')(h.event(),'light');await tick();
   assert.deepEqual(h.launches,[{action:'run',size:'light'}]);
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(profile,'install-choice.json'),'utf8')),{size:'light',state:'installing',installed:null});
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(profile,'install-choice.json'),'utf8')),{size:'light',state:'installing',installed:null,experiments:false});
   assert.equal(h.last().setup.installing,true);assert.equal(h.last().progress.rows.length,OFFER.sizes.light.parts.length);
   const e=h.windows[0].close();assert.equal(e.prevented,true,'closing the window does not stop installing');assert.equal(h.windows[0].visible,false);
   // The app restarted while installing: the same size carries on by itself.
   const again=host({profile,launch:async()=>new Promise(()=>{})});await tick();await tick();
   assert.deepEqual(again.launches,[{action:'run',size:'light'}]);assert.equal(again.last().setup.size,'light');
   finish();await pending;
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(profile,'install-choice.json'),'utf8')),{size:'light',state:'installed',installed:'light'});
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(profile,'install-choice.json'),'utf8')),{size:'light',state:'installed',installed:'light',experiments:false});
   assert.equal(h.windows.length,2,'the workspace opens on the owner setup link');assert.equal(h.windows[1].url,'http://127.0.0.1:8765/#setup=x');
   assert.deepEqual(h.cleaned,[ROOT],'earlier versions\' copies are removed once it runs from this one');
   assert.equal(h.notes.length,1);assert.equal(h.notes[0].options.title,'Haskap is installed');assert.equal(h.notes[0].shown,true);
@@ -285,7 +285,10 @@ test('setup_flow: the choice, the modes and a progress file of another size',()=
   const profile=temp(),data=temp();
   assert.deepEqual(flow.mode(profile,data),{mode:'first',size:null,installed:null});
   fs.mkdirSync(path.join(data,'toolchains'));assert.equal(flow.mode(profile,data).mode,'installed','an earlier installation runs as before');
-  flow.writeChoice(profile,{size:'full',state:'installing',installed:'light'});assert.deepEqual(flow.mode(profile,data),{mode:'resume',size:'full',installed:'light'});
+  flow.writeChoice(profile,{size:'full',state:'installing',installed:'light'});assert.deepEqual(flow.mode(profile,data),{mode:'resume',size:'full',installed:'light',experiments:false});
+  // The Experiments chosen with a size are kept with the choice, so a resumed install has them too.
+  flow.writeChoice(profile,{size:'full',state:'installing',installed:'light',experiments:true});assert.equal(flow.mode(profile,data).experiments,true);
+  flow.writeChoice(profile,{size:'full',state:'installing',installed:'light'});
   assert.throws(()=>flow.writeChoice(profile,{size:'huge',state:'installing'}),/Unknown/);
   fs.writeFileSync(path.join(profile,'install-choice.json'),'{"size":"../x","state":"installed"}');assert.equal(flow.readChoice(profile),null);
   const view=progressFrom({size:'light',state:'done',parts:[]},'medium');assert.equal(view.rows.every(r=>r.state==='waiting'),true,'a file of another size counts as nothing');
@@ -297,6 +300,8 @@ test('Linux commands: the check and a size are fixed arguments; other backends r
   assert.deepEqual(nativeCommand('/r','check'),{command:'/bin/bash',args:['/r/setup.sh','check','--json']});
   assert.deepEqual(nativeCommand('/r','run',{size:'medium'}),{command:'/bin/bash',args:['/r/setup.sh','run','--no-browser','--size','medium']});
   assert.deepEqual(nativeCommand('/r','run'),{command:'/bin/bash',args:['/r/setup.sh','run','--no-browser']});
+  assert.deepEqual(nativeCommand('/r','run',{size:'light',experiments:true}).args.slice(-3),['--size','light','--experiments']);
+  assert.deepEqual(nativeCommand('/r','run',{experiments:true}).args,['/r/setup.sh','run','--no-browser'],'only with a size');
   assert.throws(()=>nativeCommand('/r','run',{size:'--required-only'}),/Unknown install size/);
   assert.throws(()=>nativeCommand('/r','stop',{size:'light'}),/Unknown install size/);
   assert.deepEqual(runtime.commandFor('/r','run',{platform:'linux',arch:'x64',machine:'x86_64',size:'full'}).args.slice(-2),['--size','full']);
@@ -314,7 +319,7 @@ test('the startup bridge stays minimal: fixed actions, and install takes one of 
   await exposed.check();await exposed.closeWindow();
   // language: the first start's choice, a string only (main.cjs checks it is one of the languages).
   await exposed.language('he');await assert.rejects(exposed.language({code:'he'}),/Unknown language/);
-  assert.deepEqual(invoked,[['haskap:install','medium'],['haskap:check'],['haskap:close-window'],['haskap:language','he']]);
+  assert.deepEqual(invoked,[['haskap:install','medium',false],['haskap:check'],['haskap:close-window'],['haskap:language','he']]);
 });
 
 // ------------------------------------------------------------------ the look and the package

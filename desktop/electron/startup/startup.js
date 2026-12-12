@@ -23,7 +23,7 @@ function translatePage(){
   for(const node of document.querySelectorAll('[data-t-label]')){if(node.dataset.enLabel==null)node.dataset.enLabel=node.getAttribute('aria-label')||'';node.setAttribute('aria-label',T(node.dataset.enLabel));}
   const browser=$('footer-browser');if(browser)browser.textContent=T('To use your browser instead, start Haskap, then choose {command}.',{command:T('Backend')+(document.documentElement&&document.documentElement.dir==='rtl'?' ← ':' → ')+T('Open workspace in browser')});
 }
-let requirementsKey='',setup={mode:'plain'},view='',offer=null,check=null,installed=null,chosen=null,samples=[],install=null;
+let requirementsKey='',setup={mode:'plain'},view='',offer=null,check=null,installed=null,chosen=null,samples=[],install=null,experiments=false;
 function updateLogVisibility(){
   const empty=!log.textContent.trim();
   log.hidden=empty;
@@ -172,12 +172,21 @@ function showChoose(){
   if(s.unknown_entries)which.append(el('p','flow-note',T('{count} of these have no measured size yet and are not counted.',{count:s.unknown_entries})));
   box.append(which);flow.append(box);
   flow.append(el('p','flow-note',T('Some entries are labelled non-free (for example Claude Code). They are not part of Haskap and are installed only from their publisher.')));
-  const fits=free>=s.needs_bytes,go=button(T('Install {name} (about {size})',{name:s.name,size:size(s.bytes)}),true,()=>beginInstall(chosen));
+  // The Experiments (Crews and voice calls), off unless ticked; Settings, System adds them later.
+  const x=offer.experiments;
+  if(x&&!more){
+    const lab=el('label','experiments-pick');const box=el('input');box.type='checkbox';box.id='experiments';box.checked=experiments;
+    box.onchange=()=>{experiments=box.checked;showChoose();};
+    const words=el('span');words.append(el('b',null,T('Also install the Experiments: Crews and voice calls (about {size})',{size:size(x.bytes)})),el('small',null,T('Working with people you trust, each on their own Haskap, and voice calls in a group chat. They are still being shaped. You can add them later in Settings, System.')));
+    lab.append(box,words);flow.append(lab);
+  }
+  const extra=x&&experiments&&!more?x.bytes:0;
+  const fits=free>=s.needs_bytes+extra,go=button(T('Install {name} (about {size})',{name:s.name,size:size(s.bytes+extra)}),true,()=>beginInstall(chosen));
   go.disabled=!fits&&!more;go.id='install';flow.append(go);
 }
 async function beginInstall(id){
   chosen=id;showInstall(id);
-  try{await window.haskapDesktop.install(id);}
+  try{await window.haskapDesktop.install(id,experiments&&setup.mode!=='more');}
   catch(error){appendLog('\n'+String(error&&error.message||error)+'\n');showStopped();}
 }
 // Step 4: the loader, the overall bar with percent and time left, one row per part (the

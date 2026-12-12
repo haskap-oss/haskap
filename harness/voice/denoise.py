@@ -1,7 +1,7 @@
 # harness/voice/denoise.py
 # Purpose: "Clean up background noise first": the pinned noise-removal models that may clean each clip before the speech model writes it down (GTCRN and the DPDFNet family), the one picked, each one's download (one at a time, with Cancel) and Delete, the switch, and which one is used now.
 # Used by: harness.voice.transcribe (the model a clip is cleaned with, when the switch is on),
-#   harness.voice.route (Settings, Voice and look: the switch, the list's Download, Cancel, pick
+#   harness.voice.route (Settings, Voice & look: the switch, the list's Download, Cancel, pick
 #   and Delete, and Test your setup), tests/voice/test_voice_denoise.py, tests/voice/settings_world.py.
 #
 # config/toolchains.yaml pins them: voice.denoise is the default, GTCRN as k2-fsa exported it,

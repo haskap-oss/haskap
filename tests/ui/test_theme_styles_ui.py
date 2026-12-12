@@ -91,7 +91,7 @@ def _ready(page, path_check="document.querySelector('.app') && window.HaskapAppe
             " await new Promise(r => setTimeout(r, 250)); return 1", timeout=90)
 
 
-# Opens Settings, Voice and look and waits for its theme tiles.
+# Opens Settings, Voice & look and waits for its theme tiles.
 def _look(page):
     page.js("location.hash = '#settings/look'; await until(() => document.getElementById('theme-tiles'), 30000);"
             " await new Promise(r => setTimeout(r, 200)); return 1", timeout=60)
@@ -793,7 +793,7 @@ def test_readability_matches_text_to_the_background(served, tmp_path, scheme):
     assert off["calm_node"]["bg"] == "rgba(0, 0, 0, 0)", off["calm_node"]
 
 
-# Light or dark is chosen in Settings, Voice and look: Match the system, Light or Dark, kept in
+# Light or dark is chosen in Settings, Voice & look: Match the system, Light or Dark, kept in
 # this browser. With a light page over a dark background (Northern lights) the areas take the dark
 # look, and so does the page around them: a pop-up opened over it (Change background) is dark too,
 # while the body keeps the page's own colour under the background. On a phone the sidebar opens

@@ -109,4 +109,5 @@ markers = [
     "browser: drives Chrome or Playwright (make setup-browser)",
     "toolchain: needs a pinned toolchain: Node, Codex, Kimi Code CLI or Claude Code (make toolchain)",
     "slow: drives whole sandboxed runs or the walkthrough, tens of seconds each",
+    "experiments_off: the Experiments (Crews, voice calls) as a fresh install has them: off",
 ]

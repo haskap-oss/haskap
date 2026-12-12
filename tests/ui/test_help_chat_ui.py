@@ -82,7 +82,7 @@ def test_the_help_pop_up_answers_from_the_help_and_acts_only_on_confirm(journey,
         page.close()
 
 
-# Settings, Voice and look, Help button: off hides the button at once and after a reload; on
+# Settings, Voice & look, Help button: off hides the button at once and after a reload; on
 # shows it again.
 def test_the_help_button_can_be_turned_off_in_settings(journey, tmp_path):
     page = _page(journey, tmp_path)

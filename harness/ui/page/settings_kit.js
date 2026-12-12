@@ -156,7 +156,7 @@ details[open]>summary:not(:has(svg)):not(.no-chev):not(.er-dd>summary)::before{t
 .proute .mstatus .mwhy{flex-basis:100%;font-size:12.5px}
 .proute .models-box{display:grid;gap:8px}
 .proute .pline{margin:0}
-/* Voice and look: the theme tiles and their rows (page/appearance_studio.js) fill the card. */
+/* Voice & look: the theme tiles and their rows (page/appearance_studio.js) fill the card. */
 .set-row.set-appearance{display:block;padding:16px 20px 18px}
 /* Haskap's voice (page/voice_call.js's row): its name, the select and Listen on one line. */
 #haskap-voice-row .vc-voice-row{gap:8px 12px}

@@ -53,8 +53,10 @@ DEFAULT_PORT = 8765
 PORT_RANGE = range(8765, 8800)
 START_SECONDS = 60
 TOOLCHAINS = ("node", "codex", "kimi-code", "claude-code", "copilot")
+# ("experiments" is installed only when asked for, by name: never by a plain setup run, so it is
+# not one of components().)
 INSTALLABLE = (*TOOLCHAINS, "chrome", "documents", "git", "voice", "ffmpeg", "incus", "ansible",
-               "tool-search")
+               "tool-search", "experiments")
 
 
 # One setup component's status as setup, the CLI and the page show it.
