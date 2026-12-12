@@ -87,6 +87,7 @@ import project_config
 try:
     from . import unix_client
 except ImportError:
+    sys.path.append(os.path.dirname(os.path.abspath(__file__)))     # python -I leaves it out
     import unix_client
 
 MARK = "--haskap-project-session"

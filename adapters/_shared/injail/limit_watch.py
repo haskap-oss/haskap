@@ -12,6 +12,7 @@ import json
 import os
 import signal
 import subprocess
+import sys
 import threading
 import time
 
@@ -19,6 +20,7 @@ import time
 try:
     from . import unix_client
 except ImportError:
+    sys.path.append(os.path.dirname(os.path.abspath(__file__)))     # python -I leaves it out
     import unix_client
 
 EVERY = 0.25

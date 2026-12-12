@@ -20,6 +20,7 @@ import threading
 try:
     from . import unix_client
 except ImportError:
+    sys.path.append(os.path.dirname(os.path.abspath(__file__)))     # python -I leaves it out
     import unix_client
 
 SOCKET = os.environ.get("HASKAP_AGENT_SOCKET") or "/run/haskap-agents.sock"

@@ -14,11 +14,13 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 
 # Haskap's sockets through socket.AF_UNIX, or Winsock's on Windows (unix_client.py).
 try:
     from . import unix_client
 except ImportError:
+    sys.path.append(os.path.dirname(os.path.abspath(__file__)))     # python -I leaves it out
     import unix_client
 
 ENV = "HASKAP_RISK_SOCKET"
