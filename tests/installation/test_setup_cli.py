@@ -26,6 +26,12 @@ from harness import install, setup_cli
 from harness.access import config as access_config
 from harness.access import setup as access_setup
 
+# setup.sh is bash's, run here by bash; Windows runs setup.ps1 instead (and its `bash` is WSL's).
+_SETUP_SH = pytest.mark.skipif(sys.platform == "win32", reason="setup.sh is bash's; Windows runs "
+                               "setup.ps1")
+# The setup command as Haskap names it here (setup_cli._say: .\setup.ps1 on Windows).
+_SETUP = ".\\setup.ps1" if sys.platform == "win32" else "./setup.sh"
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -200,6 +206,8 @@ def test_the_landlock_line_shows_what_was_found_and_what_is_needed(monkeypatch):
     from harness.runtime import confine
 
     # The Linux row (on macOS the row is the native Seatbelt check, tested below).
+    if sys.platform == "win32":
+        pytest.skip("the Linux row; Windows shows its AppContainer check there")
     monkeypatch.setattr(install.platform, "system", lambda: "Linux")
     monkeypatch.setattr(confine, "abi", lambda: MIN_CONFINEMENT + 2)
     c = next(x for x in install.components() if x.id == "landlock")
@@ -242,7 +250,7 @@ def test_status_shows_what_is_left_and_no_secret():
     js = _setup("status", "--json", "--port", port).stdout
     steps = {s["id"]: s["state"] for s in json.loads(js)["steps"]}
     assert steps == {"mail": "todo", "owner": "todo"}
-    assert "./setup.sh opens the owner's setup" in out.stdout
+    assert f"{_SETUP} opens the owner's setup" in out.stdout
     access_config.configure_mail(sender="me@example.org", host="smtp.example.org", port=465,
                                  security="tls", username="me@example.org",
                                  password="hidden-app-password")
@@ -291,6 +299,7 @@ def _path_without(tmp_path: Path, *missing: str) -> str:
 # Checks on Debian and Ubuntu that setup.sh installs missing packages with sudo and
 # apt; a stand-in sudo records what it was asked and fails at apt, and nothing else
 # changes.
+@_SETUP_SH
 def test_setup_sh_installs_missing_system_packages_with_apt_and_sudo(tmp_path):
     if not Path("/etc/debian_version").exists():
         pytest.skip("setup installs system packages on Debian and Ubuntu")
@@ -316,6 +325,7 @@ def test_setup_sh_installs_missing_system_packages_with_apt_and_sudo(tmp_path):
 # Checks that setup.sh keeps apt's progress output (dpkg's unpacking lines) off the terminal
 # when apt succeeds and removes its log, and that when apt fails it shows apt's error and
 # keeps the whole log. A stand-in sudo plays apt.
+@_SETUP_SH
 def test_setup_sh_shows_apt_output_only_when_apt_fails(tmp_path):
     if not Path("/etc/debian_version").exists():
         pytest.skip("setup installs system packages on Debian and Ubuntu")
@@ -365,6 +375,7 @@ def test_setup_sh_shows_apt_output_only_when_apt_fails(tmp_path):
 
 # Checks that when sudo refuses, setup.sh says so with the root command to run and
 # never asks apt.
+@_SETUP_SH
 def test_setup_sh_says_when_sudo_refuses_rather_than_blaming_the_connection(tmp_path):
     if not Path("/etc/debian_version").exists():
         pytest.skip("setup installs system packages on Debian and Ubuntu")
@@ -387,6 +398,7 @@ def test_setup_sh_says_when_sudo_refuses_rather_than_blaming_the_connection(tmp_
 # computer checks, changing nothing.
 @pytest.mark.parametrize("args", [["--bogus"], ["-y"], ["--port"], ["--port", "x"],
                                   ["--no-browser", "frob"]])
+@_SETUP_SH
 def test_setup_sh_refuses_an_unknown_option_before_it_changes_anything(tmp_path, args):
     root = _bare_checkout(tmp_path)
     before = sorted(p.name for p in root.rglob("*"))
@@ -405,6 +417,7 @@ def test_setup_sh_refuses_an_unknown_option_before_it_changes_anything(tmp_path,
 # computer checks.
 @pytest.mark.parametrize("args", [["--port", "8800", "--no-browser"], ["--port=8800"],
                                   ["run", "--no-start", "--required-only", "--restart"]])
+@_SETUP_SH
 def test_setup_sh_takes_its_documented_options(tmp_path, args):
     root = _bare_checkout(tmp_path)
     out = subprocess.run(["bash", str(root / "setup.sh"), *args], cwd=tmp_path,
@@ -472,6 +485,7 @@ def test_setup_sh_required_only_skips_incus(tmp_path):
 
 # Checks that without sudo setup.sh exits 1 with the apt-get command to run as
 # root.
+@_SETUP_SH
 def test_setup_sh_without_sudo_says_what_to_run_as_root(tmp_path):
     if not Path("/etc/debian_version").exists():
         pytest.skip("setup installs system packages on Debian and Ubuntu")
@@ -485,6 +499,7 @@ def test_setup_sh_without_sudo_says_what_to_run_as_root(tmp_path):
 
 # Checks that `setup.sh status` before installation says to run ./setup.sh and
 # creates no .venv.
+@_SETUP_SH
 def test_setup_sh_status_before_install_says_to_run_setup(tmp_path):
     root = _bare_checkout(tmp_path)
     out = subprocess.run(["bash", str(root / "setup.sh"), "status"], capture_output=True,
@@ -495,6 +510,7 @@ def test_setup_sh_status_before_install_says_to_run_setup(tmp_path):
 
 # Checks that `setup.sh --help` works with nothing installed and lists its
 # commands.
+@_SETUP_SH
 def test_setup_sh_help_needs_nothing_installed(tmp_path):
     root = _bare_checkout(tmp_path)
     out = subprocess.run(["bash", str(root / "setup.sh"), "--help"], capture_output=True,
