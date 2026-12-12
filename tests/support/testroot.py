@@ -832,14 +832,22 @@ def own_external(path: Path | str) -> Path:
     return Path(path)
 
 
-# A tool server's socket path, as the plan path makes them: in /tmp, named haskap-tools-* (the
-# sandbox binds it by that name). It is recorded for removal with the root, as a socket only.
+# A tool server's socket path, as the plan path makes them: in /tmp (on Windows this user's local
+# application data, as harness.entries.rehost_tools), named haskap-tools-* (the sandbox binds it
+# by that name). It is recorded for removal with the root, as a socket only.
 def tools_socket(tag: str = "") -> Path:
-    path = Path("/tmp") / f"haskap-tools-{tag + '-' if tag else ''}{uuid.uuid4().hex[:12]}.sock"
+    where = Path(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir())         if sys.platform == "win32" else Path("/tmp")
+    path = where / f"haskap-tools-{tag + '-' if tag else ''}{uuid.uuid4().hex[:12]}.sock"
     root = current_root()
     if root is not None:
         _record_external(root, {"path": str(path), "kind": "sock"})
     return path
+
+
+# Returns: whether path is a Unix socket file (on Windows a reparse point of AF_UNIX's tag).
+def _is_socket(path: Path) -> bool:
+    st = os.lstat(path)
+    return stat.S_ISSOCK(st.st_mode) or getattr(st, "st_reparse_tag", 0) == 0x80000023
 
 
 # Removes the root's recorded outside paths: sockets named haskap-tools-* that are sockets, and
@@ -860,7 +868,7 @@ def remove_external(root: Path | str) -> list[Path]:
             if not path.is_absolute() or path.is_symlink():
                 continue
             if entry.get("kind") == "sock":
-                if path.name.startswith("haskap-tools-") and stat.S_ISSOCK(os.lstat(path).st_mode):
+                if path.name.startswith("haskap-tools-") and _is_socket(path):
                     path.unlink()
                     removed.append(path)
             elif path.is_dir() and owner.get("uuid") and (path / ".haskap-test-external").read_text(encoding="utf-8") == owner["uuid"]:

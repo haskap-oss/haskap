@@ -170,7 +170,7 @@ class _Svc:
 
     def _one(self, c):
         try:
-            t = self.ctx.wrap_socket(c, server_side=True)
+            t = self.ctx.wrap_socket(winsock_unix.tls_ready(c), server_side=True)
             f = t.makefile("rb")
             while True:
                 head = b""
@@ -290,7 +290,7 @@ def _connect(g, host: str, connect: bytes | None = None):
         got += s.recv(1)
     assert got.startswith(b"HTTP/1.1 200"), got
     ctx = ssl.create_default_context(cafile=g.ca)
-    return ctx.wrap_socket(s, server_hostname=host)
+    return ctx.wrap_socket(winsock_unix.tls_ready(s), server_hostname=host)
 
 
 def _ask(g, host: str, request: bytes, connect: bytes | None = None) -> bytes:
@@ -348,8 +348,7 @@ def test_a_key_is_put_in_only_on_its_own_accounts_hosts(gate):
     got = b""
     while b"\r\n\r\n" not in got:
         got += s.recv(1)
-    t = ssl.create_default_context(cafile=str(gate.svc.cafile)).wrap_socket(
-        s, server_hostname="elsewhere.example")
+    t = ssl.create_default_context(cafile=str(gate.svc.cafile)).wrap_socket(winsock_unix.tls_ready(s), server_hostname="elsewhere.example")
     t.sendall(f"GET /?k={serp} HTTP/1.1\r\nAuthorization: {serp}\r\n\r\n".encode())
     assert t.makefile("rb").readline().startswith(b"HTTP/1.1 200")
     t.close()
@@ -648,7 +647,7 @@ class _Https:
                 pass
 
         self.srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
-        self.srv.socket = first.wrap_socket(self.srv.socket, server_side=True)
+        self.srv.socket = first.wrap_socket(winsock_unix.tls_ready(self.srv.socket), server_side=True)
         self.port = self.srv.server_address[1]
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
 
@@ -1026,7 +1025,7 @@ class _LineServer:
 
     def _one(self, c):
         try:
-            s = self.ctx.wrap_socket(c, server_side=True) if self.tls_first else c
+            s = self.ctx.wrap_socket(winsock_unix.tls_ready(c), server_side=True) if self.tls_first else c
             f = s.makefile("rb")
 
             def read():
@@ -1051,7 +1050,7 @@ def _wire_socket(g, host: str, port: int, tls: bool = True):
     while b"\r\n\r\n" not in got:
         got += s.recv(1)
     assert got.startswith(b"HTTP/1.1 200"), got
-    return ssl.create_default_context(cafile=g.ca).wrap_socket(s, server_hostname=host) \
+    return ssl.create_default_context(cafile=g.ca).wrap_socket(winsock_unix.tls_ready(s), server_hostname=host) \
         if tls else s
 
 
@@ -1230,8 +1229,7 @@ def _imap_login(g, connect: bytes, ph: str, tls: bool) -> bytes:
         got += s.recv(1)
     assert got.startswith(b"HTTP/1.1 200"), got
     if tls:
-        s = ssl.create_default_context(cafile=g.ca).wrap_socket(
-            s, server_hostname="imap.mail.example")
+        s = ssl.create_default_context(cafile=g.ca).wrap_socket(winsock_unix.tls_ready(s), server_hostname="imap.mail.example")
     f = s.makefile("rb")
     f.readline()
     s.sendall(f"a1 LOGIN me@mail.example {ph}\r\n".encode())
@@ -1318,7 +1316,7 @@ def _mysql_server(after, tmp=None):
             seq, body = h[3], exact(h[0] | h[1] << 8 | h[2] << 16)
             if ctx is not None and not conn[2] and len(body) == 32:     # its SSLRequest
                 conn[2] = True
-                conn[0] = ctx.wrap_socket(c, server_side=True)
+                conn[0] = ctx.wrap_socket(winsock_unix.tls_ready(c), server_side=True)
                 tls.append(True)
                 return read()
             got.append(body)
@@ -1480,7 +1478,7 @@ def _pg_server(sub: int, tmp=None):
                 s.sendall(b"N")
             else:
                 s.sendall(b"S")
-                s = ctx.wrap_socket(c, server_side=True)
+                s = ctx.wrap_socket(winsock_unix.tls_ready(c), server_side=True)
                 f = s.makefile("rb")
                 tls.append(True)
             n = struct.unpack("!I", f.read(4))[0]
@@ -1757,7 +1755,7 @@ class _Relay(_Svc):
         from harness.entries import key_nostr as kn
 
         try:
-            t = c = self.ctx.wrap_socket(c, server_side=True)
+            t = c = self.ctx.wrap_socket(winsock_unix.tls_ready(c), server_side=True)
             f = t.makefile("rb")
             head = b""
             while not head.endswith(b"\r\n\r\n"):
@@ -2943,7 +2941,7 @@ def test_an_http2_request_body_takes_the_key_in_its_documented_field(tmp_path, m
 
     def serve():
         c, _ = lsock.accept()
-        t = sctx.wrap_socket(c, server_side=True)
+        t = sctx.wrap_socket(winsock_unix.tls_ready(c), server_side=True)
         conn = h2.connection.H2Connection(h2.config.H2Configuration(client_side=False))
         conn.initiate_connection()
         t.sendall(conn.data_to_send())
@@ -2976,7 +2974,7 @@ def test_an_http2_request_body_takes_the_key_in_its_documented_field(tmp_path, m
             head += s.recv(1)
         cctx = ssl.create_default_context(cafile=g.ca)
         cctx.set_alpn_protocols(["h2"])
-        t = cctx.wrap_socket(s, server_hostname=host)
+        t = cctx.wrap_socket(winsock_unix.tls_ready(s), server_hostname=host)
         assert t.selected_alpn_protocol() == "h2"
         conn = h2.connection.H2Connection(h2.config.H2Configuration(client_side=True))
         conn.initiate_connection()
@@ -3040,7 +3038,7 @@ class _Glacier2(_Svc):
 
     def _one(self, c):
         try:
-            t = self.ctx.wrap_socket(c, server_side=True)
+            t = self.ctx.wrap_socket(winsock_unix.tls_ready(c), server_side=True)
             t.sendall(b"IceP\x01\x00\x01\x00\x03\x00" + struct.pack("<i", 14))
             f = t.makefile("rb")
             while True:

@@ -423,7 +423,8 @@ class ClaudeWorld:
             host = target.split(":")[0]
             f.write(b"HTTP/1.1 200 Connection established\r\n\r\n")
             f.flush()
-            tls = self.authority.context(host).wrap_socket(conn, server_side=True)
+            tls = self.authority.context(host).wrap_socket(winsock_unix.tls_ready(conn),
+                                                           server_side=True)
             tf = tls.makefile("rwb")
             while True:
                 req = _read_request(tf)

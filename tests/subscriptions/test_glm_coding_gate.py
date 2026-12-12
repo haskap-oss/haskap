@@ -24,6 +24,7 @@ from typing import ClassVar
 import pytest
 
 from adapters._shared.injail import unix_client
+from harness.runtime import winsock_unix
 from harness.subscription import claude_code as cc
 from harness.subscription import claude_runtime as cr
 from harness.subscription import zai_gate
@@ -256,10 +257,8 @@ def test_the_gate_is_private_and_is_gone_when_closed():
         assert oct(path.parent.stat().st_mode & 0o777) == "0o700"
     g.close()
     assert not path.exists()
-    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     with pytest.raises(OSError):
-        s.connect(str(path))
-    s.close()
+        unix_client.connect(str(path), 5).close()
 
 
 # Checks that the gate only carries bytes: the client's TLS session is verified against
@@ -272,7 +271,7 @@ def test_a_tls_session_through_the_gate_is_the_clients_own(tmp_path):
         s.sendall(connect("api.z.ai:443"))
         assert s.recv(4096).startswith(b"HTTP/1.1 200")
         ctx = ssl.create_default_context(cafile=str(world.authority.pem))
-        tls = ctx.wrap_socket(s, server_hostname="api.z.ai")
+        tls = ctx.wrap_socket(winsock_unix.tls_ready(s), server_hostname="api.z.ai")
         body = json.dumps({"model": "glm-5.3", "stream": False, "messages": []}).encode()
         tls.sendall(b"POST " + MESSAGES.encode() + b"?beta=true HTTP/1.1\r\nHost: api.z.ai\r\n"
                     b"Authorization: Bearer " + KEY.encode() + b"\r\nContent-Type: application/json\r\n"
@@ -291,7 +290,7 @@ def test_a_tls_session_through_the_gate_is_the_clients_own(tmp_path):
         s2.sendall(connect("api.z.ai:443"))
         s2.recv(4096)
         with pytest.raises(ssl.SSLCertVerificationError):
-            ctx.wrap_socket(s2, server_hostname="api.anthropic.com")
+            ctx.wrap_socket(winsock_unix.tls_ready(s2), server_hostname="api.anthropic.com")
         assert world.foreign == [] and world.messages_requests()[0]["key_ok"]
     finally:
         g.close()

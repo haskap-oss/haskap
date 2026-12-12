@@ -5,8 +5,9 @@
 #   ctypes; either way the caller gets an ordinary socket.socket (send, recv, settimeout, close
 #   and ``with`` as for any other).
 # Used by: the in-jail clients beside it (risk_client.py and the hooks, shells and MCP servers
-#   that reach Haskap's sockets), harness.runtime.winsock_unix (its connect). Standard library
-#   only; imports nothing from Haskap.
+#   that reach Haskap's sockets). Standard library only; imports nothing from Haskap (it is
+#   read in jails where Haskap's own code is not; harness.runtime.winsock_unix connects the same
+#   way for Haskap's side).
 
 from __future__ import annotations
 
