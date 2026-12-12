@@ -31,7 +31,7 @@ from pathlib import Path
 import pytest
 
 from harness.entries import broker, install, intercept, manifest
-from harness.runtime import jail
+from harness.runtime import jail, winsock_unix
 
 KEY = "sk-or-v1-standin-key-never-real-0001"
 MODEL = "anthropic/claude-sonnet-5.5"
@@ -242,9 +242,7 @@ def _proxy(tmp_path, monkeypatch, up):
 # A Unix socket that joins each connection to the proxy's port: the run's way out, as the
 # jail's forwarder sees it.
 def _relay(path: Path, port: int):
-    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    srv.bind(str(path))
-    srv.listen(16)
+    srv = winsock_unix.unix_listen(str(path), 16)
 
     def pipe(a, b):
         try:

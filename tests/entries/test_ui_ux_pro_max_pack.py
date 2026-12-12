@@ -19,6 +19,7 @@ from pathlib import Path
 import pytest
 
 from harness.entries import broker, packs, registry
+from harness.runtime import winsock_unix
 
 
 def _entry() -> registry.Entry:
@@ -67,7 +68,6 @@ def test_its_search_tool_answers_from_its_own_data_offline(tmp_path):
 # Its Node (with npm) and Python, in the jail as any pack run's: design-system's own token
 # script turns its starter tokens into CSS, and design's generation packages load.
 def test_its_node_and_python_run_its_scripts_in_the_jail(tmp_path):
-    import socket
 
     from harness.entries import install
     from harness.runtime.run_env import subprocess_env
@@ -84,8 +84,7 @@ def test_its_node_and_python_run_its_scripts_in_the_jail(tmp_path):
     cmd = (f"node --version; npm --version; node {ds}/scripts/generate-tokens.cjs "
            f"--config {ds}/templates/design-tokens-starter.json -o tokens.css; echo rc=$?; "
            "python3 -c 'import google.genai, PIL; print(\"py-ok\")'")
-    relay = socket.socket(socket.AF_UNIX)
-    relay.bind(str(ptmp / "relay.sock"))
+    relay = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
     b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
     req = {"entry": "codex", "pack": "ui-ux-pro-max", "proxy_socket": "/tmp/relay.sock",
            "plan": {"argv": ["/bin/sh", "-c", cmd], "env": {"HOME": str(ws)},

@@ -27,6 +27,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from adapters._shared.injail import unix_client
 from harness.entries import broker, install, manifest, needs, registry, support, way_out
 from harness.entries import run as entry_run
 from harness.machines import local_vm
@@ -582,9 +583,7 @@ def _proxy(c: socket.socket) -> None:
 
 
 def _ask(path: Path, data: bytes) -> tuple[socket.socket, bytes]:
-    s = socket.socket(socket.AF_UNIX)
-    s.settimeout(5)
-    s.connect(str(path))
+    s = unix_client.connect(str(path), 5)
     s.sendall(data)
     return s, s.recv(4096)
 

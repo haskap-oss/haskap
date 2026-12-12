@@ -21,6 +21,7 @@ from pathlib import Path
 
 import pytest
 
+from adapters._shared.injail import unix_client
 from harness.entries import way_out
 from tests.entries.test_scanner_entries import _ready
 
@@ -71,9 +72,7 @@ def stand_in(monkeypatch):
 
 
 def _ask(gate: way_out.HostsGate, request: bytes) -> bytes:
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-        s.settimeout(10)
-        s.connect(str(gate.path))
+    with unix_client.connect(str(gate.path), 10) as s:
         s.sendall(request)
         got = b""
         try:

@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import contextlib
+import sys
 
 import pytest
 
@@ -259,6 +260,15 @@ def _environment_restored():
     yield
     os.environ.clear()
     os.environ.update(before)
+
+
+# Per test on Windows: tmp_path named t0, t1, ... rather than after the test (pytest's 30
+#   characters). Windows' temp folder is a long path, and a Unix socket's path there may have
+#   107 bytes at most, which a test's socket in its tmp_path would pass.
+if sys.platform == "win32":
+    @pytest.fixture
+    def tmp_path(tmp_path_factory):
+        return tmp_path_factory.mktemp("t")
 
 
 # Autouse, per test: points XDG_STATE_HOME (publication records) and XDG_CONFIG_HOME (the

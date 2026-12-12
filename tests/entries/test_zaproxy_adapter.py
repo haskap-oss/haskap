@@ -16,6 +16,7 @@ import pytest
 from harness.entries import broker, registry, support
 from harness.entries.contract import RunContext
 from harness.entries.manifest import CONNECTIONS
+from harness.runtime import winsock_unix
 
 
 def _entry():
@@ -480,9 +481,7 @@ def test_an_exposed_port_is_carried_through_the_preview_bridge(tmp_path):
 
     folder = tmp_path / "preview"
     folder.mkdir()
-    bridge = socket.socket(socket.AF_UNIX)
-    bridge.bind(str(folder / inbound.BRIDGE))
-    bridge.listen(4)
+    bridge = winsock_unix.unix_listen(str(folder / inbound.BRIDGE), 4)
     asked = []
 
     def serve_bridge():

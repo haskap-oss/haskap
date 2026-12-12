@@ -23,7 +23,6 @@ import hashlib
 import json
 import os
 import shutil
-import socket
 import tempfile
 from pathlib import Path
 
@@ -35,6 +34,7 @@ from harness.entries import broker, install, registry, support
 from harness.entries import run as entry_run
 from harness.entries.contract import RunContext
 from harness.entries.manifest import CONNECTIONS
+from harness.runtime import winsock_unix
 from tests.entries.test_run_entry import _bwrap_works
 
 SCANNERS = ("gitleaks", "opengrep", "osv-scanner", "lychee")
@@ -85,8 +85,7 @@ def scan(entry_id: str, workspace: Path, run_dir: Path, *, make_gate=None,
     gate = make_gate(ptmp) if make_gate else None
     dead = None
     if gate is None:
-        dead = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        dead.bind(str(ptmp / "relay.sock"))
+        dead = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
     way = "/tmp/" + (gate.path.relative_to(ptmp).as_posix() if gate else "relay.sock")
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir]).start()
     try:

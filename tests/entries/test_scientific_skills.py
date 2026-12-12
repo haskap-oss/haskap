@@ -27,7 +27,9 @@ from typing import ClassVar
 
 import pytest
 
+from adapters._shared.injail import unix_client
 from harness.entries import broker, install, packs, registry
+from harness.runtime import winsock_unix
 
 # Modules the offered skills' scripts import that the main environment and its extras layer
 # do not hold: Selenium (etetoolkit's rendering), transformers (deepchem's transfer learning
@@ -262,7 +264,6 @@ def _pack_browser(b: broker.Broker, req: dict, run: Path):
 
 # Runs ``code`` with the pack's Python in its host's real jail (offline), in ``ws``.
 def _jailed_python(tmp_path: Path, code: str, timeout: int = 900, ro: tuple = ()):
-    import socket
     import tempfile
 
     from harness.runtime.run_env import subprocess_env
@@ -272,8 +273,7 @@ def _jailed_python(tmp_path: Path, code: str, timeout: int = 900, ro: tuple = ()
     ws = run / "ws"
     ws.mkdir(parents=True, exist_ok=True)
     (ws / "probe.py").write_text(code, encoding="utf-8")
-    relay = socket.socket(socket.AF_UNIX)
-    relay.bind(str(ptmp / "relay.sock"))
+    relay = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
     b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
     req = {"entry": "claude-code", "pack": "scientific-skills", "proxy_socket": "/tmp/relay.sock",
            "plan": {"argv": ["/bin/sh", "-c", "python3 probe.py"],
@@ -807,8 +807,7 @@ def test_the_person_signs_in_in_the_live_view_and_the_sign_in_is_kept(tmp_path):
                 c, _ = lst.accept()
             except OSError:
                 return
-            u = socket.socket(socket.AF_UNIX)
-            u.connect(str(holder["svc"].socket))
+            u = unix_client.connect(str(holder["svc"].socket))
             for x, y in ((c, u), (u, c)):
                 threading.Thread(target=pipe, args=(x, y), daemon=True).start()
 

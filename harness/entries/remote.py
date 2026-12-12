@@ -80,6 +80,7 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from adapters._shared.injail import unix_client
 from harness.entries.remote_agent import SKIP, tree_digest
 from harness.runtime import file_lock, no_core
 
@@ -218,8 +219,7 @@ class _Relay:
         while True:
             try:
                 conn, _ = self._srv.accept()
-                up = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-                up.connect(self.here)
+                up = unix_client.connect(self.here)
             except OSError:
                 return
             threading.Thread(target=_pipe, args=(conn, up), daemon=True).start()

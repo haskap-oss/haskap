@@ -22,7 +22,7 @@ from pathlib import Path
 
 import pytest
 
-from harness.runtime import run_control
+from harness.runtime import run_control, winsock_unix
 from tests.support import testroot
 from tests.support.browser import CHROME
 
@@ -213,10 +213,8 @@ def test_a_directory_the_run_made_outside_its_root_goes_with_it(base, tmp_path, 
     theirs = tmp_path / "somebody-elses"
     theirs.mkdir()
     sock = testroot.tools_socket("infra")
-    import socket
 
-    s = socket.socket(socket.AF_UNIX)
-    s.bind(str(sock))
+    s = winsock_unix.unix_bind(str(sock))
     s.close()
     testroot.own_external(mine)
     # A forged record naming a directory that was never marked is not removed.

@@ -23,14 +23,13 @@ from typing import ClassVar
 
 import pytest
 
+from adapters._shared.injail import unix_client
 from harness.entries import registry, way_out
 
 
 # Sends ``request`` (bytes) to the gate's socket and returns the start of its answer.
 def _ask(gate: way_out.HostsGate, request: bytes, wait: float = 5.0) -> bytes:
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-        s.settimeout(wait)
-        s.connect(str(gate.path))
+    with unix_client.connect(str(gate.path), wait) as s:
         s.sendall(request)
         got = b""
         try:

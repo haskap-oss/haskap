@@ -37,6 +37,7 @@ from pathlib import Path
 import pytest
 
 from harness.entries import areas, manifest, packs, registry, upstream
+from harness.runtime import winsock_unix
 from tests.entries.test_skill_packs import _claude_plan, _ctx, _flag
 
 ID = "academic-research-skills"
@@ -555,7 +556,6 @@ def _tools_ready() -> bool:
 # the Word copy of a Markdown paper there, as ARS's DOCX output does.
 @pytest.mark.skipif(not _tools_ready(), reason="its tools are not installed, or no sandbox")
 def test_jailed_pandoc_makes_its_docx_and_tectonic_is_on_its_path(tmp_path):
-    import socket
     import zipfile
 
     from harness.entries import broker
@@ -566,8 +566,7 @@ def test_jailed_pandoc_makes_its_docx_and_tectonic_is_on_its_path(tmp_path):
     ws.mkdir(parents=True)
     ptmp.mkdir()
     (ws / "paper.md").write_text("# Haskap\n\nA berry of the far north.\n", encoding="utf-8")
-    relay = socket.socket(socket.AF_UNIX)
-    relay.bind(str(ptmp / "relay.sock"))
+    relay = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
     b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
     cmd_line = ("command -v pandoc tectonic && tectonic --version && "
                 "pandoc paper.md -o paper.docx && echo made")
@@ -626,7 +625,6 @@ def _codex_jail_ready() -> bool:
 # sign-in and `codex login status`) finds it available, unmodified.
 @pytest.mark.skipif(not _codex_jail_ready(), reason="the pinned Codex or bubblewrap is missing")
 def test_jailed_its_own_detection_finds_the_codex_transport(tmp_path):
-    import socket
 
     from harness.entries import broker
     from harness.runtime.run_env import subprocess_env
@@ -635,8 +633,7 @@ def test_jailed_its_own_detection_finds_the_codex_transport(tmp_path):
     ws = run / "ws"
     ws.mkdir(parents=True)
     ptmp.mkdir()
-    relay = socket.socket(socket.AF_UNIX)
-    relay.bind(str(ptmp / "relay.sock"))
+    relay = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
     b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
     script = _entry().source_dir / "scripts" / "cross_model_codex_transport.py"
     req = {"entry": "claude-code", "pack": ID, "proxy_socket": "/tmp/relay.sock",

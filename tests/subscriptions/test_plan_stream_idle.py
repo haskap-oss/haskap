@@ -25,6 +25,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from harness.runtime import winsock_unix
 from harness.subscription import classify, idle_bound
 from harness.subscription.codex_runtime import AppServer
 from tests.support.kimi_fixture import needs_real_cli
@@ -192,13 +193,10 @@ def test_streamed_reasoning_keeps_a_turn_alive_past_the_bound(tmp_path):
 class _KimiTools:
     # Binds the Unix socket under where and starts the accept thread.
     def __init__(self, where: Path):
-        import socket
 
         self.path = where / "haskap-tools-idle1234.sock"
         self.calls: list[dict] = []
-        self.sock = socket.socket(socket.AF_UNIX)
-        self.sock.bind(str(self.path))
-        self.sock.listen(4)
+        self.sock = winsock_unix.unix_listen(str(self.path), 4)
         threading.Thread(target=self._serve, daemon=True).start()
 
     # Accepts connections until the socket is closed, serving each in its own thread.

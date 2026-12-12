@@ -21,7 +21,7 @@ import pytest
 
 from harness.entries import broker, install, registry
 from harness.entries.manifest import EntryManifest
-from harness.runtime import macos_jail
+from harness.runtime import macos_jail, winsock_unix
 from tests.entries.test_manifest_and_registry import _m
 
 
@@ -43,13 +43,9 @@ def mac(tmp_path, monkeypatch):
         monkeypatch.setattr(install, "installed", lambda e: inst)
         monkeypatch.setattr(install, "interpreter_root", lambda d: None)
         relay_sock = tmp / "relay.sock"
-        srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        srv.bind(str(relay_sock))
-        srv.listen(2)
+        srv = winsock_unix.unix_listen(str(relay_sock), 2)
         risk_sock = tmp / "risk.sock"
-        risk = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        risk.bind(str(risk_sock))
-        risk.listen(2)
+        risk = winsock_unix.unix_listen(str(risk_sock), 2)
         real_build = macos_jail.build
         monkeypatch.setattr(macos_jail, "build",
                             lambda layout, argv, **kw: real_build(

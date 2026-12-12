@@ -18,7 +18,6 @@ import hashlib
 import io
 import json
 import os
-import socket
 import subprocess
 import sys
 import tarfile
@@ -29,9 +28,10 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
+from adapters._shared.injail import unix_client
 from harness.machines import local_vm, vm_guest, vm_session
 from harness.machines.registry import MachineError
-from harness.runtime import toolchains
+from harness.runtime import toolchains, winsock_unix
 
 ROOT = Path(__file__).resolve().parents[2]
 GB = 1024
@@ -539,8 +539,7 @@ def test_a_plan_and_a_context_cross_the_wire_whole():
 def test_only_the_runs_own_sockets_are_forwarded_home(tmp_path):
     tmp = tmp_path / "t"
     tmp.mkdir()
-    srv = socket.socket(socket.AF_UNIX)
-    srv.bind(str(tmp / "relay.sock"))
+    srv = winsock_unix.unix_bind(str(tmp / "relay.sock"))
     (tmp / "icept").mkdir()
     try:
         socks, folders = vm_session._sockets_and_folders(
@@ -563,10 +562,8 @@ class _Transport:
 def test_the_broker_there_gets_the_runs_sockets_and_refuses_what_the_vm_does_not_give(tmp_path):
     tmp = tmp_path / "t"
     tmp.mkdir()
-    srv = socket.socket(socket.AF_UNIX)
-    srv.bind(str(tmp / "relay.sock"))
-    dial = socket.socket(socket.AF_UNIX)
-    dial.bind(str(tmp / "dial.sock"))
+    srv = winsock_unix.unix_bind(str(tmp / "relay.sock"))
+    dial = winsock_unix.unix_bind(str(tmp / "dial.sock"))
     started = []
 
     def popen(argv):
@@ -613,8 +610,7 @@ def test_haskaps_own_broker_serves_on_the_guests_side(tmp_path):
                                      "writable": [str(tmp_path)]}).encode() + b"\n")
         proc.stdin.flush()
         assert proc.stdout.readline().strip() == b"ready"
-        with socket.socket(socket.AF_UNIX) as c:
-            c.connect(str(sock))
+        with unix_client.connect(str(sock)) as c:
             c.sendall(b'{"op": "launch", "entry": "no-such-entry"}\n')
             said = json.loads(c.makefile("rb").readline())
         assert said["event"] == "refused" and "no catalog entry" in said["reason"]

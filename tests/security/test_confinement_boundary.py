@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from harness.runtime import confine, untrusted
+from harness.runtime import confine, untrusted, winsock_unix
 
 pytestmark = pytest.mark.skipif(confine.abi() < 6, reason="no Landlock ABI 6 here")
 
@@ -101,7 +101,6 @@ _OPS = textwrap.dedent("""
 # abstract socket: every attempt must be refused, writing in its own workspace
 # is allowed, and the record is unchanged.
 def test_every_write_right_and_the_scopes_are_enforced(tmp_path):
-    import socket
 
     out, ws = tmp_path / "outside", tmp_path / "ws"
     out.mkdir()
@@ -110,9 +109,7 @@ def test_every_write_right_and_the_scopes_are_enforced(tmp_path):
     (out / "empty").mkdir()
     (ws / "mine").write_text("mine", encoding="utf-8")
     name = f"haskap-test-{os.getpid()}"
-    listener = socket.socket(socket.AF_UNIX)
-    listener.bind("\0" + name)
-    listener.listen(1)
+    listener = winsock_unix.unix_listen("\0" + name, 1)
     try:
         result = untrusted.run([sys.executable, "-c", _OPS, str(out), str(ws),
                                 str(os.getpid()), name], kind=untrusted.TESTS, cwd=ws)

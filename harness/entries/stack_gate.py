@@ -32,6 +32,8 @@ import threading
 from pathlib import Path
 from urllib.parse import quote
 
+from adapters._shared.injail import unix_client
+
 MAX_BODY = 8 * 1024 * 1024
 MAX_HEAD = 64 * 1024
 # The request headers carried on to the server (MCP's own); every other one is dropped.
@@ -164,8 +166,7 @@ class Gate:
                 f"Content-Length: {len(body)}", "Connection: close"]
         head += [f"{k}: {headers[k]}" for k in _PASSED if k in headers]
         try:
-            up = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            up.connect(str(self.upstream))
+            up = unix_client.connect(str(self.upstream))
         except OSError:
             _answer(conn, 502, {"error": "the stack's server is not reachable"})
             return

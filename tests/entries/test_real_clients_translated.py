@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import json
 import os
-import socket
 import subprocess
 import tempfile
 import threading
@@ -27,7 +26,7 @@ import pytest
 from harness.entries import install, registry, support
 from harness.entries import run as entry_run
 from harness.entries.contract import RunContext
-from harness.runtime import dispatch_gate, proxy
+from harness.runtime import dispatch_gate, proxy, winsock_unix
 from tests.support import strict_providers as sp
 
 OPENROUTER_KEY = "sk-or-v1-fixture-key-never-real-1234"
@@ -54,9 +53,7 @@ def risk():
     folder = tempfile.mkdtemp(prefix="hk-risk-")
     path = os.path.join(folder, "r.sock")
     asked: list[str] = []
-    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    srv.bind(path)
-    srv.listen(8)
+    srv = winsock_unix.unix_listen(path, 8)
 
     def serve():
         while True:

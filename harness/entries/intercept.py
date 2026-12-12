@@ -22,6 +22,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from adapters._shared.injail import unix_client
 from harness.runtime import file_lock
 
 ROUTES = "routes.json"
@@ -1089,7 +1090,6 @@ class KeyGate:
         return (on[0][1], [s for s, _ in on]) if on else ("", [])
 
     def _one(self, conn) -> None:
-        import socket
 
         up = None
         try:
@@ -1125,8 +1125,7 @@ class KeyGate:
                     from harness.entries import key_wire
 
                     return key_wire.serve(self, conn, head, wired, int(port), protocol, swaps)
-            up = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            up.connect(self.upstream)
+            up = unix_client.connect(self.upstream)
             up.sendall(head)
             if len(parts) == 3 and parts[0] == "RESOLVE" and any(
                     w[0] == parts[1].lower().rstrip(".") for s in self.swaps for w in s.wires):
@@ -1144,11 +1143,9 @@ class KeyGate:
     # as ``host`` and sends its requests on to the real host, over TLS checked against this
     # computer's authorities, with the keys put in.
     def _stand_in(self, conn, head: bytes, host: str) -> None:
-        import socket
         import ssl
 
-        up = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        up.connect(self.upstream)
+        up = unix_client.connect(self.upstream)
         up.sendall(head)
         answer = _take_head(up)
         if answer is None or not answer.startswith(b"HTTP/1.1 200"):

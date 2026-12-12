@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 
 from harness.entries import broker
-from harness.runtime import podman_engine, toolchains
+from harness.runtime import podman_engine, toolchains, winsock_unix
 
 SHIM = Path(__file__).resolve().parents[2] / "adapters" / "_shared" / "injail" / "docker_user.sh"
 
@@ -128,9 +128,7 @@ def test_kind_create_cluster_forwards_its_api_servers_port_into_the_jail(tmp_pat
     asked: list[str] = []
 
     def serve_unix(path, one):
-        srv = socket.socket(socket.AF_UNIX)
-        srv.bind(str(path))
-        srv.listen(8)
+        srv = winsock_unix.unix_listen(str(path), 8)
 
         def loop():
             while True:

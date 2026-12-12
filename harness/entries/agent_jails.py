@@ -36,6 +36,7 @@ import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
+from adapters._shared.injail import unix_client
 from harness.entries.contract import AgentJail
 
 SOCKET_INSIDE = "/run/haskap-agents.sock"
@@ -253,8 +254,7 @@ class Launcher:
                            "sealed": [str(p) for p in spec.sealed],
                            **({"exec_check_marked": True} if spec.exec_check_marked else {})}}
         try:
-            b = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            b.connect(self.broker_path)
+            b = unix_client.connect(self.broker_path)
         except OSError as exc:
             return tell({"event": "refused", "reason": f"the entry broker is gone ({exc})"})
         with b:

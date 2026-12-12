@@ -11,12 +11,12 @@
 from __future__ import annotations
 
 import json
-import socket
 import subprocess
 
 import pytest
 
 from harness.entries import broker, install, registry
+from harness.runtime import winsock_unix
 
 DOCX_JS = """
 const fs = require('fs');
@@ -75,8 +75,7 @@ def test_its_programs_and_packages_do_the_skills_work_in_the_jail(tmp_path):
         "pdftoppm -png -r 200 -singlefile berry.pdf big && tesseract big.png - 2>/dev/null",
         f"python3 make_xlsx.py && python3 {skills / 'xlsx' / 'scripts' / 'recalc.py'} sum.xlsx",
         "python3 browser.py"])
-    relay = socket.socket(socket.AF_UNIX)
-    relay.bind(str(ptmp / "relay.sock"))
+    relay = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
     b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
     req = {"entry": "codex", "pack": "anthropic-skills", "proxy_socket": "/tmp/relay.sock",
            "plan": {"argv": ["/bin/sh", "-c", cmd], "env": {"HOME": str(ws), "TMPDIR": str(ws)},

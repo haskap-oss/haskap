@@ -163,11 +163,11 @@ class UnixSocket(socket.socket):
         return conn, ""
 
 
-# Returns: a listening Python socket.socket (family 1, SOCK_STREAM) bound to the path. A stale
-#   socket file at the path (and only a socket file) is removed first.
+# Returns: a listening Python socket.socket (family 1, SOCK_STREAM) bound to the path (bound
+#   only, with ``backlog`` None). A stale socket file at the path (and only one) is removed first.
 # Errors: OSError (path too long, path held by a non-socket file, bind/listen refused);
 #   NotImplementedError off Windows.
-def listen(path: str, backlog: int = 64) -> socket.socket:
+def listen(path: str, backlog: int | None = 64) -> socket.socket:
     if not _IS_WINDOWS:
         raise NotImplementedError("winsock_unix.listen is for Windows; use unix_listen")
     addr = _sockaddr(path)
@@ -180,7 +180,7 @@ def listen(path: str, backlog: int = 64) -> socket.socket:
     try:
         if lib.bind(handle, ctypes.byref(addr), ctypes.sizeof(addr)) != 0:
             raise ctypes.WinError(ctypes.get_last_error())
-        if lib.listen(handle, backlog) != 0:
+        if backlog is not None and lib.listen(handle, backlog) != 0:
             raise ctypes.WinError(ctypes.get_last_error())
         return UnixSocket(family=AF_UNIX, type=socket.SOCK_STREAM, proto=0, fileno=handle)
     except BaseException:
@@ -215,6 +215,25 @@ def unix_listen(path: str, backlog: int = 64) -> socket.socket:
     try:
         sock.bind(path)
         sock.listen(backlog)
+    except BaseException:
+        sock.close()
+        raise
+    return sock
+
+
+# Returns: an AF_UNIX socket bound to the path on any platform and not listening, so a connect
+#   to it is refused (a stale socket file is removed first; anything else there is an error).
+# Errors: OSError as bind.
+def unix_bind(path: str) -> socket.socket:
+    if _IS_WINDOWS:
+        return listen(path, None)
+    if os.path.lexists(path):
+        if not _is_socket_file(path):
+            raise OSError(17, f"{path} exists and is not a socket file; not replacing it")
+        os.unlink(path)
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        sock.bind(path)
     except BaseException:
         sock.close()
         raise

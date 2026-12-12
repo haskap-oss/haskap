@@ -17,13 +17,13 @@ from __future__ import annotations
 import io
 import json
 import os
-import socket
 import struct
 import tarfile
 from pathlib import Path
 
 import pytest
 
+from adapters._shared.injail import unix_client
 from harness.runtime import container, container_engine, memory_limit
 from tests.entries.test_needs_jailed import _bash_layer
 from tests.entries.test_sandbox_needs import _digest, _FakeRegistry
@@ -35,8 +35,7 @@ class _Client:
         self.path = str(path)
 
     def _req(self, method: str, route: str, body: bytes = b"", ctype="application/json"):
-        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        s.connect(self.path)
+        s = unix_client.connect(self.path)
         head = f"{method} /v1.44{route} HTTP/1.1\r\nHost: docker\r\n"
         if body:
             head += f"Content-Type: {ctype}\r\nContent-Length: {len(body)}\r\n"

@@ -19,6 +19,7 @@ import pytest
 from harness.entries import broker, install, registry
 from harness.entries.contract import RunContext
 from harness.entries.manifest import CONNECTIONS
+from harness.runtime import winsock_unix
 
 
 def _entry():
@@ -1201,7 +1202,6 @@ def test_its_cloud_upload_runs_jailed_on_the_persons_chatgpt_signin(tmp_path, mo
 @pytest.mark.parametrize("choice", [1, 2])
 def test_its_cloud_gate_asks_before_each_import_upload(tmp_path, choice):
     import json
-    import socket
     import subprocess
     import threading
 
@@ -1215,9 +1215,7 @@ def test_its_cloud_gate_asks_before_each_import_upload(tmp_path, choice):
     cloud = _Aardvark()
     asked: list[dict] = []
     sock_path = tmp_path / "ask.sock"
-    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    srv.bind(str(sock_path))
-    srv.listen(4)
+    srv = winsock_unix.unix_listen(str(sock_path), 4)
 
     def person() -> None:
         while True:

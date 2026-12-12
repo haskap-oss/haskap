@@ -51,7 +51,7 @@ import yaml
 
 from harness.entries import accounts, broker, homes, install, registry, support
 from harness.entries import run as entry_run
-from harness.runtime import proxy, risk_checker
+from harness.runtime import proxy, risk_checker, winsock_unix
 from tests.support import grant_probe
 
 HERE = Path(__file__).resolve().parents[2]
@@ -433,9 +433,7 @@ def test_its_home_is_under_haskaps_data_and_the_broker_names_it(monkeypatch, tmp
 # Haskap's check, standing in on a Unix socket: answers each command by ``allowed``, keeping
 #   what it was asked.
 def _risk_socket(path: Path, allowed, asked: list):
-    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    srv.bind(str(path))
-    srv.listen(8)
+    srv = winsock_unix.unix_listen(str(path), 8)
 
     def serve():
         while True:

@@ -17,7 +17,6 @@ from __future__ import annotations
 import gzip
 import json
 import shutil
-import socket
 import subprocess
 import tempfile
 import threading
@@ -26,7 +25,9 @@ from pathlib import Path
 
 import pytest
 
+from adapters._shared.injail import unix_client
 from harness.entries import ask_person, broker, install, packs, registry, senders
+from harness.runtime import winsock_unix
 
 HERE = Path(__file__).resolve().parents[2]
 KEY = "bu_" + "standin" * 5
@@ -50,8 +51,7 @@ def _sender_module():
 
 # Returns: Haskap's answer to ``doc`` on the ask socket at ``path``.
 def _say(path: Path, doc: dict) -> dict:
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-        s.connect(str(path))
+    with unix_client.connect(str(path)) as s:
         s.sendall(json.dumps(doc).encode() + b"\n")
         data = b""
         while b"\n" not in data:
@@ -173,9 +173,7 @@ def _ready() -> bool:
 def test_its_tool_says_what_it_would_send_to_haskap_and_answers_its_words(tmp_path):
     got: list[dict] = []
     sock = tmp_path / "ask.sock"
-    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    srv.bind(str(sock))
-    srv.listen(4)
+    srv = winsock_unix.unix_listen(str(sock), 4)
 
     def serve() -> None:
         while True:

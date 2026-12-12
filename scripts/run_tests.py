@@ -295,6 +295,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--write-seed", action="store_true",
                     help=f"write the timing seed ({SEED}) from this checkout's recorded times, and exit")
     opts, rest = ap.parse_known_args(argv)
+    # The workers' output is UTF-8 and quoted as it is; a console or file in another code page
+    # (Windows' cp1252) shows what it cannot hold escaped rather than ending the report.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="backslashreplace")
     # Every worker, and everything it starts, under test mode: the person's own
     # Haskap data is refused even where the read guard cannot be made
     # (harness.paths.test_mode).

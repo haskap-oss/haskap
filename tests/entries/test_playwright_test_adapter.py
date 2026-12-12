@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import json
 import shutil
-import socket
 import subprocess
 from pathlib import Path
 
@@ -22,6 +21,7 @@ import pytest
 
 from harness.entries import broker, install, manifest, packs, registry, support
 from harness.entries import kinds as artifacts
+from harness.runtime import winsock_unix
 
 APP = ("<html><head><title>Haskap Demo</title></head><body><h1>Hello</h1>"
        "<button onclick=\"document.getElementById('m').textContent='clicked'\">Go</button>"
@@ -152,8 +152,7 @@ def jailed_run(tmp_path: Path):
     (ws / "index.html").write_text(APP, encoding="utf-8")
     (ws / "e2e" / "app.spec.ts").write_text(SPEC % places, encoding="utf-8")
     (outputs / "playwright.config.ts").write_text(CONFIG % places, encoding="utf-8")
-    relay = socket.socket(socket.AF_UNIX)
-    relay.bind(str(ptmp / "relay.sock"))
+    relay = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
     script = (f"command -v playwright && {UNSET} NODE_PATH={inst}/packages/node_modules "
               f"playwright test --config {outputs}/playwright.config.ts; echo exit=$?; "
               "curl -sS -m 5 https://example.com >/dev/null 2>&1 || echo no-network")

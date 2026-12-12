@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import json
 import shutil
-import socket
 import subprocess
 from pathlib import Path
 
@@ -20,6 +19,7 @@ import pytest
 
 from harness.entries import areas, install, manifest, registry
 from harness.haskap_agents import planner
+from harness.runtime import winsock_unix
 
 
 def _entry() -> registry.Entry:
@@ -78,8 +78,7 @@ def test_the_jail_builds_a_database_and_finds_the_injection(tmp_path):
     (run / "home").mkdir()
     ptmp.mkdir()
     (ws / "app.py").write_text(APP, encoding="utf-8")
-    relay = socket.socket(socket.AF_UNIX)
-    relay.bind(str(ptmp / "relay.sock"))
+    relay = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
     script = ("set -e; codeql version --format=terse; "
               "codeql database create ../db --language=python --source-root=. -q; "
               "codeql database analyze ../db "

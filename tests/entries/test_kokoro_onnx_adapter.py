@@ -35,7 +35,6 @@ import dataclasses
 import json
 import os
 import shutil
-import socket
 import sys
 import tempfile
 import wave
@@ -50,6 +49,7 @@ from harness.entries import broker, install, registry, support
 from harness.entries import run as entry_run
 from harness.entries.contract import RunContext
 from harness.entries.manifest import CONNECTIONS
+from harness.runtime import winsock_unix
 from tests.entries.test_run_entry import _bwrap_works
 
 ENTRY = "kokoro-onnx"
@@ -105,8 +105,7 @@ def run_speak(tmp_path: Path, text: str):
     runner = entry_run.load_runner(entry)
     plan = runner.prepare(ctx)
     ptmp = Path(tempfile.mkdtemp(prefix="hxk-", dir="/tmp"))
-    dead = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    dead.bind(str(ptmp / "relay.sock"))
+    dead = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp,
                       writable=[tmp_path]).start()
     try:

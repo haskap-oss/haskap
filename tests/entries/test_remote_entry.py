@@ -39,6 +39,7 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
+from adapters._shared.injail import unix_client
 from harness.entries import (
     broker,
     install,
@@ -606,9 +607,7 @@ r = subprocess.run(["docker", "run", "-d", "--name", "rbp", "-p", "127.0.0.1:187
 where, got, why = os.environ.get("HASKAP_DAEMON_PORTS", ""), b"", ""
 for _ in range(20):
     try:
-        s = socket.socket(socket.AF_UNIX)
-        s.settimeout(5)
-        s.connect(where)
+        s = unix_client.connect(where, 5)
         s.sendall(b"18765\nGET /busybox HTTP/1.0\r\n\r\n")
         got = s.recv(64)
         s.close()
@@ -941,8 +940,7 @@ def test_the_pull_gate_fetches_only_a_pinned_repositorys_blobs_by_digest(monkeyp
     gate = remote.PullGate({"docker.io/library/haskap-test": pin})
 
     def ask(url: str) -> int:
-        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        s.connect(str(gate.path))
+        s = unix_client.connect(str(gate.path))
         s.sendall(json.dumps({"url": url, "headers": {"Cookie": "x"}}).encode() + b"\n")
         f = s.makefile("rb")
         head = json.loads(f.readline())
@@ -972,8 +970,7 @@ def test_the_pull_gate_fetches_only_a_pinned_repositorys_blobs_by_digest(monkeyp
 STACK_CHECK = r"""
 import json, os, socket
 def post(msg):
-    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    s.connect("/run/haskap-stack.sock")
+    s = unix_client.connect("/run/haskap-stack.sock")
     body = json.dumps(msg).encode()
     s.sendall(b"POST / HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n"
               + f"Content-Length: {len(body)}\r\n\r\n".encode() + body)

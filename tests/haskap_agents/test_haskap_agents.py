@@ -17,11 +17,11 @@
 from __future__ import annotations
 
 import json
-import socket
 from pathlib import Path
 
 import pytest
 
+from adapters._shared.injail import unix_client
 from harness.haskap_agents import conversation, groupchat, hosting, planner
 
 CLAUDE = "claude-code/claude-haiku-5-5"
@@ -90,8 +90,7 @@ class FakeSession:
         self.closed = False
 
     def mcp(self, method: str, params: dict | None = None) -> dict:
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as c:
-            c.connect(str(self.kw["tools_socket"]))
+        with unix_client.connect(str(self.kw["tools_socket"])) as c:
             f = c.makefile("rwb")
             f.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": method,
                                 "params": params or {}}).encode() + b"\n")

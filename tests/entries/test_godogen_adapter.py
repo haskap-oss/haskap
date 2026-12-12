@@ -22,7 +22,6 @@ from __future__ import annotations
 import hashlib
 import io
 import shutil
-import socket
 import subprocess
 import sys
 import tarfile
@@ -31,6 +30,7 @@ from pathlib import Path
 import pytest
 
 from harness.entries import broker, install, manifest, packs, registry, support
+from harness.runtime import winsock_unix
 from harness.runtime.toolchain_install import InstallError
 from tests.entries.test_release_install import (  # noqa: F401 - fixture
     BASE,
@@ -313,8 +313,7 @@ def test_the_jail_runs_godogens_publisher_and_the_pinned_godot(tmp_path):
     ws = run / "ws"
     ws.mkdir(parents=True)
     ptmp.mkdir()
-    relay = socket.socket(socket.AF_UNIX)
-    relay.bind(str(ptmp / "relay.sock"))
+    relay = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
     src = _godogen().source_dir
     script = (f"bash {src}/publish.sh --engine godot-gdscript --agent claude --out . && "
               "test -f CLAUDE.md && test -f godot-gdscript.md && command -v godot && "
@@ -540,8 +539,7 @@ def _jailed(tmp_path: Path, script: str, timeout: int = 600,
     run, ptmp = tmp_path / "run", tmp_path / "ptmp"
     ws = run / "ws"
     ptmp.mkdir()
-    relay = socket.socket(socket.AF_UNIX)
-    relay.bind(str(ptmp / "relay.sock"))
+    relay = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
     b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
     req = {"entry": "claude-code", "pack": "godogen", "proxy_socket": "/tmp/relay.sock",
            "plan": {"argv": ["/bin/sh", "-c", script],

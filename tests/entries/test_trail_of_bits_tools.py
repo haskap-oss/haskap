@@ -14,13 +14,13 @@
 from __future__ import annotations
 
 import shutil
-import socket
 import subprocess
 from pathlib import Path
 
 import pytest
 
 from harness.entries import accounts, install, manifest, registry
+from harness.runtime import winsock_unix
 
 # The parts of every computer's downloads, and those published for some computers only.
 EVERYWHERE = ("uv-", "rustc-1.99.1", "rust-std-1.99.1", "cargo-1.99.1", "go1.27.4",
@@ -97,8 +97,7 @@ def _jailed(tmp_path: Path, script: str, timeout: int = 900) -> subprocess.Compl
     ws.mkdir(parents=True, exist_ok=True)
     (run / "home").mkdir(exist_ok=True)
     ptmp.mkdir()
-    relay = socket.socket(socket.AF_UNIX)
-    relay.bind(str(ptmp / "relay.sock"))
+    relay = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
     b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
     req = {"entry": "claude-code", "pack": "trail-of-bits-skills",
            "proxy_socket": "/tmp/relay.sock",

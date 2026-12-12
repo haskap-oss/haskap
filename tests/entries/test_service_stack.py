@@ -35,8 +35,9 @@ from pathlib import Path
 import pytest
 import yaml
 
+from adapters._shared.injail import unix_client
 from harness.entries import broker, manifest, packs, registry, stack_gate
-from harness.runtime import container, memory_limit, service_stack
+from harness.runtime import container, memory_limit, service_stack, winsock_unix
 from tests.entries.test_sandbox_needs import _digest, _FakeRegistry
 
 BRIDGE = packs.STACK_BRIDGE
@@ -239,9 +240,7 @@ class _Upstream:
 
     def __init__(self, path: Path) -> None:
         self.path, self.seen = path, []
-        self.srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.srv.bind(str(path))
-        self.srv.listen(8)
+        self.srv = winsock_unix.unix_listen(str(path), 8)
         threading.Thread(target=self._loop, daemon=True).start()
 
     def _loop(self) -> None:
@@ -270,8 +269,7 @@ class _Upstream:
 
 
 def _post(path: Path, body: bytes, *, method: str = "POST", target: str = "/mcp") -> bytes:
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-        s.connect(str(path))
+    with unix_client.connect(str(path)) as s:
         s.sendall(f"{method} {target} HTTP/1.1\r\nContent-Length: {len(body)}\r\n\r\n".encode()
                   + body)
         data = b""
@@ -488,8 +486,7 @@ def test_a_failed_step_is_named_and_the_stack_torn_down(tmp_path, monkeypatch):
 
 
 def _post_http(path: Path, request: str) -> bytes:
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-        s.connect(str(path))
+    with unix_client.connect(str(path)) as s:
         s.sendall(request.encode())
         data = b""
         while chunk := s.recv(65536):

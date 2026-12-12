@@ -21,7 +21,6 @@ import importlib.util
 import json
 import os
 import shutil
-import socket
 import subprocess
 import sys
 import threading
@@ -31,6 +30,7 @@ from types import SimpleNamespace
 import pytest
 
 from harness.entries import broker, install, manifest, packs, registry
+from harness.runtime import winsock_unix
 
 HERE = Path(__file__).resolve().parents[2]
 TOOLS = ("get_addon_status", "get_scene_info", "execute_blender_code", "look",
@@ -228,9 +228,7 @@ def test_claude_code_is_given_the_server_and_only_its_tools(tmp_path, monkeypatc
 class _Risk:
     def __init__(self, path: Path, allowed: bool):
         self.asked: list[dict] = []
-        self.srv = socket.socket(socket.AF_UNIX)
-        self.srv.bind(str(path))
-        self.srv.listen(4)
+        self.srv = winsock_unix.unix_listen(str(path), 4)
         threading.Thread(target=self._serve, args=(allowed,), daemon=True).start()
 
     def _serve(self, allowed: bool) -> None:
@@ -395,8 +393,7 @@ def test_the_jail_serves_mcp_for_blender_with_blender_behind_it(tmp_path):
     ws.mkdir(parents=True)
     ptmp.mkdir()
     (ws / "client.py").write_text(CLIENT, encoding="utf-8")
-    relay = socket.socket(socket.AF_UNIX)
-    relay.bind(str(ptmp / "relay.sock"))
+    relay = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
     (srv,) = packs.mcp_servers(_entry()).values()
     b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
     req = {"entry": "claude-code", "pack": "blender-mcp", "proxy_socket": "/tmp/relay.sock",

@@ -16,7 +16,6 @@ import importlib.util
 import json
 import os
 import shutil
-import socket
 import tempfile
 from pathlib import Path
 
@@ -28,6 +27,7 @@ from harness.entries import kinds as artifacts
 from harness.entries import run as entry_run
 from harness.entries.contract import RunContext
 from harness.entries.manifest import CONNECTIONS
+from harness.runtime import winsock_unix
 from tests.entries.test_run_entry import _bwrap_works
 
 GOOD = ("vars: {d2-config: {layout-engine: elk}}\n"
@@ -89,8 +89,7 @@ def render(workspace: Path, run_dir: Path, inputs: dict[str, Path] | None = None
     # Without a gate (``make_gate(ptmp)``, a way_out.HostsGate) its one way out is a socket
     # nothing answers: it reaches nothing.
     gate = make_gate(ptmp) if make_gate else None
-    dead = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    dead.bind(str(ptmp / "relay.sock"))
+    dead = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
     way = "/tmp/" + (gate.path.relative_to(ptmp).as_posix() if gate else "relay.sock")
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir]).start()
     try:

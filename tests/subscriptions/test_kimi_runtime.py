@@ -14,12 +14,12 @@ from __future__ import annotations
 
 import json
 import os
-import socket
 import threading
 from pathlib import Path
 
 import pytest
 
+from harness.runtime import winsock_unix
 from harness.subscription import broker, classify, kimi_runtime
 from harness.subscription import kimi_server as ks
 from harness.subscription import kimi_signin as si
@@ -37,9 +37,7 @@ class Tools:
     def __init__(self, where: Path):
         self.path = where / "haskap-tools-test1234.sock"
         self.calls: list[dict] = []
-        self.sock = socket.socket(socket.AF_UNIX)
-        self.sock.bind(str(self.path))
-        self.sock.listen(4)
+        self.sock = winsock_unix.unix_listen(str(self.path), 4)
         threading.Thread(target=self._serve, daemon=True).start()
 
     # Accepts connections until the socket is closed, serving each in its own thread.

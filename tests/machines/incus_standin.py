@@ -22,6 +22,8 @@ import sys
 import threading
 from pathlib import Path
 
+from harness.runtime import winsock_unix
+
 STATE = Path(os.environ.get("HX_INCUS_STANDIN") or "/nonexistent")
 
 
@@ -54,10 +56,8 @@ def _relay(listen, connect):
         os.unlink(listen)
     except OSError:
         pass
-    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    srv.bind(listen)
+    srv = winsock_unix.unix_listen(listen, 16)
     os.chmod(listen, 0o600)
-    srv.listen(16)
 
     def pipe(a, b):
         try:

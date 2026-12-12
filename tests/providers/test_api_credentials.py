@@ -31,6 +31,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
+from adapters._shared.injail import unix_client
 from harness.providers import accounts, connections, limits
 from harness.runtime import provider_keys as pk
 from harness.runtime import proxy as proxy_mod
@@ -239,8 +240,7 @@ def test_the_coding_plan_runs_against_its_regions_coding_endpoint_and_host_only(
                          resolve=lambda host, port: listener.getsockname())
     try:
         for host in ("api.z.ai", "open.bigmodel.cn"):
-            c = socket.socket(socket.AF_UNIX)
-            c.connect(str(gate.path))
+            c = unix_client.connect(str(gate.path))
             c.sendall(f"CONNECT {host}:443 HTTP/1.1\r\nHost: {host}:443\r\n\r\n".encode())
             c.recv(200)
             c.close()

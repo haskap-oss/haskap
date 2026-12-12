@@ -47,6 +47,7 @@ from harness.entries import broker, install, registry, support
 from harness.entries import run as entry_run
 from harness.entries.contract import RunContext
 from harness.entries.manifest import CONNECTIONS
+from harness.runtime import winsock_unix
 from tests.entries.test_run_entry import _bwrap_works
 
 SHIM_DIR = Path(__file__).resolve().parents[2] / "adapters" / "docling_adapter" / "shim"
@@ -182,8 +183,7 @@ def convert(workspace: Path, run_dir: Path, documents: Path | None = None,
     plan = entry_run.load_runner(entry).prepare(ctx)
     ptmp = Path(tempfile.mkdtemp(prefix="hxd-", dir="/tmp"))
     # The jail's one way out is a socket nothing answers: Docling reaches nothing.
-    dead = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    dead.bind(str(ptmp / "relay.sock"))
+    dead = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir]).start()
     try:
         request = {"op": "launch", "entry": entry.id,

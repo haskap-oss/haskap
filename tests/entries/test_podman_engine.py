@@ -19,7 +19,8 @@ from pathlib import Path
 
 import pytest
 
-from harness.runtime import podman_engine, toolchains
+from adapters._shared.injail import unix_client
+from harness.runtime import podman_engine, toolchains, winsock_unix
 
 
 def test_its_configuration_has_no_cgroups_no_firewall_and_the_way_out_as_proxy(tmp_path):
@@ -238,9 +239,7 @@ def test_the_sandbox_serves_its_loopback_ports_on_a_socket(tmp_path):
     podman_sandbox._serve_ports(path)
 
     def ask(head: bytes) -> bytes:
-        c = socket.socket(socket.AF_UNIX)
-        c.settimeout(10)
-        c.connect(path)
+        c = unix_client.connect(path, 10)
         c.sendall(head)
         got = b""
         while (d := c.recv(100)):
@@ -270,9 +269,7 @@ def _docker(engine, *args: str, timeout: int = 300) -> subprocess.CompletedProce
 class _WayOut:
     def __init__(self, path: Path):
         self.asked: list[str] = []
-        self.srv = socket.socket(socket.AF_UNIX)
-        self.srv.bind(str(path))
-        self.srv.listen(32)
+        self.srv = winsock_unix.unix_listen(str(path), 32)
         threading.Thread(target=self._accept, daemon=True).start()
 
     def _accept(self):
@@ -470,8 +467,7 @@ def test_the_jail_builds_and_runs_a_tiny_image_on_the_daemon(tmp_path):
     (ws / "Dockerfile").write_text("FROM scratch\nCOPY catatonit /catatonit\n"
                                    'ENTRYPOINT ["/catatonit", "--version"]\n', encoding="utf-8")
     (ptmp := tmp_path / "ptmp").mkdir()
-    relay = socket.socket(socket.AF_UNIX)
-    relay.bind(str(ptmp / "relay.sock"))
+    relay = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
     try:
         proc = _tob_jailed(tmp_path, (
             "set -e; echo DOCKER_HOST=$DOCKER_HOST; docker version --format '{{.Server.Version}}'; "
@@ -543,9 +539,7 @@ def test_a_container_gets_the_runs_read_only_places_and_its_sockets(tmp_path):
     ro.mkdir()
     (ro / "f").write_text("pinned\n", encoding="utf-8")
     sock = tmp_path / "s.sock"
-    srv = socket.socket(socket.AF_UNIX)
-    srv.bind(str(sock))
-    srv.listen(1)
+    srv = winsock_unix.unix_listen(str(sock), 1)
     inside = "/run/haskap-risk.sock"
     eng = podman_engine.PodmanEngine(tmp_path / "work", tmp_path / "store", way_out=None,
                                      writable=[w, ctx], readable=[ro],

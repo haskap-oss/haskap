@@ -24,7 +24,6 @@ import io
 import json
 import os
 import shutil
-import socket
 import subprocess
 import sys
 import tarfile
@@ -38,6 +37,7 @@ from harness.entries import broker, install, registry, support
 from harness.entries import run as entry_run
 from harness.entries.contract import RunContext
 from harness.entries.manifest import CONNECTIONS, Download
+from harness.runtime import winsock_unix
 from harness.runtime.toolchain_install import InstallError
 from tests.entries.test_run_entry import _bwrap_works
 
@@ -97,8 +97,7 @@ def render(workspace: Path, run_dir: Path, inputs: dict[str, Path] | None = None
     runner = entry_run.load_runner(entry)
     plan = runner.prepare(ctx)
     ptmp = Path(tempfile.mkdtemp(prefix="hxgv-", dir="/tmp"))
-    dead = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    dead.bind(str(ptmp / "relay.sock"))
+    dead = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir]).start()
     try:
         request = {"op": "launch", "entry": entry.id,

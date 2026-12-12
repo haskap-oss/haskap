@@ -24,7 +24,6 @@ import re
 import shlex
 import shutil
 import signal
-import socket
 import struct
 import subprocess
 import sys
@@ -36,7 +35,7 @@ from typing import ClassVar
 import pytest
 
 from harness.runtime import execve_guard as eg
-from harness.runtime import risk_checker
+from harness.runtime import risk_checker, winsock_unix
 from harness.runtime.confine_check import notify_available
 
 SIGKILL = getattr(signal, "SIGKILL", signal.SIGTERM)   # Windows has none: its SIGTERM ends a process at once
@@ -325,9 +324,7 @@ class _OddService:
 
     def __init__(self, folder: Path) -> None:
         self.path = folder / "odd.sock"
-        self.srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.srv.bind(str(self.path))
-        self.srv.listen(16)
+        self.srv = winsock_unix.unix_listen(str(self.path), 16)
         threading.Thread(target=self._accept, daemon=True).start()
 
     def _accept(self) -> None:

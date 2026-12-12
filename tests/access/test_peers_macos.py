@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from harness.access import peers
+from harness.runtime import winsock_unix
 
 MAC = sys.platform == "darwin"
 SANDBOX = "/usr/bin/sandbox-exec"
@@ -95,9 +96,7 @@ class MacPeers(unittest.TestCase):
     def test_unix_peer_pid_from_the_kernel(self):
         d = tempfile.mkdtemp(dir="/tmp")
         path = os.path.join(d, "s")
-        srv = socket.socket(socket.AF_UNIX)
-        srv.bind(path)
-        srv.listen(1)
+        srv = winsock_unix.unix_listen(path, 1)
         self.addCleanup(srv.close)
         code = ("import socket,sys,time;s=socket.socket(socket.AF_UNIX);s.connect(sys.argv[1]);"
                 "print(1,flush=True);time.sleep(30)")
@@ -113,9 +112,7 @@ class MacPeers(unittest.TestCase):
     def test_unix_peer_in_seatbelt_is_confined(self):
         d = tempfile.mkdtemp(dir="/tmp")
         path = os.path.join(d, "s")
-        srv = socket.socket(socket.AF_UNIX)
-        srv.bind(path)
-        srv.listen(1)
+        srv = winsock_unix.unix_listen(path, 1)
         self.addCleanup(srv.close)
         policy = ('(version 1)(deny default)(allow process-exec process-fork)(allow file-read*)'
                   f'(allow network-outbound (literal "{os.path.realpath(path)}"))')

@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import json
 import shutil
-import socket
 import subprocess
 import tempfile
 import threading
@@ -30,7 +29,7 @@ import pytest
 
 from harness.entries import broker, install, registry, support
 from harness.entries import run as entry_run
-from harness.runtime import proxy, risk_checker
+from harness.runtime import proxy, risk_checker, winsock_unix
 from tests.support import grant_probe
 
 HERE = Path(__file__).resolve().parents[2]
@@ -233,9 +232,7 @@ def test_its_plugin_fails_closed_without_a_safety_check(tmp_path):
     # The plugin's ask(), loaded as OpenCode loads it (an ES module): no socket configured, a
     # socket nobody answers on, and a refusal, each refuse; an allowance allows.
     sock = tmp_path / "risk.sock"
-    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    srv.bind(str(sock))
-    srv.listen(4)
+    srv = winsock_unix.unix_listen(str(sock), 4)
 
     def answer():
         for allowed in (False, True):

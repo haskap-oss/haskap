@@ -15,7 +15,6 @@ from __future__ import annotations
 import json
 import re
 import shutil
-import socket
 import tempfile
 from pathlib import Path
 
@@ -24,6 +23,7 @@ import pytest
 from harness.entries import broker, install, registry, support
 from harness.entries import run as entry_run
 from harness.entries.manifest import CONNECTIONS
+from harness.runtime import winsock_unix
 from tests.entries.test_mac_catalog import on_a_mac  # noqa: F401 (a fixture)
 from tests.entries.test_run_entry import _bwrap_works
 
@@ -220,8 +220,7 @@ def test_the_jail_renders_a_composition_to_an_mp4_with_no_network(tmp_path):
               f"-frames:v 1 {out}/still.png\n")
     ptmp = Path(tempfile.mkdtemp(prefix="hxh-", dir="/tmp"))
     # No gate: the jail's one way out is a socket nothing answers, so it reaches nothing.
-    dead = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    dead.bind(str(ptmp / "relay.sock"))
+    dead = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
 
     class _NoGrant:

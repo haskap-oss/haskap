@@ -30,6 +30,7 @@ from typing import ClassVar
 
 import pytest
 
+from adapters._shared.injail import unix_client
 from harness.checks import findings
 from harness.entries import broker, install, registry, support
 from harness.entries import run as entry_run
@@ -1227,10 +1228,8 @@ class PlanTurn:
         self.tools_socket, self.command = tools_socket, command
 
     def _mcp(self, msg: dict) -> dict:
-        import socket
 
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as c:
-            c.connect(str(self.tools_socket))
+        with unix_client.connect(str(self.tools_socket)) as c:
             f = c.makefile("rwb")
             f.write(json.dumps(msg).encode() + b"\n")
             f.flush()

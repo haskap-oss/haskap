@@ -32,6 +32,7 @@ from types import SimpleNamespace
 import pytest
 
 from harness.entries import broker, install, packs, registry
+from harness.runtime import winsock_unix
 
 HERE = Path(__file__).resolve().parents[2]
 TOOLS = ("list_evaluations", "get_evaluation_details", "run_evaluation",
@@ -337,8 +338,7 @@ def test_the_jail_serves_its_tools_and_validates_a_config(tmp_path, monkeypatch)
     ws.mkdir(parents=True)
     (ws / "client.py").write_text(CLIENT, encoding="utf-8")
     (ws / "promptfooconfig.yaml").write_text(CONFIG, encoding="utf-8")
-    relay = socket.socket(socket.AF_UNIX)
-    relay.bind(str(ptmp / "relay.sock"))
+    relay = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
     (srv,) = packs.mcp_servers(_entry()).values()
     b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
     req = {"entry": "claude-code", "pack": "promptfoo-mcp", "proxy_socket": "/tmp/relay.sock",
@@ -538,9 +538,7 @@ class CloudStandin:
         self.connects: list[str] = []
         self.tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         self.tls.load_cert_chain(str(crt), str(key))
-        self.listener = socket.socket(socket.AF_UNIX)
-        self.listener.bind(str(sock))
-        self.listener.listen(16)
+        self.listener = winsock_unix.unix_listen(str(sock), 16)
         threading.Thread(target=self._accept, daemon=True).start()
 
     def close(self) -> None:

@@ -7,13 +7,13 @@
 from __future__ import annotations
 
 import json
-import socket
 import subprocess
 from pathlib import Path
 
 import pytest
 
 from harness.entries import broker, install, packs, registry
+from harness.runtime import winsock_unix
 
 ID = "frontend-slides"
 SCRIPT = "plugins/frontend-slides/skills/frontend-slides/scripts/extract-pptx.py"
@@ -55,8 +55,7 @@ def test_jailed_its_extract_script_reads_a_deck(tmp_path):
             "s = p.slides.add_slide(p.slide_layouts[1]); s.shapes.title.text = 'Haskap'; "
             "p.save('in.pptx')")
     cmd_line = f"python -c \"{make}\" && python {script} in.pptx out && echo made"
-    relay = socket.socket(socket.AF_UNIX)
-    relay.bind(str(ptmp / "relay.sock"))
+    relay = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
     b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
     req = {"entry": "claude-code", "pack": ID, "proxy_socket": "/tmp/relay.sock",
            "plan": {"argv": ["/bin/sh", "-c", cmd_line],

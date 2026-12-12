@@ -22,6 +22,7 @@ from pathlib import Path
 import pytest
 
 from harness.entries import broker, packs, registry
+from harness.runtime import winsock_unix
 from tests.entries.test_skill_packs import _codex_ready
 
 OFFERED = {"scientific-writing", "research-grants", "literature-review", "venue-templates",
@@ -409,7 +410,6 @@ def _both_installed() -> bool:
 @pytest.mark.skipif(not _both_installed(), reason="Scientific Writer, Anthropic Skills or "
                     "Claude Code is not installed, or no sandbox")
 def test_its_document_skills_run_with_their_programs_in_its_jail(tmp_path):
-    import socket
     import subprocess
 
     from harness.runtime.run_env import subprocess_env
@@ -432,8 +432,7 @@ def test_its_document_skills_run_with_their_programs_in_its_jail(tmp_path):
         f"python3 {docx}/scripts/merge_runs.py a.docx -o merged.docx >/dev/null\n"
         "python3 -c 'import zipfile; assert b\"Haskap\" in zipfile.ZipFile(\"merged.docx\")"
         ".read(\"word/document.xml\"); print(\"merge ok\")'\n")
-    relay = socket.socket(socket.AF_UNIX)
-    relay.bind(str(ptmp / "relay.sock"))
+    relay = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
     b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
     req = {"entry": "claude-code", "pack": "scientific-writer", "proxy_socket": "/tmp/relay.sock",
            "plan": {"argv": ["/bin/sh", "-c", script],

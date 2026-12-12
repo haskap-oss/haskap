@@ -25,7 +25,7 @@ from pathlib import Path
 import pytest
 
 from harness.entries import broker, rendered_skills
-from harness.runtime import podman_engine, toolchains
+from harness.runtime import podman_engine, toolchains, winsock_unix
 
 ROOT = Path(__file__).resolve().parents[2]
 ADAPTER = ROOT / "adapters" / "ai_scientist_v3_adapter"
@@ -139,9 +139,7 @@ def test_skills_are_sent_from_a_container_and_checked_the_same(tmp_path):
 class _Model:
     def __init__(self, path: Path):
         self.asked: list[str] = []
-        self.srv = socket.socket(socket.AF_UNIX)
-        self.srv.bind(str(path))
-        self.srv.listen(32)
+        self.srv = winsock_unix.unix_listen(str(path), 32)
         threading.Thread(target=self._accept, daemon=True).start()
 
     def _accept(self):

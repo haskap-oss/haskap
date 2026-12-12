@@ -24,6 +24,7 @@ from typing import ClassVar
 import pytest
 
 from harness.entries import broker, install, manifest, packs, registry
+from harness.runtime import winsock_unix
 
 HERE = Path(__file__).resolve().parents[2]
 VIEWER_TOOLS = ("cad_show", "cad_view", "cad_screenshot")
@@ -363,7 +364,6 @@ CAD_MCP_TOOLS = {
 @pytest.mark.skipif(not _ready(), reason="text-to-cad, Xvfb or bubblewrap is missing")
 def test_its_mcp_server_in_the_jail_has_no_tool_that_runs_code(tmp_path):
     import json
-    import socket
     import subprocess
 
     from harness.runtime.run_env import subprocess_env
@@ -373,8 +373,7 @@ def test_its_mcp_server_in_the_jail_has_no_tool_that_runs_code(tmp_path):
     ws.mkdir(parents=True)
     ptmp.mkdir()
     (ws / "client.py").write_text(CAD_MCP_CLIENT, encoding="utf-8")
-    relay = socket.socket(socket.AF_UNIX)
-    relay.bind(str(ptmp / "relay.sock"))
+    relay = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
     (srv,) = packs.mcp_servers(_entry()).values()
     b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
     req = {"entry": "codex", "pack": "text-to-cad", "proxy_socket": "/tmp/relay.sock",

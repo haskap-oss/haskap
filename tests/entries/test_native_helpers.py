@@ -32,6 +32,7 @@ from pathlib import Path
 import pytest
 
 from adapters._shared.injail import helper_bin
+from harness.runtime import winsock_unix
 from tests.support import helper_backend
 
 SHARED = Path(helper_bin.HERE)
@@ -58,9 +59,7 @@ def _unswitched(monkeypatch):
 class Fake:
     def __init__(self, path: str, answer=b'{"allowed": true}\n') -> None:
         self.path, self.answer, self.got = path, answer, []
-        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.sock.bind(path)
-        self.sock.listen(64)
+        self.sock = winsock_unix.unix_listen(path, 64)
         self.held: list = []
         threading.Thread(target=self._serve, daemon=True).start()
 

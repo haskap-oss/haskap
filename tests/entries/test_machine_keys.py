@@ -31,7 +31,9 @@ from types import SimpleNamespace
 
 import pytest
 
+from adapters._shared.injail import unix_client
 from harness.entries import accounts, intercept
+from harness.runtime import winsock_unix
 
 TG = "123456789:AAHreal-telegram-token-0123456789abcd"
 SERP = "serpREALkey0123456789abcdef0123456789abcd"
@@ -229,9 +231,7 @@ class _WayOut:
         self.path = tmp / "w.sock"
         self.port = port
         self.connects: list[bytes] = []
-        self.srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.srv.bind(str(self.path))
-        self.srv.listen(8)
+        self.srv = winsock_unix.unix_listen(str(self.path), 8)
         threading.Thread(target=self._accept, daemon=True).start()
 
     def _accept(self):
@@ -283,8 +283,7 @@ def gate(tmp_path, saved, monkeypatch):
 # Returns: The TLS connection to ``host`` through the gate, as the jail's client makes it (a
 #   CONNECT, then TLS trusting the run's authority).
 def _connect(g, host: str, connect: bytes | None = None):
-    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    s.connect(str(g.gate.path))
+    s = unix_client.connect(str(g.gate.path))
     s.sendall(connect or f"CONNECT {host}:443 HTTP/1.1\r\nHost: {host}:443\r\n\r\n".encode())
     got = b""
     while b"\r\n\r\n" not in got:
@@ -344,8 +343,7 @@ def test_a_key_is_put_in_only_on_its_own_accounts_hosts(gate):
     assert TG.encode() not in sent and tg.encode() in sent
     # A host no account declares: the gate does not stand in for it (the jail's client sees
     # the service's own certificate, through the way out, untouched).
-    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    s.connect(str(gate.gate.path))
+    s = unix_client.connect(str(gate.gate.path))
     s.sendall(b"CONNECT elsewhere.example:443 HTTP/1.1\r\nHost: elsewhere.example:443\r\n\r\n")
     got = b""
     while b"\r\n\r\n" not in got:
@@ -594,8 +592,7 @@ class _Forwarder:
                 c, _ = self.srv.accept()
             except OSError:
                 return
-            up = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            up.connect(self.gate_path)
+            up = unix_client.connect(self.gate_path)
             threading.Thread(target=_splice, args=(c, up), daemon=True).start()
 
     def close(self):
@@ -1048,8 +1045,7 @@ class _LineServer:
 # A connection to ``host``:``port`` through the gate, as the jail's client makes it (CONNECT,
 # then TLS trusting the run's authority).
 def _wire_socket(g, host: str, port: int, tls: bool = True):
-    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    s.connect(str(g.gate.path))
+    s = unix_client.connect(str(g.gate.path))
     s.sendall(f"CONNECT {host}:{port} HTTP/1.1\r\nHost: {host}:{port}\r\n\r\n".encode())
     got = b""
     while b"\r\n\r\n" not in got:
@@ -1227,8 +1223,7 @@ MAIL_ACCT = {"hermes-email": {"EMAIL_ADDRESS": "me@mail.example", "EMAIL_PASSWOR
 # Logs in as ``ph`` on a connection asked for by ``connect`` (TLS when ``tls``, for
 # imap.mail.example) and returns the server's answer to it.
 def _imap_login(g, connect: bytes, ph: str, tls: bool) -> bytes:
-    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    s.connect(str(g.gate.path))
+    s = unix_client.connect(str(g.gate.path))
     s.sendall(connect)
     got = b""
     while b"\r\n\r\n" not in got:
@@ -1354,8 +1349,7 @@ def _mysql_server(after, tmp=None):
 def _mysql_login(g, ph: str) -> bytes:
     from harness.entries import key_wire
 
-    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    s.connect(str(g.gate.path))
+    s = unix_client.connect(str(g.gate.path))
     s.sendall(b"CONNECT db.example.org:3306 HTTP/1.1\r\n\r\n")
     head = b""
     while b"\r\n\r\n" not in head:
@@ -1520,8 +1514,7 @@ def _quiet(fn, c):
 # Returns: The gate's answer (its first message's kind and body) to the jail's client logging in
 #   to PostgreSQL (no TLS) as "me" with ``ph``.
 def _pg_login(g, ph: str) -> bytes:
-    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    s.connect(str(g.gate.path))
+    s = unix_client.connect(str(g.gate.path))
     s.sendall(b"CONNECT db.example.org:5432 HTTP/1.1\r\n\r\n")
     head = b""
     while b"\r\n\r\n" not in head:
@@ -2976,8 +2969,7 @@ def test_an_http2_request_body_takes_the_key_in_its_documented_field(tmp_path, m
     try:
         g = make_gate({"tavily": {"TAVILY_API_KEY": TAVILY}}, lsock.getsockname()[1], cafile)
         ph = g.given["TAVILY_API_KEY"]
-        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        s.connect(str(g.gate.path))
+        s = unix_client.connect(str(g.gate.path))
         s.sendall(f"CONNECT {host}:443 HTTP/1.1\r\nHost: {host}:443\r\n\r\n".encode())
         head = b""
         while b"\r\n\r\n" not in head:
@@ -3089,8 +3081,7 @@ class _Transparent:
                 c, _ = self.srv.accept()
             except OSError:
                 return
-            up = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            up.connect(self.gate_path)
+            up = unix_client.connect(self.gate_path)
             up.sendall(self.ask)
             got = b""
             while b"\r\n\r\n" not in got:

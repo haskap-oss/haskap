@@ -39,7 +39,8 @@ _TH32CS_SNAPPROCESS = 0x2
 _WAIT_OBJECT_0, _WAIT_TIMEOUT = 0, 0x102
 _INVALID_HANDLE = ctypes.c_void_p(-1).value
 _ProcessCommandLineInformation = 60
-_TCP_TABLE_OWNER_PID_LISTENER = 3
+_TCP_TABLE_OWNER_PID_LISTENER, _TCP_TABLE_OWNER_PID_ALL = 3, 5
+_MIB_TCP_STATE_ESTAB = 5
 _AF_INET, _AF_INET6 = 2, 23
 
 _API = None
@@ -423,36 +424,81 @@ def cmdline(pid: int) -> str:
         api.k32.CloseHandle(h)
 
 
+# Returns: This PC's TCP sockets as Windows lists them with their owners (GetExtendedTcpTable:
+#   ``listening`` only those listening, else every one), each {"local": (address, port),
+#   "remote": (address, port), "state", "pid"}; none when the table cannot be read.
+def tcp_rows(*, listening: bool = False) -> list[dict]:
+    import ipaddress
+
+    api, out = _api(), []
+    kind = _TCP_TABLE_OWNER_PID_LISTENER if listening else _TCP_TABLE_OWNER_PID_ALL
+    for family in (_AF_INET, _AF_INET6):
+        size = api.w.DWORD(0)
+        api.ip.GetExtendedTcpTable(None, ctypes.byref(size), False, family, kind, 0)
+        if not size.value:
+            continue
+        buf = ctypes.create_string_buffer(size.value + 4096)     # room for sockets made since
+        size = api.w.DWORD(len(buf))
+        if api.ip.GetExtendedTcpTable(buf, ctypes.byref(size), False, family, kind, 0) != 0:
+            continue
+        raw = buf.raw
+
+        def word(at: int, raw: bytes = raw) -> int:
+            return int.from_bytes(raw[at:at + 4], "little")
+
+        def port(at: int, raw: bytes = raw) -> int:     # network order in the low 16 bits
+            return int.from_bytes(raw[at:at + 2], "big")
+
+        count = word(0)
+        for i in range(count):
+            # MIB_TCPROW_OWNER_PID: state, local addr, local port, remote addr, remote port,
+            # pid (6 DWORDs). MIB_TCP6ROW_OWNER_PID: local addr (16), scope, port, remote addr
+            # (16), scope, port, state, pid.
+            if family == _AF_INET:
+                at = 4 + i * 24
+                out.append({"state": word(at),
+                            "local": (ipaddress.IPv4Address(raw[at + 4:at + 8]), port(at + 8)),
+                            "remote": (ipaddress.IPv4Address(raw[at + 12:at + 16]), port(at + 16)),
+                            "pid": word(at + 20)})
+            else:
+                at = 4 + i * 56
+                out.append({"state": word(at + 48),
+                            "local": (ipaddress.IPv6Address(raw[at:at + 16]), port(at + 20)),
+                            "remote": (ipaddress.IPv6Address(raw[at + 24:at + 40]), port(at + 44)),
+                            "pid": word(at + 52)})
+    return out
+
+
 # Returns: The pid of the process listening on TCP ``port`` of this PC's loopback (127.0.0.1,
 #   ::1 or any address), or None when nothing listens there or the table cannot be read.
 def listener(port: int) -> int | None:
-    api = _api()
-    for family in (_AF_INET, _AF_INET6):
-        size = api.w.DWORD(0)
-        api.ip.GetExtendedTcpTable(None, ctypes.byref(size), False, family,
-                                   _TCP_TABLE_OWNER_PID_LISTENER, 0)
-        if not size.value:
-            continue
-        buf = ctypes.create_string_buffer(size.value)
-        if api.ip.GetExtendedTcpTable(buf, ctypes.byref(size), False, family,
-                                      _TCP_TABLE_OWNER_PID_LISTENER, 0) != 0:
-            continue
-        count = ctypes.c_uint32.from_buffer(buf).value
-        # MIB_TCPROW_OWNER_PID: state, local addr, local port, remote addr, remote port, pid
-        # (6 DWORDs); the IPv6 row: local addr (16), scope, port, remote addr (16), scope, port,
-        # state, pid.
-        row, first = (24, 4) if family == _AF_INET else (56, 4)
-        for i in range(count):
-            at = first + i * row
-            if family == _AF_INET:
-                local_port = ctypes.c_uint32.from_buffer(buf, at + 8).value
-                pid = ctypes.c_uint32.from_buffer(buf, at + 20).value
-            else:
-                local_port = ctypes.c_uint32.from_buffer(buf, at + 20).value
-                pid = ctypes.c_uint32.from_buffer(buf, at + 52).value
-            if ((local_port & 0xFF) << 8 | (local_port >> 8) & 0xFF) == int(port):
-                return int(pid)
+    for row in tcp_rows(listening=True):
+        if row["local"][1] == int(port):
+            return int(row["pid"])
     return None
+
+
+# Returns: The loopback ports (127.0.0.1 or ::1) that a process of ``pids`` listens on, sorted.
+def listening_ports(pids: set[int]) -> list[int]:
+    return sorted({r["local"][1] for r in tcp_rows(listening=True)
+                   if r["pid"] in pids and r["local"][0].is_loopback})
+
+
+# Returns: "" when the server side of our loopback connection ``sock`` is held by a process of
+#   ``pids()`` (read again on each try), waiting up to ``wait`` seconds for it to be accepted;
+#   else "other" (another process holds it) or "not_found" (no holder found), as
+#   harness.runtime.macos_sockets.owner_problem.
+def owner_problem(sock, pids, *, wait: float = 2.0) -> str:
+    server, mine = sock.getpeername()[1], sock.getsockname()[1]
+    deadline = time.monotonic() + wait
+    while True:
+        held = [r["pid"] for r in tcp_rows() if r["state"] == _MIB_TCP_STATE_ESTAB
+                and r["local"][1] == server and r["remote"][1] == mine]
+        if held and set(held) <= pids():
+            return ""
+        if time.monotonic() >= deadline:
+            return "other" if held else "not_found"
+        time.sleep(0.01)
 
 
 # Waits up to ``timeout`` seconds for nothing to listen on ``port``.

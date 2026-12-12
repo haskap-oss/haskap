@@ -34,6 +34,7 @@ from types import SimpleNamespace
 import pytest
 
 from harness.entries import broker, install, packs, registry
+from harness.runtime import winsock_unix
 from tests.entries.test_blender_mcp_adapter import _hook, _Risk
 
 HERE = Path(__file__).resolve().parents[2]
@@ -369,8 +370,7 @@ def test_the_jail_serves_godot_ai_with_a_live_editor_behind_it(tmp_path):
     for d in (ws, scratch / "home", ptmp):
         d.mkdir(parents=True)
     (scratch / "client.py").write_text(CLIENT, encoding="utf-8")
-    relay = socket.socket(socket.AF_UNIX)
-    relay.bind(str(ptmp / "relay.sock"))
+    relay = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
     (srv,) = packs.mcp_servers(_entry()).values()
     b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
     req = {"entry": "claude-code", "pack": "godot-ai", "proxy_socket": "/tmp/relay.sock",
@@ -473,8 +473,7 @@ def test_the_jail_runs_godot_ais_tests_game_eval_and_plugin_reload(tmp_path):
         d.mkdir(parents=True)
     (scratch / "client.py").write_text(MORE_CLIENT, encoding="utf-8")
     (scratch / "calls.json").write_text(json.dumps(MORE_CALLS), encoding="utf-8")
-    relay = socket.socket(socket.AF_UNIX)
-    relay.bind(str(ptmp / "relay.sock"))
+    relay = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
     (srv,) = packs.mcp_servers(_entry()).values()
     b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
     req = {"entry": "claude-code", "pack": "godot-ai", "proxy_socket": "/tmp/relay.sock",

@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from harness.runtime import jail, macos_jail, macos_seatbelt
+from harness.runtime import jail, macos_jail, macos_seatbelt, winsock_unix
 
 
 @pytest.fixture
@@ -47,9 +47,7 @@ def monkeypatch_verify(relay) -> None:
 
 
 def _unix_server(path: Path):
-    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    srv.bind(str(path))
-    srv.listen(4)
+    srv = winsock_unix.unix_listen(str(path), 4)
 
     def serve():
         while True:

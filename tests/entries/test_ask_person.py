@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import json
 import shutil
-import socket
 import subprocess
 import tempfile
 import threading
@@ -26,6 +25,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from adapters._shared.injail import unix_client
 from harness.entries import ask_person, broker, install, upstream
 from harness.entries import run as entry_run
 from harness.paths import harness_root
@@ -38,8 +38,7 @@ MCP = SHARED / "haskap_ask_mcp.py"
 
 def _ask(path: Path, doc: dict, out: dict) -> threading.Thread:
     def go() -> None:
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-            s.connect(str(path))
+        with unix_client.connect(str(path)) as s:
             s.sendall(json.dumps(doc).encode() + b"\n")
             data = b""
             while b"\n" not in data:
@@ -132,8 +131,7 @@ def test_the_run_ending_or_the_tool_going_away_withdraws_it(tmp_path):
     # A tool that hangs up while it waits.
     run2 = tmp_path / "r2"
     with ask_person.serve(run2) as svc2:
-        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        s.connect(str(svc2.path))
+        s = unix_client.connect(str(svc2.path))
         s.sendall(json.dumps({"op": "ask", "question": "Second?"}).encode() + b"\n")
         _wait_pending(run2)
         s.close()
