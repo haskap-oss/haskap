@@ -465,7 +465,8 @@ def share(folder, *, _held: bool = False, _homes: list[Path] | None = None) -> R
     if not _held:
         with _locked():
             return share(folder, _held=True, _homes=homes)
-    uid = os.getuid()
+    # (Windows has no uid: a stat says 0 for every file, all in Haskap's owner-only folder.)
+    uid = os.getuid() if hasattr(os, "getuid") else 0
     clones: dict[int, bool] = {}
     for dirpath, dirnames, filenames in os.walk(top, followlinks=False):
         # A GPU environment being made (envs/.<name>.partial) is not finished: left.

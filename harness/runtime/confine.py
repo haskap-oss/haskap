@@ -416,7 +416,8 @@ def command(argv: list[str], writable: list[Path | str], *, net: str = NONE,
 
         readable = [str(p) for p in readable if not str(p).startswith(LIST_ONLY)]
         return windows_jail.confine_argv(argv, [str(p) for p in writable], net=net,
-                                         hidden=[str(p) for p in hidden], readable=readable)
+                                         hidden=[str(p) for p in hidden], readable=readable,
+                                         proxy=proxy, indexes=indexes)
     out = [sys.executable, *PYTHON_FLAGS, str(CONFINE_PY)]
     if parent:
         out += ["--parent", str(int(parent))]

@@ -169,4 +169,4 @@ def _account_name() -> str:
     try:
         return getpass.getuser()
     except (OSError, KeyError):
-        return f"uid {os.getuid()}"
+        return f"uid {os.getuid()}" if hasattr(os, "getuid") else "this account"

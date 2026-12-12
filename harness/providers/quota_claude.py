@@ -77,6 +77,9 @@ LINE_MAX = 4 << 20
 # shows as readable, and select cannot take a descriptor numbered 1024 or higher.
 # Side effects: Reads p's stdout descriptor directly (never through p.stdout).
 def _lines(p: subprocess.Popen, deadline: float):
+    if not hasattr(select, "poll"):
+        yield from _lines_threaded(p, deadline)
+        return
     fd = p.stdout.fileno()
     poller = select.poll()
     poller.register(fd, select.POLLIN)
@@ -95,6 +98,44 @@ def _lines(p: subprocess.Popen, deadline: float):
                 return
             continue
         chunk = os.read(fd, 65536)
+        if not chunk:
+            if buf:
+                yield buf.decode("utf-8", "replace")
+            return
+        buf += chunk
+
+
+# _lines on Windows, where a pipe can be neither polled nor selected: a reader thread hands
+# its chunks over, read as they come until the deadline, the end of output, or the exit.
+def _lines_threaded(p: subprocess.Popen, deadline: float):
+    import queue
+    import threading
+
+    fd, chunks = p.stdout.fileno(), queue.Queue()
+
+    def read() -> None:
+        try:
+            while chunk := os.read(fd, 65536):
+                chunks.put(chunk)
+        except OSError:
+            pass
+        chunks.put(b"")
+
+    threading.Thread(target=read, daemon=True, name="quota-claude-lines").start()
+    buf = b""
+    while True:
+        while b"\n" in buf:
+            line, buf = buf.split(b"\n", 1)
+            yield line.decode("utf-8", "replace")
+        if len(buf) > LINE_MAX:
+            return
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return
+        try:
+            chunk = chunks.get(timeout=min(left, 0.5))
+        except queue.Empty:
+            continue
         if not chunk:
             if buf:
                 yield buf.decode("utf-8", "replace")

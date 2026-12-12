@@ -22,6 +22,8 @@ from typing import Any
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 
+from harness.runtime import file_lock
+
 FILE_FORMAT = "haskap-host-checkpoint/1"
 
 
@@ -90,12 +92,8 @@ class FileSaver(InMemorySaver):
             json.dump(doc, f)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp, self.path)
-        fd = os.open(self.path.parent, os.O_RDONLY | getattr(os, "O_BINARY", 0))
-        try:
-            os.fsync(fd)
-        finally:
-            os.close(fd)
+        file_lock.replace(tmp, self.path)
+        file_lock.fsync_dir(self.path.parent)
 
     # Reads the file into the saver's maps.
     def _load(self) -> None:

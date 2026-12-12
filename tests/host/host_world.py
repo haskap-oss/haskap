@@ -50,7 +50,7 @@ def git_repo(path: Path, files: dict[str, str]) -> Path:
     path.mkdir(parents=True)
     for rel, text in files.items():
         (path / rel).parent.mkdir(parents=True, exist_ok=True)
-        (path / rel).write_text(text, encoding="utf-8")
+        (path / rel).write_bytes(text.encode())     # as given (not CRLF on Windows)
     git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-C", str(path)]
     subprocess.run(["git", "init", "-q", "-b", "main", str(path)], check=True)
     subprocess.run([*git, "add", "-A"], check=True)
@@ -204,7 +204,7 @@ class World:
         outs = []
         for name, (kind, rel, text) in a["outputs"].items():
             p = Path(outputs_dir) / rel
-            p.write_text(text, encoding="utf-8")
+            p.write_bytes(text.encode())      # the bytes hashed (text mode writes CRLF on Windows)
             outs.append(OutputFile(name=name, kind=kind, path=p,
                                    sha256=hashlib.sha256(text.encode()).hexdigest()))
         for rel, text in a["workspace"].items():

@@ -70,7 +70,7 @@ def homes() -> list[Path]:
         import pwd
 
         own = Path(os.path.realpath(pwd.getpwuid(os.getuid()).pw_dir))
-    except (KeyError, OSError):
+    except (ImportError, KeyError, OSError):   # (Windows has no password database: $HOME is it)
         own = None
     if own is not None and str(own) != "/" and own.is_dir() and own not in out:
         out.append(own)

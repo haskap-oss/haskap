@@ -138,6 +138,19 @@ def disk_bytes(st) -> int:
     return int(st.st_size) if blocks is None else int(blocks) * 512
 
 
+# Fsyncs folder ``path`` so a rename in it is durable. Nothing on Windows: a folder cannot be
+# opened or fsynced there, and NTFS journals the rename itself.
+# Errors: OSError through os.open or os.fsync.
+def fsync_dir(path) -> None:
+    if sys.platform == "win32":
+        return
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 LOCK_SH, LOCK_EX, LOCK_NB, LOCK_UN = 1, 2, 4, 8
 
 if sys.platform != "win32":

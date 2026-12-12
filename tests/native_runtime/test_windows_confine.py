@@ -28,10 +28,20 @@ def test_the_jails_places_replace_the_callers_whatever_their_case():
                    "USERPROFILE": "C:\\jail\\home"}
 
 
-@pytest.mark.parametrize("net", ["registries", "open", "anything"])
+@pytest.mark.parametrize("net", ["open", "anything"])
 def test_a_network_windows_cannot_confine_is_refused(net):
     with pytest.raises(ValueError, match="no Windows form"):
         windows_jail.confine_argv(["git.exe"], [], net=net)
+
+
+# Registry-only needs its proxy, on this PC's loopback, and takes no package index on loopback
+# (the container reaches no program of this PC there).
+def test_registry_only_needs_its_proxy_and_takes_no_loopback_index():
+    with pytest.raises(ValueError, match="proxy"):
+        windows_jail.confine_argv(["git.exe"], [], net="registries")
+    with pytest.raises(ValueError, match="loopback"):
+        windows_jail.confine_argv(["git.exe"], [], net="registries",
+                                  proxy="http://127.0.0.1:3128", indexes=["http://127.0.0.1:9/"])
 
 
 def test_nothing_to_run_is_refused():
@@ -127,3 +137,38 @@ def test_the_callers_environment_reaches_the_program(tmp_path):
     probe, temp = got.stdout.split()
     assert probe == "given"
     assert Path(temp).resolve() != Path(os.environ["TEMP"]).resolve()     # the jail's own
+
+
+# A registry-only program reaches the proxy it is given, and only through it: the address in
+# its HTTPS_PROXY leads, through its jail's forwarder, to the proxy on this PC's loopback (a
+# stand-in here that answers every request with its own line).
+@ready
+def test_a_registry_only_program_reaches_its_proxy_through_its_way_out(tmp_path):
+    import socket
+    import threading
+
+    from harness.runtime import confine
+
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(4)
+
+    def answer() -> None:
+        conn, _ = srv.accept()
+        with conn:
+            conn.recv(4096)
+            conn.sendall(b"HTTP/1.1 200 stand-in proxy\r\n\r\n")
+
+    threading.Thread(target=answer, daemon=True).start()
+    code = ('import os, socket, urllib.parse\n'
+            "u = urllib.parse.urlsplit(os.environ['HTTPS_PROXY'])\n"
+            's = socket.create_connection((u.hostname, u.port), 10)\n'
+            "s.sendall(b'CONNECT pypi.org:443 HTTP/1.1\\r\\n\\r\\n')\n"
+            'print(s.recv(100).decode().split(chr(13))[0])\n')
+    argv = confine.command([sys.executable, "-I", "-c", code], [str(tmp_path)],
+                           net=confine.REGISTRIES,
+                           proxy=f"http://127.0.0.1:{srv.getsockname()[1]}")
+    got = subprocess.run(argv, capture_output=True, text=True, timeout=120, cwd=str(tmp_path),
+                         check=False)
+    srv.close()
+    assert got.stdout.strip() == "HTTP/1.1 200 stand-in proxy", got

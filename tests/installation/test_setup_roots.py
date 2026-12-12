@@ -19,6 +19,11 @@ from pathlib import Path
 
 import pytest
 
+# setup.sh's block, run by bash; setup.ps1 works out no root itself (Haskap's Python does), and
+# Windows' bash is WSL's.
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="setup.sh's roots, in bash; "
+                                "setup.ps1 leaves them to Haskap's Python")
+
 ROOT = Path(__file__).resolve().parents[2]
 
 

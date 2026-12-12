@@ -558,9 +558,13 @@ def argv(layout: JailSpec, inner: Sequence[str], *, missing: Exception) -> list[
 #   is given); Unsupported for what the jail cannot give; ``missing``-style RuntimeError when
 #   this PC cannot sandbox.
 def confine_argv(argv: Sequence[str], writable: Sequence[str], *, net: str = "none",
-                 hidden: Sequence[str] = (), readable: Sequence[str] = ()) -> list[str]:
-    if net not in ("none", "loopback"):
+                 hidden: Sequence[str] = (), readable: Sequence[str] = (), proxy: str = "",
+                 indexes: Sequence[str] = ()) -> list[str]:
+    if net not in ("none", "loopback", "registries"):
         raise ValueError(f"a confined process with the {net!r} network has no Windows form yet")
+    if net == "registries" and indexes:
+        raise ValueError("a package index on this PC's loopback has no Windows form yet: "
+                         "a program in Windows' sandbox reaches none of this PC's programs there")
     if not argv:
         raise ValueError("no program to confine")
     from harness.runtime import jail
@@ -575,8 +579,85 @@ def confine_argv(argv: Sequence[str], writable: Sequence[str], *, net: str = "no
         if os.path.exists(h):
             mounts += [jail.tmpfs(h), ("--remount-ro", str(h))]
     here = [str(p) for p in (*writable, *readable) if os.path.isdir(p)]
-    layout = JailSpec(chdir=Path(here[0]) if here else Path("/tmp"), mounts=tuple(mounts))
+    forward = None
+    if net == "registries":
+        # Registry-only (harness.runtime.terminal_net's allow-listing proxy): the container
+        # reaches no program of this PC on loopback, so the proxy is reached as an entry's way
+        # out is, through its forwarder and a Unix socket this process joins to the proxy.
+        from harness.runtime import jail, windows_forward
+
+        if not proxy:
+            raise ValueError("a registry-only process needs the proxy's address")
+        sock = _registry_way(proxy)
+        forward = jail.Forward(socket=Path(sock), forwarder=Path(windows_forward.__file__),
+                               port=REGISTRY_PORT, python=sys.executable)
+        url = f"http://127.0.0.1:{REGISTRY_PORT}"
+        for name in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
+            mounts.append(jail.setenv(name, url))
+        for name in ("NO_PROXY", "no_proxy"):
+            mounts.append(jail.setenv(name, "localhost,127.0.0.1,::1"))
+    layout = JailSpec(chdir=Path(here[0]) if here else Path("/tmp"), mounts=tuple(mounts),
+                      forward=forward)
     return argv_inheriting(layout, list(argv))
+
+
+# The port a registry-only process is told its proxy is on (rewritten to its forwarder's own).
+REGISTRY_PORT = 3128
+_ways: dict[str, str] = {}
+
+
+# Returns: A Unix socket (in this user's own short folder) whose every connection this process
+#   joins to the proxy at ``proxy`` (an http://127.0.0.1:PORT URL), made once per proxy.
+# Errors: OSError when it cannot listen; ValueError for a proxy not on this PC's loopback.
+def _registry_way(proxy: str) -> str:
+    import socket
+    import tempfile
+    import threading
+    from urllib.parse import urlsplit
+
+    from harness.runtime import switchgate, windows_sandbox, winsock_unix
+
+    if proxy in _ways:
+        return _ways[proxy]
+    u = urlsplit(proxy)
+    if u.hostname not in ("127.0.0.1", "localhost") or not u.port:
+        raise ValueError(f"the registry proxy {proxy} is not on this PC's loopback")
+    folder = tempfile.mkdtemp(prefix="hx-reg-", dir=switchgate._SHORT_DIR)
+    windows_sandbox.make_owner_only(folder)
+    path = os.path.join(folder, "r.sock")
+    srv = winsock_unix.unix_listen(path, 64)
+
+    def pipe(a, b) -> None:
+        try:
+            while chunk := a.recv(65536):
+                b.sendall(chunk)
+        except OSError:
+            pass
+        finally:
+            for s in (a, b):
+                try:
+                    s.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+
+    def serve() -> None:
+        while True:
+            try:
+                conn, _ = srv.accept()
+            except OSError:
+                return
+            try:
+                up = socket.create_connection(("127.0.0.1", u.port), timeout=10)
+                up.settimeout(None)
+            except OSError:
+                conn.close()
+                continue
+            threading.Thread(target=pipe, args=(conn, up), daemon=True).start()
+            threading.Thread(target=pipe, args=(up, conn), daemon=True).start()
+
+    threading.Thread(target=serve, daemon=True, name="registry-way").start()
+    _ways[proxy] = path
+    return path
 
 
 # Returns: argv(layout, inner) whose program is given the environment its launcher is started

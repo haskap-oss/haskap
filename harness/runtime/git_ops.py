@@ -309,7 +309,9 @@ def export_tree(git_dir: Path, sha: str, dest: Path) -> Path:
     room = Path(tempfile.mkdtemp(prefix="haskap-export-"))
     try:
         host_git.out(room, "init", "-q", "--bare")
-        (room / "objects" / "info" / "alternates").write_text(f"{common / 'objects'}\n", encoding="utf-8")
+        # (One LF line: git would take a CR, as Windows' text mode writes it, as part of the path.)
+        (room / "objects" / "info" / "alternates").write_bytes(
+            f"{common / 'objects'}\n".encode())
         # --work-tree: the repository is bare.
         for args in (("read-tree", tree), ("checkout-index", "--all", "--force")):
             # (core.longpaths: Git for Windows refuses paths past 260 characters otherwise.)
