@@ -63,7 +63,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from harness.haskap_agents import catalog_view, floor, hosting, spread, tools
+from harness.haskap_agents import acting, catalog_view, floor, hosting, spread, tools
 from harness.haskap_agents.conversation import (
     LIMIT_KINDS,
     TURN_SECONDS,
@@ -452,15 +452,13 @@ def invite(cid: str, name: str, *, connection: str = "", available: list[str] | 
         guests.append({"id": g.id, "name": g.name, "invited_at": now, "active_at": now, **mine,
                        **pick})
     back = floor.knew(conv, g.id)[1]
-    # A system line, as a conversation says who comes and goes; where it runs is on its row
-    # (and in the line when Spread chose it); a quiet line when it stays on its first model.
+    # One quiet line, as a conversation says who comes and goes, with the model it is on
+    # ("model") and why that one ("why", the page's tip on it); its row keeps the same.
     conv.add("system", f"{g.name} is back with what it knew" if back else
-             spread.join_line(g.name, pick), guest=g.id,
+             spread.join_line(g.name, pick), guest=g.id, join=not back, name=g.name,
+             model=spread.name_of(pick["connection"]) if pick.get("connection") else "",
              connection=pick["connection"], cross_family=bool(pick["cross_family"]),
              note=str(pick.get("note") or ""), why=str(pick.get("why") or ""))
-    stays = spread.stays_line(g.name, pick)
-    if stays:
-        conv.add("system", stays, guest=g.id, spread=True)
     # What its web search needs, or the key it will bill, as it joins (the @ list's own line).
     from harness.haskap_agents import paid_search
 
@@ -607,6 +605,13 @@ def brief(doc: dict, text: str, gid: str = "", label: str = "", conv=None) -> st
 
         facts = memory.for_guests(project, json.dumps(doc.get("task") or {}) + "\n" + text)
     group = ("\n\n" + floor.brief_part(conv, gid)) if gid and conv is not None else ""
+    if gid and acting.team(gid):
+        # It works with the others (harness.haskap_agents.acting): it may ask them, and the person.
+        group += ("\n\nYou work with the other agents here: to ask one of them something in its "
+                  "area, write @ and its name in your reply (\"@researcher, check whether ...\"); "
+                  "it answers you. When the agents here agree on something, or the person must "
+                  "decide, write @you with one sentence saying what they need to decide. Do "
+                  "neither when it is not needed.")
     return ("The task, its plan and the alternatives:\n" + json.dumps(seen, indent=1)
             + (f"\n\n{facts}" if facts else "") + group
             + "\n\n" + (label or "The person asks you:") + "\n" + text)
@@ -908,16 +913,20 @@ def _row(doc: dict, aid: str) -> dict | None:
 # Returns: The cards of the agents that spoke, in order (each with ``said``).
 def _turns(cid: str, plan: list[tuple[str, str]], text: str, opener, *,
            root: Path | None, epoch: int, more: bool = False, cap: int = floor.REPLY_CAP,
-           events: dict | None = None, asked: str = "person") -> list[dict]:
+           events: dict | None = None, asked: str = "person", allowed=()) -> list[dict]:
     fl = floor.of(cid)
     events = dict(events or {})
     queue = [(a, k) for a, k in plan if a]
     fl.wait([a for a, _ in queue])
     done: list[dict] = []
+    asked_by_agents = 0
     try:
         while queue:
             aid, key = queue.pop(0)
-            if fl.epoch != epoch or _stop_asked(cid) or (not more and len(done) >= cap):
+            # (An agent another agent asked by name answers past the cap, up to TEAM_ASKS.)
+            by_agent = key.startswith("agent:")
+            if fl.epoch != epoch or _stop_asked(cid) or (not more and len(done) >= cap
+                                                         and not by_agent):
                 break
             lock = _lock(cid)
             if not lock.acquire(timeout=floor.STOP_WAIT):
@@ -928,6 +937,17 @@ def _turns(cid: str, plan: list[tuple[str, str]], text: str, opener, *,
                 row = _row(conv.doc, aid)
                 if row is None or fl.epoch != epoch:
                     continue
+                if key and not key.endswith(":again") and not by_agent \
+                        and aid not in allowed and not acting.on(aid):
+                    # Its Acts on its own pill is off: it asks the person instead of joining in.
+                    label, words = events.get(key) or ("", text)
+                    with conv.mu:
+                        floor.mark_joined(conv.doc, aid, key)
+                    _ask(conv, {"kind": "guest", "agent": aid, "name": row["name"], "key": key,
+                                "label": label, "words": str(words)[:1500]},
+                         f"{row['name']} has something to add")
+                    conv.save()
+                    continue
                 cancel = fl.begin(aid)
                 if key:
                     with conv.mu:
@@ -935,7 +955,7 @@ def _turns(cid: str, plan: list[tuple[str, str]], text: str, opener, *,
                 label, words = (events.get(key) or ("", text)) if key else ("", text)
                 # (One the person's message stopped answers it as asked, not as joining in.)
                 card = _speak(conv, row, words, opener, asked=asked,
-                              joined=bool(key) and not key.endswith(":again"),
+                              joined=bool(key) and not key.endswith(":again") and not by_agent,
                               label=label,
                               cancelled=lambda c=cancel: c.is_set() or _stop_asked(cid))
                 if card.get("stopped") and fl.epoch == epoch and _stop_asked(cid):
@@ -952,6 +972,22 @@ def _turns(cid: str, plan: list[tuple[str, str]], text: str, opener, *,
                             floor.touch(conv.doc, a)
                     events[k] = (JOIN_LABEL, f"{row['name']} said: {said[:1500]}")
                     joining = [(a, k) for a in joining]
+                    if acting.team(aid):
+                        # It works with the others: the agents it @mentioned answer it, and an
+                        # @you reaches the person as a "needs you" notification.
+                        reply = str(card.get("said") or "")
+                        for r in mentioned(conv.doc, reply):
+                            if r["id"] in taken or asked_by_agents >= TEAM_ASKS:
+                                continue
+                            asked_by_agents += 1
+                            ka = f"agent:{card.get('id')}:{r['id']}"
+                            events[ka] = (f"{row['name']} asks you, by name:",
+                                          f"{row['name']} said: {reply[:1500]}")
+                            joining = [(a, x) for a, x in joining if a != r["id"]]
+                            joining.insert(0, (r["id"], ka))
+                            taken.add(r["id"])
+                        if _ASKS_YOU.search(reply):
+                            _needs_you(conv, row["name"], reply, str(card.get("id") or ""))
                 conv.save()
             finally:
                 fl.end(aid)
@@ -1059,9 +1095,17 @@ def first_mentions(cid: str, view: dict, *, root: Path | None = None, opener=Non
 #   person applies.
 # Returns: The view.
 def reply_to_guests(cid: str, names: list[str], *, root: Path | None = None,
-                    opener=None, joined: bool = False) -> dict:
+                    opener=None, joined: bool = False, allowed: bool = False) -> dict:
     conv = _load_conv(Planner, cid, root)
     if not names:
+        return conv.view()
+    if not allowed and not acting.on(acting.HASKAP) \
+            and not any(getattr(find(n), "kind", "") == "researcher" for n in names):
+        # Haskap's Acts on its own pill is off: it asks before it answers the agents' points
+        # (and revises the plan from them). (The Researcher answered a question Haskap asked.)
+        _ask(conv, {"kind": "haskap", "names": list(names), "joined": bool(joined)},
+             f"Haskap can reply to {_and(names)} and revise the plan")
+        conv.save()
         return conv.view()
     fl = floor.of(cid)
     fl.begin(floor.HASKAP)
@@ -1069,6 +1113,75 @@ def reply_to_guests(cid: str, names: list[str], *, root: Path | None = None,
         return _reply(conv, names, opener, joined)
     finally:
         fl.end(floor.HASKAP)
+
+
+# The most agents other agents may ask by name in one round (each answers once).
+TEAM_ASKS = 3
+# An agent asking for the person's attention in what it said ("@you").
+_ASKS_YOU = re.compile(r"(?<![\w@])@you(?![\w-])", re.IGNORECASE)
+
+
+# Says to the person, as a "needs you" notification, that agent ``name`` asks for them in
+#   conversation ``conv`` (``said``, card ``card_id``): once per card.
+def _needs_you(conv, name: str, said: str, card_id: str) -> None:
+    from harness.runtime import notifications
+    from harness.ui.words import as_sayings, tr
+
+    with contextlib.suppress(Exception), as_sayings():
+        title = str(conv.doc.get("title") or conv.doc.get("request") or "")[:80]
+        notifications.record("question", tr("{name} needs you", name=name),
+                             _ASKS_YOU.sub("", said).strip()[:300],
+                             tr("Conversation · {title}", title=title),
+                             key=f"needs-you:{conv.id}:{card_id}", action=tr("Answer"),
+                             open={"kind": "planner", "id": conv.id}, conversation=conv.id,
+                             part="turn-toast", name=title)
+
+
+# Returns: "Critic", "Critic and Reviewer", "Critic, Reviewer and Red team".
+def _and(names: list[str]) -> str:
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+# Puts what an agent asks the person to allow (``asks``: kind "guest" with its agent, name and the
+#   event it would join in on, or kind "haskap" with the agents whose points it would answer) in
+#   ``conv``'s chat as a quiet line ``said``, with Let it speak and Not now (allow).
+def _ask(conv, asks: dict, said: str) -> None:
+    with conv.mu:
+        conv.add("system", said, asks={"id": "k" + secrets.token_hex(6), **asks, "answer": None})
+
+
+# The person's answer to what an agent asked (``ask_id``, its line in ``cid``'s chat): ``yes``
+#   lets it speak (a guest on the event it asked about; Haskap answers the agents' points), no
+#   leaves it.
+# Returns: The view.  Errors: AgentError for no such question, one answered, or an agent that
+#   has left; Busy while someone speaks.
+def allow(cid: str, ask_id: str, yes: bool, *, root: Path | None = None, opener=None) -> dict:
+    conv = _load_conv(Planner, cid, root)
+    with conv.mu:
+        msg = next((m for m in conv.doc.get("messages") or []
+                    if (m.get("asks") or {}).get("id") == ask_id), None)
+        if msg is None:
+            raise AgentError("there is no such question here")
+        asks = msg["asks"]
+        if asks.get("answer") is not None:
+            raise AgentError("this was answered already")
+        if asks["kind"] == "guest" and yes and _row(conv.doc, asks["agent"]) is None:
+            raise AgentError(f"{asks['name']} has left the conversation")
+        asks["answer"] = "yes" if yes else "no"
+    conv.save()
+    if not yes:
+        return conv.view()
+    if asks["kind"] == "haskap":
+        return reply_to_guests(cid, list(asks.get("names") or []), root=root, opener=opener,
+                               joined=bool(asks.get("joined")), allowed=True)
+    key, label, words = asks["key"], asks.get("label") or JOIN_LABEL, asks.get("words") or ""
+    spoke = _turns(cid, [(asks["agent"], key)], words, opener, root=root,
+                   epoch=floor.of(cid).epoch, events={key: (label, words)},
+                   allowed={asks["agent"]})
+    worried = [c["name"] for c in spoke if c.get("verdict") in ("concerns", "disagree")]
+    if worried:
+        return reply_to_guests(cid, worried, root=root, opener=opener, joined=True)
+    return _load_conv(Planner, cid, root).view()
 
 
 def _reply(conv, names: list[str], opener, joined: bool) -> dict:

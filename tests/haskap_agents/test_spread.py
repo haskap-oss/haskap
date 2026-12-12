@@ -135,7 +135,7 @@ def test_with_its_pill_off_an_agent_uses_the_first_model_on_its_list():
 
 
 # Every family on its list in use: it takes the one the fewest others use (its list's order
-# breaking a tie), and a quiet line says so.
+# breaking a tie), and its one quiet line keeps why (the page's tip on its model).
 def test_every_family_in_use_gives_the_least_used_one_and_the_quiet_line(tmp_path):
     rows = [ROW["claude"], ROW["chatgpt"], ROW["kimi"]]
     used = [("Haskap", "anthropic"), ("A", "anthropic"), ("B", "openai"), ("C", "openai"),
@@ -158,10 +158,12 @@ def test_every_family_in_use_gives_the_least_used_one_and_the_quiet_line(tmp_pat
     view = groupchat.invite(cid, "reviewer", available=[CLAUDE, CHATGPT], root=tmp_path)
     rev = view["guests"][1]
     assert rev["stays"] and rev["why"] == spread.LEAST_USED
-    assert _notices(view)[-2:] == [
-        "Reviewer joined the conversation",
-        (f"Reviewer is on {spread.name_of(rev['connection'])}: every model family on its list "
-         "is in use, so it takes the one fewest others use")]
+    joined = view["messages"][-1]
+    assert joined["text"] == "Reviewer joined the conversation" and joined["join"]
+    assert joined["model"] == spread.name_of(rev["connection"]) and joined["why"] == spread.LEAST_USED
+    assert spread.stays_line("Reviewer", rev) == (
+        f"Reviewer shares {spread.name_of(rev['connection'])} with another agent here: every "
+        "model on its list is already in use")
 
 
 # An agent already on a family no one else uses keeps it: picking again moves no one and says

@@ -117,18 +117,21 @@ def test_the_pills_spread_a_conversation_and_the_quiet_line(six, tmp_path, monke
         groupchat.invite(cid, "critic", available=[CLAUDE, CHATGPT])
         groupchat.invite(cid, "reviewer", available=[CLAUDE, CHATGPT])
         notices = page.js("""if (typeof npRefresh === 'function') npRefresh();
-            await until(() => document.querySelectorAll('[data-part=np-notice]').length >= 3, 20000);
+            await until(() => document.querySelectorAll('[data-part=np-notice]').length >= 2, 20000);
             const n = [...document.querySelectorAll('[data-part=np-notice]')];
             n[n.length - 1].scrollIntoView({block: 'center'});
             return n.map(x => x.innerText.trim())""")
         astra = spread.name_of(CHATGPT)
         rev = page.js(f"return (await api('/api/agents/c/{cid}')).guests[1]")
-        assert notices[-3:] == [f"Critic joined · on {astra} (spread)", "Reviewer joined the conversation",
-                                (f"Reviewer is on {spread.name_of(rev['connection'])}: every model family on its "
-                                "list is in use, so it takes the one fewest others use")], notices
+        # One quiet line per agent, with its model; why that model is the model's tip.
+        assert notices[-2:] == [f"Critic joined · {astra}",
+                                f"Reviewer joined · {spread.name_of(rev['connection'])}"], notices
+        tips = page.js("""return [...document.querySelectorAll('[data-part=np-notice] .np-quiet-model')].map(x => x.title)""")
+        assert tips[-2].startswith("A different family from Haskap"), tips
+        assert tips[-1] == "Every model on its list is already used by another agent here, so it shares the one used least", tips
         style = page.js("""const n = [...document.querySelectorAll('[data-part=np-notice]')];
             return n.map(x => x.className + '|' + x.getAttribute('role'))""")
-        assert len(set(style)) == 1 and style[0] == "np-notice|status", style
+        assert set(style[-2:]) == {"np-quiet|status"}, style
         assert not page.js("return document.documentElement.scrollWidth > innerWidth + 1")
         for scheme in ("light", "dark"):
             _media(page, scheme)

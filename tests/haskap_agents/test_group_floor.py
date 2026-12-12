@@ -29,6 +29,15 @@ from tests.haskap_agents.test_haskap_agents import CHATGPT, CLAUDE, TASK, _error
 BOTH = [CLAUDE, CHATGPT]
 
 
+# These tests are of agents acting on their own (their Acts on its own pill on); asking the person
+# first is tests/haskap_agents/test_acting.py's.
+@pytest.fixture(autouse=True)
+def acting_on(monkeypatch):
+    from harness.haskap_agents import acting
+
+    monkeypatch.setattr(acting, "on", lambda aid: True)
+
+
 @pytest.fixture(autouse=True)
 def quiet(monkeypatch):
     # A guest's catalog skill, without its catalog source fetched here; the plan's entries count

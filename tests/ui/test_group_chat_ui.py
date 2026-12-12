@@ -153,7 +153,7 @@ def test_three_agents_the_strip_and_the_quiet_lines(chat, tmp_path, width, heigh
         page.click("#send")
         page.js("await until(() => !document.getElementById('input').value, 15000); return 1")
         notices = page.js(NOTICES % "Critic stopped to let you speak")
-        assert ["Critic stopped to let you speak", "np-notice", "status"] in notices, notices
+        assert ["Critic stopped to let you speak", "np-quiet", "status"] in notices, notices
         # (Only now that the Critic's stopped reply has ended do the next turns go on.)
         ctl.holding.clear()
         page.js("await until(async () => { const v = await api('/api/agents/c/" + cid + "');"
@@ -170,7 +170,7 @@ def test_three_agents_the_strip_and_the_quiet_lines(chat, tmp_path, width, heigh
         # × on the Reviewer's chip: it leaves, said quietly; the others stay.
         page.click("[data-part=np-here] [data-part=np-chip][data-agent=reviewer] [data-part=np-chip-remove]")
         notices = page.js(NOTICES % "Reviewer left · you removed it")
-        assert ["Reviewer left · you removed it", "np-notice", "status"] in notices, notices
+        assert ["Reviewer left · you removed it", "np-quiet", "status"] in notices, notices
         got = page.js(STRIP % 3)
         assert got["agents"] == ["haskap", "critic", "red-team"], got
         assert not got["onWhat"] and not got["side"], got
@@ -290,7 +290,7 @@ def test_an_idle_agent_is_asked_about_in_a_quiet_line_with_remove_and_keep(chat,
         page.js(TOAST % ("reviewer", "reviewer"))
         page.click("[data-part=np-idle-line][data-agent=reviewer] [data-part=np-idle-remove]")
         notices = page.js(NOTICES % "Reviewer left · you removed it")
-        assert ["Reviewer left · you removed it", "np-notice", "status"] in notices, notices
+        assert ["Reviewer left · you removed it", "np-quiet", "status"] in notices, notices
         v = planner.get(cid)
         assert [g["id"] for g in v["guests"]] == ["critic"]
         assert [m["text"] for m in v["messages"][before:]] == ["Reviewer left · you removed it"]

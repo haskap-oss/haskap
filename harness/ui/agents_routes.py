@@ -84,6 +84,12 @@
 # POST /api/agents/spread {on}              the button for all: every agent's pill on or off at
 #                                           once (there is no general setting of its own);
 #                                           200 {ok, spread: {agents}}
+# POST /api/agents/<agent id>/acting {level}  how an agent takes part in group chats (its View
+#                                           agent): ask (the default), join or team
+#                                           (harness.haskap_agents.acting); 200 {ok, level, acting}
+# POST /api/agents/acting {level}           the control for all; 200 {ok, acting: {agents}}
+# POST /api/agents/c/<id>/allow {ask, yes}  the person's answer to an agent asking to speak (or
+#                                           Haskap asking to reply to the agents) (202)
 # GET  /api/memory, POST /api/memory/..., POST /api/agents/c/<id>/memory   project memory
 #                                           (harness.ui.memory_routes)
 # GET  /api/composer/models, POST /api/composer/model, /api/composer/pin   the composer's
@@ -768,6 +774,35 @@ def post(handler, path: str, body: dict) -> bool:
             return True
         handler._json(200, {"ok": True, "spread": got})
         return True
+    if path == "/api/agents/acting":
+        # The control for all of how agents take part in group chats: {"level": ask|join|team}.
+        from harness.haskap_agents import acting
+
+        try:
+            got = acting.set_all(str(body.get("level") or ""))
+        except ValueError:
+            handler._json(400, {"ok": False, "error": tr("Say how the agents take part.")})
+            return True
+        except OSError:
+            handler._json(500, {"ok": False, "error": tr("Your settings could not be saved.")})
+            return True
+        handler._json(200, {"ok": True, "acting": got})
+        return True
+    m = re.match(r"^/api/agents/([A-Za-z0-9][A-Za-z0-9_.-]{0,80})/acting$", path)
+    if m:
+        # How an agent takes part in group chats, in its View agent: {"level": ask|join|team}.
+        from harness.haskap_agents import acting
+
+        try:
+            acting.set_level(m.group(1), str(body.get("level") or ""))
+        except ValueError:
+            handler._json(400, {"ok": False, "error": tr("Say how this agent takes part.")})
+            return True
+        except OSError:
+            handler._json(500, {"ok": False, "error": tr("Your settings could not be saved.")})
+            return True
+        handler._json(200, {"ok": True, "level": acting.level(m.group(1)), "acting": acting.state()})
+        return True
     m = re.match(r"^/api/agents/([A-Za-z0-9][A-Za-z0-9_.-]{0,80})/(roster|spread)$", path)
     if m and m.group(2) == "spread":
         # An agent's own Spread models pill in its View agent (page/myagents.js): {"on": bool}.
@@ -804,7 +839,7 @@ def post(handler, path: str, body: dict) -> bool:
                             "follows_default": spread.follows_default(m.group(1))})
         return True
     m = re.match(r"^/api/agents/c/([^/]+)/(say|answer|invite|dismiss|retry|approve-more|stop|"
-                 r"retry-guest|save-agent|survey|survey-reject|idle|library-remove)$", path)
+                 r"retry-guest|save-agent|survey|survey-reject|idle|library-remove|allow)$", path)
     if not m:
         return False
     cid, action = m.groups()
@@ -857,6 +892,19 @@ def post(handler, path: str, body: dict) -> bool:
         busy = None
     if busy is not None:
         handler._json(*busy)
+        return True
+    if action == "allow":
+        # An agent asked to speak (or Haskap to reply to the agents): {"ask": its id, "yes": bool}.
+        ask = text("ask")
+        status, v = view(cid)
+        found = next((m.get("asks") for m in v.get("messages") or []
+                      if (m.get("asks") or {}).get("id") == ask), None)
+        if found is None or found.get("answer") is not None or not isinstance(body.get("yes"), bool):
+            handler._json(400, {"error": tr("There is nothing to answer here."), "kind": "agent"})
+            return True
+        yes = body["yes"]
+        _background(lambda: groupchat.allow(cid, ask, yes), cid=cid)
+        handler._json(202, {"accepted": True})
         return True
     if action == "retry-guest":
         card = text("card")

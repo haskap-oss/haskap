@@ -272,6 +272,15 @@ def _own_state_dir(tmp_path_factory, monkeypatch):
 # Autouse, per test: gives harness.runtime.credentials fresh copies of its process-wide
 #   stores, so credentials an in-process CLI run imported do not appear connected in the
 #   next test.
+# Every agent acts on its own (its Acts on its own pill on: harness.haskap_agents.acting), for the
+# tests of agents joining in by themselves; by default each asks the person first.
+@pytest.fixture
+def acting_on(monkeypatch):
+    from harness.haskap_agents import acting
+
+    monkeypatch.setattr(acting, "on", lambda aid: True)
+
+
 @pytest.fixture(autouse=True)
 def _own_credential_store(monkeypatch):
     from harness.runtime import credentials

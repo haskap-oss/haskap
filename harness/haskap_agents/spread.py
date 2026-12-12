@@ -380,8 +380,8 @@ class Pick:
 
 
 # Why, when every model family an agent can use is already in use.
-LEAST_USED = ("spread: every model family on its list is in use, so it takes the one fewest "
-              "others use")
+LEAST_USED = ("spread: every model on its list is already used by another agent here, so it "
+              "shares the one used least")
 
 
 # Returns: "Haskap", "Haskap and Critic", "Haskap, Critic and step 1"; past three, "Haskap,
@@ -512,14 +512,14 @@ def join_line(name: str, row: dict) -> str:
     return f"{name} joined the conversation"
 
 
-# Returns: The quiet line when every model family on an agent's list is in use ("Reviewer is on
-#   Opus 5.5: every model family on its list is in use, so it takes the one fewest others use"),
-#   or "".
+# Returns: The quiet line when picking again leaves an agent sharing a model because every model
+#   on its list is in use ("Reviewer shares Opus 5.5 with another agent here: every model on its
+#   list is already in use"), or "".
 def stays_line(name: str, row: dict) -> str:
     if not row.get("stays"):
         return ""
-    return (f"{name} is on {name_of(row['connection'])}: every model family on its list is in "
-            "use, so it takes the one fewest others use")
+    return (f"{name} shares {name_of(row['connection'])} with another agent here: every model "
+            "on its list is already in use")
 
 
 # Returns: The quiet line when picking again moved an agent ("Critic is now on GPT-6.2 Astra

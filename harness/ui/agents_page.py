@@ -178,6 +178,14 @@ def _follows(aid: str) -> bool:
         return False
 
 
+# Returns: How agent ``aid`` takes part in group chats (harness.haskap_agents.acting.level: ask,
+#   join or team; ask when it cannot be read).
+def _acting(aid: str) -> str:
+    from harness.haskap_agents import acting
+
+    return acting.level(aid)
+
+
 # Returns: Agent ``aid``'s own Spread pill (spread.takes_part; on when it cannot be read).
 def _pill(aid: str) -> bool:
     from harness.haskap_agents import spread
@@ -312,7 +320,7 @@ def library(state) -> dict:
         "runs": [{"text": tr("Plans with every catalog entry")}],
         "joins": False, "handle": "", "profile": "spec", "own": False,
         "deletable": False, "roster": _roster("haskap"), "follows_default": False,
-        "spread": _pill("haskap")}]
+        "spread": _pill("haskap"), "acting": _acting("haskap")}]
     from harness.catalog import agent_trash
 
     # The models the guests' default lists are built from, read once for the page.
@@ -329,7 +337,7 @@ def library(state) -> dict:
             "model": _guest_model(rows, default, api_only), "runs": _guest_runs(g),
             "joins": True, "handle": handle_of(g), "profile": "", "own": False,
             "deletable": True, "roster": rows, "follows_default": default, "api_only": api_only,
-            "spread": _pill(g.id), "feature_needs": _guest_feature_needs(g, ways["plans"], ways)})
+            "spread": _pill(g.id), "acting": _acting(g.id), "feature_needs": _guest_feature_needs(g, ways["plans"], ways)})
     you = YOU
     try:
         from harness.catalog import custom
@@ -344,16 +352,17 @@ def library(state) -> dict:
             "runs": _custom_runs(a), "skills": _custom_skills(a),
             "joins": False, "handle": "", "profile": a.id, "own": True,
             "deletable": True, "roster": _roster(a.id), "follows_default": False,
-            "spread": _pill(a.id), **_mention_of(a),
+            "spread": _pill(a.id), "acting": _acting(a.id), **_mention_of(a),
             # The saved workflows with a step it does: its Delete names them first.
             "used_in": _used_in(a.id)})
     pills = {"agents": {a["id"]: a["spread"] for a in agents}}
+    acting = {"agents": {a["id"]: a["acting"] for a in agents}}
     ids = set(pills["agents"])
     flows = workflows(state, you)
     for w in flows:
         for st in w.get("steps") or []:
             st["agent"] = st.get("agent") if st.get("agent") in ids else ""
-    return {"agents": agents, "workflows": flows, "spread": pills}
+    return {"agents": agents, "workflows": flows, "spread": pills, "acting": acting}
 
 
 # Returns: The workflows the Workflows tab lists: the person's saved workflows, newest first,

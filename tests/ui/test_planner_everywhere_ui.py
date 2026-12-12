@@ -181,9 +181,9 @@ def test_a_guest_at_its_limit_says_when_and_retries(world, tmp_path, monkeypatch
     assert sent_while_limited == 0
     # Answered on Retry: it stayed in the chat and answered; no retry is left to press.
     assert not after["retry"], after
-    # Joined, then Spread's quiet line (on by default since df902b87); no line about the limit.
-    assert after["notices"][0] == "Critic joined the conversation", after
-    assert len(after["notices"]) == 2 and after["notices"][1].startswith("Critic is on "), after
+    # Its one quiet line, with its model (Spread on by default since df902b87); no line about
+    # the limit.
+    assert len(after["notices"]) == 1 and after["notices"][0].startswith("Critic joined · "), after
 
 
 def test_the_run_page_resumes_on_a_saved_machine(world, tmp_path, monkeypatch):  # noqa: F811

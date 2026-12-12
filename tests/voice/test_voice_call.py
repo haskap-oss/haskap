@@ -184,7 +184,7 @@ def test_talking_over_a_member_stops_it_at_once_unless_muted(tmp_path):
     assert len([e for e in c.events if e["type"] == "barge"]) == 1
 
 
-def test_saying_invite_the_reviewer_brings_it_in_with_its_own_voice(tmp_path):
+def test_saying_invite_the_reviewer_brings_it_in_with_its_own_voice(tmp_path, acting_on):
     # (Sessions in the order they open: the Reviewer's, then Haskap's reply.)
     cid, op, made = _conversation(
         tmp_path,

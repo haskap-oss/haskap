@@ -365,7 +365,8 @@ def _write(profiles: dict, settings: dict | None = None) -> None:
 
 # Returns the person's global agent-profile settings object ({} when none). Holds
 # spread_reviewers (see spread_reviewers()), each agent's Spread pill (spread_agents,
-# spread_agent()) and the built-in guests' rosters (guest_roster()).
+# spread_agent()), each agent's group-chat level (acting_agents()) and the built-in guests'
+# rosters (guest_roster()).
 def settings() -> dict:
     s = _read().get("settings")
     return dict(s) if isinstance(s, dict) else {}
@@ -422,6 +423,28 @@ def set_spread_agents(flags: dict) -> None:
         saved = dict(s["spread_agents"]) if isinstance(s.get("spread_agents"), dict) else {}
         saved.update({str(k): bool(v) for k, v in flags.items()})
         s["spread_agents"] = saved
+        _write(profiles_raw(), s)
+
+
+# Returns {agent id: how it takes part in group chats} for every agent whose level was set ("ask",
+#   "join" or "team"; the others ask the person first), kept under "acting_agents"
+#   (harness.haskap_agents.acting).
+def acting_agents() -> dict[str, str]:
+    raw = settings().get("acting_agents")
+    return {str(k): v for k, v in raw.items() if isinstance(v, str)} if isinstance(raw, dict) \
+        else {}
+
+
+# Saves agents' group-chat levels ({agent id: level}, merged into the saved ones); every profile
+# and other setting kept.
+# Errors: OSError through _keep_damaged and _write.
+def set_acting_agents(levels: dict) -> None:
+    with _locked():
+        _keep_damaged()
+        s = settings()
+        saved = dict(s["acting_agents"]) if isinstance(s.get("acting_agents"), dict) else {}
+        saved.update({str(k): str(v) for k, v in levels.items()})
+        s["acting_agents"] = saved
         _write(profiles_raw(), s)
 
 

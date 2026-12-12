@@ -267,9 +267,19 @@ const AW_CSS = `
    models' heading line. */
 .aw-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .aw-tools > .aw-spread-all{height:36px;min-height:36px;margin:0;padding:0 14px;white-space:nowrap}
-.aw-roster-head{display:flex;align-items:center;gap:12px}
+.aw-roster-head{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap}
 .aw-roster-head > h4{flex:1;min-width:0;overflow-wrap:anywhere}
 .aw-roster-head > .aw-spread-pill{flex:none}
+.aw-tools > .aw-acting-all{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--dim);white-space:nowrap}
+.aw-tools > .aw-acting-all select{height:36px;min-height:36px;width:auto;padding-block:0;font-size:13px}
+/* In group chats: a segmented control of its levels, and what the chosen one does. */
+.aw-acting{display:grid;gap:8px;min-width:0}
+.aw-seg{display:inline-flex;flex-wrap:wrap;justify-self:start;max-width:100%;border:1px solid var(--line);border-radius:min(10px,var(--r-cap));overflow:hidden}
+.aw-seg > button{border:0;border-radius:0;min-height:34px;padding:0 12px;background:transparent;color:var(--dim);font-size:13px;font-weight:500;box-shadow:none}
+.aw-seg > button + button{border-inline-start:1px solid var(--line)}
+.aw-seg > button[aria-checked=true]{background:var(--accent);color:var(--on-accent);font-weight:600}
+.aw-seg > button:focus-visible{outline:2px solid var(--link);outline-offset:-2px}
+.aw-acting-said{margin:0;font-size:12.5px}
 .aw-roster .aw-spread-pill{display:inline-flex;align-items:center;gap:6px;height:28px;min-height:28px;margin:0;padding:0 11px;border:1px solid var(--line);
   border-radius:min(999px,var(--r-cap));background:transparent;color:var(--dim);font:inherit;font-size:12.5px;font-weight:500;white-space:nowrap;cursor:pointer;box-shadow:none}
 .aw-roster .aw-spread-pill:hover{background:var(--line-soft);color:var(--ink)}
@@ -435,6 +445,93 @@ function awSpreadPill(a){
   return b;
 }
 
+// The levels of taking part in group chats (harness.haskap_agents.acting), in order: [level,
+// name, what it does]; Haskap has the first two, worded for it.
+function awActingLevels(a){
+  if (a.id === 'haskap') return [
+    ['ask', T('Asks first'), T('Before it replies to the agents’ points, and revises the plan from them, it asks you: Let Haskap reply or Not now.')],
+    ['join', T('Replies on its own'), T('It replies to the agents’ points, and revises the plan from them, as it sees fit.')]];
+  return [
+    ['ask', T('Asks first'), T('It answers when you @mention it. When something comes up in its area, it asks you first: “{name} has something to add”, with Let it speak and Not now.', {name: a.name})],
+    ['join', T('Joins in'), T('It answers when you @mention it, and joins in on its own when something comes up in its area.')],
+    ['team', T('Works with others'), T('It joins in, and may @mention another agent here to ask it something, which then answers. When the agents agree, or you must decide, it @mentions you, and you get a notification.')]];
+}
+
+// Every agent's level as the server now has it ({id: level}): the agents drawn, the control for all
+// and any control shown are drawn again.
+function awActingSet(levels){
+  for (const a of awState.agents) if (a.id in levels) a.acting = levels[a.id];
+  for (const x of document.querySelectorAll('[data-part=agent-acting], [data-part=acting-all]'))
+    if (typeof x.awRedraw === 'function') x.awRedraw(levels);
+}
+
+// Agent a's "In group chats" row of its View agent: a three-way control (two for Haskap) and what
+// the chosen level does; saved at once and said in the Saved line. Returns the section.
+function awActing(a){
+  const sec = el('section', 'aw-acting'); sec.dataset.part = 'agent-acting';
+  const head = el('h4', null, T('In group chats')); head.id = 'agent-acting-head-' + a.id;
+  const seg = el('div', 'aw-seg'); seg.setAttribute('role', 'radiogroup'); seg.setAttribute('aria-labelledby', head.id);
+  const said = el('p', 'aw-acting-said dim'); said.dataset.part = 'agent-acting-said';
+  const levels = awActingLevels(a);
+  let busy = false;
+  const draw = () => {
+    const now = a.acting || 'ask';
+    for (const b of seg.children) { const on = b.dataset.level === now; b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; }
+    said.textContent = (levels.find(l => l[0] === now) || levels[0])[2];
+  };
+  for (const [lv, name] of levels) {
+    const b = el('button', null, name); b.type = 'button'; b.setAttribute('role', 'radio'); b.dataset.level = lv; b.dataset.part = 'agent-acting-' + lv;
+    b.onclick = async () => {
+      if (busy || (a.acting || 'ask') === lv) return;
+      busy = true;
+      const r = await customSend('/api/agents/' + encodeURIComponent(a.id) + '/acting', 'POST', {level: lv});
+      busy = false;
+      if (!r || !r.ok) { customNote(T('Not changed: {error}', {error: customWhy(r) || T('try again.')})); return; }
+      a.acting = r.level;
+      awActingSet((r.acting && r.acting.agents) || {[a.id]: a.acting});
+      customNote(T('{name} in group chats: {level}.', {name: a.name, level: name}));
+    };
+    b.onkeydown = e => {
+      const i = levels.findIndex(l => l[0] === lv), d = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+      if (!d) return; e.preventDefault();
+      const next = seg.children[(i + d + levels.length) % levels.length]; next.focus(); next.click();
+    };
+    seg.append(b);
+  }
+  sec.append(head, seg, said);
+  sec.awRedraw = levels2 => { if (levels2 && a.id in levels2) a.acting = levels2[a.id]; draw(); };
+  draw();
+  return sec;
+}
+
+// The toolbar's control for all: how every agent takes part in group chats, set at once (Mixed
+// while they differ). Returns it.
+function awActingAll(){
+  const lab = el('label', 'aw-acting-all'); lab.dataset.part = 'acting-all';
+  const pick = el('select'); pick.id = 'aw-acting-all';
+  const opts = [['mixed', T('Mixed')], ['ask', T('Asks first')], ['join', T('Joins in')], ['team', T('Works with others')]];
+  for (const [v, w] of opts) { const o = el('option', null, w); o.value = v; pick.append(o); }
+  lab.append(el('span', null, T('Agents in group chats')), pick);
+  const draw = () => {
+    const all = awState.agents.filter(a => a.id !== 'haskap').map(a => a.acting || 'ask');
+    const same = all.length && all.every(x => x === all[0]) ? all[0] : 'mixed';
+    pick.value = same; pick.options[0].hidden = same !== 'mixed';
+  };
+  awTip(lab, t => t.append(el('p', null, T('How every agent takes part in group chats, set at once: Asks first (it asks you before joining in), Joins in, or Works with others (it may also @mention the other agents and you). Haskap replies on its own with Joins in or Works with others. Each agent’s own is in its View agent.'))));
+  pick.onchange = async () => {
+    const lv = pick.value; if (lv === 'mixed') return;
+    pick.disabled = true;
+    const r = await customSend('/api/agents/acting', 'POST', {level: lv});
+    pick.disabled = false;
+    if (!r || !r.ok) { customNote(T('Not changed: {error}', {error: customWhy(r) || T('try again.')})); draw(); return; }
+    awActingSet((r.acting && r.acting.agents) || {});
+    customNote(T('Every agent in group chats: {level}.', {level: (opts.find(o => o[0] === lv) || ['', lv])[1]}));
+  };
+  lab.awRedraw = draw;
+  draw();
+  return lab;
+}
+
 // The toolbar's button for all: says how many agents spread, and sets every pill at once (all
 // on: all off; otherwise all on). Returns it.
 function awSpreadAll(){
@@ -587,6 +684,8 @@ function awViewAgent(a, opts){
       const card = document.querySelector('#agent-card-' + CSS.escape(a.id) + ' .aw-model'); if (card) card.textContent = x.model;
     });
     s.body.append(roster.el);
+    // How it takes part in group chats (asks first, joins in, works with others).
+    s.body.append(awActing(a));
   }
   // How to use it: its @mention switch (or that it can always be @mentioned) and how to bring it in.
   s.body.append(awHowToUse(a, opts));
@@ -1500,7 +1599,7 @@ async function drawAgentsAndWorkflows(page, rerender){
   tabs.addEventListener('keydown', e => { if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return; e.preventDefault();
     const to = awState.tab === 'agents' ? 'workflows' : 'agents'; show(to); document.getElementById('aw-tab-' + to).focus(); });
   // The toolbar's right end: the button for all Spread models pills, then New agent.
-  const tools = el('div', 'aw-tools'); tools.append(awSpreadAll(), split.el);
+  const tools = el('div', 'aw-tools'); tools.append(awSpreadAll(), split.el, awActingAll());
   head.append(tabs, tools); page.append(head);
   for (const a of lib.agents) panels.agents.append(awCard(a, 'agent'));
   awWorkflowsInto(panels.workflows, lib.workflows);

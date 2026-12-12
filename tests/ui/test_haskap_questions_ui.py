@@ -172,7 +172,7 @@ def test_questions_come_in_a_panel_and_the_answers_set_up_the_plan(world, tmp_pa
     assert phone[0] <= phone[1] + 1, phone
 
 
-def test_rejected_questions_and_a_guest_by_mention_are_system_lines(world, tmp_path,  # noqa: F811
+def test_rejected_questions_and_a_guest_by_mention_are_system_lines(world, tmp_path, acting_on,  # noqa: F811
                                                                      monkeypatch):
     from tests.haskap_agents.test_haskap_agents import TASK
     from tests.support.browser import Page
@@ -222,12 +222,10 @@ def test_rejected_questions_and_a_guest_by_mention_are_system_lines(world, tmp_p
         page.close()
     assert rejected == ["User rejected the survey"], rejected
     # The Critic stays in the chat after it speaks (it leaves when the person lets it go).
-    # Its Spread pill is on (the default since df902b87) and only Claude is connected, so a quiet
-    # line says it takes the family fewest others use.
-    assert seen["notices"][:2] == ["User rejected the survey", "Critic joined the conversation"], \
-        seen["notices"]
-    assert len(seen["notices"]) == 3 and seen["notices"][2].startswith("Critic is on Claude") \
-        and seen["notices"][2].endswith("so it takes the one fewest others use"), seen["notices"]
+    # Its Spread pill is on (the default since df902b87) and only Claude is connected: its one
+    # quiet line names the model it shares.
+    assert seen["notices"][0] == "User rejected the survey", seen["notices"]
+    assert seen["notices"][1].startswith("Critic joined · Claude") and len(seen["notices"]) == 2, seen["notices"]
     assert [" ".join(g.split()) for g in seen["guest"]] == ["Critic It has no way back."], seen["guest"]
     assert seen["cards"] == 0 and not seen["panel"]
     for who, side, mark, drawn in seen["sides"]:

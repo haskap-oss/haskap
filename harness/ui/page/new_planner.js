@@ -71,13 +71,20 @@ const NEWPLAN_CSS = `
 .np-msgs > .np-msg[data-who=guest]::before,.np-msgs > .np-msg[data-who=card]::before{background:var(--panel);color:var(--st-warning);border:1.5px solid var(--st-warning)}
 .np-notice{display:flex;align-items:center;gap:12px;margin:2px 0;color:var(--link);font-size:13px;font-weight:600;text-align:center}
 .np-notice::before,.np-notice::after{content:'';flex:1;height:1px;background:var(--accent-ring)}
+.np-quiet{margin:0;text-align:center;color:var(--dim);font-size:12.5px;line-height:1.5}
+.np-quiet-model{text-decoration:underline dotted;text-underline-offset:3px;cursor:help}
 .np-notice > span{padding:3px 12px;border:1px solid var(--accent-ring);border-radius:min(999px,var(--r-cap));background:var(--accent-soft)}
+/* An agent asking to speak (its Acts on its own pill off): a quiet line with its two answers. */
+.np-ask{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px 10px;margin:4px 0;font-size:13px;color:var(--ink)}
+.np-ask > .np-ask-words{font-weight:600}
+.np-ask > .dim{font-size:12.5px}
 /* Who's here (the mockup's "In this chat" strip): at the top of a conversation with agents in it,
    kept in view as the chat scrolls; chips for Haskap and each agent with its model and ×, and who
-   is on what. It wraps at phone width. */
-.np-here{position:sticky;top:0;z-index:3;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 12px;background:var(--raised);border:1px solid var(--line);border-radius:min(12px,var(--r-cap));box-shadow:var(--shadow-sm,none)}
-.np-here-chips{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}
-.np-here-label{font-size:12px;color:var(--dim);margin-inline-end:2px}
+   is on what. One row however many agents there are: the chips scroll sideways. */
+.np-here{position:sticky;top:0;z-index:3;display:flex;flex-wrap:nowrap;align-items:center;gap:8px;padding:8px 12px;background:var(--raised);border:1px solid var(--line);border-radius:min(12px,var(--r-cap));box-shadow:var(--shadow-sm,none);min-width:0}
+.np-here-chips{display:flex;flex-wrap:nowrap;align-items:center;gap:6px;min-width:0;flex:1;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;padding-block:2px}
+.np-here-chips > .np-chip{flex:none}
+.np-here-label{flex:none;font-size:12px;color:var(--dim);margin-inline-end:2px;white-space:nowrap}
 .np-chip{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding-block:2px;padding-inline:9px 4px;border:1px solid var(--line);border-radius:min(999px,var(--r-cap));background:var(--panel);font-size:13px;color:var(--ink);max-width:100%;min-width:0}
 .np-chip[data-agent=haskap]{padding-inline-end:10px}
 .np-chip > span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -374,6 +381,30 @@ async function renderNewPlanner(id){
 }
 
 // One message of the conversation: who said it, and its text (Markdown drawn safely by md()).
+// An agent asking the person first (harness.haskap_agents.acting: its Acts on its own pill is
+// off): "Critic has something to add" with Let it speak and Not now, or Haskap asking to reply to
+// the agents' points; once answered, what was answered. Returns the line.
+function npAsk(cid, m, refresh){
+  const a = m.asks || {}, d = el('div', 'np-ask'); d.dataset.part = 'np-ask'; d.dataset.ask = a.id || '';
+  d.setAttribute('role', 'group');
+  const haskap = a.kind === 'haskap';
+  const words = haskap ? T('Haskap can reply to {names} and revise the plan', {names: (a.names || []).join(', ')})
+    : T('{name} has something to add', {name: a.name || ''});
+  d.setAttribute('aria-label', words);
+  d.append(el('span', 'np-ask-words', words));
+  if (a.answer != null) { d.append(el('span', 'dim', a.answer === 'yes' ? T('You said yes.') : T('You said not now.'))); return d; }
+  const send = yes => async () => {
+    for (const b of d.querySelectorAll('button')) b.disabled = true;
+    const r = await post('/api/agents/c/' + cid + '/allow', {ask: a.id, yes}).catch(e => reachError(e));
+    if (!r.accepted) { for (const b of d.querySelectorAll('button')) b.disabled = false; d.append(el('span', 'np-problem', r.error || T('Not sent.'))); return; }
+    refresh();
+  };
+  const go = el('button', 'small primary', haskap ? T('Let Haskap reply') : T('Let it speak')); go.type = 'button'; go.dataset.part = 'np-ask-yes'; go.onclick = send(true);
+  const no = el('button', 'small ghost', T('Not now')); no.type = 'button'; no.dataset.part = 'np-ask-no'; no.onclick = send(false);
+  d.append(go, no);
+  return d;
+}
+
 function npMessage(m){
   // A system line: who joined or left, whom Haskap invited, a rejected survey.
   // Something a member showed on a voice call's stage (harness.voice.call): a card.
@@ -396,6 +427,20 @@ function npMessage(m){
     return d; }
   // Haskap's work in its own workspace: a quiet line (page/workspace_panel.js).
   if (m.who === 'system' && m.workspace && typeof wsNote === 'function') return wsNote(m);
+  // An agent coming, going or changing model: one quiet line, its model's reason a tip on it
+  // ("Explainer joined · GPT-6.1-Sol").
+  if (m.who === 'system' && m.guest && !m.search) {
+    const n = el('div', 'np-quiet'); n.setAttribute('role', 'status'); n.dataset.part = 'np-notice';
+    const words = m.join && m.name ? T('{name} joined', {name: m.name}) : (m.text || '');
+    n.append(el('span', null, words));
+    if (m.join && m.model) {
+      const mdl = el('span', 'np-quiet-model', m.model);
+      const why = String(m.why || '').replace(/^spread:\s*/, '');
+      if (why) { mdl.title = why[0].toUpperCase() + why.slice(1); mdl.tabIndex = 0; mdl.setAttribute('aria-label', m.model + '. ' + mdl.title); }
+      n.append(' · ', mdl);
+    }
+    return n;
+  }
   if (m.who === 'system') { const n = el('div', 'np-notice'); n.setAttribute('role', 'status'); n.dataset.part = 'np-notice';
     n.append(el('span', null, m.text || '')); return n; }
   const d = el('div', 'np-msg'); d.dataset.who = m.who;
@@ -1123,13 +1168,17 @@ document.addEventListener('keydown', e => { if (npSurveyKeys) npSurveyKeys(e); }
 // with agents in it: "In this chat", a chip for Haskap and one for each agent with its model and ×
 // (POST /api/agents/c/<id>/dismiss: it leaves, said as a quiet line "Critic left · you removed
 // it"). Returns the element, or null when no agent is here.
+const npHereScroll = new Map();
 function npHere(cid, v, refresh){
   const h = v.here || {}, agents = h.agents || [];
   if (!agents.length) return null;
   const bar = el('div', 'np-here'); bar.dataset.part = 'np-here';
   bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', T('In this chat'));
-  const chips = el('div', 'np-here-chips');
-  chips.append(el('span', 'np-here-label', T('In this chat')));
+  const chips = el('div', 'np-here-chips'); chips.dataset.part = 'np-here-chips';
+  bar.append(el('span', 'np-here-label', T('In this chat')));
+  // Where the chips were scrolled to, kept as the strip is drawn again.
+  chips.onscroll = () => npHereScroll.set(cid, chips.scrollLeft);
+  requestAnimationFrame(() => { chips.scrollLeft = npHereScroll.get(cid) || 0; });
   const hk = el('span', 'np-chip'); hk.dataset.agent = 'haskap'; hk.dataset.part = 'np-chip';
   const logo = el('span', 'np-chip-logo'); logo.setAttribute('aria-hidden', 'true');
   hk.append(logo, el('span', null, 'Haskap'));
@@ -1302,7 +1351,7 @@ async function renderAgentConversation(cid){
         if (c.failed && !c.retried && !v.speaking) d.append(npGuestRetry(cid, c, refresh));
         d.dataset.at = String(m.at || 0); msgs.append(d); return;
       }
-      const d = m.who === 'sources' ? npSources(m, v) : npMessage(m);
+      const d = m.who === 'sources' ? npSources(m, v) : m.asks ? npAsk(cid, m, refresh) : npMessage(m);
       withTimeline(d, m);
       // What Haskap showed of its run (a deliverable in its viewer) and proposed (a change to the
       // running plan, as a card), beneath its reply (page/conversation_run.js).

@@ -2463,5 +2463,9 @@
  "keys for runs are given only to steps on this computer, and {name} runs on a machine": "khóa cho các lần chạy chỉ được trao cho các bước trên máy tính này, mà {name} chạy trên một máy khác",
  "{host} is not a service's address, such as api.stripe.com.": "{host} không phải là địa chỉ của một dịch vụ, ví dụ api.stripe.com.",
  "Say what a key is for in at most {n} characters.": "Hãy viết khóa dùng để làm gì trong tối đa {n} ký tự.",
- "What a key is for is read by Haskap's agents: leave any key or password out of it.": "Các tác tử của Haskap đọc mô tả khóa dùng để làm gì: đừng đưa khóa hay mật khẩu nào vào đó."
+ "What a key is for is read by Haskap's agents: leave any key or password out of it.": "Các tác tử của Haskap đọc mô tả khóa dùng để làm gì: đừng đưa khóa hay mật khẩu nào vào đó.",
+ "{name} needs you": "{name} cần bạn",
+ "There is nothing to answer here.": "Không có gì để trả lời ở đây.",
+ "Say how the agents take part.": "Hãy nói các agent tham gia theo cách nào.",
+ "Say how this agent takes part.": "Hãy nói agent này tham gia theo cách nào."
 }

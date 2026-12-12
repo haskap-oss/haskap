@@ -685,7 +685,8 @@ def test_results_tab_shows_each_viewer(journey, tmp_path):
 # download), the Critic brought in by @mention, its reply under its name and its coming and going
 # said as system lines; nothing on the page says Task Planner or offers a Designer.
 # The plan's client is the fake host sessions of tests/haskap_agents in place of the session broker.
-def test_new_planner_plans_invites_a_guest_and_shows_its_workflow(journey, tmp_path, monkeypatch):
+def test_new_planner_plans_invites_a_guest_and_shows_its_workflow(journey, tmp_path, monkeypatch,
+                                                                  acting_on):
     from harness.haskap_agents import hosting
     from harness.subscription import broker
     from tests.haskap_agents.test_haskap_agents import CLAUDE, QUESTION, TASK, opener
@@ -742,9 +743,8 @@ def test_new_planner_plans_invites_a_guest_and_shows_its_workflow(journey, tmp_p
             panel: !!document.querySelector('[data-part=np-guests]')}""")
         assert [" ".join(g.split()) for g in got["guest"]] == ["Critic Check expiry first."], got
         # It stays in the chat after it speaks (until the person lets it go).
-        # Joined, then Spread's quiet line saying which model it is on (on by default since df902b87).
-        assert got["notices"][0] == "Critic joined the conversation", got
-        assert len(got["notices"]) == 2 and got["notices"][1].startswith("Critic is on "), got
+        # Its one quiet line, with the model it is on (Spread on by default since df902b87).
+        assert len(got["notices"]) == 1 and got["notices"][0].startswith("Critic joined · "), got
         assert not got["panel"]
         said = page.js("return document.querySelector('[data-part=agent-conversation]').innerText")
         assert "Task Planner" not in said and "Designer" not in said, said

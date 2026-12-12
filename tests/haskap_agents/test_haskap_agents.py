@@ -368,7 +368,7 @@ def test_a_plan_naming_what_the_catalog_does_not_have_is_refused_and_fixed(tmp_p
     assert not made[0].results[1]["isError"] and view["task"]["version"] == 1
 
 
-def test_haskap_invites_a_guest_which_speaks_stays_and_is_replied_to(tmp_path):
+def test_haskap_invites_a_guest_which_speaks_stays_and_is_replied_to(tmp_path, acting_on):
     verdict = {"verdict": "concerns", "summary": "No rollback.", "points": ["add one"]}
     op, made = opener([[("call", "propose_task", TASK),
                         ("call", "invite_guest", {"guest": "critic", "why": "risky change"}),
@@ -584,7 +584,7 @@ def test_with_one_family_only_the_guest_says_it_is_not_independent(tmp_path):
     assert g["connection"] == CLAUDE and not g["cross_family"] and "own family" in g["note"]
 
 
-def test_a_mention_is_a_cold_start_and_only_the_card_reaches_the_planner(tmp_path):
+def test_a_mention_is_a_cold_start_and_only_the_card_reaches_the_planner(tmp_path, acting_on):
     verdict = {"verdict": "concerns", "summary": "No rollback.", "points": ["add a rollback"]}
     cid, op, made = _proposed(
         tmp_path,
@@ -638,7 +638,8 @@ def test_the_explainer_runs_the_catalogs_explain_simply_skill(tmp_path):
     assert not [f.name for f in skills.iterdir() if "PLACEHOLDER" in f.read_text()]
 
 
-def test_a_mention_brings_a_guest_in_before_and_after_there_is_a_task(tmp_path, monkeypatch):
+def test_a_mention_brings_a_guest_in_before_and_after_there_is_a_task(tmp_path, monkeypatch,
+                                                                      acting_on):
     from harness.haskap_agents import spread
 
     # Claude and ChatGPT connected, whatever this computer has installed or signed in to; the

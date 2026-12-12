@@ -75,7 +75,7 @@ def scripted(monkeypatch):
 # its option, a task and plan proposed with the workflow that runs it (it downloads as
 # haskap-host/1), the Critic invited and mentioned with its verdict card, and no Designer: its
 # address and its conversations are gone.
-def test_plan_answer_invite_mention_and_its_workflow(ui, scripted):
+def test_plan_answer_invite_mention_and_its_workflow(ui, scripted, acting_on):
     _needs_sources("superpowers", "premortem")
     scripted([[("call", "ask_questions", SURVEY), ("text", "A few questions.")],
               [("call", "propose_task", TASK), ("text", "Proposed.")]],
@@ -115,11 +115,10 @@ def test_plan_answer_invite_mention_and_its_workflow(ui, scripted):
     assert (card["verdict"], card["summary"]) == ("concerns", VERDICT["summary"])
     assert [g["id"] for g in v["guests"]] == ["critic"] and v["error"] == ""
     # Its Spread pill is on (the default since df902b87) and Claude, the one family connected,
-    # is Haskap's too: the quiet line says it takes the family fewest others use.
-    assert [m["text"] for m in v["messages"] if m["who"] == "system"] == [
-        "Critic joined the conversation",
-        ("Critic is on Claude Haiku 5.5: every model family on its list is in use, so it takes "
-         "the one fewest others use")]
+    # is Haskap's too: its one quiet line keeps why (it shares the least used model).
+    joined = next(m for m in v["messages"] if m["who"] == "system")
+    assert joined["text"] == "Critic joined the conversation" and joined["model"] == "Claude Haiku 5.5"
+    assert joined["why"].startswith("spread: ")
     assert [a["id"] for a in v["here"]["agents"]] == ["critic"] and v["floor"]["busy"] is False
     # × on its chip: it leaves, said as a quiet line.
     assert call(ui, "POST", f"/api/agents/c/{cid}/dismiss", {"guest": "critic"})[0] == 200

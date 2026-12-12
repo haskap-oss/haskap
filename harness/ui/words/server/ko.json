@@ -2463,5 +2463,9 @@
  "keys for runs are given only to steps on this computer, and {name} runs on a machine": "실행용 키는 이 컴퓨터의 단계에만 주어지는데, {name}은(는) 머신에서 실행됩니다",
  "{host} is not a service's address, such as api.stripe.com.": "{host}은(는) 서비스 주소가 아닙니다 (예: api.stripe.com).",
  "Say what a key is for in at most {n} characters.": "키의 용도는 최대 {n}자로 적어 주세요.",
- "What a key is for is read by Haskap's agents: leave any key or password out of it.": "키의 용도는 Haskap의 에이전트가 읽습니다. 키나 비밀번호는 넣지 마세요."
+ "What a key is for is read by Haskap's agents: leave any key or password out of it.": "키의 용도는 Haskap의 에이전트가 읽습니다. 키나 비밀번호는 넣지 마세요.",
+ "{name} needs you": "{name}이(가) 사용자를 찾습니다",
+ "There is nothing to answer here.": "여기에는 답할 것이 없습니다.",
+ "Say how the agents take part.": "에이전트들이 참여하는 방식을 정해 주세요.",
+ "Say how this agent takes part.": "이 에이전트가 참여하는 방식을 정해 주세요."
 }
