@@ -116,13 +116,22 @@ def mail_ready(m) -> bool:
 #   error_map a result of level error, located in the file it is in (relative to
 #   ``workspace`` when inside it) at its line when lychee gives one.
 def sarif(data: dict, workspace) -> dict:
+    import contextlib
+    import re
     from pathlib import Path
 
-    root = str(Path(workspace).resolve()).rstrip("/") + "/"
+    base = Path(workspace).resolve()
+
+    # A path in the working copy, by its path in it (with /); any other as it is.
+    def inside(text: str) -> str:
+        if Path(text).is_absolute():
+            with contextlib.suppress(ValueError):
+                return Path(text).relative_to(base).as_posix()
+        return text
+
     results = []
     for where, links in sorted((data.get("error_map") or {}).items()):
-        uri = str(where)
-        uri = uri.removeprefix(root)
+        uri = inside(str(where))
         for link in links if isinstance(links, list) else ():
             if not isinstance(link, dict):
                 continue
@@ -134,7 +143,9 @@ def sarif(data: dict, workspace) -> dict:
             if isinstance(span, dict) and isinstance(span.get("line"), int):
                 loc["region"] = {"startLine": span["line"]}
             # A link into the working copy, by its path in it (not the run's own folder).
-            url = str(link.get("url") or "").removeprefix("file://").removeprefix(root)
+            # (A Windows file URL is file:///C:/..., its path after the third slash.)
+            url = inside(re.sub(r"^/(?=[A-Za-z]:)", "", str(link.get("url") or "")
+                                .removeprefix("file://")))
             results.append({"ruleId": "broken-link", "level": "error",
                             "message": {"text": f"{url}: {why}"},
                             "locations": [{"physicalLocation": loc}]})

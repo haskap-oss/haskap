@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import os
 from types import SimpleNamespace
 
 import pytest
@@ -181,7 +182,9 @@ def test_modifiers_are_checked_when_attached():
         ([{"kind": "spending_cap", "step": "fix", "settings": {}}], "dollars or model"),
         ([{"kind": "checkpoint", "step": "fix", "settings": {"after_own": "agent"}}],
          "not a point between"),
-        ([{"kind": "deliverables_to", "settings": {"to": "folder", "folder": "/etc"}}],
+        # (A full path outside the home folder: /etc, or on Windows C:\etc.)
+        ([{"kind": "deliverables_to", "settings": {"to": "folder",
+                                                   "folder": os.path.abspath("/etc")}}],
          "inside your home"),
         ([{"kind": "deliverables_to", "settings": {"to": "branch", "branch": "../x"}}],
          "plain branch name"),

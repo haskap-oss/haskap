@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import socket
+import sys
 import threading
 from pathlib import Path
 
@@ -245,6 +246,9 @@ def test_without_mail_checks_an_mx_query_is_refused_and_port_25_never_reached(tm
 
 
 @pytest.mark.skipif(not HARNESS_MAIL, reason="this harness's way out has no mail checks yet")
+@pytest.mark.skipif(sys.platform == "win32", reason="the Linux jail's resolver "
+                    "(netjail_forward) reaches its way out through socket.AF_UNIX, which "
+                    "Windows' Python has not")
 def test_the_jails_resolver_answers_an_mx_query_with_the_way_outs_mail_servers(tmp_path,
                                                                                stand_ins):
     import dns.message

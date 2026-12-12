@@ -17,9 +17,12 @@ from __future__ import annotations
 import hashlib
 import json
 import subprocess
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
+
+import pytest
 
 from harness.entries import broker, registry
 from harness.entries import run as entry_run
@@ -46,7 +49,15 @@ TEST_COMMAND = "python -m pytest -q -p no:cacheprovider"
 
 # Makes a Git repository at path holding files ({relative path: text}), committed.
 # Returns: path.
+# (Skips the test on a Windows PC where Haskap's sandboxed git cannot work: it checks a
+# run's change with it, and there it needs a setting of the PC an administrator makes once,
+# which host_git._unlookable names.)
 def git_repo(path: Path, files: dict[str, str]) -> Path:
+    from harness.runtime import host_git
+
+    why = host_git._unlookable(path.parent) if sys.platform == "win32" else ""
+    if why:
+        pytest.skip(why)
     path.mkdir(parents=True)
     for rel, text in files.items():
         (path / rel).parent.mkdir(parents=True, exist_ok=True)
