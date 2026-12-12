@@ -30,7 +30,9 @@ def _real(p) -> str:
 
 # Whether `path` is `root` or lies under it.
 def _within(path: str, root: str) -> bool:
-    return path == root or path.startswith(root.rstrip("/") + "/")
+    # normcase: on Windows either separator and any case name one place; elsewhere a no-op.
+    path, root = os.path.normcase(path), os.path.normcase(root)
+    return path == root or path.startswith(root.rstrip("/" + os.sep) + os.sep)
 
 
 # Where pinned toolchains may be found, resolved: the checkout's haskap-data/toolchains, the home's
@@ -40,9 +42,12 @@ def roots(checkout: str | Path | None = None, home: str | Path | None = None) ->
     from harness.runtime.legacy_names import LEGACY
 
     if home is None:
-        import pwd
+        try:
+            import pwd  # the account's home, whatever HOME says
 
-        home = pwd.getpwuid(os.getuid()).pw_dir
+            home = pwd.getpwuid(os.getuid()).pw_dir
+        except ImportError:                 # Windows has no user database: its profile folder
+            home = str(Path.home())
     checkout = checkout or harness_root()
     out = [Path(checkout) / ROOT_DIR_NAME / "toolchains",
            *(Path(home) / ".local" / "share" / name / "toolchains" for name in ("haskap", LEGACY))]

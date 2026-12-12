@@ -14,6 +14,8 @@ import socket
 import threading
 from pathlib import Path
 
+from harness.runtime import winsock_unix
+
 
 # The MCP server: newline-delimited JSON-RPC over a Unix socket (mode 0600), one thread per
 # connection. State: `calls`, the parameters of every tools/call. Serves from construction until
@@ -24,10 +26,8 @@ class Mcp:
         self.path = Path(path)
         self.calls: list[dict] = []
         self.path.unlink(missing_ok=True)
-        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.sock.bind(str(self.path))
+        self.sock = winsock_unix.unix_listen(str(self.path), 4)
         os.chmod(self.path, 0o600)
-        self.sock.listen(4)
         threading.Thread(target=self._serve, daemon=True).start()
 
     # Accepts connections until the socket is closed.

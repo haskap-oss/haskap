@@ -395,10 +395,15 @@ def _parallel(opts, args: list[str], junit: str, base: Path, guard: dict) -> int
             p = subprocess.Popen(_guarded(cmd, guard), cwd=ROOT,
                                  env=subprocess_env({**env, "HASKAP_TEST_WORKER": str(i)}),
                                  stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                                 start_new_session=True)
+                                 start_new_session=True,
+                                 # Windows: suspended until it is in the job, so nothing it
+                                 # starts (a virtual environment's python.exe starts the
+                                 # interpreter at once) is outside it.
+                                 creationflags=run_control.CREATE_SUSPENDED if job else 0)
             procs.append((p, log))
             if job is not None:
                 run_control.join_job(job, p)
+                run_control.resume_started(p)
             pinned = run_control.pin_child(p)
             if pinned is not None:
                 pins[p.pid] = pinned[0]

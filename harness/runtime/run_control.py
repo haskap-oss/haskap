@@ -457,6 +457,21 @@ def join_job(job: int, proc) -> None:
         api.CloseHandle(handle)
 
 
+# Windows: the creation flag that starts a process suspended, so it can be put in a job
+# (join_job) before it starts anything that would otherwise be outside it; then resume_started.
+CREATE_SUSPENDED = 0x00000004
+
+
+# Windows: lets ``proc`` (started with CREATE_SUSPENDED) run, through the handle its Popen holds.
+# Errors: OSError when Windows refuses.
+def resume_started(proc) -> None:
+    from harness.runtime import windows_process
+
+    status = windows_process._api().nt.NtResumeProcess(int(proc._handle))
+    if status < 0:
+        raise OSError(f"the process could not be resumed (status {status & 0xFFFFFFFF:#x})")
+
+
 # Windows: closes ``job`` (kill_on_close_job), ending every process still in it.
 def close_job(job: int) -> None:
     from harness.runtime import windows_sandbox as ws
