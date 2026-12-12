@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import json
+import sys
 import time
 from pathlib import Path
 
@@ -82,6 +83,7 @@ def _arg(argv: list[str], flag: str) -> str:
 
 # The start form says what each entry can work on, offers only connections it works on as such,
 # and lets a run start on This PC only; a not-installed entry says how to install it.
+@pytest.mark.skipif(sys.platform == "win32", reason="GPT Researcher runs only on Linux and macOS: on Windows its form rightly says it cannot run here")
 def test_the_start_form_offers_what_the_entry_can_use(ui, ready, monkeypatch):  # noqa: F811
     # No page starts a run: the catalog's start route is gone (Haskap starts runs).
     assert call(ui, "GET", f"/api/catalog/{GPT}/start")[0] == 404
@@ -148,6 +150,7 @@ def test_starting_a_scanner_on_the_project(ui, ready):  # noqa: F811
 # The Researcher's two starts of GPT Researcher (harness.haskap_agents.researcher.HostEngines): its
 # quick answer and its report, each a host run of that entry point, on nothing of the person's, with
 # the question as its task.
+@pytest.mark.skipif(sys.platform == "win32", reason="GPT Researcher runs only on Linux and macOS: on Windows it rightly cannot start")
 def test_the_researchers_engines_start_gpt_researchers_two_ways_of_working(ui, ready):  # noqa: F811
     from harness.haskap_agents import researcher
 
@@ -186,6 +189,7 @@ def test_web_search_and_pages_can_be_turned_off_for_a_run(ui, ready):  # noqa: F
 # Documents are uploaded as attachments and copied, each by its name, into a folder of their own
 # that the host makes the run's copy of; refusals (no task, a connection it does not work on, a
 # machine, no documents, a document still being read, a bad limit) start nothing.
+@pytest.mark.skipif(sys.platform == "win32", reason="GPT Researcher runs only on Linux and macOS: on Windows it rightly cannot start")
 def test_starting_research_on_attached_documents(ui, ready):  # noqa: F811
     import base64
 
@@ -229,7 +233,7 @@ def _waiting(root: Path, rid: str, entry: str = LEAKS) -> Path:
     d = root / rid
     out = d / "host" / "nodes" / "run-1" / "outputs"
     out.mkdir(parents=True)
-    (out / "report.md").write_text("# Report\nAll good.", encoding="utf-8")
+    (out / "report.md").write_bytes(b"# Report\nAll good.")      # (LF on Windows too)
     sha = hashlib.sha256((out / "report.md").read_bytes()).hexdigest()
     wf = host_runs.workflow_of(_manifest(entry), _manifest(entry).entry_points[0], "Look",
                                shared=False, model="")
@@ -402,6 +406,7 @@ def test_resume_checks_the_recorded_process_is_the_runs_driver(ui, ready, monkey
 
 # Two Stops at once (two windows, or a double press) end the run's tree once: one SIGTERM reaches
 # its driver, the other Stop sends nothing and says it is already stopping.
+@pytest.mark.skipif(sys.platform == "win32", reason="counts the SIGTERM a driver receives; Windows has no signal to send it")
 def test_two_stops_at_once_send_one_sigterm(ui, ready, monkeypatch, tmp_path):  # noqa: F811
     import os
     import subprocess
@@ -505,6 +510,7 @@ def _in_session(sid: int) -> list[int]:
 # is still ending the run is not resumed beside it. A recorded pid that is gone, or is a process
 # not driving this run, stops nothing. (The old run page's loop-run stop from a later window,
 # tests/security/test_run_ownership.py and test_exec_paths.py, went with it, M13 S4.)
+@pytest.mark.skipif(sys.platform == "win32", reason="finds the tree by its POSIX session (/proc); Windows ends it as kill_tree does, tested there")
 def test_a_window_that_did_not_start_a_host_run_stops_its_whole_tree(ui, ready, monkeypatch):  # noqa: F811
     import os
     import subprocess

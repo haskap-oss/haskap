@@ -26,6 +26,8 @@ import threading
 import time
 from pathlib import Path
 
+from harness.runtime import run_control
+
 # The most lines of what it printed the page is shown.
 MAX_LINES = 200
 # The longest one sign-in may wait for the person before it is stopped.
@@ -278,7 +280,7 @@ def _stop(s: _Session, why: str) -> None:
             s.state, s.error = "stopped", why
     if s.proc is not None and s.proc.poll() is None:
         with contextlib.suppress(ProcessLookupError, PermissionError):
-            os.killpg(s.proc.pid, signal.SIGTERM)
+            run_control.signal_popen_group(s.proc, signal.SIGTERM)
 
 
 # Records sign-in ``s``'s start or end (``what``) beside the account folder, never in it: when,

@@ -46,7 +46,7 @@ import urllib.request
 from pathlib import Path
 
 from harness.local_llm import catalogue, settings
-from harness.runtime import file_lock
+from harness.runtime import file_lock, run_control
 
 STATE = "server.json"
 LOCK = "server.lock"
@@ -300,9 +300,15 @@ def _stop(st: dict) -> None:
                             f"{unit}.scope"], capture_output=True, timeout=30, check=False,
                            env={**subprocess_env(harness_tools=False), **memory_limit.bus_env()})
     if pid and _alive(pid, unit):
-        for sig in (signal.SIGTERM, signal.SIGKILL):
+        watched = _WATCHING.get("proc")
+        for sig in (signal.SIGTERM, getattr(signal, "SIGKILL", signal.SIGTERM)):
             with contextlib.suppress(OSError):
-                os.killpg(pid, sig)
+                if sys.platform != "win32":
+                    os.killpg(pid, sig)
+                elif watched is not None and watched.pid == pid:
+                    # Windows: through the handle this process holds (no group, and a bare
+                    # pid may be another process's by now); one it did not start is left.
+                    run_control.signal_popen_group(watched, sig)
             for _ in range(50):
                 if not _alive(pid, unit):
                     break

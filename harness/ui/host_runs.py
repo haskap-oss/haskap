@@ -1972,6 +1972,11 @@ def _drives(pid: int, run_id: str) -> bool:
             from harness.runtime import macos_process
 
             argv = macos_process.args_environment(int(pid))[0]
+        elif sys.platform == "win32":
+            # No /proc on Windows: its command line, split as Windows' programs split it.
+            from harness.runtime import windows_process
+
+            argv = [a.replace("\\", "/").encode() for a in windows_process.argv(int(pid))]
         else:
             argv = Path(f"/proc/{int(pid)}/cmdline").read_bytes().split(b"\0")
     except (OSError, ValueError):

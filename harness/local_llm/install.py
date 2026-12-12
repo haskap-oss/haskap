@@ -25,6 +25,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -37,7 +38,7 @@ import time
 from pathlib import Path
 
 from harness.local_llm import catalogue, hardware, settings
-from harness.runtime import file_lock, toolchains
+from harness.runtime import file_lock, run_control, toolchains
 from harness.runtime.toolchain_install import InstallError
 
 # How long a runtime's version self-check may take (seconds).
@@ -189,7 +190,8 @@ def _vllm_env(r, home: Path, work: Path, progress=None) -> dict:
                 progress(min(_tree_bytes(work / "uv-cache"), r.download_bytes))
             time.sleep(0.5)
     except BaseException:
-        os.killpg(proc.pid, 9)
+        with contextlib.suppress(ProcessLookupError):
+            run_control.signal_popen_group(proc, run_control.KILL)
         proc.wait()
         raise
     out = proc.stdout.read() if proc.stdout else ""

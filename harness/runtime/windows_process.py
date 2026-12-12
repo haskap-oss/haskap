@@ -469,6 +469,25 @@ def tcp_rows(*, listening: bool = False) -> list[dict]:
     return out
 
 
+# Returns: Process ``pid``'s arguments, its command line split as Windows' programs split it
+#   (CommandLineToArgvW); [] when it cannot be read.
+def argv(pid: int) -> list[str]:
+    line = cmdline(pid)
+    if not line:
+        return []
+    shell = ctypes.WinDLL("shell32", use_last_error=True)
+    shell.CommandLineToArgvW.restype = ctypes.POINTER(ctypes.c_wchar_p)
+    shell.CommandLineToArgvW.argtypes = [ctypes.c_wchar_p, ctypes.POINTER(ctypes.c_int)]
+    n = ctypes.c_int(0)
+    got = shell.CommandLineToArgvW(line, ctypes.byref(n))
+    if not got:
+        return []
+    try:
+        return [got[i] for i in range(n.value)]
+    finally:
+        ctypes.WinDLL("kernel32").LocalFree(got)
+
+
 # Returns: The pid of the process listening on TCP ``port`` of this PC's loopback (127.0.0.1,
 #   ::1 or any address), or None when nothing listens there or the table cannot be read.
 def listener(port: int) -> int | None:
