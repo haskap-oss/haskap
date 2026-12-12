@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import sys
 import threading
 import time
 from pathlib import Path
@@ -224,6 +225,7 @@ def test_getting_voice_ready_until_the_model_is_checked(world, monkeypatch):
 
 # With nothing downloaded the microphone points to Settings; while the first model downloads it
 # is getting ready, with how far it got.
+@pytest.mark.skipif(sys.platform == "win32", reason="no voice build is pinned for Windows (its speech engine, eSpeak NG and Japanese reader are per platform)")
 def test_no_model_points_to_settings(world, monkeypatch):
     monkeypatch.setattr(runtime, "find", lambda: None)
     got = choices.readiness()

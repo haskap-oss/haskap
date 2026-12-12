@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import sys
 import time
 from pathlib import Path
 
@@ -143,6 +144,7 @@ def test_downloading_then_picking_uses_it(world):
 
 # A download that is not the pinned bytes installs nothing; the install says so in words and
 # the default stays in use.
+@pytest.mark.skipif(sys.platform == "win32", reason="no voice build is pinned for Windows (its speech engine, eSpeak NG and Japanese reader are per platform)")
 def test_a_wrong_download_installs_nothing(world):
     big = choices.find("big")
     src = Path(big.source.removeprefix("file://")) / "resolve" / "r1" / "decoder.bin"
@@ -211,6 +213,7 @@ def test_removing_a_model(world):
 
 # The route: download, choose and remove answer with the new status; an unknown model, and one
 # not downloaded, are refused in words.
+@pytest.mark.skipif(sys.platform == "win32", reason="no voice build is pinned for Windows (its speech engine, eSpeak NG and Japanese reader are per platform)")
 def test_the_route_downloads_chooses_and_removes(world):
     import io
 

@@ -14,6 +14,7 @@ import http.client
 import json
 import shutil
 import subprocess
+import sys
 
 import pytest
 
@@ -101,6 +102,7 @@ def test_the_route_limits_and_refusals(auth):
 
 # Status says whether voice input is ready and the limits; a silent clip is empty text where it
 # is installed, and the install command where it is not.
+@pytest.mark.skipif(sys.platform == "win32", reason="no voice build is pinned for Windows (its speech engine, eSpeak NG and Japanese reader are per platform)")
 def test_the_route_answers_status_and_a_clip(auth):
     auth.enroll()
     session = auth.sign_in()

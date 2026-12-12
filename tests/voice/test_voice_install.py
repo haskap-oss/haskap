@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import sys
 
 import pytest
 
@@ -222,6 +223,7 @@ def test_deleting_the_chosen_model_names_this_installations_default(fresh):
 # Where the engine has no build, or there is too little memory, it is said plainly and nothing is
 # downloaded: setup lists voice input as one this computer cannot use and leaves it out, and the
 # microphone says why. A computer whose memory cannot be read is not refused.
+@pytest.mark.skipif(sys.platform == "win32", reason="no voice build is pinned for Windows (its speech engine, eSpeak NG and Japanese reader are per platform)")
 @pytest.mark.parametrize("what,says", [
     ("machine", "the speech engine has no build for this computer"),
     ("libc", "the speech engine has no build for a Linux without glibc"),

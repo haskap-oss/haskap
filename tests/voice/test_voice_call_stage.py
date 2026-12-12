@@ -265,7 +265,7 @@ def test_the_stage_tools_install_from_their_pinned_tarballs(tmp_path, monkeypatc
     assert stage.state()["state"] == "not_installed"
     stage.install()
     home = stage.find()
-    got = sorted(str(p.relative_to(home)) for p in home.rglob("*") if p.is_file())
+    got = sorted(p.relative_to(home).as_posix() for p in home.rglob("*") if p.is_file())
     assert got == [".haskap-sha256", "runtime.json", "tool/LICENSE", "tool/dist/app.js",
                    "tool/dist/assets/a.woff2"]
     # A tarball that is not the pinned one, or holds a link, installs nothing.

@@ -278,7 +278,7 @@ def install(progress=None) -> str:
         inst = _installed_at(home, p)
         if n < len(keep) or not all(f.is_file() for f in inst.paths()):
             raise InstallError("refused: the archive does not hold every pinned file")
-        (home / TERMS).write_text(text, encoding="utf-8")
+        (home / TERMS).write_bytes(text.encode("utf-8"))     # the pinned bytes (no CRLF on Windows)
         seconds = check(rt, speech.find(), inst)
         info = {"format": 1, "digest": digest(p), "versions": rt.versions,
                 "model": {k: p.get(k) for k in ("name", "licence", "source")},

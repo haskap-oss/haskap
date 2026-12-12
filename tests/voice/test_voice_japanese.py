@@ -10,6 +10,7 @@ from __future__ import annotations
 import importlib.util
 import io
 import queue
+import sys
 import tarfile
 import zipfile
 from pathlib import Path
@@ -102,6 +103,7 @@ def _tgz(path: Path, members: dict[str, bytes]) -> None:
 # Each package is unpacked into a folder of its own, keeping only its pinned paths (the source
 # archive's leading folder stripped); the archives are removed; a path leaving the folder is
 # refused.
+@pytest.mark.skipif(sys.platform == "win32", reason="no voice build is pinned for Windows (its speech engine, eSpeak NG and Japanese reader are per platform)")
 def test_the_packages_are_unpacked_each_into_its_own_folder(tmp_path):
     decl = speech.declared()
     folder = tmp_path / speech.JAPANESE
