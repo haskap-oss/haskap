@@ -133,6 +133,7 @@ HANDLE_FLAG_INHERIT = 0x1
 STD_HANDLES = (-10, -11, -12)                # STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR
 INFINITE = 0xFFFFFFFF
 WAIT_OBJECT_0, WAIT_TIMEOUT = 0x0, 0x102
+WAIT_ABANDONED = 0x80
 STILL_ACTIVE = 259
 ERROR_ACCESS_DENIED = 5
 ERROR_INVALID_PARAMETER = 87
@@ -258,6 +259,8 @@ _BINDINGS = [
     ("kernel32", "ResumeThread", DWORD, [HANDLE], None),
     ("kernel32", "TerminateProcess", BOOL, [HANDLE, UINT], None),
     ("kernel32", "WaitForSingleObject", DWORD, [HANDLE, DWORD], None),
+    ("kernel32", "CreateMutexW", HANDLE, [LPVOID, BOOL, LPCWSTR], "handle"),
+    ("kernel32", "ReleaseMutex", BOOL, [HANDLE], "bool"),
     ("kernel32", "GetExitCodeProcess", BOOL, [HANDLE, ctypes.POINTER(DWORD)], "bool"),
     ("kernel32", "OpenProcess", HANDLE, [DWORD, BOOL, DWORD], None),
     ("kernel32", "GetCurrentProcess", HANDLE, [], None),
@@ -622,6 +625,31 @@ def dacl_sddl(path: str) -> str:
         api.LocalFree(sd)
 
 
+# The named mutex every Haskap process of this sign-in takes to change an access list.
+ACL_MUTEX = "Local\\haskap-access-lists"
+
+
+# Holds ACL_MUTEX while a path's access list is read, changed and written back (grant,
+#   revoke): two such changes at once (two jails starting or ending together, given the same
+#   folder, such as Haskap's own or the interpreter's) would each write back the list it read,
+#   dropping the other's entry. Re-entrant in one thread; a holder that died leaves it free.
+# Errors: WindowsSandboxError when the mutex cannot be made or waited on.
+@contextlib.contextmanager
+def one_change():
+    api = _api()
+    handle = api.CreateMutexW(None, False, ACL_MUTEX)
+    try:
+        got = api.WaitForSingleObject(handle, INFINITE)
+        if got not in (WAIT_OBJECT_0, WAIT_ABANDONED):
+            raise _error("WaitForSingleObject", ctypes.get_last_error())
+        try:
+            yield
+        finally:
+            api.ReleaseMutex(handle)
+    finally:
+        api.CloseHandle(handle)
+
+
 # Returns: What revoking ``access`` on ``path`` needs to put back, to be recorded (the
 #   launcher's ledger) before the grant is made: the access list a PROTECTING access replaces
 #   (dacl_sddl), or "" for an access that only adds an entry, or a path that is not there.
@@ -648,6 +676,10 @@ class Grant:
     # Errors: WindowsSandboxError when the access list cannot be read or written; ValueError
     #   for a PROTECTING grant with nothing to restore.
     def revoke(self) -> None:
+        with one_change():
+            self._revoke()
+
+    def _revoke(self) -> None:
         if not os.path.lexists(self.path):
             return
         if self.access in PROTECTING:
@@ -874,6 +906,11 @@ def grant(path: str, sid: str, access: str, *, before: str = "") -> Grant:
     path = os.path.abspath(path)
     if not os.path.lexists(path):
         raise FileNotFoundError(2, "no such file or folder to give the sandbox", path)
+    with one_change():
+        return _grant(path, sid, access, before)
+
+
+def _grant(path: str, sid: str, access: str, before: str) -> Grant:
     if access in PROTECTING:
         before = before or dacl_sddl(path)
         with _sid(sid) as psid, _dacl(path) as (dacl, _keep):

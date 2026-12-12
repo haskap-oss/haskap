@@ -24,15 +24,21 @@ pytestmark = pytest.mark.skipif(ctypes.sizeof(ctypes.c_void_p) != 8,
 
 def test_imports_and_refuses_off_windows(monkeypatch):
     monkeypatch.setattr(sys, "platform", "linux")
-    monkeypatch.setattr(ws, "_API", None)
     importlib.reload(ws)
-    assert ws.problem() == "Windows sandboxing is only on Windows"
-    assert ws.available() == (False, "Windows sandboxing is only on Windows")
-    with pytest.raises(ws.WindowsSandboxError):
-        ws._api()
-    assert ws.process_alive(1) is False
-    assert ws.sweep() == 0
-    assert issubclass(ws.WindowsSandboxError, OSError)
+    try:
+        assert ws.problem() == "Windows sandboxing is only on Windows"
+        assert ws.available() == (False, "Windows sandboxing is only on Windows")
+        with pytest.raises(ws.WindowsSandboxError):
+            ws._api()
+        assert ws.process_alive(1) is False
+        assert ws.sweep() == 0
+        assert issubclass(ws.WindowsSandboxError, OSError)
+    finally:
+        # This platform's module again: its structures and the bindings made from them are
+        # one set (putting back only the old bindings would leave them expecting the
+        # structures from before the reload, and every later call on Windows would fail).
+        monkeypatch.undo()
+        importlib.reload(ws)
 
 
 def test_ace_plan_read_write_use():
@@ -271,3 +277,35 @@ def test_only_the_folders_a_jail_cannot_be_let_look_at_are_named(tmp_path, monke
     monkeypatch.setattr(windows_sandbox, "readable_by_every_container", lambda p, need=0: False)
     assert windows_sandbox.unlookable_above(str(deep / "not-made" / "x")) == [foreign]
     assert windows_sandbox.look_command(r"C:\Users") == r'icacls "C:\Users" /grant *S-1-15-2-1:(RA)'
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows' access lists")
+def test_grants_and_revokes_at_once_on_one_folder_keep_every_entry(tmp_path):
+    import threading
+
+    # Jails starting and ending together are given the same folders (Haskap's own, the
+    # interpreter's): each change reads the folder's list and writes it back, so without one
+    # change at a time an entry written meanwhile was lost (seen as a jail's "Permission
+    # denied" on Haskap's own forwarder while other jails ran).
+    sids = [f"S-1-15-2-1-2-3-4-5-6-{n}" for n in range(8)]
+    gate = threading.Barrier(len(sids))
+    made: list = []
+
+    def give(sid):
+        gate.wait()
+        made.append(ws.grant(str(tmp_path), sid, "read"))
+
+    def take(g):
+        gate.wait()
+        g.revoke()
+
+    for work, items in ((give, sids), (take, None)):
+        threads = [threading.Thread(target=work, args=(x,)) for x in (items or list(made))]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        listed = ws.dacl_sddl(str(tmp_path))
+        assert [s for s in sids if s in listed] == (sids if work is give else [])
+    with ws.one_change(), ws.one_change():
+        pass
