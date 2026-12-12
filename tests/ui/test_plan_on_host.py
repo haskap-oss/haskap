@@ -81,6 +81,9 @@ def world(ui, monkeypatch, tmp_path):  # noqa: F811 - the fixture
     project.mkdir()
     monkeypatch.setattr(host_runs, "_project", lambda st: {"path": str(project), "name": "project"})
     monkeypatch.setattr(hosting, "connected_refs", lambda prefer="", **_kw: [CLAUDE])
+    # The answers include a spending limit, asked only with a pay-per-use key connected.
+    from harness.haskap_agents import planner
+    monkeypatch.setattr(planner, "_key_billed", lambda: True)
     host_runs._REQUESTS.clear()
     host_runs._PROCS.clear()
 

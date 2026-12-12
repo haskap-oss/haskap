@@ -375,6 +375,42 @@ def _entry_speaks(s: dict, ref: str) -> bool:
         return True
 
 
+# The value of a model question's option that leaves each step's model to Haskap ("Mix"): the
+# planner then pins a connected model on every step that calls one (step_models), chosen for
+# what the step does and worth its cost, rather than one model for the whole run.
+MIX = "mix"
+
+
+# Returns: For a plan whose person chose Mix (setup "model_mix"), the problem of each step of
+#   ``steps`` whose entry calls a model and has none pinned, naming the connected models it can
+#   use; [] otherwise. A step whose entry is not known here, or calls no model, needs none.
+def mix_problems(setup: dict, steps: list[dict], connected: list[str] | None = None) -> list[str]:
+    if not (setup or {}).get("model_mix"):
+        return []
+    from harness.entries import manifest, registry
+
+    if connected is None:
+        try:
+            connected = _offered()
+        except Exception:  # noqa: BLE001 - connections that cannot be read: none known
+            connected = []
+    out = []
+    for s in steps:
+        if s.get("model"):
+            continue
+        try:
+            e = registry.get(str(s.get("entry") or ""))
+            calls = e is not None and manifest.calls_model(e.manifest)
+        except Exception:  # noqa: BLE001 - not known here: the run says what it needs
+            calls = False
+        if calls:
+            works = [r for r in connected if _entry_speaks(s, r)]
+            out.append(f"step {s['n']}: the person chose Mix, so give it a model (route/model) "
+                       "suited to what it does and worth its cost; the connected models it can "
+                       "use are: " + (", ".join(works) or "none"))
+    return out
+
+
 class Planner(Conversation):
     KIND, SKILL, AGENT = "planner", "task_planner.md", "planner"
 
@@ -733,10 +769,21 @@ class Planner(Conversation):
                         "your recommended one first."), True
             if sets not in tools.SETS:
                 return f"Question {k}: sets is one of {', '.join(tools.SETS)}.", True
+            if sets == "max_usd" and not _key_billed():
+                # A run's spending limit holds only what a pay-per-use key bills; a plan's
+                # usage is the plan's own, so with plans alone the question decides nothing.
+                return (f"Question {k} asks for a spending limit, but no pay-per-use API key "
+                        "is connected: the person's plans bill nothing per request, so there "
+                        "is no spending limit to set. Leave it out and ask the others."), True
             if sets in ("model", "second_model"):
                 offered = _offered()
+                mixes = [o for o in opts if o["value"].lower() == MIX]
+                if mixes and (sets != "model" or len(offered) < 2):
+                    # Mix chooses among the connected models: with one there is nothing to mix.
+                    return (f"Question {k}: Mix (value \"mix\") is for the run's model "
+                            "question only, with more than one model connected."), True
                 bad = [o["value"] or o["label"] for o in opts if offered
-                       and o["value"] not in offered
+                       and o["value"] not in offered and o not in mixes
                        and not (sets == "second_model" and o["value"].lower() in ("", "none"))]
                 if bad:
                     return (f"Question {k}: {', '.join(bad)} is not a model the person has "
@@ -825,6 +872,9 @@ class Planner(Conversation):
         problems += standing.on_steps(self, a.get("plan"), steps)
         problems += step_machines(a.get("plan"), steps)
         problems += step_models(a.get("plan"), steps)
+        with self.mu:
+            setup = dict(self.doc.get("setup") or {})
+        problems += mix_problems(setup, steps)
         # In a crew's conversation: each step's owner (harness.crews.planning), whose own
         # Haskap runs it, so only the steps this Haskap runs need their entry installed here.
         from harness.crews import planning as crew_planning
@@ -1504,6 +1554,16 @@ def _offered() -> list[str]:
     return hosting.offered_refs()
 
 
+# Returns: Whether any connected model bills a pay-per-use key: one on a connection that is not
+#   a plan's (providers.sessions) or the local model server. Only such usage is held by a run's
+#   spending limit (max_usd).
+def _key_billed() -> bool:
+    from harness import providers
+
+    plans = set(providers.sessions().values())
+    return any("/" in ref and ref.split("/", 1)[0] not in plans | {"local"} for ref in _offered())
+
+
 # Returns: What Haskap is told of the models a run can be set to (_offered), or "" when none
 #   are known.
 def _refused_before(step: dict, model: str) -> str:
@@ -2043,8 +2103,14 @@ def _set(setup: dict, key: str, value: str, question: str, label: str) -> None:
     v = str(value or "").strip()
     low = v.lower()
     words = setup.setdefault("words", {})
-    if key in ("model", "second_model") and "/" in v and v.split("/", 1)[1]:
+    if key == "model" and low == MIX:
+        # Mix: no model for the whole run; the plan pins one on each step (mix_problems).
+        setup.pop("model", None)
+        setup["model_mix"] = True
+    elif key in ("model", "second_model") and "/" in v and v.split("/", 1)[1]:
         setup[key] = v
+        if key == "model":
+            setup.pop("model_mix", None)
     elif key == "second_model" and low in ("none", "no", ""):
         setup[key] = ""
     elif key == "machine" and v:

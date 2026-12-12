@@ -237,7 +237,7 @@ PLAN_STEP = _obj({"entry": {**_STR, "description": "The catalog entry (a skill p
                   "model": {**_STR, "description": (
                       "The connection and model this step runs on (route/model, one of the "
                       "connected models): set it when the person asks for a model for this "
-                      "step, or when the step's agent needs another provider's model than the "
+                      "step, on every step that calls a model when they chose Mix, or when the step's agent needs another provider's model than the "
                       "run's (Codex an OpenAI one, Claude Code a Claude one); leave it out "
                       "for the run's model")},
                   "agent": {**_STR, "description": "An agent extracted from the entry (its "
@@ -333,7 +333,9 @@ SURVEY_SCHEMA = _obj({
         "question": _STR,
         "sets": {"type": "string", "enum": list(SETS),
                  "description": ("What its answer sets: model (the connection and model, "
-                                 "value route/model), second_model (a second connection for a "
+                                 "value route/model; or \"mix\", with more than one model "
+                                 "connected, to let you give each step its own), second_model "
+                                 "(a second connection for a "
                                  "step whose entry takes two, route/model, or none), machine (where it runs: \"local\" or a "
                                  "machine's id), works_on (project, documents, empty), memory "
                                  "(\"on\" or \"off\"), guests (guest ids, comma-separated, or "
@@ -405,7 +407,8 @@ def planner_tools(conv, connection: str | None) -> list[Spec]:
              "together, as numbered choices (your recommended one first; they can always type "
              "their own answer). Ask here what the run needs: the model and connection, where "
              "it runs, what it works on, project memory, which guests check the plan "
-             "and the spending limit, each question saying what it sets. One "
+             "and, only when a pay-per-use API key is connected, the spending limit, each "
+             "question saying what it sets. One "
              "survey per turn; end your turn after asking: the answers come as the person's "
              "next message.", SURVEY_SCHEMA, conv.ask),
         Spec("propose_task", "Propose the task (goal, kill criteria, numbered assumptions) and "
