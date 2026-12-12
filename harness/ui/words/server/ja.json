@@ -2472,5 +2472,8 @@
  "Crews and voice calls are Experiments: install them in Settings, System, Experiments.": "クルーと音声通話は実験的機能です。「設定」の「システム」の「実験的機能」でインストールしてください。",
  "Say install, off or on.": "install、off、on のいずれかを指定してください。",
  "The Experiments are installing already.": "実験的機能はすでにインストール中です。",
- "The Experiments are not on this computer yet: install them.": "実験的機能はまだこのコンピューターにありません。インストールしてください。"
+ "The Experiments are not on this computer yet: install them.": "実験的機能はまだこのコンピューターにありません。インストールしてください。",
+ "The picture could not be read.": "画像を読み取れませんでした。",
+ "The picture was not kept: {why}.": "画像は保存されませんでした: {why}。",
+ "This agent has no picture.": "このエージェントには画像がありません。"
 }

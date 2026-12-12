@@ -2472,5 +2472,8 @@
  "Crews and voice calls are Experiments: install them in Settings, System, Experiments.": "Ekipler ve sesli aramalar Deneylerdir: Ayarlar, Sistem, Deneyler bölümünden kurun.",
  "Say install, off or on.": "install, off ya da on deyin.",
  "The Experiments are installing already.": "Deneyler zaten kuruluyor.",
- "The Experiments are not on this computer yet: install them.": "Deneyler henüz bu bilgisayarda değil: kurun."
+ "The Experiments are not on this computer yet: install them.": "Deneyler henüz bu bilgisayarda değil: kurun.",
+ "The picture could not be read.": "Resim okunamadı.",
+ "The picture was not kept: {why}.": "Resim kaydedilmedi: {why}.",
+ "This agent has no picture.": "Bu ajanın resmi yok."
 }

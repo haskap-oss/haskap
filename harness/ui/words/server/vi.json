@@ -2472,5 +2472,8 @@
  "Crews and voice calls are Experiments: install them in Settings, System, Experiments.": "Nhóm và cuộc gọi thoại là Thử nghiệm: hãy cài chúng trong Cài đặt, Hệ thống, Thử nghiệm.",
  "Say install, off or on.": "Hãy nói install, off hoặc on.",
  "The Experiments are installing already.": "Thử nghiệm đang được cài rồi.",
- "The Experiments are not on this computer yet: install them.": "Thử nghiệm chưa có trên máy tính này: hãy cài chúng."
+ "The Experiments are not on this computer yet: install them.": "Thử nghiệm chưa có trên máy tính này: hãy cài chúng.",
+ "The picture could not be read.": "Không đọc được ảnh.",
+ "The picture was not kept: {why}.": "Ảnh không được lưu: {why}.",
+ "This agent has no picture.": "Agent này không có ảnh."
 }

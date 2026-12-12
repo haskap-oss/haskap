@@ -5188,7 +5188,6 @@
  "Violet": "बैंगनी",
  "Sky blue": "आसमानी नीला",
  "Fuchsia": "फ़ुशिया",
- "Color in group chats": "ग्रुप चैट में रंग",
  "{name}’s color: {color}.": "{name} का रंग: {color}।",
  "Experiments": "प्रयोग",
  "Experiments are off.": "प्रयोग बंद हैं।",
@@ -5227,5 +5226,15 @@
  "A stage where Haskap draws and shows slides while you talk.": "एक मंच जहाँ बात करते समय Haskap ड्रॉ करता है और स्लाइड दिखाता है।",
  "Starts from the round button by the message box, in voice mode.": "वॉइस मोड में संदेश बॉक्स के पास वाले गोल बटन से शुरू होती है।",
  "Turning them off hides them again; what was downloaded stays.": "बंद करने पर ये फिर छिप जाते हैं; जो डाउनलोड हुआ वह रहता है।",
- "Installing downloads what voice calls need: their voices and the stage’s tools (about {size}).": "इंस्टॉल करने पर वॉइस कॉल के लिए ज़रूरी चीज़ें डाउनलोड होती हैं: उनकी आवाज़ें और मंच के टूल (लगभग {size})।"
+ "Installing downloads what voice calls need: their voices and the stage’s tools (about {size}).": "इंस्टॉल करने पर वॉइस कॉल के लिए ज़रूरी चीज़ें डाउनलोड होती हैं: उनकी आवाज़ें और मंच के टूल (लगभग {size})।",
+ "Remove picture": "तस्वीर हटाएँ",
+ "Color as a hex code, such as #7c3aed": "हेक्स कोड के रूप में रंग, जैसे #7c3aed",
+ "Upload a picture": "तस्वीर अपलोड करें",
+ "Choose a color": "रंग चुनें",
+ "Custom color": "अपना रंग",
+ "How it looks in group chats": "ग्रुप चैट में यह कैसा दिखता है",
+ "{name}’s picture is removed.": "{name} की तस्वीर हटा दी गई।",
+ "{name}’s picture is saved.": "{name} की तस्वीर सहेज ली गई।",
+ "A color is a hex code, such as #7c3aed.": "रंग एक हेक्स कोड होता है, जैसे #7c3aed।",
+ "A picture is at most 5 MB.": "तस्वीर ज़्यादा से ज़्यादा 5 MB की हो।"
 }

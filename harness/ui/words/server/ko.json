@@ -2472,5 +2472,8 @@
  "Crews and voice calls are Experiments: install them in Settings, System, Experiments.": "크루와 음성 통화는 실험 기능입니다. 설정, 시스템, 실험 기능에서 설치하세요.",
  "Say install, off or on.": "install, off, on 중 하나를 정해 주세요.",
  "The Experiments are installing already.": "실험 기능을 이미 설치하고 있습니다.",
- "The Experiments are not on this computer yet: install them.": "실험 기능이 아직 이 컴퓨터에 없습니다. 설치하세요."
+ "The Experiments are not on this computer yet: install them.": "실험 기능이 아직 이 컴퓨터에 없습니다. 설치하세요.",
+ "The picture could not be read.": "사진을 읽을 수 없습니다.",
+ "The picture was not kept: {why}.": "사진을 저장하지 않았습니다: {why}.",
+ "This agent has no picture.": "이 에이전트에는 사진이 없습니다."
 }

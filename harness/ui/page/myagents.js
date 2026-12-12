@@ -292,10 +292,21 @@ const AW_CSS = `
 .aw-seg > button[aria-checked=true]{background:var(--accent);color:var(--on-accent);font-weight:600}
 .aw-seg > button:focus-visible{outline:2px solid var(--link);outline-offset:-2px}
 .aw-acting-said{margin:0;font-size:12.5px}
-.aw-swatches{display:flex;flex-wrap:wrap;gap:8px}
+.aw-swatches{display:flex;flex-wrap:wrap;align-items:center;gap:8px;position:relative}
 .aw-swatch{display:grid;place-items:center;width:32px;height:32px;min-height:32px;padding:0;border-radius:50%;border:2px solid var(--agent-color);background:var(--panel);color:var(--agent-color);font-size:12px;font-weight:700;box-shadow:none}
 .aw-swatch[aria-checked=true]{background:var(--agent-color);color:var(--panel);outline:2px solid var(--agent-color);outline-offset:2px}
 .aw-swatch:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+.aw-swatch-custom{background:conic-gradient(from 0deg,#e11d48,#d97706,#16a34a,#0284c7,#7c3aed,#e11d48)!important;border-color:var(--agent-color)}
+.aw-swatch-custom[aria-checked=true]{outline:2px solid var(--agent-color);outline-offset:2px}
+.aw-color-pick{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.aw-color input.aw-hex{width:96px;flex:none;min-height:32px;height:32px;font-family:var(--mono);font-size:12.5px;padding:0 8px}
+.aw-pic{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.aw-mark{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;border:2px solid var(--agent-color,var(--st-warning));color:var(--agent-color,var(--st-warning));background:var(--panel);font-weight:700;font-size:16px;flex:none}
+.aw-mark[data-avatar]{color:transparent;background:var(--agent-avatar) center/cover no-repeat,var(--panel)}
+.aw-mark-sm{display:inline-grid;width:26px;height:26px;font-size:11.5px;line-height:1;border-width:1.5px;vertical-align:middle;margin:-4px 8px 0 0;box-sizing:border-box}
+[dir=rtl] .aw-mark-sm{margin:-4px 0 0 8px}
+.aw-mark-sm::before{content:attr(data-letter)}
+.aw-mark-sm[data-avatar]::before{content:none}
 .aw-roster .aw-spread-pill{display:inline-flex;align-items:center;gap:6px;height:28px;min-height:28px;margin:0;padding:0 11px;border:1px solid var(--line);
   border-radius:min(999px,var(--r-cap));background:transparent;color:var(--dim);font:inherit;font-size:12.5px;font-weight:500;white-space:nowrap;cursor:pointer;box-shadow:none}
 .aw-roster .aw-spread-pill:hover{background:var(--line-soft);color:var(--ink)}
@@ -466,35 +477,84 @@ function awSpreadPill(a){
 const AW_COLORS = [['amber', T('Amber')], ['teal', T('Teal')], ['violet', T('Violet')], ['rose', T('Rose')],
   ['sky', T('Sky blue')], ['green', T('Green')], ['orange', T('Orange')], ['fuchsia', T('Fuchsia')]];
 
-// Agent a's Color row of its View agent: its mark in group chats in each color, the chosen one
-// marked; saved at once and said in the Saved line. Returns the section.
+// Agent a's look in group chats, in its View agent: its mark as the chat shows it (its first
+// letter, or its picture, in a ring of its color), Upload a picture and Remove picture (POST
+// /api/agents/<id>/avatar: a PNG, JPEG or WebP, re-encoded by the server as a small square), then
+// its color: the eight named ones, and Custom (any color: the system's picker or a hex code; an
+// agent past the eighth is given one of its own, shown as Custom). Each change is saved at once
+// and said in the Saved line; the cards and the chat show it from the next draw. Returns the section.
 function awColor(a){
   const sec = el('section', 'aw-acting aw-color'); sec.dataset.part = 'agent-color';
-  const head = el('h4', null, T('Color in group chats')); head.id = 'agent-color-head-' + a.id;
+  const head = el('h4', null, T('How it looks in group chats')); head.id = 'agent-color-head-' + a.id;
+  const save = async (color, name) => {
+    const r = await customSend('/api/agents/' + encodeURIComponent(a.id) + '/color', 'POST', {color});
+    if (!r || !r.ok) { customNote(T('Not changed: {error}', {error: customWhy(r) || T('try again.')})); return false; }
+    a.color = r.color; draw(); customNote(T('{name}’s color: {color}.', {name: a.name, color: name}));
+    return true;
+  };
+  // Its mark, as the chat draws it.
+  const mark = el('span', 'aw-mark', (a.name || '?')[0].toUpperCase()); mark.setAttribute('aria-hidden', 'true'); mark.dataset.part = 'agent-mark';
+  const file = el('input'); file.type = 'file'; file.accept = 'image/png,image/jpeg,image/webp'; file.hidden = true; file.dataset.part = 'agent-avatar-file';
+  const up = el('button', 'ghost small', T('Upload a picture')); up.type = 'button'; up.dataset.part = 'agent-avatar-upload'; up.onclick = () => file.click();
+  const rm = el('button', 'ghost small', T('Remove picture')); rm.type = 'button'; rm.dataset.part = 'agent-avatar-remove';
+  const sendPic = async body => {
+    up.disabled = rm.disabled = true;
+    const r = await customSend('/api/agents/' + encodeURIComponent(a.id) + '/avatar', 'POST', body);
+    up.disabled = rm.disabled = false;
+    if (!r || !r.ok) { customNote(T('Not changed: {error}', {error: customWhy(r) || T('try again.')})); return; }
+    a.avatar = r.avatar || ''; draw();
+    customNote(a.avatar ? T('{name}’s picture is saved.', {name: a.name}) : T('{name}’s picture is removed.', {name: a.name}));
+  };
+  file.onchange = () => {
+    const f = file.files && file.files[0]; file.value = '';
+    if (!f) return;
+    if (f.size > 5 * 1024 * 1024) { customNote(T('A picture is at most 5 MB.')); return; }
+    const rd = new FileReader(); rd.onload = () => sendPic({data: String(rd.result || '')}); rd.readAsDataURL(f);
+  };
+  rm.onclick = () => sendPic({remove: true});
+  const pic = el('div', 'aw-pic'); pic.append(mark, up, rm, file);
+  // Its color: the named ones, then Custom with the system's picker and a hex code.
   const row = el('div', 'aw-swatches'); row.setAttribute('role', 'radiogroup'); row.setAttribute('aria-labelledby', head.id);
-  let busy = false;
-  const draw = () => { for (const b of row.children) { const on = b.dataset.color === a.color; b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; } };
-  AW_COLORS.forEach(([key, name], i) => {
+  const pick = el('input'); pick.type = 'color'; pick.className = 'aw-color-pick'; pick.dataset.part = 'agent-color-pick';
+  pick.setAttribute('aria-label', T('Choose a color'));
+  const hex = el('input'); hex.type = 'text'; hex.className = 'aw-hex'; hex.maxLength = 7; hex.spellcheck = false; hex.dataset.part = 'agent-color-hex';
+  hex.placeholder = '#7c3aed'; hex.setAttribute('aria-label', T('Color as a hex code, such as #7c3aed'));
+  const custom = el('button', 'aw-swatch aw-swatch-custom'); custom.type = 'button'; custom.setAttribute('role', 'radio');
+  custom.dataset.part = 'agent-color-custom'; custom.setAttribute('aria-label', T('Custom color')); custom.title = T('Custom color');
+  custom.onclick = () => pick.click();
+  const putHex = async v => {
+    v = String(v || '').trim().toLowerCase(); if (/^[0-9a-f]{6}$/.test(v)) v = '#' + v;
+    if (!/^#[0-9a-f]{6}$/.test(v)) { customNote(T('A color is a hex code, such as #7c3aed.')); hex.value = /^#/.test(a.color) ? a.color : ''; return; }
+    if (v !== a.color) await save(v, v);
+  };
+  pick.onchange = () => putHex(pick.value);
+  hex.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); putHex(hex.value); } };
+  hex.onchange = () => putHex(hex.value);
+  const all = [...AW_COLORS.map(([key, name]) => {
     const b = el('button', 'aw-swatch', (a.name || '?')[0].toUpperCase()); b.type = 'button'; b.setAttribute('role', 'radio');
     b.dataset.color = key; b.dataset.part = 'agent-color-' + key; b.setAttribute('aria-label', name); b.title = name;
-    b.style.setProperty('--agent-color', 'var(--ac-' + key + ')');
-    b.onclick = async () => {
-      if (busy || a.color === key) return;
-      busy = true;
-      const r = await customSend('/api/agents/' + encodeURIComponent(a.id) + '/color', 'POST', {color: key});
-      busy = false;
-      if (!r || !r.ok) { customNote(T('Not changed: {error}', {error: customWhy(r) || T('try again.')})); return; }
-      a.color = r.color; draw();
-      customNote(T('{name}’s color: {color}.', {name: a.name, color: name}));
-    };
+    b.style.setProperty('--agent-color', agentColorCss(key));
+    b.onclick = () => { if (a.color !== key) save(key, name); };
+    return b;
+  }), custom];
+  all.forEach((b, i) => {
     b.onkeydown = e => {
       const d = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
-      if (!d) return; e.preventDefault();
-      const next = row.children[(i + d + AW_COLORS.length) % AW_COLORS.length]; next.focus(); next.click();
+      if (!d) return; e.preventDefault(); all[(i + d + all.length) % all.length].focus();
     };
     row.append(b);
   });
-  sec.append(head, row);
+  row.append(pick, hex);
+  function draw(){
+    const isHex = /^#[0-9a-f]{6}$/i.test(a.color || '');
+    for (const b of all) { const on = b === custom ? isHex : b.dataset.color === a.color; b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; }
+    custom.style.setProperty('--agent-color', isHex ? agentColorCss(a.color) : 'var(--line)');
+    if (isHex) { pick.value = a.color; hex.value = a.color; } else hex.value = '';
+    mark.style.setProperty('--agent-color', agentColorCss(a.color));
+    if (typeof agentAvatarOn === 'function') agentAvatarOn(mark, a.id, a.avatar || '');
+    rm.hidden = !a.avatar;
+  }
+  sec.append(head, pic, row);
   draw();
   return sec;
 }
@@ -1467,7 +1527,15 @@ function awCard(x, kind, opts){
   const o = opts || {};
   const c = el('article', 'aw-card'); c.id = o.id || (kind === 'agent' ? 'agent-card-' : 'workflow-card-') + x.id; c.dataset.part = kind + '-card';
   if (o.head) c.append(o.head);
-  c.append(el('h3', null, x.name));
+  const title = el('h3', null, x.name);
+  // An agent's mark (its color, or its picture) before its name; Haskap's is its logo, not shown here.
+  if (kind === 'agent' && x.color) {
+    const m = el('span', 'aw-mark aw-mark-sm'); m.dataset.letter = (x.name || '?')[0].toUpperCase(); m.setAttribute('aria-hidden', 'true');
+    m.dataset.part = 'card-mark'; m.style.setProperty('--agent-color', agentColorCss(x.color));
+    if (typeof agentAvatarOn === 'function') agentAvatarOn(m, x.id, x.avatar || '');
+    title.prepend(m);
+  }
+  c.append(title);
   if (!o.noBy) { const by = el('p', 'aw-by'); by.append(...awWords(T('By {who}'), {who: () => awMaker(x.by)})); by.dataset.part = 'card-by'; c.append(by); }
   c.append(el('p', 'aw-does', x.does || ''));
   if (x.model) c.append(el('p', 'aw-model', x.model));

@@ -2472,5 +2472,8 @@
  "Crews and voice calls are Experiments: install them in Settings, System, Experiments.": "团队和语音通话属于实验功能：请在“设置”的“系统”的“实验功能”中安装。",
  "Say install, off or on.": "请说明 install、off 或 on。",
  "The Experiments are installing already.": "实验功能已在安装中。",
- "The Experiments are not on this computer yet: install them.": "这台电脑上还没有实验功能：请安装。"
+ "The Experiments are not on this computer yet: install them.": "这台电脑上还没有实验功能：请安装。",
+ "The picture could not be read.": "无法读取图片。",
+ "The picture was not kept: {why}.": "图片未保存：{why}。",
+ "This agent has no picture.": "这个智能体没有图片。"
 }

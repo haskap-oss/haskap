@@ -2472,5 +2472,8 @@
  "Crews and voice calls are Experiments: install them in Settings, System, Experiments.": "Equipos y llamadas de voz son Experimentos: instálalos en Ajustes, Sistema, Experimentos.",
  "Say install, off or on.": "Di install, off u on.",
  "The Experiments are installing already.": "Los Experimentos ya se están instalando.",
- "The Experiments are not on this computer yet: install them.": "Los Experimentos aún no están en este ordenador: instálalos."
+ "The Experiments are not on this computer yet: install them.": "Los Experimentos aún no están en este ordenador: instálalos.",
+ "The picture could not be read.": "No se pudo leer la imagen.",
+ "The picture was not kept: {why}.": "No se guardó la imagen: {why}.",
+ "This agent has no picture.": "Este agente no tiene imagen."
 }

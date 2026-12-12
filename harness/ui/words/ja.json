@@ -5188,7 +5188,6 @@
  "Violet": "バイオレット",
  "Sky blue": "スカイブルー",
  "Fuchsia": "フューシャ",
- "Color in group chats": "グループチャットでの色",
  "{name}’s color: {color}.": "{name} の色: {color}。",
  "Experiments": "実験的機能",
  "Experiments are off.": "実験的機能はオフです。",
@@ -5227,5 +5226,15 @@
  "A stage where Haskap draws and shows slides while you talk.": "話しているあいだ、Haskap が描画やスライド表示をするステージ。",
  "Starts from the round button by the message box, in voice mode.": "音声モードで、メッセージ欄の横の丸いボタンから始めます。",
  "Turning them off hides them again; what was downloaded stays.": "オフにすると再び非表示になります。ダウンロードしたものは残ります。",
- "Installing downloads what voice calls need: their voices and the stage’s tools (about {size}).": "インストールすると、音声通話に必要なもの（音声とステージのツール）をダウンロードします（約 {size}）。"
+ "Installing downloads what voice calls need: their voices and the stage’s tools (about {size}).": "インストールすると、音声通話に必要なもの（音声とステージのツール）をダウンロードします（約 {size}）。",
+ "Remove picture": "画像を削除",
+ "Color as a hex code, such as #7c3aed": "16 進コードの色（例: #7c3aed）",
+ "Upload a picture": "画像をアップロード",
+ "Choose a color": "色を選ぶ",
+ "Custom color": "カスタムカラー",
+ "How it looks in group chats": "グループチャットでの見た目",
+ "{name}’s picture is removed.": "{name} の画像を削除しました。",
+ "{name}’s picture is saved.": "{name} の画像を保存しました。",
+ "A color is a hex code, such as #7c3aed.": "色は 16 進コードで指定します（例: #7c3aed）。",
+ "A picture is at most 5 MB.": "画像は 5 MB までです。"
 }

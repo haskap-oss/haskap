@@ -35,6 +35,21 @@ verdict card (agree, concerns or disagree). Haskap proposes any change to the pl
 and you apply it. One speaker talks at a time, and your message stops a guest's reply still
 being written.
 
+### How an agent looks
+
+Each agent has a **mark**: its first letter in a ring of its own color, beside its messages, on
+its chip in **In this chat**, on its card in **Agents and workflows** and on its tile in a voice
+call. The first eight agents get eight different named colors; agents past those are given hues
+of their own around the color wheel, so no two of them share one however many you make. In its
+**View agent**, under **How it looks in group chats**, you can pick another named color, or
+**Custom** (the system's color picker, or a hex code such as `#7c3aed`). Every color is mixed with
+the theme's ink, so it stays readable in light, dark and custom themes.
+
+**Upload a picture** (a PNG, JPEG or WebP of at most 5 MB) puts it in the mark in place of the
+letter; the color stays as its ring and its message's edge. Haskap keeps a 160-pixel square
+copy, re-encoded, with nothing else from the file (no metadata), in your settings folder; it is
+not sent to crew teammates or put in an agent's export. **Remove picture** brings the letter back.
+
 ## Agent profiles
 
 An agent's **profile** is its ordered list of models (its roster). To change it:

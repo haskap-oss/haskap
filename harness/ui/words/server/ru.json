@@ -2762,5 +2762,8 @@
  "Crews and voice calls are Experiments: install them in Settings, System, Experiments.": "Crews и голосовые звонки — экспериментальные функции: установите их в «Настройках», «Система», «Экспериментальные функции».",
  "Say install, off or on.": "Укажите install, off или on.",
  "The Experiments are installing already.": "Экспериментальные функции уже устанавливаются.",
- "The Experiments are not on this computer yet: install them.": "Экспериментальных функций ещё нет на этом компьютере: установите их."
+ "The Experiments are not on this computer yet: install them.": "Экспериментальных функций ещё нет на этом компьютере: установите их.",
+ "The picture could not be read.": "Не удалось прочитать изображение.",
+ "The picture was not kept: {why}.": "Изображение не сохранено: {why}.",
+ "This agent has no picture.": "У этого агента нет изображения."
 }

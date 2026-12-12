@@ -351,11 +351,12 @@ class Call:
         turn = None
         with contextlib.suppress(Exception):     # what is done is shown, never needed
             turn = activity.running(self.cid, brief=work != "full")
+        marks = self._marks()
         with self.mu:
             talk = self.talk
             return {"call": {
                 "id": self.cid, "title": self.title, "started": self.started,
-                "members": [m.row() for m in self.members], "muted": self.muted,
+                "members": [m.row() for m in self.members], "muted": self.muted, "marks": marks,
                 "stage": self.stage, "ended": self.ended, "slide": self.slide,
                 "key": self.ink_key(),
                 "inks": {k: {"elements": v.get("elements") or []} for k, v in self.inks.items()},
@@ -365,6 +366,19 @@ class Call:
                 "talk": {"member": talk["member"], "utterance": talk["id"]} if talk else None,
                 "work": {"turn": turn, "now": round(time.time(), 3)}},
                 "events": [e for e in self.events if e["seq"] > after], "seq": self.seq}
+
+    # Returns: Each guest member's mark, as the chat draws it: {id: {"color", "avatar" (its
+    #   picture's version, "" for none)}} (harness.haskap_agents.colors, .avatars); {} when they
+    #   cannot be read.
+    def _marks(self) -> dict:
+        try:
+            from harness.haskap_agents import avatars, colors
+
+            palette = colors.all_colors()
+            return {m.id: {"color": palette.get(m.id, ""), "avatar": avatars.version(m.id)}
+                    for m in list(self.members) if m.kind == "guest"}
+        except Exception:  # noqa: BLE001 - the tiles keep their letters
+            return {}
 
     def _members_changed(self) -> None:
         self.emit("members", members=[m.row() for m in self.members])

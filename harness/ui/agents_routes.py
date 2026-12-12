@@ -89,7 +89,12 @@
 #                                           (harness.haskap_agents.acting); 200 {ok, level, acting}
 # POST /api/agents/acting {level}           the control for all; 200 {ok, acting: {agents}}
 # POST /api/agents/<agent id>/color {color}  an agent's color (its mark in group chats;
-#                                           harness.haskap_agents.colors); 200 {ok, color}
+#                                           harness.haskap_agents.colors): a palette name or
+#                                           "#rrggbb"; 200 {ok, color}
+# GET  /api/agents/<agent id>/avatar        its picture, a PNG (404: none)
+# POST /api/agents/<agent id>/avatar {data | remove}   saves its picture (base64, re-encoded:
+#                                           harness.haskap_agents.avatars) or removes it;
+#                                           read by harness.ui.server up to AVATAR_BODY
 # POST /api/agents/c/<id>/allow {ask, yes}  the person's answer to an agent asking to speak (or
 #                                           Haskap asking to reply to the agents) (202)
 # GET  /api/memory, POST /api/memory/..., POST /api/agents/c/<id>/memory   project memory
@@ -147,6 +152,38 @@ def _error(exc: Exception) -> tuple[int, dict]:
         missing = "cannot be read" in str(exc) or "is not a" in str(exc)
         return (404 if missing else 400), {"error": str(exc), "kind": "agent"}
     raise exc
+
+
+# The most bytes of an agent picture's request (harness.haskap_agents.avatars.MAX_BYTES, base64).
+AVATAR_BODY = 7 * 1024 * 1024
+
+
+# Answers POST /api/agents/<id>/avatar: {"data": the picture, base64 (a data: URL's is taken as
+#   it is)} saves it; {"remove": true} removes it. Haskap's mark is its logo: it has none.
+# Returns: (status, {ok, avatar (its version, "" for none)} or {ok: false, error}).
+def avatar_post(agent_id: str, body: dict) -> tuple[int, dict]:
+    import base64
+    import binascii
+
+    from harness.haskap_agents import avatars, spread
+
+    if agent_id == spread.HASKAP or agent_id not in spread.agent_ids():
+        return 404, {"ok": False, "error": tr("There is no such agent.")}
+    if body.get("remove") is True:
+        avatars.remove(agent_id)
+        return 200, {"ok": True, "avatar": ""}
+    data = str(body.get("data") or "")
+    data = data.split(",", 1)[1] if data.startswith("data:") and "," in data else data
+    try:
+        raw = base64.b64decode(data, validate=True)
+    except (binascii.Error, ValueError):
+        return 400, {"ok": False, "error": tr("The picture could not be read.")}
+    try:
+        return 200, {"ok": True, "avatar": avatars.save(agent_id, raw)}
+    except avatars.AvatarRefused as exc:
+        return 400, {"ok": False, "error": tr("The picture was not kept: {why}.", why=str(exc))}
+    except OSError:
+        return 500, {"ok": False, "error": tr("Your settings could not be saved.")}
 
 
 # Runs fn in a worker thread; its failure is kept as cid's last error (or the job's).
@@ -435,6 +472,17 @@ def get(handler, path: str, query: dict) -> bool:
     if path == "/api/agents/opening":
         handler._json(*opening_of(handler.state, (query.get("for") or [""])[0],
                                   (query.get("pack") or [""])[0]))
+        return True
+    m = re.match(r"^/api/agents/([A-Za-z0-9][A-Za-z0-9_.-]{0,80})/avatar$", path)
+    if m:
+        # An agent's picture as a PNG (harness.haskap_agents.avatars), or 404 when it has none.
+        from harness.haskap_agents import avatars
+
+        data = avatars.read(m.group(1))
+        if data is None:
+            handler._json(404, {"error": tr("This agent has no picture.")})
+        else:
+            handler._send(200, data, "image/png", cache="private, max-age=31536000, immutable")
         return True
     m = re.match(r"^/api/agents/job/([^/]+)$", path)
     if m:

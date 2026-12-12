@@ -6178,7 +6178,6 @@
  "Violet": "Фиолетовый",
  "Sky blue": "Небесно-голубой",
  "Fuchsia": "Фуксия",
- "Color in group chats": "Цвет в групповых чатах",
  "{name}’s color: {color}.": "Цвет {name}: {color}.",
  "Experiments": "Экспериментальные функции",
  "Experiments are off.": "Экспериментальные функции выключены.",
@@ -6217,5 +6216,15 @@
  "A stage where Haskap draws and shows slides while you talk.": "Сцена, на которой Haskap рисует и показывает слайды, пока вы говорите.",
  "Starts from the round button by the message box, in voice mode.": "Начинается круглой кнопкой у поля сообщения в голосовом режиме.",
  "Turning them off hides them again; what was downloaded stays.": "Выключение снова их скрывает; загруженное остаётся.",
- "Installing downloads what voice calls need: their voices and the stage’s tools (about {size}).": "Установка загружает то, что нужно голосовым звонкам: их голоса и инструменты сцены (около {size})."
+ "Installing downloads what voice calls need: their voices and the stage’s tools (about {size}).": "Установка загружает то, что нужно голосовым звонкам: их голоса и инструменты сцены (около {size}).",
+ "Remove picture": "Удалить изображение",
+ "Color as a hex code, such as #7c3aed": "Цвет в виде шестнадцатеричного кода, например #7c3aed",
+ "Upload a picture": "Загрузить изображение",
+ "Choose a color": "Выбрать цвет",
+ "Custom color": "Свой цвет",
+ "How it looks in group chats": "Как он выглядит в групповых чатах",
+ "{name}’s picture is removed.": "Изображение {name} удалено.",
+ "{name}’s picture is saved.": "Изображение {name} сохранено.",
+ "A color is a hex code, such as #7c3aed.": "Цвет задаётся шестнадцатеричным кодом, например #7c3aed.",
+ "A picture is at most 5 MB.": "Изображение — не больше 5 МБ."
 }

@@ -5188,7 +5188,6 @@
  "Violet": "Mor",
  "Sky blue": "Gök mavisi",
  "Fuchsia": "Fuşya",
- "Color in group chats": "Grup sohbetlerindeki renk",
  "{name}’s color: {color}.": "{name} rengi: {color}.",
  "Experiments": "Deneyler",
  "Experiments are off.": "Deneyler kapalı.",
@@ -5227,5 +5226,15 @@
  "A stage where Haskap draws and shows slides while you talk.": "Siz konuşurken Haskap'in çizdiği ve slayt gösterdiği bir sahne.",
  "Starts from the round button by the message box, in voice mode.": "Ses modunda mesaj kutusunun yanındaki yuvarlak düğmeyle başlar.",
  "Turning them off hides them again; what was downloaded stays.": "Kapatmak onları yeniden gizler; indirilenler kalır.",
- "Installing downloads what voice calls need: their voices and the stage’s tools (about {size}).": "Kurulum sesli aramaların ihtiyacını indirir: sesleri ve sahnenin araçları (yaklaşık {size})."
+ "Installing downloads what voice calls need: their voices and the stage’s tools (about {size}).": "Kurulum sesli aramaların ihtiyacını indirir: sesleri ve sahnenin araçları (yaklaşık {size}).",
+ "Remove picture": "Resmi kaldır",
+ "Color as a hex code, such as #7c3aed": "Onaltılık kod olarak renk, örneğin #7c3aed",
+ "Upload a picture": "Resim yükle",
+ "Choose a color": "Renk seç",
+ "Custom color": "Özel renk",
+ "How it looks in group chats": "Grup sohbetlerinde nasıl görünür",
+ "{name}’s picture is removed.": "{name} resmi kaldırıldı.",
+ "{name}’s picture is saved.": "{name} resmi kaydedildi.",
+ "A color is a hex code, such as #7c3aed.": "Renk, onaltılık bir koddur; örneğin #7c3aed.",
+ "A picture is at most 5 MB.": "Bir resim en fazla 5 MB olabilir."
 }

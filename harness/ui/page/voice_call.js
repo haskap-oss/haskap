@@ -77,6 +77,8 @@
   background:color-mix(in srgb,var(--accent) 16%,var(--raised));color:var(--ink);border:1px solid var(--line)}
 .vc-av[data-kind=person]{background:color-mix(in srgb,var(--st-warning) 18%,var(--raised))}
 .vc-av .mark{width:62%;height:62%;border-radius:0}
+.vc-av[data-kind=guest]{border:2px solid var(--agent-color,var(--line));color:var(--agent-color,var(--ink));background:color-mix(in srgb,var(--agent-color,var(--accent)) 12%,var(--raised))}
+.vc-av[data-avatar]{color:transparent;background:var(--agent-avatar) center/cover no-repeat,var(--raised)}
 .vc-tile.speaking .vc-av{animation:vcPulse 1.2s ease-out infinite}
 @keyframes vcPulse{0%{box-shadow:0 0 0 0 var(--accent-ring)}100%{box-shadow:0 0 0 16px transparent}}
 .vc-name{position:absolute;inset-inline-start:10px;bottom:10px;display:flex;align-items:center;gap:7px;max-width:calc(100% - 20px);background:color-mix(in srgb,var(--bg) 82%,transparent);border:1px solid var(--line-soft);padding:3px 9px;border-radius:min(8px,var(--r-cap));font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -1157,9 +1159,16 @@
       if (t && !this.dropped.has(t.utterance) && this.queue.some(q => q.utterance === t.utterance)) return t.member;
       return this.view && this.view.members.find(m => m.kind === 'person' && m.state === 'speaking') ? 'you' : '';
     }
+    // (A guest's tile has its mark as the chat has it: its color as the ring and its picture in
+    // place of its letter: page/agent_marks.js.)
     avatar(m) {
       const a = mk('div', 'vc-av'); a.dataset.kind = m.kind; a.setAttribute('aria-hidden', 'true');
       if (m.kind === 'haskap') a.append(mk('span', 'mark')); else a.textContent = m.initials || (m.name || '?')[0];
+      const mark = m.kind === 'guest' ? ((this.view || {}).marks || {})[m.id] : null;
+      if (mark && typeof agentColorCss === 'function') {
+        if (mark.color) a.style.setProperty('--agent-color', agentColorCss(mark.color));
+        if (mark.avatar && typeof agentAvatarOn === 'function') agentAvatarOn(a, m.id, mark.avatar);
+      }
       return a;
     }
     // Returns: what member m does now for its tile ({words, tone: "run", "bad" or "wait"}), or

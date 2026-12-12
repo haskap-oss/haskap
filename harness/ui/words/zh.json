@@ -5188,7 +5188,6 @@
  "Violet": "紫罗兰",
  "Sky blue": "天蓝",
  "Fuchsia": "紫红",
- "Color in group chats": "群聊中的颜色",
  "{name}’s color: {color}.": "{name} 的颜色：{color}。",
  "Experiments": "实验功能",
  "Experiments are off.": "实验功能已关闭。",
@@ -5227,5 +5226,15 @@
  "A stage where Haskap draws and shows slides while you talk.": "你们交谈时，Haskap 可以在舞台上绘图和展示幻灯片。",
  "Starts from the round button by the message box, in voice mode.": "在语音模式下，从消息框旁的圆形按钮开始。",
  "Turning them off hides them again; what was downloaded stays.": "关闭后它们会再次隐藏；已下载的内容会保留。",
- "Installing downloads what voice calls need: their voices and the stage’s tools (about {size}).": "安装会下载语音通话所需的内容：语音和舞台工具（约 {size}）。"
+ "Installing downloads what voice calls need: their voices and the stage’s tools (about {size}).": "安装会下载语音通话所需的内容：语音和舞台工具（约 {size}）。",
+ "Remove picture": "移除图片",
+ "Color as a hex code, such as #7c3aed": "十六进制颜色代码，例如 #7c3aed",
+ "Upload a picture": "上传图片",
+ "Choose a color": "选择颜色",
+ "Custom color": "自定义颜色",
+ "How it looks in group chats": "它在群聊中的样子",
+ "{name}’s picture is removed.": "已移除 {name} 的图片。",
+ "{name}’s picture is saved.": "已保存 {name} 的图片。",
+ "A color is a hex code, such as #7c3aed.": "颜色是十六进制代码，例如 #7c3aed。",
+ "A picture is at most 5 MB.": "图片最大 5 MB。"
 }

@@ -6443,7 +6443,6 @@
  "Violet": "Fioletowy",
  "Sky blue": "Błękitny",
  "Fuchsia": "Fuksja",
- "Color in group chats": "Kolor w czatach grupowych",
  "{name}’s color: {color}.": "Kolor agenta {name}: {color}.",
  "Experiments": "Eksperymenty",
  "Experiments are off.": "Eksperymenty są wyłączone.",
@@ -6487,5 +6486,15 @@
  "A stage where Haskap draws and shows slides while you talk.": "Scena, na której Haskap rysuje i pokazuje slajdy, gdy rozmawiacie.",
  "Starts from the round button by the message box, in voice mode.": "Zaczyna się okrągłym przyciskiem przy polu wiadomości, w trybie głosowym.",
  "Turning them off hides them again; what was downloaded stays.": "Wyłączenie znów je ukrywa; to, co pobrano, zostaje.",
- "Installing downloads what voice calls need: their voices and the stage’s tools (about {size}).": "Instalacja pobiera to, czego potrzebują rozmowy głosowe: ich głosy i narzędzia sceny (ok. {size})."
+ "Installing downloads what voice calls need: their voices and the stage’s tools (about {size}).": "Instalacja pobiera to, czego potrzebują rozmowy głosowe: ich głosy i narzędzia sceny (ok. {size}).",
+ "Remove picture": "Usuń obraz",
+ "Color as a hex code, such as #7c3aed": "Kolor jako kod szesnastkowy, np. #7c3aed",
+ "Upload a picture": "Prześlij obraz",
+ "Choose a color": "Wybierz kolor",
+ "Custom color": "Własny kolor",
+ "How it looks in group chats": "Jak wygląda w czatach grupowych",
+ "{name}’s picture is removed.": "Obraz agenta {name} został usunięty.",
+ "{name}’s picture is saved.": "Obraz agenta {name} został zapisany.",
+ "A color is a hex code, such as #7c3aed.": "Kolor to kod szesnastkowy, np. #7c3aed.",
+ "A picture is at most 5 MB.": "Obraz może mieć najwyżej 5 MB."
 }

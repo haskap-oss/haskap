@@ -320,8 +320,8 @@ def library(state) -> dict:
         "runs": [{"text": tr("Plans with every catalog entry")}],
         "joins": False, "handle": "", "profile": "spec", "own": False,
         "deletable": False, "roster": _roster("haskap"), "follows_default": False,
-        "spread": _pill("haskap"), "acting": _acting("haskap"), "color": ""}]
-    from harness.haskap_agents import colors
+        "spread": _pill("haskap"), "acting": _acting("haskap"), "color": "", "avatar": ""}]
+    from harness.haskap_agents import avatars, colors
 
     palette = colors.all_colors()
     from harness.catalog import agent_trash
@@ -341,6 +341,7 @@ def library(state) -> dict:
             "joins": True, "handle": handle_of(g), "profile": "", "own": False,
             "deletable": True, "roster": rows, "follows_default": default, "api_only": api_only,
             "spread": _pill(g.id), "acting": _acting(g.id), "color": palette.get(g.id, ""),
+            "avatar": avatars.version(g.id),
             "feature_needs": _guest_feature_needs(g, ways["plans"], ways)})
     you = YOU
     try:
@@ -357,6 +358,7 @@ def library(state) -> dict:
             "joins": False, "handle": "", "profile": a.id, "own": True,
             "deletable": True, "roster": _roster(a.id), "follows_default": False,
             "spread": _pill(a.id), "acting": _acting(a.id), "color": palette.get(a.id, ""),
+            "avatar": avatars.version(a.id),
             **_mention_of(a),
             # The saved workflows with a step it does: its Delete names them first.
             "used_in": _used_in(a.id)})

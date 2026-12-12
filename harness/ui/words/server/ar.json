@@ -2472,5 +2472,8 @@
  "Crews and voice calls are Experiments: install them in Settings, System, Experiments.": "الأطقم والمكالمات الصوتية من التجارب: ثبّتها من الإعدادات، النظام، التجارب.",
  "Say install, off or on.": "قل install أو off أو on.",
  "The Experiments are installing already.": "التجارب قيد التثبيت بالفعل.",
- "The Experiments are not on this computer yet: install them.": "التجارب ليست على هذا الكمبيوتر بعد: ثبّتها."
+ "The Experiments are not on this computer yet: install them.": "التجارب ليست على هذا الكمبيوتر بعد: ثبّتها.",
+ "The picture could not be read.": "تعذّرت قراءة الصورة.",
+ "The picture was not kept: {why}.": "لم تُحفظ الصورة: {why}.",
+ "This agent has no picture.": "ليست لهذا الوكيل صورة."
 }

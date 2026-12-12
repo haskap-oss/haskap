@@ -245,6 +245,9 @@ def test_a_voice_call_in_a_conversation(auth, world, tmp_path, acting_on):
         # "Invite the Reviewer": its tile, with a voice of its own. It only speaks: no stage tools.
         eng.segments.put(b"Invite the Reviewer.")
         _until(page, "!!document.querySelector('.vc-tile[data-member=reviewer]')", 30000)
+        # Its tile has its mark as the chat has it: its color as the ring (page/agent_marks.js).
+        ring = page.js("return document.querySelector('.vc-tile[data-member=reviewer] .vc-av').style.getPropertyValue('--agent-color')")
+        assert ring.startswith(("var(--ac-", "color-mix(")), ring
         # Then Haskap asks to start the run.
         _until(page, "!!document.querySelector('[data-part=vc-requests] [data-vc=approve]')", 30000)
         voices = page.js("return [...document.querySelectorAll('.vc-strip .vc-tile .vc-name .v')]"

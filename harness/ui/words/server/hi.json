@@ -2472,5 +2472,8 @@
  "Crews and voice calls are Experiments: install them in Settings, System, Experiments.": "क्रू और वॉइस कॉल प्रयोग हैं: इन्हें सेटिंग्स, सिस्टम, प्रयोग में इंस्टॉल करें।",
  "Say install, off or on.": "install, off या on बताएँ।",
  "The Experiments are installing already.": "प्रयोग पहले से इंस्टॉल हो रहे हैं।",
- "The Experiments are not on this computer yet: install them.": "प्रयोग अभी इस कंप्यूटर पर नहीं हैं: इन्हें इंस्टॉल करें।"
+ "The Experiments are not on this computer yet: install them.": "प्रयोग अभी इस कंप्यूटर पर नहीं हैं: इन्हें इंस्टॉल करें।",
+ "The picture could not be read.": "तस्वीर पढ़ी नहीं जा सकी।",
+ "The picture was not kept: {why}.": "तस्वीर नहीं रखी गई: {why}।",
+ "This agent has no picture.": "इस एजेंट की कोई तस्वीर नहीं है।"
 }

@@ -2472,5 +2472,8 @@
  "Crews and voice calls are Experiments: install them in Settings, System, Experiments.": "צוותים ושיחות קוליות הם ניסויים: התקינו אותם בהגדרות, מערכת, ניסויים.",
  "Say install, off or on.": "ציינו install,‏ off או on.",
  "The Experiments are installing already.": "הניסויים כבר מותקנים.",
- "The Experiments are not on this computer yet: install them.": "הניסויים עוד לא נמצאים במחשב הזה: התקינו אותם."
+ "The Experiments are not on this computer yet: install them.": "הניסויים עוד לא נמצאים במחשב הזה: התקינו אותם.",
+ "The picture could not be read.": "לא ניתן היה לקרוא את התמונה.",
+ "The picture was not kept: {why}.": "התמונה לא נשמרה: {why}.",
+ "This agent has no picture.": "לסוכן הזה אין תמונה."
 }

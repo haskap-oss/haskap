@@ -29,3 +29,19 @@ def test_a_conversation_gives_the_colors_of_its_agents():
     here = groupchat.here(v)
     assert here["colors"] == {"critic": colors.color_of("critic"),
                               "reviewer": colors.color_of("reviewer")}
+
+
+# Past the palette, an agent is given a hue of its own, never one of the earlier ones; any color
+# the person chooses is kept as "#rrggbb", in any case.
+def test_past_the_palette_and_any_color(monkeypatch):
+    ids = ["haskap"] + [f"agent-{i}" for i in range(20)]
+    monkeypatch.setattr(spread, "agent_ids", lambda: ids)
+    got = colors.all_colors()
+    assert len(set(got.values())) == 20, got
+    assert list(got.values())[:8] == list(colors.PALETTE)
+    assert all(colors.HEX.match(c) for c in list(got.values())[8:])
+    colors.set_color("agent-3", "#7C3AED")
+    assert colors.color_of("agent-3") == "#7c3aed"
+    for bad in ("#12345", "7c3aed;", "#zzzzzz"):
+        with pytest.raises(ValueError):
+            colors.set_color("agent-3", bad)

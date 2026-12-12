@@ -5188,7 +5188,6 @@
  "Violet": "Ungu",
  "Sky blue": "Biru langit",
  "Fuchsia": "Fuchsia",
- "Color in group chats": "Warna di obrolan grup",
  "{name}’s color: {color}.": "Warna {name}: {color}.",
  "Experiments": "Eksperimen",
  "Experiments are off.": "Eksperimen nonaktif.",
@@ -5227,5 +5226,15 @@
  "A stage where Haskap draws and shows slides while you talk.": "Panggung tempat Haskap menggambar dan menampilkan slide sambil kalian bicara.",
  "Starts from the round button by the message box, in voice mode.": "Dimulai dari tombol bundar di samping kotak pesan, dalam mode suara.",
  "Turning them off hides them again; what was downloaded stays.": "Mematikannya menyembunyikannya lagi; yang sudah diunduh tetap ada.",
- "Installing downloads what voice calls need: their voices and the stage’s tools (about {size}).": "Pemasangan mengunduh yang dibutuhkan panggilan suara: suaranya dan alat panggung (sekitar {size})."
+ "Installing downloads what voice calls need: their voices and the stage’s tools (about {size}).": "Pemasangan mengunduh yang dibutuhkan panggilan suara: suaranya dan alat panggung (sekitar {size}).",
+ "Remove picture": "Hapus gambar",
+ "Color as a hex code, such as #7c3aed": "Warna sebagai kode heks, misalnya #7c3aed",
+ "Upload a picture": "Unggah gambar",
+ "Choose a color": "Pilih warna",
+ "Custom color": "Warna khusus",
+ "How it looks in group chats": "Tampilannya di obrolan grup",
+ "{name}’s picture is removed.": "Gambar {name} dihapus.",
+ "{name}’s picture is saved.": "Gambar {name} disimpan.",
+ "A color is a hex code, such as #7c3aed.": "Warna adalah kode heks, misalnya #7c3aed.",
+ "A picture is at most 5 MB.": "Gambar paling besar 5 MB."
 }

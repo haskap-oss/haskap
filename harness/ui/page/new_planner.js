@@ -75,6 +75,9 @@ const NEWPLAN_CSS = `
 .np-msgs > .np-msg[data-mark]::before{content:attr(data-mark);position:absolute;inset-inline-start:-40px;top:0;width:30px;height:30px;box-sizing:border-box;border-radius:min(50%,var(--r-cap));display:grid;place-items:center;font-size:11.5px;font-weight:700;background:var(--accent-fill);color:var(--on-accent)}
 .np-msgs > .np-msg[data-logo]::before{background:var(--raised) url("/assets/haskap-oss.svg") center/18px auto no-repeat;box-shadow:inset 0 0 0 1px var(--line)}
 .np-msgs > .np-msg[data-who=guest]::before,.np-msgs > .np-msg[data-who=card]::before{background:var(--panel);color:var(--agent-color,var(--st-warning));border:1.5px solid var(--agent-color,var(--st-warning))}
+/* An agent's picture in its mark, in place of its letter; its color stays as the ring. */
+.np-msgs > .np-msg[data-avatar]::before{content:'';background:var(--agent-avatar) center/cover no-repeat,var(--panel);border-width:2px}
+.np-chip-mark[data-avatar]{color:transparent;background:var(--agent-avatar) center/cover no-repeat,var(--panel)}
 .np-notice{display:flex;align-items:center;gap:12px;margin:2px 0;color:var(--link);font-size:13px;font-weight:600;text-align:center}
 .np-notice::before,.np-notice::after{content:'';flex:1;height:1px;background:var(--accent-ring)}
 .np-quiet{margin:0;text-align:center;color:var(--dim);font-size:12.5px;line-height:1.5}
@@ -862,9 +865,13 @@ function npTimeline(cid, t, o){
 // one that ended without a message it could sit in. Returns the element.
 // Gives element node agent ``id``'s color (v.here.colors: harness.haskap_agents.colors), for its
 // mark, its message's edge and its chip. Haskap keeps its own look.
+// Its picture too (v.here.avatars: its version), drawn in its mark in place of its letter.
 function npTint(node, id, v){
-  const key = (((v || {}).here || {}).colors || {})[id];
-  if (key && id !== 'haskap') { node.style.setProperty('--agent-color', 'var(--ac-' + key + ')'); node.dataset.color = key; }
+  const here = (v || {}).here || {}, key = (here.colors || {})[id];
+  if (id === 'haskap') return;
+  if (key) { node.style.setProperty('--agent-color', agentColorCss(key)); node.dataset.color = key; }
+  const ver = (here.avatars || {})[id];
+  if (ver && typeof agentAvatarOn === 'function') agentAvatarOn(node.classList.contains('np-chip') ? node.querySelector('.np-chip-mark') || node : node, id, ver);
 }
 
 function npTurnBubble(cid, t){
@@ -1200,9 +1207,9 @@ function npHere(cid, v, refresh){
   if ((h.haskap || {}).model) hk.append(el('span', 'np-chip-model', '· ' + h.haskap.model));
   chips.append(hk);
   for (const a of agents) {
-    const c = el('span', 'np-chip'); c.dataset.agent = a.id; c.dataset.part = 'np-chip'; npTint(c, a.id, v);
+    const c = el('span', 'np-chip'); c.dataset.agent = a.id; c.dataset.part = 'np-chip';
     const mark = el('b', 'np-chip-mark', (a.name || '?')[0].toUpperCase()); mark.setAttribute('aria-hidden', 'true');
-    c.append(mark, el('span', null, a.name));
+    c.append(mark, el('span', null, a.name)); npTint(c, a.id, v);
     if (a.model) c.append(el('span', 'np-chip-model', '· ' + a.model));
     const x = el('button', 'np-chip-x', '×'); x.type = 'button'; x.dataset.part = 'np-chip-remove';
     x.setAttribute('aria-label', T('Remove {name} from this chat', {name: a.name})); x.title = T('Remove {name} from this chat', {name: a.name});

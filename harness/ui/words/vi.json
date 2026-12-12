@@ -5188,7 +5188,6 @@
  "Violet": "Tím",
  "Sky blue": "Xanh da trời",
  "Fuchsia": "Hồng tím",
- "Color in group chats": "Màu trong trò chuyện nhóm",
  "{name}’s color: {color}.": "Màu của {name}: {color}.",
  "Experiments": "Thử nghiệm",
  "Experiments are off.": "Thử nghiệm đang tắt.",
@@ -5227,5 +5226,15 @@
  "A stage where Haskap draws and shows slides while you talk.": "Một sân khấu nơi Haskap vẽ và chiếu slide trong lúc mọi người nói chuyện.",
  "Starts from the round button by the message box, in voice mode.": "Bắt đầu bằng nút tròn cạnh ô tin nhắn, ở chế độ giọng nói.",
  "Turning them off hides them again; what was downloaded stays.": "Tắt sẽ ẩn chúng lại; những gì đã tải vẫn còn.",
- "Installing downloads what voice calls need: their voices and the stage’s tools (about {size}).": "Việc cài đặt tải về những gì cuộc gọi thoại cần: giọng nói và công cụ sân khấu (khoảng {size})."
+ "Installing downloads what voice calls need: their voices and the stage’s tools (about {size}).": "Việc cài đặt tải về những gì cuộc gọi thoại cần: giọng nói và công cụ sân khấu (khoảng {size}).",
+ "Remove picture": "Xóa ảnh",
+ "Color as a hex code, such as #7c3aed": "Màu dưới dạng mã hex, ví dụ #7c3aed",
+ "Upload a picture": "Tải ảnh lên",
+ "Choose a color": "Chọn màu",
+ "Custom color": "Màu tùy chọn",
+ "How it looks in group chats": "Hình dạng trong trò chuyện nhóm",
+ "{name}’s picture is removed.": "Đã xóa ảnh của {name}.",
+ "{name}’s picture is saved.": "Đã lưu ảnh của {name}.",
+ "A color is a hex code, such as #7c3aed.": "Màu là một mã hex, ví dụ #7c3aed.",
+ "A picture is at most 5 MB.": "Ảnh tối đa 5 MB."
 }

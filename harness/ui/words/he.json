@@ -5188,7 +5188,6 @@
  "Violet": "סגול",
  "Sky blue": "תכלת",
  "Fuchsia": "פוקסיה",
- "Color in group chats": "צבע בצ'אטים קבוצתיים",
  "{name}’s color: {color}.": "הצבע של {name}: {color}.",
  "Experiments": "ניסויים",
  "Experiments are off.": "הניסויים כבויים.",
@@ -5227,5 +5226,15 @@
  "A stage where Haskap draws and shows slides while you talk.": "במה שעליה Haskap מצייר ומציג שקופיות בזמן שמדברים.",
  "Starts from the round button by the message box, in voice mode.": "מתחילה מהכפתור העגול ליד תיבת ההודעה, במצב קול.",
  "Turning them off hides them again; what was downloaded stays.": "כיבוי מסתיר אותם שוב; מה שהורד נשאר.",
- "Installing downloads what voice calls need: their voices and the stage’s tools (about {size}).": "ההתקנה מורידה את מה ששיחות קוליות צריכות: הקולות שלהן והכלים של הבמה (כ-{size})."
+ "Installing downloads what voice calls need: their voices and the stage’s tools (about {size}).": "ההתקנה מורידה את מה ששיחות קוליות צריכות: הקולות שלהן והכלים של הבמה (כ-{size}).",
+ "Remove picture": "הסרת התמונה",
+ "Color as a hex code, such as #7c3aed": "צבע כקוד הקסדצימלי, למשל #7c3aed",
+ "Upload a picture": "העלאת תמונה",
+ "Choose a color": "בחירת צבע",
+ "Custom color": "צבע מותאם",
+ "How it looks in group chats": "איך הוא נראה בצ'אטים קבוצתיים",
+ "{name}’s picture is removed.": "התמונה של {name} הוסרה.",
+ "{name}’s picture is saved.": "התמונה של {name} נשמרה.",
+ "A color is a hex code, such as #7c3aed.": "צבע הוא קוד הקסדצימלי, למשל #7c3aed.",
+ "A picture is at most 5 MB.": "תמונה היא עד 5 MB."
 }

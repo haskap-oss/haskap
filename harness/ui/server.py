@@ -2725,6 +2725,13 @@ class Handler(BaseHTTPRequestHandler):
             # JSON body parser, and only up to the configured size.
             return self._json(*self.state.upload_attachment(
                 _content_length(self.headers), self.rfile))
+        if re.match(r"^/api/agents/[A-Za-z0-9][A-Za-z0-9_.-]{0,80}/avatar$", path):
+            # An agent's picture (harness.ui.agents_routes.avatar_post): JSON like every other
+            # write, the image base64-encoded, read here up to its own limit.
+            from harness.ui import agents_routes
+
+            return self._json(*agents_routes.avatar_post(
+                path.split("/")[3], self._body(limit=agents_routes.AVATAR_BODY)))
         if path == "/api/voice/transcribe":
             # Voice input (harness.voice.route): JSON like every other write, the clip
             # base64-encoded; read there, before the small JSON body parser, up to its limit.

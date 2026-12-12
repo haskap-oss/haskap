@@ -5188,7 +5188,6 @@
  "Violet": "바이올렛",
  "Sky blue": "하늘색",
  "Fuchsia": "푸크시아",
- "Color in group chats": "그룹 채팅에서의 색",
  "{name}’s color: {color}.": "{name}의 색: {color}.",
  "Experiments": "실험 기능",
  "Experiments are off.": "실험 기능이 꺼져 있습니다.",
@@ -5227,5 +5226,15 @@
  "A stage where Haskap draws and shows slides while you talk.": "대화하는 동안 Haskap이 그림을 그리고 슬라이드를 보여 주는 무대.",
  "Starts from the round button by the message box, in voice mode.": "음성 모드에서 메시지 상자 옆의 둥근 버튼으로 시작합니다.",
  "Turning them off hides them again; what was downloaded stays.": "끄면 다시 숨겨지며, 내려받은 것은 남습니다.",
- "Installing downloads what voice calls need: their voices and the stage’s tools (about {size}).": "설치하면 음성 통화에 필요한 것(음성과 무대 도구)을 내려받습니다(약 {size})."
+ "Installing downloads what voice calls need: their voices and the stage’s tools (about {size}).": "설치하면 음성 통화에 필요한 것(음성과 무대 도구)을 내려받습니다(약 {size}).",
+ "Remove picture": "사진 삭제",
+ "Color as a hex code, such as #7c3aed": "16진수 코드로 된 색(예: #7c3aed)",
+ "Upload a picture": "사진 올리기",
+ "Choose a color": "색 고르기",
+ "Custom color": "사용자 지정 색",
+ "How it looks in group chats": "그룹 채팅에서의 모습",
+ "{name}’s picture is removed.": "{name}의 사진을 삭제했습니다.",
+ "{name}’s picture is saved.": "{name}의 사진을 저장했습니다.",
+ "A color is a hex code, such as #7c3aed.": "색은 16진수 코드입니다(예: #7c3aed).",
+ "A picture is at most 5 MB.": "사진은 최대 5MB입니다."
 }

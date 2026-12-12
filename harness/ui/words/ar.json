@@ -5188,7 +5188,6 @@
  "Violet": "بنفسجي",
  "Sky blue": "أزرق سماوي",
  "Fuchsia": "فوشيا",
- "Color in group chats": "اللون في المحادثات الجماعية",
  "{name}’s color: {color}.": "لون {name}: {color}.",
  "Experiments": "التجارب",
  "Experiments are off.": "التجارب متوقفة.",
@@ -5227,5 +5226,15 @@
  "A stage where Haskap draws and shows slides while you talk.": "منصة يرسم عليها Haskap ويعرض الشرائح أثناء حديثكم.",
  "Starts from the round button by the message box, in voice mode.": "تبدأ من الزر الدائري بجانب مربع الرسالة، في وضع الصوت.",
  "Turning them off hides them again; what was downloaded stays.": "إيقافها يخفيها مجددًا؛ ويبقى ما نُزّل.",
- "Installing downloads what voice calls need: their voices and the stage’s tools (about {size}).": "يُنزّل التثبيت ما تحتاجه المكالمات الصوتية: أصواتها وأدوات المنصة (نحو {size})."
+ "Installing downloads what voice calls need: their voices and the stage’s tools (about {size}).": "يُنزّل التثبيت ما تحتاجه المكالمات الصوتية: أصواتها وأدوات المنصة (نحو {size}).",
+ "Remove picture": "إزالة الصورة",
+ "Color as a hex code, such as #7c3aed": "اللون كرمز سداسي عشري، مثل #7c3aed",
+ "Upload a picture": "رفع صورة",
+ "Choose a color": "اختيار لون",
+ "Custom color": "لون مخصص",
+ "How it looks in group chats": "كيف يبدو في المحادثات الجماعية",
+ "{name}’s picture is removed.": "أُزيلت صورة {name}.",
+ "{name}’s picture is saved.": "حُفظت صورة {name}.",
+ "A color is a hex code, such as #7c3aed.": "اللون رمز سداسي عشري، مثل #7c3aed.",
+ "A picture is at most 5 MB.": "الصورة 5 ميغابايت على الأكثر."
 }
