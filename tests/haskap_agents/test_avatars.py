@@ -41,7 +41,8 @@ def test_a_picture_is_kept_as_a_small_plain_png(fmt):
         assert "Comment" not in im.info
     assert b"secret note" not in data
     path = avatars._path("critic")
-    assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
     assert avatars.remove("critic") and avatars.read("critic") is None and avatars.version("critic") == ""
 
 

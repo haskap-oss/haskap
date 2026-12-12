@@ -37,7 +37,6 @@
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import json
 import os
 import re
@@ -46,6 +45,7 @@ import time
 from pathlib import Path
 
 from harness.paths import config_dir, guard_write
+from harness.runtime import file_lock
 from harness.ui.words import tr
 
 # The name a key is read by: an environment variable's.
@@ -81,7 +81,7 @@ def _write(keys: dict) -> None:
     os.chmod(path.parent, 0o700)
     fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=path.parent)
     try:
-        os.fchmod(fd, 0o600)
+        file_lock.fchmod(fd, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump({"version": 1, "keys": keys}, fh, indent=1, sort_keys=True)
             fh.flush()
@@ -97,13 +97,13 @@ def _locked():
     lock = store_path().with_suffix(".lock")
     guard_write(lock)
     lock.parent.mkdir(parents=True, exist_ok=True)
-    with open(lock, "a") as fh:
+    with open(lock, "a", encoding="utf-8") as fh:
         os.chmod(lock, 0o600)
-        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+        file_lock.flock(fh.fileno(), file_lock.LOCK_EX)
         try:
             yield
         finally:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            file_lock.flock(fh.fileno(), file_lock.LOCK_UN)
 
 
 # Returns: Whether ``host`` is a model provider's (harness.entries.manifest.MODEL_HOSTS).
