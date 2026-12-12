@@ -76,6 +76,9 @@ def world(ui, monkeypatch, tmp_path):  # noqa: F811 - the fixture
     state.host_spawn = lambda argv, **kw: (started.append(list(argv)), _Proc(argv))[1]
     monkeypatch.setattr(child_reaper, "watch", lambda proc: None)
     monkeypatch.setattr(install, "installed", lambda entry: tmp_path)
+    # The plan's first step (Superpowers) has builds for Linux and macOS only: the computer is
+    # one of those, so the flow is the same wherever the tests run.
+    monkeypatch.setattr(install, "platform_key", lambda: "linux-x64")
     monkeypatch.setattr(host_runs, "connections_for", lambda m: [dict(c) for c in CONNS])
     project = tmp_path / "project"
     project.mkdir()
