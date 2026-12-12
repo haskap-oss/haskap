@@ -512,8 +512,41 @@ def brief(doc: dict, text: str, asked_by: str) -> str:
     return "\n".join(lines) + f"\n\n{who}:\n{text}"
 
 
+# How many models GPT Researcher's quick answer is run on when its run fails (the Researcher's
+# own first).
+ENGINE_TRIES = 3
+
+
+# Returns: ``run(connection)`` (one run of GPT Researcher) on the Researcher's model
+#   ``connection``, then, while its run fails, on the next model of the Researcher's list
+#   (spread.backup), at most ENGINE_TRIES in all; each move a step of its turn ("Moved to another
+#   model"). Errors: the last ResearchError when every try failed.
+def engine_on_backups(conv, run, connection: str):
+    from harness.haskap_agents import activity, spread
+
+    tried: list[str] = []
+    conn = connection
+    while True:
+        tried.append(conn)
+        try:
+            return run(conn)
+        except ResearchError as exc:
+            with conv.mu:
+                nxt = spread.backup(conv.doc, ID, tried) if len(tried) < ENGINE_TRIES else ""
+            if not nxt:
+                raise
+            with contextlib.suppress(Exception):
+                rec = activity.Recorder(conv.id, conv.root, ID, NAME)
+                a = rec.start("model_switch", {"from": spread.name_of(conn),
+                                               "to": spread.name_of(nxt),
+                                               "why": f"{ENGINE}: {exc}"[:120]})
+                rec.finish(a, str(exc), False)
+            conn = nxt
+
+
 # Returns: The Researcher's tools for one turn on ``conv`` (``turn`` keeps what it did: its
-#   card once give_answer accepts one), on the Researcher's connection ``connection``.
+#   card once give_answer accepts one), on the Researcher's connection ``connection``. Its quick
+#   answer's run that fails is run again on the next model of its list (engine_on_backups).
 def tools_for(conv, turn: dict, connection: str, *, backend=None, fetcher=None) -> list:
     from harness.haskap_agents.tools import Spec, _obj
 
@@ -529,7 +562,7 @@ def tools_for(conv, turn: dict, connection: str, *, backend=None, fetcher=None) 
         if not q:
             return "Give the question, standing on its own.", True
         try:
-            got = ENGINES.quick(q, connection)
+            got = engine_on_backups(conv, lambda c: ENGINES.quick(q, c), connection)
         except ResearchError as exc:
             record(conv, {"kind": "engine", "entry": QUICK, "question": q, "status": "failed",
                           "why": str(exc)})
@@ -704,12 +737,8 @@ def speak(conv, row: dict, text: str, opener, *, asked: str = "person") -> dict:
     question = str(text or "").strip()
     turn: dict = {"question": re.sub(r"(?<![\w@])@researcher\b[,:]?\s*", "", question,
                                      flags=re.IGNORECASE).strip() or question, "asked": asked}
-    connection = row["connection"]
-    held = hosting.limit_now(connection)
-    r: dict
-    if held is not None:
-        r = {"status": "failed", "failure": {"detail": "the plan's usage limit stands"}}
-    else:
+    # One try on model ``connection`` (groupchat.on_backups moves it to the next on a failure).
+    def attempt(connection: str) -> dict:
         from harness.haskap_agents import activity
         from harness.voice import call_tools
 
@@ -730,6 +759,9 @@ def speak(conv, row: dict, text: str, opener, *, asked: str = "person") -> dict:
             if session is not None:
                 with contextlib.suppress(Exception):
                     session.close()
+        return r
+
+    r = groupchat.on_backups(conv, row, ID, NAME, attempt)
     ok = isinstance(r, dict) and r.get("status") == "completed"
     card = turn.get("card") or (_engines_card(conv, turn) if ok else None)
     if card is None:

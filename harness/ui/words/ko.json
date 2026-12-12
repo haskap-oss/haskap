@@ -5186,5 +5186,13 @@
  "Let Haskap reply": "Haskap이 답하게 하기",
  "Let it speak": "말하게 하기",
  "**Who speaks on its own.** Each agent’s **In group chats**, in its **View agent**, says how it takes part. **Asks first**, the default: it answers when you @mention it, and when something comes up in its area it asks you first, “Critic has something to add”, with **Let it speak** and **Not now**. **Joins in**: it joins in on its own. **Works with others**: it joins in, and may @mention another agent to ask it something, and @mention you when the agents agree or you must decide, which also sends you a notification. Haskap’s is **Asks first** (it asks before it replies to the agents’ points, with **Let Haskap reply**) or **Replies on its own**. **Agents in group chats**, beside **New agent**, sets every agent at once.": "**스스로 말하는 에이전트.** 각 에이전트의 **에이전트 보기**에 있는 **그룹 채팅에서**가 참여 방식을 정합니다. 기본값인 **먼저 묻기**: @로 멘션하면 답하고, 자기 분야의 이야기가 나오면 “Critic이(가) 덧붙일 말이 있습니다”라며 **말하게 하기**와 **나중에**로 먼저 물어봅니다. **스스로 참여**: 스스로 참여합니다. **다른 에이전트와 협업**: 스스로 참여하고, 다른 에이전트를 @로 멘션해 물어보며, 에이전트들의 의견이 모이거나 사용자가 결정해야 할 때 사용자를 @로 멘션하고 알림도 보냅니다. Haskap은 **먼저 묻기**(에이전트들의 의견에 답하기 전에 **Haskap이 답하게 하기**로 물어봄) 또는 **스스로 답하기**입니다. **새 에이전트** 옆의 **그룹 채팅의 에이전트**로 모든 에이전트를 한 번에 정할 수 있습니다.",
- "{name} joined": "{name}이(가) 참여했습니다"
+ "{name} joined": "{name}이(가) 참여했습니다",
+ "Moving to another model: {what}": "다른 모델로 바꾸는 중: {what}",
+ "Moved to another model: {what}": "다른 모델로 바꿨습니다: {what}",
+ "Could not move to another model: {what}": "다른 모델로 바꾸지 못했습니다: {what}",
+ "Moving to another model": "다른 모델로 바꾸는 중",
+ "Moved to another model": "다른 모델로 바꿨습니다",
+ "Could not move to another model": "다른 모델로 바꾸지 못했습니다",
+ "move to another model: {what}": "다른 모델로 바꾸기: {what}",
+ "move to another model": "다른 모델로 바꾸기"
 }

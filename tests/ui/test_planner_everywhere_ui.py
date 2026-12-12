@@ -157,8 +157,9 @@ def test_a_guest_at_its_limit_says_when_and_retries(world, tmp_path, monkeypatch
         # The guest's plan is at its limit: its card says when it resets; nothing is sent.
         limited = {"route": "chatgpt", "route_name": "ChatGPT plan",
                    "limit": {"limited": True, "reset_at": reset, "unknown_reset": False}}
-        # Any ChatGPT model: Spread may give the Critic another model of the family than CHATGPT.
-        monkeypatch.setattr(hosting, "limit_now", lambda ref: limited if ref.startswith("chatgpt/") else None)
+        # Every model at its limit: an agent at one moves to the next on its list
+        # (groupchat.on_backups), so here none is left to move to.
+        monkeypatch.setattr(hosting, "limit_now", lambda ref: limited)
         before = len(standin.opened)
         page.js("""const i = document.getElementById('input'); await until(() => !document.getElementById('send').disabled, 15000);
             i.value = '@Critic what could go wrong?'; i.dispatchEvent(new Event('input')); document.getElementById('send').click();

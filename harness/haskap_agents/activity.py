@@ -116,6 +116,9 @@ KINDS = {
     "ask_person": ("ask_yes", ""), "ask_to_do": ("ask_yes", ""),
     # Haskap's own, not a tool: its turn waiting for an install the person chose (planner).
     "wait_install": ("wait_install", ""),
+    # Haskap's own, not a tool: an agent moving to the next model on its list when its model
+    # failed (harness.haskap_agents.groupchat.on_backups), said only in its turn's steps.
+    "model_switch": ("model_switch", ""),
 }
 
 # Argument keys that may be summarized, by tool; every other key is left out (a file's text, an
@@ -134,7 +137,7 @@ _SAFE = {
     "deep_research": ("question",), "invite_guest": ("guest",),
     "ask_researcher": ("question", "depth"), "claim_topic": ("topic",),
     "give_verdict": ("verdict",), "propose_task": ("title",), "propose_agent": ("name",),
-    "wait_install": ("entry", "name"),
+    "wait_install": ("entry", "name"), "model_switch": ("from", "to", "why"),
 }
 # Keys only counted (their size), never shown.
 _COUNTED = ("text", "find", "replace", "instructions", "answer", "summary", "points", "plan",
@@ -452,6 +455,9 @@ def _target(tool: str, a: dict) -> str:
         return str(a.get("id") or "")
     if tool == "wait_install":
         return str(a.get("name") or a.get("entry") or "")
+    if tool == "model_switch":
+        return f"{a.get('from') or ''} → {a.get('to') or ''}" + (
+            f" · {a['why']}" if a.get("why") else "")
     if tool == "check_fit":
         return f"{a.get('entry') or ''} on {a.get('machine') or ''}".strip()
     if tool == "list_entries":

@@ -533,6 +533,8 @@ const NP_TL_WORDS = {
   propose_change: [T('Proposing a change to the run {what}'), T('Proposed a change to the run {what}'), T('Could not propose a change to the run {what}'), T('Proposing a change to the run'), T('Proposed a change to the run'), T('Could not propose a change to the run'), T('propose a change to the run {what}'), T('propose a change to the run')],
   tell_step: [T('Passing your note to a step {what}'), T('Passed your note to a step {what}'), T('Could not pass your note to a step {what}'), T('Passing your note to a step'), T('Passed your note to a step'), T('Could not pass your note to a step'), T('pass your note to a step {what}'), T('pass your note to a step')],
   wait_install: [T('Waiting for {what} to install'), T('Installed {what}'), T('Could not install {what}'), T('Waiting for an install'), T('Installed'), T('Could not install'), T('wait for {what} to install'), T('wait for an install')],
+  // Its model failed, so it moved to the next on its list (harness.haskap_agents.groupchat.on_backups).
+  model_switch: [T('Moving to another model: {what}'), T('Moved to another model: {what}'), T('Could not move to another model: {what}'), T('Moving to another model'), T('Moved to another model'), T('Could not move to another model'), T('move to another model: {what}'), T('move to another model')],
   ask_yes: [T('Asking for your yes: {what}'), T('Asked for your yes: {what}'), T('Could not ask for your yes: {what}'), T('Asking for your yes:'), T('Asked for your yes:'), T('Could not ask for your yes:'), T('ask for your yes: {what}'), T('ask for your yes:')]};
 // Like steps in a row shown as one: [while, done] as whole sentences with {count} where how many
 // goes, then how many in words ("5 files").

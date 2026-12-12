@@ -6446,5 +6446,13 @@
  "Let Haskap reply": "Pozwól Haskapowi odpowiedzieć",
  "Let it speak": "Pozwól mówić",
  "**Who speaks on its own.** Each agent’s **In group chats**, in its **View agent**, says how it takes part. **Asks first**, the default: it answers when you @mention it, and when something comes up in its area it asks you first, “Critic has something to add”, with **Let it speak** and **Not now**. **Joins in**: it joins in on its own. **Works with others**: it joins in, and may @mention another agent to ask it something, and @mention you when the agents agree or you must decide, which also sends you a notification. Haskap’s is **Asks first** (it asks before it replies to the agents’ points, with **Let Haskap reply**) or **Replies on its own**. **Agents in group chats**, beside **New agent**, sets every agent at once.": "**Kto mówi sam z siebie.** **W czatach grupowych** w **Zobacz agenta** każdego agenta określa, jak bierze udział. **Najpierw pyta**, domyślnie: odpowiada, gdy wspomnisz go przez @, a gdy pojawi się coś z jego dziedziny, najpierw cię pyta: „Critic chce coś dodać”, z **Pozwól mówić** i **Nie teraz**. **Włącza się**: włącza się sam. **Pracuje z innymi**: włącza się, może wspomnieć przez @ innego agenta, by o coś go zapytać, i wspomnieć cię przez @, gdy agenci się zgadzają albo to ty musisz zdecydować; dostajesz wtedy też powiadomienie. Haskap ma **Najpierw pyta** (pyta, zanim odpowie na uwagi agentów, z **Pozwól Haskapowi odpowiedzieć**) albo **Odpowiada sam**. **Agenci w czatach grupowych** obok **Nowy agent** ustawia wszystkich agentów naraz.",
- "{name} joined": "{name} dołączył"
+ "{name} joined": "{name} dołączył",
+ "Moving to another model: {what}": "Przechodzi na inny model: {what}",
+ "Moved to another model: {what}": "Przeszedł na inny model: {what}",
+ "Could not move to another model: {what}": "Nie udało się przejść na inny model: {what}",
+ "Moving to another model": "Przechodzi na inny model",
+ "Moved to another model": "Przeszedł na inny model",
+ "Could not move to another model": "Nie udało się przejść na inny model",
+ "move to another model: {what}": "przejść na inny model: {what}",
+ "move to another model": "przejść na inny model"
 }

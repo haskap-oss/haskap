@@ -5186,5 +5186,13 @@
  "Let Haskap reply": "Biarkan Haskap membalas",
  "Let it speak": "Biarkan bicara",
  "**Who speaks on its own.** Each agent’s **In group chats**, in its **View agent**, says how it takes part. **Asks first**, the default: it answers when you @mention it, and when something comes up in its area it asks you first, “Critic has something to add”, with **Let it speak** and **Not now**. **Joins in**: it joins in on its own. **Works with others**: it joins in, and may @mention another agent to ask it something, and @mention you when the agents agree or you must decide, which also sends you a notification. Haskap’s is **Asks first** (it asks before it replies to the agents’ points, with **Let Haskap reply**) or **Replies on its own**. **Agents in group chats**, beside **New agent**, sets every agent at once.": "**Siapa yang bicara sendiri.** **Di obrolan grup**, di **Lihat agen** milik setiap agen, menentukan cara ia ikut serta. **Bertanya dulu**, bawaannya: ia menjawab saat Anda me-@-nya, dan saat muncul sesuatu di bidangnya ia bertanya dulu kepada Anda, “Critic ingin menambahkan sesuatu”, dengan **Biarkan bicara** dan **Jangan sekarang**. **Ikut bicara**: ia ikut bicara sendiri. **Bekerja dengan yang lain**: ia ikut bicara, bisa me-@ agen lain untuk menanyakan sesuatu, dan me-@ Anda saat para agen sepakat atau Anda harus memutuskan, yang juga mengirimi Anda notifikasi. Untuk Haskap: **Bertanya dulu** (ia bertanya sebelum membalas poin para agen, dengan **Biarkan Haskap membalas**) atau **Membalas sendiri**. **Agen di obrolan grup**, di samping **Agen baru**, mengatur semua agen sekaligus.",
- "{name} joined": "{name} bergabung"
+ "{name} joined": "{name} bergabung",
+ "Moving to another model: {what}": "Pindah ke model lain: {what}",
+ "Moved to another model: {what}": "Pindah ke model lain: {what}",
+ "Could not move to another model: {what}": "Tidak bisa pindah ke model lain: {what}",
+ "Moving to another model": "Pindah ke model lain",
+ "Moved to another model": "Sudah pindah ke model lain",
+ "Could not move to another model": "Tidak bisa pindah ke model lain",
+ "move to another model: {what}": "pindah ke model lain: {what}",
+ "move to another model": "pindah ke model lain"
 }

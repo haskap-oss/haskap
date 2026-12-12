@@ -677,22 +677,13 @@ def _speak_turn(conv, row: dict, text: str, opener, *, asked: str = "person", ca
 
     from harness.entries import support
 
-    held = hosting.limit_now(row["connection"])
     stop = cancelled or (lambda: False)
-    if agent and rec is None:
-        # A saved agent deleted (or moved to Trash) since it joined: nothing is sent.
-        r = {"status": "failed", "sent": False, "failure": {
-            "detail": "it is no longer one of your saved agents"}}
-    elif held is not None:
-        # The guest's plan is at a usage limit Haskap recorded: nothing is sent.
-        st = held["limit"]
-        r = {"status": "failed", "sent": False, "failure": {
-            "kind": "rate_limit_unknown" if st.get("unknown_reset") else "allowance_exhausted",
-            "reset_at": st.get("reset_at"), "detail": "the plan's usage limit stands"}}
-    else:
+
+    # One try of its turn on model ``connection`` (on_backups moves it to the next on a failure).
+    def attempt(connection: str) -> dict:
         from harness.voice import call_tools
 
-        kind = support.connection_of(hosting.split(row["connection"])[0])
+        kind = support.connection_of(hosting.split(connection)[0])
         specs = tools.guest_tools(give, kind, claim=take)
         # A saved agent answers what it was asked: the guests' tools without the verdict card,
         # held to its own requests and minutes per call (agent_limits); a guest's turn is the
@@ -707,7 +698,7 @@ def _speak_turn(conv, row: dict, text: str, opener, *, asked: str = "person", ca
         session = None
         try:
             told_how = agent_instructions(rec) if agent else instructions(g)
-            session = hosting.open_session(row["connection"], told_how, server.path,
+            session = hosting.open_session(connection, told_how, server.path,
                                            opener, place=conv.place(),
                                            limit=conv.spend_allowance(), agent=f"guest-{g.id}")
             with conv.mu:
@@ -723,6 +714,14 @@ def _speak_turn(conv, row: dict, text: str, opener, *, asked: str = "person", ca
             if session is not None:
                 with contextlib.suppress(Exception):   # closing never fails the chat
                     session.close()
+        return r
+
+    if agent and rec is None:
+        # A saved agent deleted (or moved to Trash) since it joined: nothing is sent.
+        r = {"status": "failed", "sent": False, "failure": {
+            "detail": "it is no longer one of your saved agents"}}
+    else:
+        r = on_backups(conv, row, g.id, g.name, attempt, stop)
     if stop() or (isinstance(r, dict) and r.get("status") == "interrupted"):
         # Stopped mid-reply: nothing of it is kept (the person spoke, or it was removed).
         return {"guest": g.id, "name": g.name, "stopped": True, "failed": True}
@@ -1135,6 +1134,61 @@ def _needs_you(conv, name: str, said: str, card_id: str) -> None:
                              key=f"needs-you:{conv.id}:{card_id}", action=tr("Answer"),
                              open={"kind": "planner", "id": conv.id}, conversation=conv.id,
                              part="turn-toast", name=title)
+
+
+# How many models an agent moves through in one turn when its model fails (its own first).
+MOST_TRIES = 4
+
+
+# Runs ``attempt(connection)`` (one try of agent ``gid``'s turn, named ``name``) on its model in
+#   conversation ``conv`` (``row``, its guest row), and, while it fails, on the next model on its
+#   list (spread.backup: its roster, then the other connected plans, then Haskap's), at most
+#   MOST_TRIES in all: a model at its usage limit is skipped without a request. Each move is a
+#   step of its turn ("Moved to another model GPT-6.1-Sol → Opus 5.5 · at capacity"), never a
+#   line in the chat; the row (its chip) then says the model that answered. ``stop()`` says the
+#   turn is to stop: no further try.
+# Returns: The last try's result (session.turn's), with the failure of a usage limit (kind,
+#   reset_at, sent False) when every model was at one.
+def on_backups(conv, row: dict, gid: str, name: str, attempt, stop=lambda: False) -> dict:
+    from harness.haskap_agents import activity
+
+    tried: list[str] = []
+    conn = str(row["connection"])
+    r: dict = {}
+    while conn and len(tried) < MOST_TRIES:
+        tried.append(conn)
+        held = hosting.limit_now(conn)
+        if held is not None:
+            st = held["limit"]
+            r = {"status": "failed", "sent": False, "failure": {
+                "kind": "rate_limit_unknown" if st.get("unknown_reset") else "allowance_exhausted",
+                "reset_at": st.get("reset_at"), "detail": "the plan's usage limit stands"}}
+        else:
+            r = attempt(conn)
+        if not (isinstance(r, dict) and r.get("status") == "failed") or stop():
+            break
+        with conv.mu:
+            nxt = spread.backup(conv.doc, gid, tried)
+        if not nxt:
+            break
+        fail = r.get("failure") or {}
+        why = (fail.get("detail") or fail.get("message") or "") if isinstance(fail, dict) \
+            else str(fail)
+        with contextlib.suppress(Exception):
+            rec = activity.Recorder(conv.id, conv.root, gid, name)
+            a = rec.start("model_switch", {"from": spread.name_of(conn), "to": spread.name_of(nxt),
+                                           "why": " ".join(str(why).split())[:120]})
+            rec.finish(a, str(why), False)
+        conn = nxt
+    if conn and conn != row["connection"] and isinstance(r, dict) and r.get("status") != "failed":
+        # It answered on a backup: its row (its chip, its next turn) is on that model now.
+        with conv.mu:
+            for x in conv.doc.get("guests") or []:
+                if x.get("id") == gid:
+                    x.update(connection=conn, family=spread.family(conn),
+                             why="its model failed, so it moved to the next on its list")
+        row.update(connection=conn, family=spread.family(conn))
+    return r
 
 
 # Returns: "Critic", "Critic and Reviewer", "Critic, Reviewer and Red team".

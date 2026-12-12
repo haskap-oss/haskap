@@ -5186,5 +5186,13 @@
  "Let Haskap reply": "Haskap को जवाब देने दें",
  "Let it speak": "बोलने दें",
  "**Who speaks on its own.** Each agent’s **In group chats**, in its **View agent**, says how it takes part. **Asks first**, the default: it answers when you @mention it, and when something comes up in its area it asks you first, “Critic has something to add”, with **Let it speak** and **Not now**. **Joins in**: it joins in on its own. **Works with others**: it joins in, and may @mention another agent to ask it something, and @mention you when the agents agree or you must decide, which also sends you a notification. Haskap’s is **Asks first** (it asks before it replies to the agents’ points, with **Let Haskap reply**) or **Replies on its own**. **Agents in group chats**, beside **New agent**, sets every agent at once.": "**कौन अपने आप बोलता है।** हर एजेंट के **एजेंट देखें** में **ग्रुप चैट में** बताता है कि वह कैसे भाग लेता है। **पहले पूछता है**, जो default है: जब आप इसे @ से बुलाते हैं तो यह जवाब देता है, और इसके क्षेत्र की कोई बात उठने पर पहले आपसे पूछता है, “Critic कुछ जोड़ना चाहता है”, **बोलने दें** और **अभी नहीं** के साथ। **शामिल होता है**: यह अपने आप शामिल होता है। **दूसरों के साथ काम करता है**: यह शामिल होता है, किसी दूसरे एजेंट को @ से बुलाकर कुछ पूछ सकता है, और एजेंटों के सहमत होने पर या आपको फ़ैसला करना हो तो आपको @ से बुला सकता है, जिससे आपको सूचना भी मिलती है। Haskap के लिए **पहले पूछता है** (एजेंटों की बातों का जवाब देने से पहले पूछता है, **Haskap को जवाब देने दें** के साथ) या **अपने आप जवाब देता है** है। **नया एजेंट** के पास **ग्रुप चैट में एजेंट** सभी एजेंटों को एक साथ सेट करता है।",
- "{name} joined": "{name} जुड़ा"
+ "{name} joined": "{name} जुड़ा",
+ "Moving to another model: {what}": "दूसरे मॉडल पर जा रहा है: {what}",
+ "Moved to another model: {what}": "दूसरे मॉडल पर गया: {what}",
+ "Could not move to another model: {what}": "दूसरे मॉडल पर नहीं जा सका: {what}",
+ "Moving to another model": "दूसरे मॉडल पर जा रहा है",
+ "Moved to another model": "दूसरे मॉडल पर गया",
+ "Could not move to another model": "दूसरे मॉडल पर नहीं जा सका",
+ "move to another model: {what}": "दूसरे मॉडल पर जाना: {what}",
+ "move to another model": "दूसरे मॉडल पर जाना"
 }

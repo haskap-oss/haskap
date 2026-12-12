@@ -5186,5 +5186,13 @@
  "Let Haskap reply": "Deixar o Haskap responder",
  "Let it speak": "Deixar falar",
  "**Who speaks on its own.** Each agent’s **In group chats**, in its **View agent**, says how it takes part. **Asks first**, the default: it answers when you @mention it, and when something comes up in its area it asks you first, “Critic has something to add”, with **Let it speak** and **Not now**. **Joins in**: it joins in on its own. **Works with others**: it joins in, and may @mention another agent to ask it something, and @mention you when the agents agree or you must decide, which also sends you a notification. Haskap’s is **Asks first** (it asks before it replies to the agents’ points, with **Let Haskap reply**) or **Replies on its own**. **Agents in group chats**, beside **New agent**, sets every agent at once.": "**Quem fala por conta própria.** **Em chats de grupo**, no **Ver agente** de cada agente, diz como ele participa. **Pergunta primeiro**, o padrão: responde quando você o menciona com @ e, quando surge algo da área dele, pergunta antes, “Critic tem algo a acrescentar”, com **Deixar falar** e **Agora não**. **Entra na conversa**: entra por conta própria. **Trabalha com os outros**: entra na conversa, pode mencionar com @ outro agente para perguntar algo e mencionar você com @ quando os agentes concordam ou você precisa decidir, o que também envia uma notificação. O do Haskap é **Pergunta primeiro** (pergunta antes de responder aos pontos dos agentes, com **Deixar o Haskap responder**) ou **Responde por conta própria**. **Agentes em chats de grupo**, ao lado de **Novo agente**, ajusta todos os agentes de uma vez.",
- "{name} joined": "{name} entrou"
+ "{name} joined": "{name} entrou",
+ "Moving to another model: {what}": "Passando para outro modelo: {what}",
+ "Moved to another model: {what}": "Passou para outro modelo: {what}",
+ "Could not move to another model: {what}": "Não conseguiu passar para outro modelo: {what}",
+ "Moving to another model": "Passando para outro modelo",
+ "Moved to another model": "Passou para outro modelo",
+ "Could not move to another model": "Não conseguiu passar para outro modelo",
+ "move to another model: {what}": "passar para outro modelo: {what}",
+ "move to another model": "passar para outro modelo"
 }

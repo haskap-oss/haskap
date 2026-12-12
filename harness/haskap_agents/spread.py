@@ -529,6 +529,22 @@ def moved_line(name: str, row: dict) -> str:
             + (" (spread)" if row.get("spread") else ""))
 
 
+# Returns: The model agent ``gid`` in conversation record ``doc`` moves to when its model failed
+#   (``tried``: the ones it tried already): the next on its roster, then the other connected plans
+#   and local models (a pay-per-use model only when it is on its roster), then Haskap's own; each
+#   one Haskap can use now and not at a recorded usage limit. "" when none is left.
+def backup(doc: dict, gid: str, tried) -> str:
+    from harness.haskap_agents import hosting
+
+    planner = str(doc.get("connection") or "")
+    usable, avail = _usable(planner, None)
+    mine = [ref_of(r) for r in roster(gid, planner)]
+    for ref in [*mine, *[a for a in avail if not is_paid(a)], planner]:
+        if ref and ref not in tried and usable(ref) and hosting.limit_now(ref) is None:
+            return ref
+    return ""
+
+
 # Picks guest ``gid``'s model as it joins conversation record ``doc``, or as it picks again.
 # Inputs: ``available`` the usable references (None: the connected ones); ``asked`` a model the
 #   person chose for it (used as it is); ``keep`` the model it holds now (pick's). With its own

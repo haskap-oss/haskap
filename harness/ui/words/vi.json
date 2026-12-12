@@ -5186,5 +5186,13 @@
  "Let Haskap reply": "Để Haskap trả lời",
  "Let it speak": "Để nó nói",
  "**Who speaks on its own.** Each agent’s **In group chats**, in its **View agent**, says how it takes part. **Asks first**, the default: it answers when you @mention it, and when something comes up in its area it asks you first, “Critic has something to add”, with **Let it speak** and **Not now**. **Joins in**: it joins in on its own. **Works with others**: it joins in, and may @mention another agent to ask it something, and @mention you when the agents agree or you must decide, which also sends you a notification. Haskap’s is **Asks first** (it asks before it replies to the agents’ points, with **Let Haskap reply**) or **Replies on its own**. **Agents in group chats**, beside **New agent**, sets every agent at once.": "**Ai tự lên tiếng.** **Trong trò chuyện nhóm**, trong **Xem agent** của mỗi agent, cho biết nó tham gia ra sao. **Hỏi trước**, mặc định: nó trả lời khi bạn @ nó, và khi có chuyện thuộc lĩnh vực của nó thì hỏi bạn trước, “Critic muốn bổ sung”, với **Để nó nói** và **Để sau**. **Tự tham gia**: nó tự tham gia. **Làm việc với các agent khác**: nó tham gia, có thể @ một agent khác để hỏi, và @ bạn khi các agent đã thống nhất hoặc bạn cần quyết định, đồng thời gửi bạn một thông báo. Của Haskap là **Hỏi trước** (hỏi trước khi trả lời ý kiến của các agent, với **Để Haskap trả lời**) hoặc **Tự trả lời**. **Agent trong trò chuyện nhóm**, cạnh **Agent mới**, đặt cho mọi agent cùng lúc.",
- "{name} joined": "{name} đã tham gia"
+ "{name} joined": "{name} đã tham gia",
+ "Moving to another model: {what}": "Đang chuyển sang model khác: {what}",
+ "Moved to another model: {what}": "Đã chuyển sang model khác: {what}",
+ "Could not move to another model: {what}": "Không chuyển được sang model khác: {what}",
+ "Moving to another model": "Đang chuyển sang model khác",
+ "Moved to another model": "Đã chuyển sang model khác",
+ "Could not move to another model": "Không chuyển được sang model khác",
+ "move to another model: {what}": "chuyển sang model khác: {what}",
+ "move to another model": "chuyển sang model khác"
 }

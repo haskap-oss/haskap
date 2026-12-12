@@ -5186,5 +5186,13 @@
  "Let Haskap reply": "让 Haskap 回复",
  "Let it speak": "让它发言",
  "**Who speaks on its own.** Each agent’s **In group chats**, in its **View agent**, says how it takes part. **Asks first**, the default: it answers when you @mention it, and when something comes up in its area it asks you first, “Critic has something to add”, with **Let it speak** and **Not now**. **Joins in**: it joins in on its own. **Works with others**: it joins in, and may @mention another agent to ask it something, and @mention you when the agents agree or you must decide, which also sends you a notification. Haskap’s is **Asks first** (it asks before it replies to the agents’ points, with **Let Haskap reply**) or **Replies on its own**. **Agents in group chats**, beside **New agent**, sets every agent at once.": "**谁会自行发言。** 每个智能体“**查看智能体**”中的“**在群聊中**”决定它如何参与。**先询问**（默认）：你用 @ 提到它时它会回答；遇到它负责领域的话题时，它会先问你：“Critic 有话要补充”，可选**让它发言**或**暂不**。**主动加入**：它会主动加入。**与其他智能体协作**：它会主动加入，可以用 @ 提到其他智能体来提问，并在智能体们达成一致或需要你决定时用 @ 提到你，同时给你发送通知。Haskap 的选项是**先询问**（回应智能体的意见前先问你，可选**让 Haskap 回复**）或**自行回复**。“**新建智能体**”旁边的“**群聊中的智能体**”可一次性设置所有智能体。",
- "{name} joined": "{name} 已加入"
+ "{name} joined": "{name} 已加入",
+ "Moving to another model: {what}": "正在换用另一个模型：{what}",
+ "Moved to another model: {what}": "已换用另一个模型：{what}",
+ "Could not move to another model: {what}": "无法换用另一个模型：{what}",
+ "Moving to another model": "正在换用另一个模型",
+ "Moved to another model": "已换用另一个模型",
+ "Could not move to another model": "无法换用另一个模型",
+ "move to another model: {what}": "换用另一个模型：{what}",
+ "move to another model": "换用另一个模型"
 }

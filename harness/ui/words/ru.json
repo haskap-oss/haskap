@@ -6176,5 +6176,13 @@
  "Let Haskap reply": "Дать Haskap ответить",
  "Let it speak": "Дать сказать",
  "**Who speaks on its own.** Each agent’s **In group chats**, in its **View agent**, says how it takes part. **Asks first**, the default: it answers when you @mention it, and when something comes up in its area it asks you first, “Critic has something to add”, with **Let it speak** and **Not now**. **Joins in**: it joins in on its own. **Works with others**: it joins in, and may @mention another agent to ask it something, and @mention you when the agents agree or you must decide, which also sends you a notification. Haskap’s is **Asks first** (it asks before it replies to the agents’ points, with **Let Haskap reply**) or **Replies on its own**. **Agents in group chats**, beside **New agent**, sets every agent at once.": "**Кто говорит сам.** **В групповых чатах** в «Посмотреть агента» каждого агента задаёт, как он участвует. **Сначала спрашивает**, по умолчанию: отвечает, когда вы упоминаете его через @, а когда всплывает что-то из его области, сначала спрашивает вас: «Critic хочет кое-что добавить», с **Дать сказать** и **Не сейчас**. **Вступает сам**: вступает в разговор сам. **Работает с другими**: вступает, может упомянуть через @ другого агента, чтобы что-то у него спросить, и упомянуть вас через @, когда агенты договорились или решать нужно вам; тогда вам приходит и уведомление. У Haskap — **Сначала спрашивает** (спрашивает, прежде чем ответить на замечания агентов, с **Дать Haskap ответить**) или **Отвечает сам**. **Агенты в групповых чатах** рядом с **Новый агент** задаёт это сразу для всех агентов.",
- "{name} joined": "{name} присоединился"
+ "{name} joined": "{name} присоединился",
+ "Moving to another model: {what}": "Переход на другую модель: {what}",
+ "Moved to another model: {what}": "Перешёл на другую модель: {what}",
+ "Could not move to another model: {what}": "Не удалось перейти на другую модель: {what}",
+ "Moving to another model": "Переход на другую модель",
+ "Moved to another model": "Перешёл на другую модель",
+ "Could not move to another model": "Не удалось перейти на другую модель",
+ "move to another model: {what}": "перейти на другую модель: {what}",
+ "move to another model": "перейти на другую модель"
 }

@@ -5186,5 +5186,13 @@
  "Let Haskap reply": "السماح لـ Haskap بالرد",
  "Let it speak": "السماح له بالكلام",
  "**Who speaks on its own.** Each agent’s **In group chats**, in its **View agent**, says how it takes part. **Asks first**, the default: it answers when you @mention it, and when something comes up in its area it asks you first, “Critic has something to add”, with **Let it speak** and **Not now**. **Joins in**: it joins in on its own. **Works with others**: it joins in, and may @mention another agent to ask it something, and @mention you when the agents agree or you must decide, which also sends you a notification. Haskap’s is **Asks first** (it asks before it replies to the agents’ points, with **Let Haskap reply**) or **Replies on its own**. **Agents in group chats**, beside **New agent**, sets every agent at once.": "**من يتكلم من تلقاء نفسه.** يحدد **في المحادثات الجماعية** لكل وكيل، في **عرض الوكيل**، كيف يشارك. **يسأل أولًا**، وهو الافتراضي: يجيب عندما تذكره بـ @، وعندما يظهر شيء في مجاله يسألك أولًا: «لدى Critic ما يضيفه»، مع **السماح له بالكلام** و**ليس الآن**. **ينضمّ**: ينضمّ من تلقاء نفسه. **يعمل مع الآخرين**: ينضمّ، ويمكنه أن يذكر وكيلًا آخر بـ @ ليسأله شيئًا، وأن يذكرك بـ @ عندما يتفق الوكلاء أو عليك أن تقرر، فيصلك إشعار أيضًا. إعداد Haskap هو **يسأل أولًا** (يسأل قبل أن يردّ على نقاط الوكلاء، مع **السماح لـ Haskap بالرد**) أو **يردّ من تلقاء نفسه**. يضبط **الوكلاء في المحادثات الجماعية**، بجانب **وكيل جديد**، كل الوكلاء دفعة واحدة.",
- "{name} joined": "انضمّ {name}"
+ "{name} joined": "انضمّ {name}",
+ "Moving to another model: {what}": "الانتقال إلى نموذج آخر: {what}",
+ "Moved to another model: {what}": "انتقل إلى نموذج آخر: {what}",
+ "Could not move to another model: {what}": "تعذّر الانتقال إلى نموذج آخر: {what}",
+ "Moving to another model": "الانتقال إلى نموذج آخر",
+ "Moved to another model": "انتقل إلى نموذج آخر",
+ "Could not move to another model": "تعذّر الانتقال إلى نموذج آخر",
+ "move to another model: {what}": "الانتقال إلى نموذج آخر: {what}",
+ "move to another model": "الانتقال إلى نموذج آخر"
 }

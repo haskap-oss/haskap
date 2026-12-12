@@ -5186,5 +5186,13 @@
  "Let Haskap reply": "Haskap に返答させる",
  "Let it speak": "話させる",
  "**Who speaks on its own.** Each agent’s **In group chats**, in its **View agent**, says how it takes part. **Asks first**, the default: it answers when you @mention it, and when something comes up in its area it asks you first, “Critic has something to add”, with **Let it speak** and **Not now**. **Joins in**: it joins in on its own. **Works with others**: it joins in, and may @mention another agent to ask it something, and @mention you when the agents agree or you must decide, which also sends you a notification. Haskap’s is **Asks first** (it asks before it replies to the agents’ points, with **Let Haskap reply**) or **Replies on its own**. **Agents in group chats**, beside **New agent**, sets every agent at once.": "**自分から話すのは誰か。** 各エージェントの「**エージェントを表示**」にある「**グループチャットでは**」で、参加のしかたを決めます。**先に確認する**（既定）: @ でメンションすると答え、担当分野の話題が出たときは先にあなたに確認します（「Critic から追加したいことがあります」、**話させる**／**今はしない**）。**自分から参加する**: 自分から参加します。**ほかと連携する**: 自分から参加し、別のエージェントを @ でメンションして質問したり、エージェントの意見がまとまったときやあなたの判断が必要なときにあなたを @ でメンションしたりします。そのときは通知も届きます。Haskap は **先に確認する**（エージェントの指摘に返答する前に確認、**Haskap に返答させる**）か **自分で返答する** です。「**新しいエージェント**」の横の「**グループチャットのエージェント**」で、全エージェントをまとめて設定できます。",
- "{name} joined": "{name} が参加しました"
+ "{name} joined": "{name} が参加しました",
+ "Moving to another model: {what}": "別のモデルに切り替え中: {what}",
+ "Moved to another model: {what}": "別のモデルに切り替えました: {what}",
+ "Could not move to another model: {what}": "別のモデルに切り替えられませんでした: {what}",
+ "Moving to another model": "別のモデルに切り替え中",
+ "Moved to another model": "別のモデルに切り替えました",
+ "Could not move to another model": "別のモデルに切り替えられませんでした",
+ "move to another model: {what}": "別のモデルに切り替える: {what}",
+ "move to another model": "別のモデルに切り替える"
 }
