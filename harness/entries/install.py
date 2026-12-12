@@ -35,6 +35,7 @@ import errno
 import fcntl
 import fnmatch
 import hashlib
+import http.client
 import json
 import os
 import platform
@@ -46,6 +47,7 @@ import sys
 import tarfile
 import tempfile
 import threading
+import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
@@ -1341,37 +1343,85 @@ USER_AGENT = "Haskap-installer"
 # path (query dropped): https://host/a/b.tar.gz from <index_url>/a/b.tar.gz. Only when that
 # cannot give the pinned file (gone, a 404, another file) and Haskap's mirror is set
 # (harness.runtime.mirror) is the mirror's copy of ``sha256`` fetched instead, with the same
-# checks, so it can never be anything but the pinned file.
+# checks, so it can never be anything but the pinned file. Bytes that arrive before a download
+# stops are kept in the data store (incoming/<sha256>.part) and the next try continues them,
+# even when ``dest`` was a temporary file that has since been removed.
 # Returns: Which served it: "upstream" or "mirror".
 # Errors: InstallError when it cannot be fetched, is larger than MAX_DOWNLOAD (or than its
 #   pinned size, up to MAX_PINNED_DOWNLOAD, when its size is pinned), is not
 #   ``size_pin`` bytes (when pinned), or its sha256 is not ``sha256``; nothing is unpacked
-#   then. With a mirror set, the message names both refusals.
+#   then. With a mirror set, the message names both refusals. A download that stops early
+#   keeps what arrived and says so.
 def _fetch(url: str, sha256: str, dest: Path, index_url: str, size_pin: int = 0) -> str:
     if index_url:
         url = index_url.rstrip("/") + "/" + urllib.parse.urlsplit(url).path.lstrip("/")
+    cache = _incoming(sha256)
     try:
-        _fetch_one(url, sha256, dest, size_pin)
-        return "upstream"
+        _fetch_one(url, sha256, cache, size_pin)
+        which = "upstream"
     except InstallError as first:
         alt = mirror.file_url(sha256)
         if not alt:
             raise
         try:
-            _fetch_one(alt, sha256, dest, size_pin)
+            _fetch_one(alt, sha256, cache, size_pin)
         except InstallError as second:
             _refuse(f"{first}; and Haskap's mirror could not serve it either: "
                     f"{str(second).removeprefix('refused: ')}")
-    return "mirror"
+        which = "mirror"
+    _give(cache, dest)
+    return which
+
+
+# Returns: Where a pinned download is kept while it arrives: the data store's
+#   incoming/<sha256>, which outlives the temporary folder an installation is built in.
+# Errors: InstallError when ``sha256`` is not 64 hex digits or that path is a link.
+def _incoming(sha256: str) -> Path:
+    if not re.fullmatch(r"[0-9a-f]{64}", sha256):
+        _refuse(f"refused: a download pin is not a sha256 ({sha256!r})")
+    folder = data_store() / "incoming"
+    if folder.is_symlink():
+        _refuse("refused: the download folder would be saved through a link")
+    folder.mkdir(parents=True, exist_ok=True)
+    dest = folder / sha256
+    if dest.is_symlink():
+        _refuse(f"refused: {sha256} would be saved through a link")
+    return dest
+
+
+# Moves the checked file ``cache`` to ``dest`` (a hard link when the disk allows it, so a
+# large file is not copied). ``cache`` is removed; a later download of the same pin starts
+# again, or continues from incoming/<sha256>.part when the last one stopped early.
+# Errors: InstallError when ``dest`` is a link.
+def _give(cache: Path, dest: Path) -> None:
+    try:
+        same = cache.samefile(dest)
+    except OSError:
+        same = cache.resolve() == dest.resolve()
+    if same:
+        return
+    if dest.is_symlink():
+        _refuse(f"refused: {dest.name} would be saved through a link")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if dest.exists():
+        dest.unlink()
+    try:
+        os.link(cache, dest)
+    except OSError:
+        shutil.copyfile(cache, dest)
+    cache.unlink()
 
 
 # Downloads ``url`` to ``dest`` and checks it as ``_fetch`` describes (no mirror).
 # A download that stops early is kept beside dest (``name.part``) and the next try continues
 # it with a Range request. The whole file is still checked against ``sha256`` and ``size_pin``;
 # a file that does not match is deleted, and a server that ignores Range is read from the start.
+# A server that has nothing past the bytes already kept (416) is accepted when those bytes are
+# the pinned file. A connection that closes before the length it promised keeps the bytes.
 # Errors: InstallError as ``_fetch``.
 def _fetch_one(url: str, sha256: str, dest: Path, size_pin: int = 0) -> None:
     part = dest.with_name(dest.name + ".part")
+    part.with_name(part.name + ".whole").unlink(missing_ok=True)
     if dest.is_symlink() or part.is_symlink():
         _refuse(f"refused: {url} would be saved through a link")
     if dest.is_file() and not part.exists():
@@ -1382,12 +1432,13 @@ def _fetch_one(url: str, sha256: str, dest: Path, size_pin: int = 0) -> None:
             dest.unlink()
         else:
             dest.replace(part)
-    restart = False
+    complete = True
     hasher, size = hashlib.sha256(), 0
-    for _attempt in (1, 2):
-        if restart and part.exists():
-            part.unlink()
-        hasher, size = _resume_hash(part, size_pin) if not restart else (hashlib.sha256(), 0)
+    # A body that closes early is continued. A 200 where a range was asked is the whole
+    # file: the part is dropped and that answer is kept. A range the server rejects is
+    # dropped and the file is read from the start. Three tries cover one of each.
+    for attempt in (1, 2, 3):
+        hasher, size = _resume_hash(part, size_pin)
         if size_pin and size == size_pin:
             break
         headers = {"User-Agent": USER_AGENT}
@@ -1396,25 +1447,61 @@ def _fetch_one(url: str, sha256: str, dest: Path, size_pin: int = 0) -> None:
         request = urllib.request.Request(url, headers=headers)
         try:
             resp = urllib.request.urlopen(request, timeout=300)
+        except urllib.error.HTTPError as exc:
+            exc.close()
+            if (exc.code == 416 and size and hasher.hexdigest() == sha256
+                    and (not size_pin or size == size_pin)):
+                break
+            if exc.code == 416 and size and attempt < 3 and part.exists():
+                part.unlink()
+                continue
+            _refuse(f"refused: {url} could not be downloaded: {exc}")
         except (OSError, ValueError) as exc:
             _refuse(f"refused: {url} could not be downloaded: {exc}")
         try:
             code = int(getattr(resp, "status", 200) or 200)
-            if size and code != 206:
-                restart = True
-                continue
-            if size and _range_start(resp.headers.get("Content-Range")) != size:
-                restart = True
-                continue
-            hasher, size = _read_body(resp, part, hasher, size, size_pin, url, code)
-            restart = False
-            break
+            ranged = bool(size) and code == 206 and _range_start(
+                resp.headers.get("Content-Range")) == size
+            if size and not ranged:
+                # Not a continuation. A 200 is the whole file. Read it aside so a short answer
+                # does not replace bytes already kept; when it is complete, drop the part.
+                # Any other status is tried once more from the start, then refused.
+                if code == 200:
+                    whole = part.with_name(part.name + ".whole")
+                    try:
+                        hasher, size, complete = _read_body(
+                            resp, whole, hashlib.sha256(), 0, size_pin, url, code)
+                    except InstallError:
+                        whole.unlink(missing_ok=True)
+                        raise
+                    if complete:
+                        part.unlink(missing_ok=True)
+                        whole.replace(part)
+                        hasher, size = _resume_hash(part, size_pin)
+                        break
+                    whole.unlink(missing_ok=True)
+                    if attempt < 3:
+                        continue
+                    break
+                if attempt < 3 and part.exists():
+                    part.unlink()
+                    continue
+                _refuse(f"refused: {url} could not be downloaded: it answered {code}")
+            hasher, size, complete = _read_body(resp, part, hasher, size, size_pin, url, code)
+            if complete or attempt == 3:
+                break
         except InstallError:
             raise
+        except http.client.IncompleteRead:
+            kept = part.stat().st_size if part.is_file() else size
+            _refuse(f"refused: {url} stopped at {kept} bytes; "
+                    "what arrived is kept for the next try")
         except (OSError, ValueError) as exc:
             _refuse(f"refused: {url} could not be downloaded: {exc}")
         finally:
             resp.close()
+    if not complete:
+        _refuse(f"refused: {url} stopped at {size} bytes; what arrived is kept for the next try")
     if size_pin and size != size_pin:
         part.unlink(missing_ok=True)
         _refuse(f"refused: {url} is {size} bytes, not the pinned {size_pin}")
@@ -1451,17 +1538,23 @@ def _range_start(header: str | None) -> int | None:
 
 
 # Reads ``resp`` onto the end of ``part`` (or from the start when ``size`` is 0), hashing as
-#   it goes, and returns (hasher, size). A file past its pin or the download ceiling is removed.
+#   it goes, and returns (hasher, size, whether the promised length arrived). A missing
+#   Content-Length counts as finished (the close ended it). A file past its pin or the download
+#   ceiling is removed.
 def _read_body(resp, part: Path, hasher, size: int, size_pin: int, url: str,
-               code: int) -> tuple[hashlib._Hash, int]:
+               code: int) -> tuple[hashlib._Hash, int, bool]:
+    raw = resp.headers.get("Content-Length")
     try:
-        extra = int(resp.headers.get("Content-Length") or 0)
+        expected = int(raw) if raw is not None and str(raw).strip() != "" else None
     except (TypeError, ValueError):
-        extra = 0
+        expected = None
+    extra = expected or 0
     total = size_pin or (size + extra if code == 206 else extra)
+    got = 0
     with part.open("ab" if size else "wb") as out:
         for chunk in iter(lambda: resp.read(1 << 20), b""):
             size += len(chunk)
+            got += len(chunk)
             _say("", size, total)
             if size_pin and size > size_pin:
                 part.unlink(missing_ok=True)
@@ -1472,7 +1565,7 @@ def _read_body(resp, part: Path, hasher, size: int, size_pin: int, url: str,
                         f"{(size_pin or MAX_DOWNLOAD) >> 20} MB")
             hasher.update(chunk)
             out.write(chunk)
-    return hasher, size
+    return hasher, size, expected is None or got >= expected
 
 
 # Places the checked download ``got`` as pinned download ``d`` says, in installation
@@ -2523,6 +2616,14 @@ def _prune_data(entry: Entry, entries_root: Path) -> None:
         try:
             st = kept.lstat()
         except OSError:
-            continue
-        if kept.is_file() and not kept.is_symlink() and st.st_nlink == 1:
-            kept.unlink()
+            pass
+        else:
+            if kept.is_file() and not kept.is_symlink() and st.st_nlink == 1:
+                kept.unlink()
+        # A download of it that stopped early, kept so a later install can continue.
+        for leftover in (store / "incoming" / sha, store / "incoming" / f"{sha}.part"):
+            try:
+                if leftover.is_file() and not leftover.is_symlink():
+                    leftover.unlink()
+            except OSError:
+                pass

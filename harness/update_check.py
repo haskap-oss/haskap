@@ -67,19 +67,31 @@ def version_key(text: str):
     return core, (0, parts)
 
 
-# Returns: A short plain sentence from a release's title or notes (markdown fences, links and
-#   heading marks removed), cut on a word at ``limit`` characters, or "".
+# Marks that reverse the writing direction. A release's title is untrusted text drawn in the
+# page, so these are dropped before it is shown.
+_BIDI = dict.fromkeys(map(ord, "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e"
+                                "\u2066\u2067\u2068\u2069"))
+
+
+# Returns: A short plain sentence from a release's title or notes (markdown fences, links,
+#   heading marks, tags and direction marks removed), cut on a word at ``limit`` characters,
+#   or "".
 def _plain(value, limit: int) -> str:
     text = value if isinstance(value, str) else ""
     text = re.sub(r"```.*?```", " ", text, flags=re.DOTALL)
+    text = re.sub(r"!\[[^\]\n]*\]\([^)]+\)", " ", text)
     text = re.sub(r"\[([^\]\n]+)\]\([^)]+\)", r"\1", text)
+    text = re.sub(r"<[^>\n]{0,300}>", " ", text)
     text = re.sub(r"^[#>*_\-\s]+", "", text, flags=re.MULTILINE)
+    text = text.translate(_BIDI)
     text = re.sub(r"\s+", " ", text).strip()
     text = "".join(ch for ch in text if ch.isprintable())
     if len(text) <= limit:
         return text
-    cut = text[:limit].rsplit(" ", 1)[0].rstrip(".,;:")
-    return (cut or text[:limit].rstrip()) + "…"
+    head = text[:limit]
+    cut = head if text[limit:limit + 1] == " " else head.rsplit(" ", 1)[0]
+    cut = cut.rstrip(".,;:")
+    return (cut or head.rstrip()) + "…"
 
 
 # Returns: (title, summary) for a release object. The title is its name when that name is not
@@ -140,7 +152,7 @@ def _fetch() -> list:
     return body
 
 
-# Returns: (kind, sentence) for a failed check. kind is rate_limit, tls, dns or other.
+# Returns: (kind, sentence) for a failed check. kind is rate_limit, tls, dns, timeout or other.
 def _failure(exc: BaseException) -> tuple[str, str]:
     if isinstance(exc, _RateLimit):
         return "rate_limit", "GitHub's rate limit was reached."
@@ -149,13 +161,15 @@ def _failure(exc: BaseException) -> tuple[str, str]:
             raw = exc.read(4096).decode("utf-8", "replace")
         except Exception:  # noqa: BLE001 - the body is only a hint
             raw = ""
-        if exc.code in (403, 429) and "rate limit" in raw.lower():
+        if exc.code == 429 or (exc.code == 403 and "rate limit" in raw.lower()):
             return "rate_limit", "GitHub's rate limit was reached."
         return "other", f"GitHub answered {exc.code}."
     reason = getattr(exc, "reason", exc)
     text = f"{type(exc).__name__}: {exc}"
     if isinstance(reason, ssl.SSLError) or "CERTIFICATE_VERIFY_FAILED" in text:
         return "tls", "The connection's certificate could not be verified."
+    if isinstance(reason, TimeoutError) or isinstance(exc, TimeoutError):
+        return "timeout", "GitHub did not answer in time."
     if isinstance(reason, socket.gaierror) or "name or service not known" in text.lower() \
             or "nodename nor servname" in text.lower():
         return "dns", "GitHub's name could not be looked up."
@@ -175,7 +189,7 @@ def _wait(answer: dict, now: float) -> dict:
 #   checked_at}, or {enabled: False}. title and summary are the release's own name and the
 #   start of its notes, so the page can show them without opening GitHub. When GitHub could
 #   not be asked: {available: False, error, error_kind, retry_in, force_in}. error_kind is
-#   rate_limit, tls, dns or other; retry_in is how long this answer is kept (seconds) and
+#   rate_limit, tls, dns, timeout or other; retry_in is how long this answer is kept (seconds) and
 #   force_in is how long until Check for updates will ask again. Never raises.
 def check(force: bool = False) -> dict:
     from harness import VERSION_LABEL

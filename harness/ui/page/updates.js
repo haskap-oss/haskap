@@ -70,13 +70,23 @@ function updWait(seconds){
   return s === 1 ? T('1 second{#until the next update check}') : T('{n} seconds{#until the next update check}', {n});
 }
 
+// Why GitHub could not be asked. A status is shown only when this program wrote it (GitHub
+// answered NNN.); anything else stays the plain sentence, so a raw error is not drawn.
+function updWhy(a){
+  const kind = a && a.error_kind;
+  if (kind === 'rate_limit') return T("GitHub's rate limit was reached.{#why an update check failed}");
+  if (kind === 'tls') return T("The connection's certificate could not be verified.{#why an update check failed}");
+  if (kind === 'dns') return T("GitHub's name could not be looked up.{#why an update check failed}");
+  if (kind === 'timeout') return T('GitHub did not answer in time.{#why an update check failed}');
+  const said = a && typeof a.error === 'string' ? a.error : '';
+  const code = /^GitHub answered (\d{3})\.$/.exec(said);
+  if (code) return T('GitHub answered {code}.{#why an update check failed}', {code: code[1]});
+  return T('Could not check for updates.');
+}
+
 // Why GitHub could not be asked, and how long until another check.
 function updFailure(a){
-  const kind = a && a.error_kind;
-  const why = kind === 'rate_limit' ? T("GitHub's rate limit was reached.{#why an update check failed}")
-    : kind === 'tls' ? T("The connection's certificate could not be verified.{#why an update check failed}")
-    : kind === 'dns' ? T("GitHub's name could not be looked up.{#why an update check failed}")
-    : T('Could not check for updates.');
+  const why = updWhy(a);
   const force = a && Number(a.force_in);
   const retry = a && Number(a.retry_in);
   if (force > 0) return why + ' ' + T('You can check again in {when}.', {when: updWait(force)});
