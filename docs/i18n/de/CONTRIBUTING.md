@@ -112,7 +112,7 @@ hast. Fixes sind sehr willkommen, und kleine sind ein guter Weg, den Code kennen
 **Mac und Windows.** Linux kommt zuerst, dann macOS, dann Windows, und jedes davon soll dasselbe
 Versprechen erfüllen, bevor wir es fertig nennen. Wenn du einen Mac oder einen Windows-PC hast,
 gehört Testen und Beheben dort gerade zum Nützlichsten überhaupt. In
-[TO-DO-v2.md](../../../TO-DO-v2.md) stehen die offenen Punkte.
+[TO-DO.md](../../../TO-DO.md) stehen die offenen Punkte.
 
 **Übersetzungen.** Die App gibt es in 15 Sprachen, und jeder Text darin ist in alle übersetzt, in
 `harness/ui/words/<code>.json` (manche Texte haben zusätzlich eine Mac-Version). Wenn du Text in der

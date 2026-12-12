@@ -2,7 +2,7 @@
 # Purpose: Checks Crews where things go wrong between Haskaps: a catch-up larger than one
 #   message (sent in batches, a snapshot or a message too large for one cut to fit); a member
 #   who cannot be reached (tried again later and later, at once when they reach the host); and
-#   the other checks of the Crews errors and validation list (TO-DO-v2.md section 9).
+#   the other checks of the Crews errors and validation list (TO-DO.md section 9).
 # Covers: harness.crews.crew (fit, batches), harness.crews.node (_deliver_to, deliver,
 #   _unreached, _due), harness.crews.runs (send_seconds).
 # Used by: pytest (scripts/run_tests.py collects it).

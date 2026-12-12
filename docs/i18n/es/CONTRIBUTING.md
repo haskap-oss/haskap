@@ -107,7 +107,7 @@ muy bienvenidas, y las pequeñas son una buena forma de conocer el código.
 
 **Mac y Windows.** Primero va Linux, luego macOS y luego Windows, y cada uno tiene que cumplir la
 misma promesa antes de darlo por terminado. Si usas un Mac o un PC con Windows, probar y arreglar
-cosas ahí es de lo más útil ahora mismo. En [TO-DO-v2.md](../../../TO-DO-v2.md) están los puntos
+cosas ahí es de lo más útil ahora mismo. En [TO-DO.md](../../../TO-DO.md) están los puntos
 pendientes.
 
 **Traducciones.** La app está disponible en 15 idiomas, y cada texto que contiene está traducido a

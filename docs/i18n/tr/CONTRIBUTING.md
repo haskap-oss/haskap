@@ -110,7 +110,7 @@ küçük olanlar kodu tanımanın iyi bir yoludur.
 **Mac ve Windows.** Önce Linux gelir, sonra macOS, sonra Windows; her biri bitti diyebilmemiz için
 aynı sözü yerine getirmelidir. Bir Mac ya da Windows bilgisayar kullanıyorsanız, orada test etmek
 ve sorunları düzeltmek şu an en faydalı işlerden biri. Açık maddeler
-[TO-DO-v2.md](../../../TO-DO-v2.md) dosyasında.
+[TO-DO.md](../../../TO-DO.md) dosyasında.
 
 **Çeviriler.** Uygulama 15 dilde sunuluyor ve içindeki her metin bunların hepsine çevrilmiş durumda,
 `harness/ui/words/<code>.json` içinde (bazı metinlerin ayrıca bir Mac sürümü var). Uygulamadaki bir

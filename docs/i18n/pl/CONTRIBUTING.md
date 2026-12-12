@@ -111,7 +111,7 @@ Poprawki są bardzo mile widziane, a te małe to dobry sposób, żeby poznać ko
 **Mac i Windows.** Najpierw Linux, potem macOS, potem Windows, i każdy z nich musi spełnić tę samą
 obietnicę, zanim uznamy go za gotowy. Jeśli masz Maca albo komputer z Windows, testowanie i
 naprawianie rzeczy właśnie tam to teraz jedna z najbardziej przydatnych prac. Otwarte punkty są w
-[TO-DO-v2.md](../../../TO-DO-v2.md).
+[TO-DO.md](../../../TO-DO.md).
 
 **Tłumaczenia.** Aplikacja jest dostępna w 15 językach i każdy tekst w niej jest przetłumaczony na
 wszystkie, w `harness/ui/words/<code>.json` (niektóre teksty mają też wersję na Maca). Jeśli

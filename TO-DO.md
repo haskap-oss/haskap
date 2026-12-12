@@ -1,4 +1,4 @@
-# TO-DO v2
+# TO-DO
 
 Everything still to do before every catalog entry works on Haskap exactly as it does without it,
 on every connection and every compute. It holds every open item of the first TO-DO (removed

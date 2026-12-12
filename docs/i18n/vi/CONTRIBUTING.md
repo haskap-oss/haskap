@@ -107,7 +107,7 @@ nhỏ là cách hay để làm quen với code.
 
 **Mac và Windows.** Linux đi trước, rồi đến macOS, rồi Windows, và mỗi nền tảng phải đạt cùng một
 lời hứa trước khi chúng tôi coi là xong. Nếu bạn dùng Mac hoặc PC Windows, kiểm thử và sửa lỗi ở đó
-là một trong những việc hữu ích nhất lúc này. [TO-DO-v2.md](../../../TO-DO-v2.md) có các mục còn
+là một trong những việc hữu ích nhất lúc này. [TO-DO.md](../../../TO-DO.md) có các mục còn
 mở.
 
 **Bản dịch.** Ứng dụng có sẵn bằng 15 ngôn ngữ, và mọi đoạn chữ trong đó đều được dịch sang tất cả,

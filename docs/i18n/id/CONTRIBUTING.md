@@ -110,7 +110,7 @@ disambut, dan perbaikan kecil adalah cara yang bagus untuk mengenal kodenya.
 **Mac dan Windows.** Linux didahulukan, lalu macOS, lalu Windows, dan masing-masing harus memenuhi
 janji yang sama sebelum kami menyebutnya selesai. Kalau Anda memakai Mac atau PC Windows, menguji
 dan memperbaiki hal-hal di sana termasuk pekerjaan paling berguna saat ini.
-[TO-DO-v2.md](../../../TO-DO-v2.md) berisi daftar hal yang masih terbuka.
+[TO-DO.md](../../../TO-DO.md) berisi daftar hal yang masih terbuka.
 
 **Terjemahan.** Aplikasi ini tersedia dalam 15 bahasa, dan setiap teks di dalamnya diterjemahkan ke
 semua bahasa itu, di `harness/ui/words/<code>.json` (beberapa teks juga punya versi Mac). Kalau Anda

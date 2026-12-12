@@ -101,7 +101,7 @@ good way to get to know the code.
 
 **Mac and Windows.** Linux comes first, then macOS, then Windows, and each one should reach the
 same promise before we call it done. If you're on a Mac or Windows PC, testing and fixing things
-there is some of the most useful work right now. [TO-DO-v2.md](https://github.com/haskap-oss/haskap/blob/main/TO-DO-v2.md) has the open
+there is some of the most useful work right now. [TO-DO.md](https://github.com/haskap-oss/haskap/blob/main/TO-DO.md) has the open
 items.
 
 **Translations.** The app is available in 15 languages, and every piece of text in it is

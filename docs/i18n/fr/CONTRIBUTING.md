@@ -115,7 +115,7 @@ découvrir le code.
 **Mac et Windows.** Linux passe en premier, puis macOS, puis Windows, et chacun doit tenir la même
 promesse avant qu'on le considère comme terminé. Si vous êtes sur un Mac ou un PC Windows, tester
 et corriger des choses là-dessus fait partie du travail le plus utile en ce moment.
-[TO-DO-v2.md](../../../TO-DO-v2.md) liste les points ouverts.
+[TO-DO.md](../../../TO-DO.md) liste les points ouverts.
 
 **Traductions.** L'application existe en 15 langues, et chaque texte qu'elle contient est traduit
 dans toutes, dans `harness/ui/words/<code>.json` (certains textes ont aussi une version Mac). Si

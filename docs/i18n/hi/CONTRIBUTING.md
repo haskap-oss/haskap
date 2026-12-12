@@ -105,7 +105,7 @@ Tests `scripts/run_tests.py` से चलते हैं। आपने ज�
 
 **Mac और Windows।** पहले Linux, फिर macOS, फिर Windows, और हर एक को वही वादा पूरा करना होता है तभी
 हम उसे पूरा मानते हैं। अगर आप Mac या Windows PC पर हैं, तो वहाँ चीज़ें test और fix करना अभी सबसे काम
-के कामों में से है। [TO-DO-v2.md](../../../TO-DO-v2.md) में खुले items हैं।
+के कामों में से है। [TO-DO.md](../../../TO-DO.md) में खुले items हैं।
 
 **अनुवाद।** App 15 भाषाओं में उपलब्ध है, और इसका हर text उन सभी में अनुवादित है,
 `harness/ui/words/<code>.json` में (कुछ strings का Mac version भी है)। अगर आप app में कोई text बदलते

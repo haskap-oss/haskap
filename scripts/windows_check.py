@@ -7,7 +7,7 @@
 #   (harness.runtime.windows_launch): a program that reads a granted folder, writes its own
 #   home, and fails to read this user's real home. Needs no administrator and changes nothing
 #   it does not undo. Prints one line per check and exits 0 only when all pass.
-# Used by: a person (TO-DO-v2.md, section 8, "Windows").
+# Used by: a person (TO-DO.md, section 8, "Windows").
 #
 #   py -3.12 scripts\windows_check.py
 

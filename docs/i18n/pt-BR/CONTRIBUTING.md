@@ -110,7 +110,7 @@ muito bem-vindas, e as pequenas são um ótimo jeito de conhecer o código.
 
 **Mac e Windows.** O Linux vem primeiro, depois o macOS, depois o Windows, e cada um precisa cumprir
 a mesma promessa antes de considerarmos pronto. Se você usa um Mac ou um PC com Windows, testar e
-corrigir coisas por lá é um dos trabalhos mais úteis agora. O [TO-DO-v2.md](../../../TO-DO-v2.md)
+corrigir coisas por lá é um dos trabalhos mais úteis agora. O [TO-DO.md](../../../TO-DO.md)
 tem os itens em aberto.
 
 **Traduções.** O app está disponível em 15 idiomas, e cada texto dele está traduzido para todos, em
