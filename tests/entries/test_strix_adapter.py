@@ -253,7 +253,7 @@ def test_a_bare_program_name_is_found_by_the_forwarder(tmp_path):
         with (contextlib.suppress(OSError, ValueError),
               open(f"/proc/{d}/cmdline", "rb") as fh):
             if str(way).encode() in fh.read().split(b"\0"):
-                os.kill(int(d), signal.SIGKILL)
+                os.kill(int(d), getattr(signal, "SIGKILL", signal.SIGTERM))
 
 
 # Its targets, instruction, mode and options come from the task's lines; the Library's files

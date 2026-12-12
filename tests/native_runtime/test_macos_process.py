@@ -9,6 +9,8 @@ import time
 import unittest
 from pathlib import Path
 
+SIGKILL = getattr(signal, "SIGKILL", signal.SIGTERM)   # Windows has none: its SIGTERM ends a process at once
+
 
 @unittest.skipUnless(sys.platform == "darwin", "Darwin process APIs")
 class MacProcessTests(unittest.TestCase):
@@ -33,7 +35,7 @@ class MacProcessTests(unittest.TestCase):
             self.assertTrue(mp.signal_pin(fd, signal.SIGTERM, group=True))
             proc.wait(timeout=5)
             self.assertTrue(mp.ended(fd))
-            self.assertFalse(mp.signal_pin(fd, signal.SIGKILL))
+            self.assertFalse(mp.signal_pin(fd, SIGKILL))
         finally:
             if fd is not None:
                 os.close(fd)
@@ -76,7 +78,7 @@ class MarkSweepTests(unittest.TestCase):
                 self.assertTrue(r is None or r["state"] == "Z", "the sweep ended it")
             finally:
                 try:
-                    os.kill(child, signal.SIGKILL)
+                    os.kill(child, SIGKILL)
                 except OSError:
                     pass
 

@@ -22,6 +22,8 @@ import pytest
 from harness import install
 from harness.runtime import run_control, switchgate, untrusted
 
+SIGKILL = getattr(signal, "SIGKILL", signal.SIGTERM)   # Windows has none: its SIGTERM ends a process at once
+
 # Prints the pid of a child it starts in its own process group (a sleeping one), then sleeps.
 GROUP = ("import subprocess, sys, time\n"
          "k = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])\n"
@@ -51,7 +53,7 @@ def mine():
     yield idents
     for ident in idents:
         if ident is not None:
-            run_control.send(ident, signal.SIGKILL)
+            run_control.send(ident, SIGKILL)
 
 
 # Starts a group leader with a child in its group, both no child of this process.

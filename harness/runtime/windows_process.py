@@ -164,6 +164,16 @@ def stat(pid: int, table: dict[int, int] | None = None) -> dict | None:
             "session": int(pid), "start": start}
 
 
+# Returns: {"pid", "start", "state"} of the process the handle ``handle`` holds (a Popen's own,
+#   which names that process and no later one given its pid), or None when it cannot be read.
+def handle_stat(handle: int) -> dict | None:
+    got = _created(handle)
+    pid = _api().k32.GetProcessId(handle)
+    if got is None or not pid:
+        return None
+    return {"pid": int(pid), "start": got[0], "state": "Z" if got[1] else "R"}
+
+
 # Returns: stat() of every process, by pid, from one snapshot.
 def table() -> dict[int, dict]:
     snap = parents()

@@ -111,6 +111,18 @@ def test_a_pause_reaches_the_process_behind_a_launcher(tmp_path):
                        check=False)
 
 
+def test_kill_tree_ends_a_runtime_and_what_it_started(family):
+    # switchgate.kill_tree: how a provider runtime is ended; on Windows a Popen's pid is its own
+    # while it is unreaped, so no pidfd is needed to reach it.
+    from harness.runtime import switchgate, windows_process
+
+    proc, child, _ = family
+    found = switchgate.kill_tree(proc)
+    assert sorted(found) == sorted([proc.pid, child])
+    assert proc.poll() is not None
+    assert windows_process.stat(child) is None
+
+
 def test_end_tree_ends_it_and_what_it_started(family):
     proc, child, _ = family
     ident = run_control.identify(proc.pid)

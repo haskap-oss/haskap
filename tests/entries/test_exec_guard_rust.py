@@ -39,6 +39,8 @@ from harness.runtime import execve_guard as eg
 from harness.runtime import risk_checker
 from harness.runtime.confine_check import notify_available
 
+SIGKILL = getattr(signal, "SIGKILL", signal.SIGTERM)   # Windows has none: its SIGTERM ends a process at once
+
 BIN = eg.binary()
 pytestmark = [
     pytest.mark.skipif(not notify_available() or os.uname().machine not in eg._ARCH,
@@ -486,7 +488,7 @@ def test_the_supervisor_is_the_jails_parent_and_passes_on_exit_codes_and_signals
     cmd = guard.wrap(["/bin/sh", "-c", "kill -9 $$"])
     proc = subprocess.Popen(cmd, pass_fds=guard.pass_fds)
     guard.start()
-    assert proc.wait(timeout=30) == -signal.SIGKILL
+    assert proc.wait(timeout=30) == -SIGKILL
     guard.close()
 
 
@@ -514,7 +516,7 @@ def test_the_broker_pause_leaves_the_supervisor_checking(monkeypatch, tmp_path):
         time.sleep(0.5)
         assert len(eg.read_record(record)) > n           # running and checked again
     finally:
-        broker._signal_tree(proc.pid, signal.SIGKILL)
+        broker._signal_tree(proc.pid, SIGKILL)
         proc.wait(timeout=30)
         guard.close()
 

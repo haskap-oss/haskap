@@ -26,6 +26,8 @@ from harness.runtime import run_control
 from tests.support import testroot
 from tests.support.browser import CHROME
 
+SIGKILL = getattr(signal, "SIGKILL", signal.SIGTERM)   # Windows has none: its SIGTERM ends a process at once
+
 ROOT = Path(__file__).resolve().parents[2]
 RUNNER = ROOT / "scripts" / "run_tests.py"
 CONFTEST = ("from tests.support.rootplugin import *  # noqa: F401,F403\n"
@@ -372,7 +374,7 @@ def test_cleanup_stops_only_the_processes_that_still_match_their_record(base):
 
         stopped = testroot.stop_recorded(root, grace=2.0)
         assert [pid for pid, _ in stopped] == [mine.pid]
-        assert mine.wait(timeout=10) in (-signal.SIGTERM, -signal.SIGKILL)
+        assert mine.wait(timeout=10) in (-signal.SIGTERM, -SIGKILL)
         for survivor in (lookalike, reused, unrecorded):
             assert survivor.poll() is None, "not recorded as this process: not stopped"
     finally:
@@ -424,7 +426,7 @@ def test_cleanup_stops_what_carries_the_roots_mark_and_a_gone_leaders_group(base
             proc.wait()
         for ident in member_ids:
             if ident is not None:
-                run_control.send(ident, signal.SIGKILL)
+                run_control.send(ident, SIGKILL)
         testroot.remove_root(root, mine=True)
 
 
@@ -650,7 +652,7 @@ def test_an_interrupted_run_removes_its_root_and_stops_its_children(tmp_path, ba
         out, _ = p.communicate(timeout=90)
     finally:
         if p.poll() is None:
-            os.killpg(p.pid, signal.SIGKILL)
+            os.killpg(p.pid, SIGKILL)
     assert p.returncode == 2, out
     assert list(base.iterdir()) == [], "the interrupted run's root is removed"
     assert _wait_gone(pids[:3], 10) == [], f"its worker and the children the test started are stopped: {out}"
@@ -674,14 +676,14 @@ def test_a_killed_run_s_worker_ends_itself_and_the_next_start_removes_the_root(t
             time.sleep(0.1)
         assert marker.exists()
         pids = [int(x) for x in marker.read_text(encoding="utf-8").split()]
-        os.kill(p.pid, signal.SIGKILL)                  # nothing can be done in that process
+        os.kill(p.pid, SIGKILL)                  # nothing can be done in that process
         p.wait(timeout=10)
         [root] = list(base.iterdir())
         assert testroot.read_owner(root)["status"] == "running"
         assert _wait_gone(pids, 30) == [], "the worker saw its creator go and stopped, with its children"
     finally:
         if p.poll() is None:
-            os.killpg(p.pid, signal.SIGKILL)
+            os.killpg(p.pid, SIGKILL)
     suite2 = _suite(tmp_path, "t", b="def test_b():\n    pass\n")
     code, out = _run(tmp_path, ["-n", "2", "-q", str(suite2)])
     assert code == 0, out

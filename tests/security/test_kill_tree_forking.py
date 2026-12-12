@@ -19,6 +19,8 @@ from pathlib import Path
 
 from harness.runtime import switchgate
 
+SIGKILL = getattr(signal, "SIGKILL", signal.SIGTERM)   # Windows has none: its SIGTERM ends a process at once
+
 # The parent: starts sleeping children in new sessions, one after another, until killed.
 FORKER = ("import subprocess, sys\n"
           "while True:\n"
@@ -65,6 +67,6 @@ def test_children_started_while_the_tree_is_killed_end_with_it():
         assert left == [], f"{len(left)} children outlived the tree"
     finally:
         if proc.poll() is None:
-            proc.send_signal(signal.SIGKILL)
+            proc.send_signal(SIGKILL)
             proc.wait()
         _clean(mark)

@@ -65,11 +65,11 @@ class CheckJobs(unittest.TestCase):
                 raise checks.subprocess.TimeoutExpired('test', 0)
             return -9
         proc.wait = wait
-        with patch.dict(sys.modules, {'harness.runtime.run_env':fake_env}), patch.object(checks.subprocess, 'Popen', return_value=proc) as spawn, patch.object(checks.os, 'killpg') as kill:
+        with patch.dict(sys.modules, {'harness.runtime.run_env':fake_env}), patch.object(checks.subprocess, 'Popen', return_value=proc) as spawn, patch.object(checks.os, 'killpg', create=True) as kill, patch.object(checks.sys, 'platform', 'linux'):
             checks._run('full')
         self.assertTrue(spawn.call_args.kwargs['start_new_session'])
         self.assertEqual(calls, [1800, 75, None])
-        self.assertEqual(kill.call_args_list, [unittest.mock.call(12345, checks.signal.SIGTERM), unittest.mock.call(12345, checks.signal.SIGKILL)])
+        self.assertEqual(kill.call_args_list, [unittest.mock.call(12345, checks.signal.SIGTERM), unittest.mock.call(12345, getattr(checks.signal, 'SIGKILL', checks.signal.SIGTERM))])
         self.assertEqual(checks._JOB['state'], 'timed_out')
 
     def test_installation_check_requires_terminal_seccomp_capabilities(self):
@@ -86,7 +86,7 @@ class CheckJobs(unittest.TestCase):
     def test_backend_shutdown_cancels_only_its_owned_check(self):
         checks._JOB.update(state='running')
         checks._PROCESS = types.SimpleNamespace(pid=98765)
-        with patch.object(checks.os, 'killpg') as kill:
+        with patch.object(checks.os, 'killpg', create=True) as kill, patch.object(checks.sys, 'platform', 'linux'):
             checks.cancel()
         kill.assert_called_once_with(98765, checks.signal.SIGTERM)
         self.assertTrue(checks._JOB['cancel_requested'])

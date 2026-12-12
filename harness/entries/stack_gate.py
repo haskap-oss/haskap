@@ -70,11 +70,10 @@ class Gate:
             self._dir = Path(tempfile.mkdtemp(prefix="hsg-", dir=socket_dir))
             self.path = self._dir / "g.sock"
         os.chmod(self._dir, 0o700)
-        from harness.runtime.sock_compat import bind_private
+        # (sock_compat.listen_private: bound privately, or Winsock's AF_UNIX on Windows.)
+        from harness.runtime.sock_compat import listen_private
 
-        self._srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        bind_private(self._srv, str(self.path))
-        self._srv.listen(32)
+        self._srv = listen_private(str(self.path), 32)
         self._closed = threading.Event()
         threading.Thread(target=self._accept, daemon=True, name="stack-gate").start()
 

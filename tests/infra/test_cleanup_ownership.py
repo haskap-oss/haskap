@@ -23,6 +23,8 @@ import pytest
 from harness.runtime import run_control
 from tests.support import testroot, ui_leaks
 
+SIGKILL = getattr(signal, "SIGKILL", signal.SIGTERM)   # Windows has none: its SIGTERM ends a process at once
+
 ROOT = Path(__file__).resolve().parents[2]
 RUNNER = ROOT / "scripts" / "run_tests.py"
 CONFTEST = "from tests.support.rootplugin import *  # noqa: F401,F403\n"
@@ -45,7 +47,7 @@ def strays():
     yield idents
     for ident in idents:
         if ident is not None:
-            run_control.send(ident, signal.SIGKILL)
+            run_control.send(ident, SIGKILL)
 
 
 # Records every signal other than 0 sent through os.kill, os.killpg or signal.pidfd_send_signal
@@ -200,7 +202,7 @@ def test_a_pid_and_group_number_taken_over_after_reaping_are_left_alone(monkeypa
         sent = _spy(monkeypatch)
         for p in (tracked, untracked):
             testroot.stop_process(p, 0.5, group=True)
-            assert not testroot.signal_child(p, signal.SIGKILL)
+            assert not testroot.signal_child(p, SIGKILL)
         testroot.stop_tracked("test", grace=0.5)
         assert other.poll() is None and sent == [], f"the process that took the pid was signalled: {sent}"
     finally:
@@ -278,7 +280,7 @@ def test_ui_leaks_stops_only_what_carries_the_uis_mark():
             time.sleep(0.02)
         for pid in (marked.pid, other.pid, bare.pid):
             ui_leaks._kill_marked(pid, mark)
-        assert marked.wait(timeout=10) == -signal.SIGKILL
+        assert marked.wait(timeout=10) == -SIGKILL
         assert other.poll() is None and bare.poll() is None
     finally:
         for p in (marked, other, bare):

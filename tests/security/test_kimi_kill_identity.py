@@ -23,6 +23,8 @@ from harness.runtime import run_control
 from harness.subscription import kimi_runtime
 from harness.subscription import kimi_server as ks
 
+SIGKILL = getattr(signal, "SIGKILL", signal.SIGTERM)   # Windows has none: its SIGTERM ends a process at once
+
 # A process of the tree: ignores SIGTERM when argv[1] is "1"; when argv[2] is "1" it leaves
 # its parent's process group and session and starts a child of its own. Prints that child's
 # pid (or an empty line).
@@ -105,7 +107,7 @@ class Cleanup:
     # SIGKILL to each kept identity still running as itself; reaps the kept Popens.
     def close(self) -> None:
         for ident in self.idents:
-            run_control.send(ident, signal.SIGKILL)
+            run_control.send(ident, SIGKILL)
         for p in self.procs:
             if p.stdout:
                 p.stdout.close()
@@ -159,7 +161,7 @@ def test_a_server_ending_between_the_check_and_the_signal(mine, bare, monkeypatc
         fd = real(pid, start, boot, token, zombie=zombie)
         if fd is not None and pid == leader.pid and not ended:
             ended.append(pid)
-            signal.pidfd_send_signal(fd, signal.SIGKILL)
+            signal.pidfd_send_signal(fd, SIGKILL)
             leader.wait(timeout=10)
         return fd
 
@@ -201,7 +203,7 @@ def test_sigterm_then_sigkill_after_the_grace_period(mine, monkeypatch):
     ks._kill(_rec(stubborn.pid))
     took = time.monotonic() - t0
     assert 0.8 <= took < 4, took
-    assert stubborn.returncode == -signal.SIGKILL
+    assert stubborn.returncode == -SIGKILL
     assert not any(_runs(k) for k in kids)
 
     monkeypatch.setattr(ks, "KILL_GRACE", 30.0)
@@ -269,7 +271,7 @@ def test_a_turned_off_kimi_session_ends_its_own_process_only(mine, bare):
     mine.own(leader, kids)
     rt.proc, rt._ident = leader, run_control.identify(leader.pid)
     rt.cut()
-    assert leader.returncode == -signal.SIGKILL
+    assert leader.returncode == -SIGKILL
     deadline = time.monotonic() + 5
     while any(_runs(k) for k in kids) and time.monotonic() < deadline:
         time.sleep(0.02)

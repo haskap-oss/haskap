@@ -27,6 +27,8 @@ from harness.subscription import kimi_server as ks
 from harness.subscription import kimi_signin as si
 from tests.security.test_boundaries import needs_sandbox
 
+SIGKILL = getattr(signal, "SIGKILL", signal.SIGTERM)   # Windows has none: its SIGTERM ends a process at once
+
 
 # Polls the sign-in attempt every 100 ms until it reaches status.
 # Returns: The attempt view.
@@ -94,7 +96,7 @@ def test_the_server_starts_on_demand_in_its_own_sandbox_with_a_fresh_token(kimi)
 def test_a_crashed_server_is_started_again_and_an_old_record_is_not_trusted(kimi):
     rec = ks.ensure()
     server = run_control.Identity(int(rec["pid"]), str(rec["start_time"]), run_control.boot_id())
-    assert run_control.send(server, signal.SIGKILL), "the recorded server itself is killed"
+    assert run_control.send(server, SIGKILL), "the recorded server itself is killed"
 
     deadline = time.monotonic() + 5
     while ks.running() is not None and time.monotonic() < deadline:

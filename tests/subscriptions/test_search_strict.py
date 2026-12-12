@@ -34,7 +34,7 @@ DYING_HOOK = '''
 import json, os, signal, sys
 data = sys.stdin.read()
 if not json.loads(data or "{}").get("session_id", "").startswith("haskap-check-"):
-    os.kill(os.getpid(), signal.SIGKILL)
+    os.kill(os.getpid(), getattr(signal, "SIGKILL", signal.SIGTERM))
 import io
 sys.stdin = io.StringIO(data)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))

@@ -34,6 +34,8 @@ import pytest
 from harness.runtime import confine, confine_check, host_git, sandbox
 from tests.support import testroot
 
+SIGKILL = getattr(signal, "SIGKILL", signal.SIGTERM)   # Windows has none: its SIGTERM ends a process at once
+
 ROOT = Path(__file__).resolve().parents[2]
 needs_landlock = pytest.mark.skipif(confine.abi() < 6, reason="Landlock ABI below 6 here")
 CAN_SANDBOX, WHY_NOT = sandbox.available()
@@ -340,7 +342,7 @@ def test_nothing_a_process_starts_outlives_the_execution_that_started_it(tmp_pat
             time.sleep(1.5)
             assert len(_holders(marker)) == before, "the runtime ended with its thread"
         assert len(_holders(marker)) >= len(expected)
-        proc.send_signal(signal.SIGKILL)
+        proc.send_signal(SIGKILL)
         gone = _until(lambda: not _holders(marker), 20)
         assert gone, f"{kind}: still running after its parent ended: " + "; ".join(
             Path(f"/proc/{p}/cmdline").read_bytes().replace(b"\0", b" ").decode()[:160]
@@ -351,7 +353,7 @@ def test_nothing_a_process_starts_outlives_the_execution_that_started_it(tmp_pat
         for pid in _holders(marker):
             st = testroot._stat(pid)
             if st is not None and st["start"] >= born:
-                testroot.signal_verified(pid, st["start"], signal.SIGKILL,
+                testroot.signal_verified(pid, st["start"], SIGKILL,
                                          marks=[f"HASKAP_TEST_LIFETIME={marker}".encode()])
         with contextlib.suppress(Exception):
             proc.wait(5)

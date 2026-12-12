@@ -31,6 +31,8 @@ from harness.runtime import sandbox
 from harness.ui import server
 from tests.support.github_world import TOKEN
 
+SIGKILL = getattr(signal, "SIGKILL", signal.SIGTERM)   # Windows has none: its SIGTERM ends a process at once
+
 ROOT = Path(__file__).resolve().parents[2]
 CAN_SANDBOX, WHY_NOT = sandbox.available()
 needs_sandbox = pytest.mark.skipif(not CAN_SANDBOX, reason=f"no sandbox here: {WHY_NOT}")
@@ -200,7 +202,7 @@ def test_any_command_line_the_sandbox_makes_starts_without_the_terminal(tmp_path
                 break
             time.sleep(0.05)
         else:
-            os.kill(pid, signal.SIGKILL)
+            os.kill(pid, SIGKILL)
             os.waitpid(pid, 0)
             pytest.fail("the sandboxed command did not end")
     finally:

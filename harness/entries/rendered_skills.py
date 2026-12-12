@@ -214,11 +214,10 @@ class SkillService:
         self._closed = threading.Event()
 
     def start(self) -> SkillService:
-        from harness.runtime.sock_compat import bind_private
+        # (sock_compat.listen_private: bound privately, or Winsock's AF_UNIX on Windows.)
+        from harness.runtime.sock_compat import listen_private
 
-        srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        bind_private(srv, str(self.path))
-        srv.listen(16)
+        srv = listen_private(str(self.path), 16)
         self._srv = srv
         threading.Thread(target=self._accept, daemon=True, name="skill-service").start()
         return self

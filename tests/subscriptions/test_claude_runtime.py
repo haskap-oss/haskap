@@ -40,6 +40,8 @@ from tests.support.claude_standin import tools_offered as offered
 # against stand-ins only (docs/models/providers-policy.md).
 from tests.support.policy_lift import lift_claude_relay  # noqa: F401
 
+SIGKILL = getattr(signal, "SIGKILL", signal.SIGTERM)   # Windows has none: its SIGTERM ends a process at once
+
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG = ROOT / "config/pipeline.yaml"
 pytestmark = [pytest.mark.toolchain, needs_claude_code()]
@@ -374,7 +376,7 @@ def test_a_killed_turn_resumes_its_session_with_the_tool_results_it_had(world):
         def kill_after_tool() -> bool:
             # Killed once the request carrying the tool's result is in.
             if mcp.calls and world.hanging and not killer["done"] and rt.proc is not None:
-                testroot.signal_child(rt.proc, signal.SIGKILL)
+                testroot.signal_child(rt.proc, SIGKILL)
                 killer["done"] = True
             return False
 

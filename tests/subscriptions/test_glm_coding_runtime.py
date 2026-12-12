@@ -375,7 +375,7 @@ def test_a_killed_turn_resumes_its_session_with_the_tool_results_it_had(glm):
         def kill_after_tool() -> bool:
             # Killed once the request carrying the tool's result is in.
             if tools.calls and glm.world.count("hang") and not done["k"] and rt.proc is not None:
-                testroot.signal_child(rt.proc, signal.SIGKILL)
+                testroot.signal_child(rt.proc, getattr(signal, "SIGKILL", signal.SIGTERM))
                 done["k"] = True
             return False
 

@@ -50,6 +50,8 @@ import pytest
 
 from harness.entries import remote
 
+SIGKILL = getattr(signal, "SIGKILL", signal.SIGTERM)   # Windows has none: its SIGTERM ends a process at once
+
 IMAGE = {
     "name": "debian-13-genericcloud-amd64-20261123-2671.qcow2",
     "url": ("https://cloud.debian.org/images/cloud/trixie/20261123-2671/"
@@ -127,7 +129,7 @@ def _image() -> Path:
 def _die_with_parent() -> None:
     import ctypes
 
-    ctypes.CDLL("libc.so.6", use_errno=True).prctl(1, signal.SIGKILL)   # PR_SET_PDEATHSIG
+    ctypes.CDLL("libc.so.6", use_errno=True).prctl(1, SIGKILL)   # PR_SET_PDEATHSIG
 
 
 # The machine's transport over ssh to the VM (harness.entries.remote's interface: run one

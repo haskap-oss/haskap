@@ -204,7 +204,7 @@ def test_kind_create_cluster_forwards_its_api_servers_port_into_the_jail(tmp_pat
         for pid in _with_in_environment(str(tmp_path / "ports.sock")):
             if pid != os.getpid():
                 with contextlib.suppress(ProcessLookupError):
-                    os.kill(pid, signal.SIGKILL)
+                    os.kill(pid, getattr(signal, "SIGKILL", signal.SIGTERM))
 
 
 # Returns: The pids of this user's processes whose environment holds ``text``: read from /proc

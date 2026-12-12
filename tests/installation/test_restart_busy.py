@@ -25,6 +25,8 @@ from harness.runtime import run_control
 from harness.subscription import kimi_server
 from tests.support import testroot
 
+SIGKILL = getattr(signal, "SIGKILL", signal.SIGTERM)   # Windows has none: its SIGTERM ends a process at once
+
 PARENT = ("import subprocess, sys, time\n"
           "a = subprocess.Popen(['sleep', '300'])\n"
           "b = subprocess.Popen(['sleep', '300'])\n"
@@ -67,14 +69,14 @@ def test_busy_ignores_the_idle_kimi_server_but_counts_a_real_child(process_table
         _record_helper(parent.pid, helper)
         assert install.busy(parent.pid) is True
         # Only the Kimi Code server is left live (the other child ended, now a zombie): not busy.
-        os.kill(other, signal.SIGKILL)
+        os.kill(other, SIGKILL)
         time.sleep(0.3)
         assert install.busy(parent.pid) is False
     finally:
         for pid in (helper, other):
             if pid:
                 with contextlib.suppress(OSError):
-                    os.kill(pid, signal.SIGKILL)
+                    os.kill(pid, SIGKILL)
         parent.kill()
         parent.wait()
         parent.stdout.close()
