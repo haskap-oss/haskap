@@ -1322,7 +1322,9 @@ async function renderAgentConversation(cid){
       const after = [...msgs.children].find(k => Number(k.dataset.at) > Number(t.t1 || t.t0));
       if (after) msgs.insertBefore(b, after); else msgs.append(b);
     }
-    if (running && (running.actions || []).length) msgs.append(npTurnBubble(cid, running));
+    // The running turn is its agent's own bubble from its start (its mark, its name, and Working
+    // with its timer), never a line with no one's name.
+    if (running) msgs.append(npTurnBubble(cid, running));
     body.append(msgs);
     // Haskap's task and plan: the Proposed plan card (page/plan.js) with the workflow that runs
     // it, to start on the host, where it was proposed; each earlier version's, read only, where it
@@ -1330,7 +1332,11 @@ async function renderAgentConversation(cid){
     // started from a version, its card stays where it was started, above the run's divider; the
     // conversation (and the run) go on below it.
     let planRows = [], planLast = null;
-    if (v.task && plans) {
+    // In order: a first plan is drawn once the running turn shows it proposing it, never before.
+    // (Only a plan that came during the running turn: v.plan_at, after it began.)
+    const holdPlan = !!(running && v.task && !(v.plan_versions || []).length && Number(v.plan_at || 0) >= Number(running.t0 || 0)
+      && !(running.actions || []).some(a => a.kind === 'propose_task'));
+    if (v.task && plans && !holdPlan) {
       const version = v.task.version || 0;
       planRows = hostPlanChat(v, {live: planDrawn !== null && version > planDrawn,
         say: async text => { const r = await post('/api/agents/c/' + cid + '/say', {text}).catch(e => reachError(e));
@@ -1339,8 +1345,8 @@ async function renderAgentConversation(cid){
     }
     // An agent not used in a while: a quiet line here, with Remove and Keep (npIdleLines).
     const idle = npIdleLines(cid, v, refresh); if (idle) body.append(idle);
-    // Working: the running turn's own bubble says it once it has done something (npTimeline).
-    if (v.speaking && !(running && (running.actions || []).length)) { const w = uiWorkingLine('p', T('Working…')); w.dataset.part = 'np-working'; body.append(w); }
+    // Working, before its turn has begun (the running turn's own bubble says it after).
+    if (v.speaking && !running) { const w = uiWorkingLine('p', T('Working…')); w.dataset.part = 'np-working'; body.append(w); }
     // A turn that did not finish (a plan's limit, the request allowance, your Stop, a failure):
     // said plainly where the reply would have been, with what to do and a retry of the saved message.
     if (v.stop && !v.speaking) body.append(npStop(cid, v, refresh));
@@ -1364,7 +1370,7 @@ async function renderAgentConversation(cid){
     if (typeof wsDraw === 'function') wsDraw(cid, v);
     // The run of its plan lives here: its strip, its notes and Haskap's card for it.
     if (typeof crDraw === 'function') crDraw(cid, v, page, msgs);
-    if (plans) {
+    if (plans && !holdPlan) {
       const first = planDrawn === null;
       planDrawn = (v.task || {}).version || 0;
       for (const r of planRows) { if (r.replaced) hostPlanReplaced(r.node); if (r.fresh) hostPlanIn(r.node); }
