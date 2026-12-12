@@ -97,6 +97,17 @@ def _platform() -> Component:
 
     system, machine = platform.system(), platform.machine()
     ok = (toolchains.system(), toolchains.machine()) in toolchains.PLATFORMS
+    if sys.platform == "win32":
+        from harness.runtime import windows_sandbox
+
+        why = windows_sandbox.problem()
+        name = {"aarch64": "Windows on Arm", "x86_64": "Windows on x64"}.get(
+            toolchains.machine(), "Windows")
+        return Component("platform", name, True, "Where Haskap runs",
+                         "ready" if ok and not why else "unavailable", "" if ok and not why else
+                         (why or f"This is Windows on {machine}. Haskap supports Windows 10 "
+                          "(1809 or later) and 11 on x64 and Arm."),
+                         version=f"Windows {platform.version()}")
     if toolchains.is_darwin():
         name = {"aarch64": "macOS on Apple silicon", "x86_64": "macOS on Intel"}.get(
             toolchains.machine(), "macOS")
@@ -150,6 +161,16 @@ def _git() -> Component:
 def _sandbox() -> Component:
     from harness.runtime import sandbox
 
+    if sys.platform == "win32":
+        # Windows: every entry runs in an AppContainer and job of its own, usable once the
+        # sandbox's controls all pass (harness.entries.support.windows_readiness).
+        from harness.entries import support
+
+        why = support.windows_readiness()
+        return Component("bubblewrap", "Windows sandbox (AppContainer and job)", True,
+                         "Every agent runs in it", "ready" if not why else "unavailable",
+                         "" if not why else why + ". Agent runs stay off until it is "
+                         "(harness sandbox-check shows each control).")
     ok, why = sandbox.available()
     if platform.system() == "Darwin":
         # sandbox.available() is the native Seatbelt backend's own check on macOS
@@ -175,6 +196,8 @@ def _landlock() -> Component:
 
     if platform.system() == "Darwin":
         return _macos_confinement()
+    if sys.platform == "win32":
+        return _windows_confinement()
     have = confine.abi()
     ok = have >= MIN_CONFINEMENT
     return Component("landlock", f"Landlock ABI {have}", True,
@@ -201,6 +224,24 @@ def _macos_confinement() -> Component:
     return Component("landlock", "macOS tool confinement (Seatbelt)", True, feature,
                      "ready" if not found else "unavailable",
                      "" if not found else "Not verified on this Mac: " + "; ".join(found)[:600]
+                     + ". Agent runs stay off until it is.")
+
+
+# Returns: The required tool-confinement component on Windows, in place of Landlock: ready when
+#   Haskap's own checks, git in agent-written copies and the archive reader can be confined
+#   (each in a jail of its own, harness.runtime.windows_jail.confine_argv), that is when
+#   confine_check.problems("terminal") finds nothing; unavailable with why otherwise.
+def _windows_confinement() -> Component:
+    from harness.runtime import confine_check
+
+    feature = "Confines what agent tools may write"
+    try:
+        found = confine_check.problems("terminal")
+    except Exception as exc:  # noqa: BLE001 - a failed probe is not readiness
+        found = [f"the Windows confinement check could not run ({type(exc).__name__})"]
+    return Component("landlock", "Windows tool confinement (AppContainer)", True, feature,
+                     "ready" if not found else "unavailable",
+                     "" if not found else "Not verified on this PC: " + "; ".join(found)[:600]
                      + ". Agent runs stay off until it is.")
 
 

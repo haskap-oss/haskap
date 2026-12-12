@@ -408,6 +408,15 @@ def command(argv: list[str], writable: list[Path | str], *, net: str = NONE,
                                       indexes=indexes, parent=parent,
                                       hidden=hidden, readable=readable,
                                       denied=sandbox.secret_paths(), chrome=chrome)
+    if sys.platform == "win32":
+        # A jail of its own (an AppContainer and job, windows_jail.confine_argv): reads are
+        # denied but beneath ``readable``, ``writable`` and the program's folder, as on macOS.
+        # Its job ends every process of it; ``parent`` is not watched there yet.
+        from harness.runtime import windows_jail
+
+        readable = [str(p) for p in readable if not str(p).startswith(LIST_ONLY)]
+        return windows_jail.confine_argv(argv, [str(p) for p in writable], net=net,
+                                         hidden=[str(p) for p in hidden], readable=readable)
     out = [sys.executable, *PYTHON_FLAGS, str(CONFINE_PY)]
     if parent:
         out += ["--parent", str(int(parent))]

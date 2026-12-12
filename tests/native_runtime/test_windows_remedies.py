@@ -101,6 +101,7 @@ def test_its_hints_reach_fix_it_and_try_again_only_on_windows(monkeypatch):
 
     failure = {"reason": "Build failed.", "detail": "haskap: the Windows sandbox could not be "
                "made: access denied\nexited with status 125"}
+    monkeypatch.setattr(sys, "platform", "linux")      # off Windows (the tests run on it too)
     assert wr.hints(failure) == []
     monkeypatch.setattr(sys, "platform", "win32")
     got = wr.hints(failure)

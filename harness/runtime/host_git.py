@@ -266,7 +266,7 @@ def run_confined(repo: Path | str, *args: str, writable: Sequence[Path | str] = 
     from harness.runtime import confine, confine_check, own_git
 
     confine_check.require_confined("git")
-    native = sys.platform == "darwin"
+    native = sys.platform in ("darwin", "win32")   # reads denied by default there
     read_scope = [*readable, *own_git.read_roots()] if hidden else []
     if native:
         # Native policies deny reads by default. The caller chose this
@@ -292,7 +292,7 @@ def run_confined_bytes(repo: Path | str, *args: str, writable: Sequence[Path | s
     from harness.runtime import confine, confine_check, own_git
 
     confine_check.require_confined("git")
-    native = sys.platform == "darwin"
+    native = sys.platform in ("darwin", "win32")   # reads denied by default there
     argv = confine.command([git_binary(), "-C", str(repo), *SAFE_CONFIG, *args],
                            [str(p) for p in writable], parent=os.getpid(),
                            readable=[str(Path(repo).resolve()), *own_git.read_roots()] if native else ())

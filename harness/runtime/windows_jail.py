@@ -527,6 +527,58 @@ def argv(layout: JailSpec, inner: Sequence[str], *, missing: Exception) -> list[
     return list(made.argv)
 
 
+# Returns: confine.command's argv on Windows: ``argv`` in a jail of its own (an AppContainer and
+#   job, as an entry's), where it may write beneath ``writable``, read beneath ``readable`` and
+#   its own program's folder (Windows denies every other read: the deny-by-default read scope
+#   macOS's Seatbelt has too), never read a ``hidden`` path inside one of those, and reach no
+#   network (``net`` "none"), or only loopback ports its own processes listen on ("loopback":
+#   the AppContainer reaches none of this PC's other programs there). It is given the
+#   environment it is started with (the caller's, as confine.py's command inherits it), with
+#   the jail's own home, application data and temporary folders. The private folder is removed
+#   when this process ends.
+# Errors: ValueError for a network Windows has no confined form of yet (the proxied registries,
+#   or an open network: an AppContainer reaches the internet only with a capability no jail
+#   is given); Unsupported for what the jail cannot give; ``missing``-style RuntimeError when
+#   this PC cannot sandbox.
+def confine_argv(argv: Sequence[str], writable: Sequence[str], *, net: str = "none",
+                 hidden: Sequence[str] = (), readable: Sequence[str] = ()) -> list[str]:
+    if net not in ("none", "loopback"):
+        raise ValueError(f"a confined process with the {net!r} network has no Windows form yet")
+    if not argv:
+        raise ValueError("no program to confine")
+    from harness.runtime import jail
+
+    mounts: list[tuple[str, ...]] = []
+    program = str(argv[0])
+    if os.path.isabs(program) and os.path.isfile(program):
+        mounts.append(jail.ro(os.path.dirname(program)))
+    mounts += [jail.ro(p) for p in readable if os.path.exists(p)]
+    mounts += [jail.rw(p) for p in writable if os.path.exists(p)]
+    for h in hidden:
+        if os.path.exists(h):
+            mounts += [jail.tmpfs(h), ("--remount-ro", str(h))]
+    here = [str(p) for p in (*writable, *readable) if os.path.isdir(p)]
+    layout = JailSpec(chdir=Path(here[0]) if here else Path("/tmp"), mounts=tuple(mounts))
+    return argv_inheriting(layout, list(argv))
+
+
+# Returns: argv(layout, inner) whose program is given the environment its launcher is started
+#   with (the jail's own places, from rewrite_env, over it), as confine.py's command is.
+# Errors: as argv, with RuntimeError when this PC cannot sandbox.
+def argv_inheriting(layout: JailSpec, inner: Sequence[str]) -> list[str]:
+    if problem():
+        raise RuntimeError(f"the Windows sandbox cannot be used here: {problem()}")
+    made = build(layout, inner)
+    made.plan["inherit_env"] = True
+    made.write_plan(None)
+    _kept.append(made)
+    if len(_kept) == 1:
+        import atexit
+
+        atexit.register(_close_kept)
+    return list(made.argv)
+
+
 def _close_kept() -> None:
     while _kept:
         with contextlib.suppress(Exception):

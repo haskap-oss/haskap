@@ -670,6 +670,39 @@ def _restore(path: str, sddl: str) -> None:
         api.LocalFree(sd)
 
 
+# Every AppContainer's SID (ALL APPLICATION PACKAGES), which Windows' own folders (Windows,
+# Program Files) let read and run what they hold.
+ALL_APP_PACKAGES = "S-1-15-2-1"
+
+
+# Returns: Whether ``path``'s access list already lets every AppContainer read and run what it
+#   holds (an allow entry for ALL_APP_PACKAGES with FILE_GENERIC_READ | FILE_GENERIC_EXECUTE),
+#   as it does in Program Files, where only an administrator may add a container's own entry.
+#   False when it cannot be read.
+def readable_by_every_container(path: str) -> bool:
+    need = FILE_GENERIC_READ | FILE_GENERIC_EXECUTE
+    api = _api()
+    try:
+        with _sid(ALL_APP_PACKAGES) as psid, _dacl(os.path.abspath(path)) as (dacl, _keep):
+            if not dacl:
+                return False
+            info = ACL_SIZE_INFORMATION()
+            api.GetAclInformation(dacl, ctypes.byref(info), ctypes.sizeof(info),
+                                  ACL_SIZE_INFORMATION_CLASS)
+            for i in range(info.AceCount):
+                ace = LPVOID()
+                api.GetAce(dacl, i, ctypes.byref(ace))
+                head = ACE_HEADER.from_address(ace.value)
+                if (head.AceType == ACCESS_ALLOWED_ACE_TYPE
+                        and not head.AceFlags & INHERIT_ONLY_ACE
+                        and api.EqualSid(ace.value + 8, psid)
+                        and DWORD.from_address(ace.value + 4).value & need == need):
+                    return True
+    except OSError:
+        return False
+    return False
+
+
 # Makes ``path``'s access list (``dacl``) protected from inheritance: every entry it has now,
 # in the same order (the inherited ones as its own), without the entries naming the container
 # (``psid``), and with only the allow entries ``access`` leaves it (protected_aces).

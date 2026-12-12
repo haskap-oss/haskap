@@ -101,6 +101,14 @@ def problems(site: str) -> list[str]:
         from harness.runtime import macos_seatbelt
         _, found = macos_seatbelt.probe()
         return [*found, *(git_problems() if site == 'git' else [])]
+    if sys.platform == "win32":
+        # Windows: confine.py's command is a jail of its own there (windows_jail.confine_argv),
+        # usable once the AppContainer and job pass every control (harness.entries.support's
+        # cached readiness, checked again after a failure).
+        from harness.entries import support
+
+        why = support.windows_readiness()
+        return [why] if why else [*(git_problems() if site == "git" else [])]
     if not sys.platform.startswith("linux"):
         return [("this platform is not Linux; Haskap confines agents with Linux's Landlock, "
                 "seccomp and namespaces only")]

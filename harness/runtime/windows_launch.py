@@ -128,6 +128,10 @@ def run(plan_path: Path) -> int:
     env = dict(plan.get("env") or {})
     if plan.get("env_handle") is not None:
         env = {**env, **read_env_handle(int(plan["env_handle"]))}
+    elif plan.get("inherit_env"):
+        # A confined command (windows_jail.confine_argv): the environment this launcher was
+        # started with, the jail's own places over it.
+        env = merged_env(dict(os.environ), env)
     ledger = Ledger(Path(plan["ledger"]))
     container = None
     grants: list = []
@@ -139,7 +143,14 @@ def run(plan_path: Path) -> int:
         for path, access in plan.get("grants") or []:
             before = windows_sandbox.restore_point(path, access)
             ledger.grant(path, container.sid, access, before)
-            grants.append(windows_sandbox.grant(path, container.sid, access, before=before))
+            try:
+                grants.append(windows_sandbox.grant(path, container.sid, access, before=before))
+            except windows_sandbox.WindowsSandboxError as exc:
+                # A system folder (Program Files): its list is the administrator's to change,
+                # and it already lets every container read and run what it holds.
+                if not (access == "read" and exc.winerror == windows_sandbox.ERROR_ACCESS_DENIED
+                        and windows_sandbox.readable_by_every_container(path)):
+                    raise
         limits = windows_sandbox.Limits(**(plan.get("limits") or {}))
         job = "Local\\" + plan["name"]
         fwd = plan.get("forward")
@@ -177,6 +188,14 @@ def run(plan_path: Path) -> int:
             with contextlib.suppress(Exception):
                 container.delete()
         ledger.remove()
+
+
+# Returns: ``base`` with ``over``'s variables in place of its own, names compared as Windows
+#   compares them (without case), so a variable is never given twice ("TEMP" and "Temp").
+def merged_env(base: dict[str, str], over: dict[str, str]) -> dict[str, str]:
+    out = {k.upper(): (k, v) for k, v in base.items()}
+    out.update({k.upper(): (k, v) for k, v in over.items()})
+    return dict(out.values())
 
 
 # Returns: The environment the forwarder starts with: only what Windows needs to start a
