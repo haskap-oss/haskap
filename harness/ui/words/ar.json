@@ -5238,5 +5238,6 @@
  "A color is a hex code, such as #7c3aed.": "اللون رمز سداسي عشري، مثل #7c3aed.",
  "A picture is at most 5 MB.": "الصورة 5 ميغابايت على الأكثر.",
  "Yellow": "أصفر",
- "Haskap’s mark is its logo, and stays as it is.": "علامة Haskap هي شعاره، وتبقى كما هي."
+ "Haskap’s mark is its logo, and stays as it is.": "علامة Haskap هي شعاره، وتبقى كما هي.",
+ "{n} agents are in this chat. With this many, replies can take longer and cost more: each turn reads what they all said.": "في هذه المحادثة {n} وكلاء. مع هذا العدد قد تستغرق الردود وقتًا أطول وتكلف أكثر: فكل دور يقرأ ما قالوه جميعًا."
 }

@@ -5238,5 +5238,6 @@
  "A color is a hex code, such as #7c3aed.": "Une couleur est un code hexadécimal, par exemple #7c3aed.",
  "A picture is at most 5 MB.": "Une image fait au plus 5 Mo.",
  "Yellow": "Jaune",
- "Haskap’s mark is its logo, and stays as it is.": "La marque de Haskap est son logo, et elle reste telle quelle."
+ "Haskap’s mark is its logo, and stays as it is.": "La marque de Haskap est son logo, et elle reste telle quelle.",
+ "{n} agents are in this chat. With this many, replies can take longer and cost more: each turn reads what they all said.": "{n} agents sont dans ce chat. Avec autant, les réponses peuvent prendre plus de temps et coûter plus : chaque tour lit ce qu’ils ont tous dit."
 }

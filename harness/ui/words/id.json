@@ -5238,5 +5238,6 @@
  "A color is a hex code, such as #7c3aed.": "Warna adalah kode heks, misalnya #7c3aed.",
  "A picture is at most 5 MB.": "Gambar paling besar 5 MB.",
  "Yellow": "Kuning",
- "Haskap’s mark is its logo, and stays as it is.": "Tanda Haskap adalah logonya, dan tetap seperti itu."
+ "Haskap’s mark is its logo, and stays as it is.": "Tanda Haskap adalah logonya, dan tetap seperti itu.",
+ "{n} agents are in this chat. With this many, replies can take longer and cost more: each turn reads what they all said.": "Ada {n} agen di obrolan ini. Dengan sebanyak ini, balasan bisa lebih lama dan lebih mahal: setiap giliran membaca apa yang dikatakan mereka semua."
 }

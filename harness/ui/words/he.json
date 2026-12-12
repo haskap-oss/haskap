@@ -5238,5 +5238,6 @@
  "A color is a hex code, such as #7c3aed.": "צבע הוא קוד הקסדצימלי, למשל #7c3aed.",
  "A picture is at most 5 MB.": "תמונה היא עד 5 MB.",
  "Yellow": "צהוב",
- "Haskap’s mark is its logo, and stays as it is.": "הסימן של Haskap הוא הלוגו שלו, והוא נשאר כמו שהוא."
+ "Haskap’s mark is its logo, and stays as it is.": "הסימן של Haskap הוא הלוגו שלו, והוא נשאר כמו שהוא.",
+ "{n} agents are in this chat. With this many, replies can take longer and cost more: each turn reads what they all said.": "בצ׳אט הזה יש {n} סוכנים. עם כל כך הרבה, התשובות עלולות לקחת יותר זמן ולעלות יותר: כל תור קורא את מה שכולם אמרו."
 }

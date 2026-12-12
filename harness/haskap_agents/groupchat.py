@@ -77,8 +77,9 @@ from harness.haskap_agents.conversation import load as _load_conv
 from harness.haskap_agents.planner import Planner
 from harness.haskap_agents.planner import say as _planner_say
 
-# The most guests a conversation may have at once.
-MAX_GUESTS = 4
+# The guests a conversation has before one more brings a note, said once: more agents make each
+# turn slower and dearer (each reads what all said). There is no limit.
+CROWD = 4
 
 
 # A guest that can be invited: its id, name, what it does, and its skill: a catalog skill
@@ -429,7 +430,7 @@ def roster(cid: str, *, root: Path | None = None) -> list[dict]:
 #   family where one is usable); ``available`` the usable references (None: the connected
 #   plans).
 # Returns: The conversation's view.
-# Errors: AgentError for a guest that is not one, one already invited, or too many guests.
+# Errors: AgentError for a guest that is not one, or one already invited.
 def invite(cid: str, name: str, *, connection: str = "", available: list[str] | None = None,
            root: Path | None = None) -> dict:
     conv = _load_conv(Planner, cid, root)
@@ -442,8 +443,6 @@ def invite(cid: str, name: str, *, connection: str = "", available: list[str] | 
         guests = conv.doc.setdefault("guests", [])
         if any(x["id"] == g.id for x in guests):
             raise AgentError(f"the {g.name} is already here")
-        if len(guests) >= MAX_GUESTS:
-            raise AgentError(f"a conversation can have at most {MAX_GUESTS} guests")
         # Its roster, with Spread models as set on Agents and workflows (harness.haskap_agents.spread).
         pick = spread.choose_guest(conv.doc, g.id, available, connection)
         now = _now()
@@ -451,6 +450,9 @@ def invite(cid: str, name: str, *, connection: str = "", available: list[str] | 
         mine = {"kind": AGENT_KIND, "handle": agent_handle(g.name)} if g.kind == AGENT_KIND else {}
         guests.append({"id": g.id, "name": g.name, "invited_at": now, "active_at": now, **mine,
                        **pick})
+        crowd = len(guests) if len(guests) > CROWD and not conv.doc.get("crowd_noted") else 0
+        if crowd:
+            conv.doc["crowd_noted"] = True
     back = floor.knew(conv, g.id)[1]
     # One quiet line, as a conversation says who comes and goes, with the model it is on
     # ("model") and why that one ("why", the page's tip on it); its row keeps the same.
@@ -459,6 +461,9 @@ def invite(cid: str, name: str, *, connection: str = "", available: list[str] | 
              model=spread.name_of(pick["connection"]) if pick.get("connection") else "",
              connection=pick["connection"], cross_family=bool(pick["cross_family"]),
              note=str(pick.get("note") or ""), why=str(pick.get("why") or ""))
+    if crowd:
+        conv.add("system", f"{crowd} agents are in this chat. With this many, replies can take "
+                 "longer and cost more: each turn reads what they all said.", crowd=crowd)
     # What its web search needs, or the key it will bill, as it joins (the @ list's own line).
     from harness.haskap_agents import paid_search
 

@@ -5238,5 +5238,6 @@
  "A color is a hex code, such as #7c3aed.": "颜色是十六进制代码，例如 #7c3aed。",
  "A picture is at most 5 MB.": "图片最大 5 MB。",
  "Yellow": "黄色",
- "Haskap’s mark is its logo, and stays as it is.": "Haskap 的标记是它的徽标，保持不变。"
+ "Haskap’s mark is its logo, and stays as it is.": "Haskap 的标记是它的徽标，保持不变。",
+ "{n} agents are in this chat. With this many, replies can take longer and cost more: each turn reads what they all said.": "此聊天中有 {n} 个智能体。数量这么多时，回复可能更慢、花费更多：每一轮都要读取它们所有人说过的话。"
 }

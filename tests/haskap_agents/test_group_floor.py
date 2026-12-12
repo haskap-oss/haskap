@@ -457,9 +457,9 @@ def test_a_saved_agent_is_mentioned_speaks_with_its_own_instructions_and_leaves(
 
 # A saved agent with "Available to @mention in chats" off cannot be brought in, and the person is
 # told so plainly; it is left out of the composer's @ list until it is turned on again. One that
-# is on joins before there is a plan too (it answers what it was asked), and a conversation's
-# MAX_GUESTS holds for it as for the built-in guests.
-def test_a_saved_agent_with_mention_off_is_refused_and_max_guests_holds(tmp_path, monkeypatch):
+# is on joins before there is a plan too (it answers what it was asked). A conversation has no
+# limit on guests: past groupchat.CROWD, it says once that more make replies slower and dearer.
+def test_a_saved_agent_with_mention_off_is_refused_and_a_crowd_is_noted_once(tmp_path, monkeypatch):
     from harness.catalog import custom
     from harness.haskap_agents.conversation import AgentError
     from harness.ui import agents_page
@@ -487,11 +487,15 @@ def test_a_saved_agent_with_mention_off_is_refused_and_max_guests_holds(tmp_path
     v = groupchat.post(early["id"], "@Login Auditor what do you do?", root=tmp_path,
                        opener=op2)
     assert [g["id"] for g in v["guests"]] == [a.id]
-    # At most MAX_GUESTS.
-    monkeypatch.setattr(groupchat, "MAX_GUESTS", 1)
-    groupchat.invite(cid, "critic", available=BOTH, root=tmp_path)
-    with pytest.raises(AgentError, match="at most 1 guests"):
-        groupchat.post(cid, "@Login Auditor and you?", root=tmp_path, opener=op)
+    # No limit on guests: past CROWD, one quiet note, said once.
+    monkeypatch.setattr(groupchat, "CROWD", 1)
+    for name in ("critic", "reviewer", "explainer"):
+        groupchat.invite(cid, name, available=BOTH, root=tmp_path)
+    v = planner.get(cid, root=tmp_path)
+    assert len(v["guests"]) == 3
+    crowd = [m for m in v["messages"] if m.get("crowd")]
+    assert [m["crowd"] for m in crowd] == [2]
+    assert crowd[0]["text"].startswith("2 agents are in this chat.")
 
 
 # "@reviewer-2" names the guest "reviewer-2" only, not "reviewer" as well, and "@Reviewer 2" the

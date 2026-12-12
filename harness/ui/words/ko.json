@@ -5238,5 +5238,6 @@
  "A color is a hex code, such as #7c3aed.": "색은 16진수 코드입니다(예: #7c3aed).",
  "A picture is at most 5 MB.": "사진은 최대 5MB입니다.",
  "Yellow": "노랑",
- "Haskap’s mark is its logo, and stays as it is.": "Haskap의 표시는 로고이며 그대로 유지됩니다."
+ "Haskap’s mark is its logo, and stays as it is.": "Haskap의 표시는 로고이며 그대로 유지됩니다.",
+ "{n} agents are in this chat. With this many, replies can take longer and cost more: each turn reads what they all said.": "이 채팅에 에이전트가 {n}개 있습니다. 이렇게 많으면 답장이 더 오래 걸리고 비용이 더 들 수 있습니다. 매 차례 모두가 한 말을 읽기 때문입니다."
 }

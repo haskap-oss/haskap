@@ -5238,5 +5238,6 @@
  "A color is a hex code, such as #7c3aed.": "रंग एक हेक्स कोड होता है, जैसे #7c3aed।",
  "A picture is at most 5 MB.": "तस्वीर ज़्यादा से ज़्यादा 5 MB की हो।",
  "Yellow": "पीला",
- "Haskap’s mark is its logo, and stays as it is.": "Haskap का निशान उसका लोगो है, और यह जैसा है वैसा ही रहता है।"
+ "Haskap’s mark is its logo, and stays as it is.": "Haskap का निशान उसका लोगो है, और यह जैसा है वैसा ही रहता है।",
+ "{n} agents are in this chat. With this many, replies can take longer and cost more: each turn reads what they all said.": "इस चैट में {n} एजेंट हैं। इतने एजेंटों के साथ जवाबों में ज़्यादा समय और ज़्यादा ख़र्च लग सकता है: हर बारी में वह पढ़ा जाता है जो सबने कहा।"
 }

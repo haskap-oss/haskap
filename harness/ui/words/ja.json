@@ -5238,5 +5238,6 @@
  "A color is a hex code, such as #7c3aed.": "色は 16 進コードで指定します（例: #7c3aed）。",
  "A picture is at most 5 MB.": "画像は 5 MB までです。",
  "Yellow": "イエロー",
- "Haskap’s mark is its logo, and stays as it is.": "Haskap のマークはロゴで、変更されません。"
+ "Haskap’s mark is its logo, and stays as it is.": "Haskap のマークはロゴで、変更されません。",
+ "{n} agents are in this chat. With this many, replies can take longer and cost more: each turn reads what they all said.": "このチャットには {n} 個のエージェントがいます。これだけ多いと、返信に時間がかかり費用も増えることがあります。各ターンで全員の発言を読むためです。"
 }

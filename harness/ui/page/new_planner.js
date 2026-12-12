@@ -450,6 +450,12 @@ function npMessage(m){
     }
     return n;
   }
+  // Past four agents in a chat: one quiet line that more of them make replies slower and dearer.
+  if (m.who === 'system' && m.crowd) {
+    const n = el('div', 'np-quiet'); n.setAttribute('role', 'status'); n.dataset.part = 'np-crowd';
+    n.append(el('span', null, T('{n} agents are in this chat. With this many, replies can take longer and cost more: each turn reads what they all said.', {n: m.crowd})));
+    return n;
+  }
   if (m.who === 'system') { const n = el('div', 'np-notice'); n.setAttribute('role', 'status'); n.dataset.part = 'np-notice';
     n.append(el('span', null, m.text || '')); return n; }
   const d = el('div', 'np-msg'); d.dataset.who = m.who;

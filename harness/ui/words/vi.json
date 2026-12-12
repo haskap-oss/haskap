@@ -5238,5 +5238,6 @@
  "A color is a hex code, such as #7c3aed.": "Màu là một mã hex, ví dụ #7c3aed.",
  "A picture is at most 5 MB.": "Ảnh tối đa 5 MB.",
  "Yellow": "Vàng",
- "Haskap’s mark is its logo, and stays as it is.": "Dấu của Haskap là logo của nó và được giữ nguyên."
+ "Haskap’s mark is its logo, and stays as it is.": "Dấu của Haskap là logo của nó và được giữ nguyên.",
+ "{n} agents are in this chat. With this many, replies can take longer and cost more: each turn reads what they all said.": "Có {n} tác nhân trong cuộc trò chuyện này. Với nhiều như vậy, câu trả lời có thể lâu hơn và tốn hơn: mỗi lượt đều đọc những gì tất cả đã nói."
 }
