@@ -1102,9 +1102,15 @@ def _recorded_level(route_id: str, key_mode: bool | None = None) -> str:
 
             return str((kimi_signin.account() or {}).get("level") or "")
         if route_id == "claude-code":
+            # The subscription type with the tier beside it, as the picker names it
+            # (plan_names.claude_tier): Claude Code reports Ultra as "max" with planTier
+            # "max_20x", so the subscription type alone said Max.
+            from harness.providers import plan_names
             from harness.subscription import claude_signin
 
-            return str((claude_signin.account() or {}).get("subscription") or "")
+            rec = claude_signin.account() or {}
+            return plan_names.claude_tier(str(rec.get("subscription") or ""),
+                                          str(rec.get("plan_tier") or ""))
         if route_id == "chatgpt":
             from harness.subscription import store
 
