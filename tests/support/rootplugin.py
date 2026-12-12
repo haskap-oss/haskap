@@ -19,7 +19,6 @@ import contextlib
 import json
 import os
 import signal
-import sys
 import tempfile
 import threading
 import time
@@ -119,7 +118,7 @@ _NO_SYMLINK_PRIVILEGE = 1314
 def pytest_runtest_makereport(item, call):
     report = yield
     exc = call.excinfo.value if call.excinfo is not None else None
-    if (report.failed and sys.platform == "win32" and isinstance(exc, OSError)
+    if (report.failed and testroot._PLATFORM == "win32" and isinstance(exc, OSError)
             and getattr(exc, "winerror", None) == _NO_SYMLINK_PRIVILEGE):
         report.outcome = "skipped"
         why = ("Skipped: it makes a symbolic link, which Windows allows only an administrator "

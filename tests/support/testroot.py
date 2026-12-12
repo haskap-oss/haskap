@@ -50,6 +50,10 @@ from pathlib import Path
 from harness.runtime import file_lock, run_control
 
 OWNER_FILE = ".haskap-test-owner"
+# The platform this process runs on, read once: many tests set sys.platform to another's to
+# reach its branches, and the worker's watcher thread (rootplugin._watch) runs meanwhile; read
+# then, a Windows worker would look for its run's creator in /proc, not find it, and end itself.
+_PLATFORM = sys.platform
 PREFIX = "haskap-tests-"
 ENV_ROOT = "HASKAP_TEST_ROOT"          # a run's root, set for its workers
 ENV_BASE = "HASKAP_TEST_TMP"           # where roots are made (default: the temp dir)
@@ -132,7 +136,7 @@ def _windows_start(pid: int) -> int | None:
 #   empty for a moment while the kernel finishes its exec.
 # Returns: the identity dict, or None when it is gone or a zombie.
 def identity(pid: int, *, settle: bool = False) -> dict | None:
-    if sys.platform == "win32":
+    if _PLATFORM == "win32":
         start = _windows_start(pid)
         return None if start is None else {"pid": pid, "start": start, "cmd": "", "pgid": 0,
                                            "sid": 0}
@@ -169,7 +173,7 @@ def _head(pid: int) -> str:
 def base_dir() -> Path:
     if os.environ.get(ENV_BASE):
         return Path(os.environ[ENV_BASE])
-    return Path("/tmp") if sys.platform == "darwin" else Path(tempfile.gettempdir())
+    return Path("/tmp") if _PLATFORM == "darwin" else Path(tempfile.gettempdir())
 
 
 # Writes `data` as JSON to `path` atomically (a temp file, then rename).
@@ -470,7 +474,7 @@ def _marked(root: Path, since: int = 0) -> list[tuple[int, int]]:
 # Side effects: signals the process (or its group).
 def signal_verified(pid: int, start: int, sig: int, *, group: bool = False, cmd: str | None = None,
                     marks: list[bytes] | None = None) -> bool:
-    if sys.platform == "win32":
+    if _PLATFORM == "win32":
         return False        # no pidfd to verify through: a worker's job ends what it left
     try:
         fd = os.pidfd_open(pid)
@@ -503,7 +507,7 @@ def signal_verified(pid: int, start: int, sig: int, *, group: bool = False, cmd:
 # through signal_verified.
 # Returns: what it signalled, as (pid, command line).
 def stop_recorded(root: Path | str, *, by: int | None = None, grace: float = 3.0) -> list[tuple[int, str]]:
-    if sys.platform == "win32":
+    if _PLATFORM == "win32":
         return []           # nothing can be verified by pid there: each worker's job ends it all
     root = Path(root)
     owner = read_owner(root) or {}
@@ -638,7 +642,7 @@ def _group_left(fd: int, pid: int, born: int) -> bool:
 #   has ended (and, with group, its group too).
 # Side effects: signals the process or its group.
 def signal_child(proc: subprocess.Popen, sig: int, *, group: bool = True) -> bool:
-    if sys.platform == "win32":
+    if _PLATFORM == "win32":
         return _end_tree(proc, group)
     pin = _pin(proc)
     if pin is None:
@@ -666,7 +670,7 @@ def signal_child(proc: subprocess.Popen, sig: int, *, group: bool = True) -> boo
 # reaped before it could be pinned is only reaped (its numbers may be another's now).
 # Inputs: group forces or forbids the group treatment; None decides from the process.
 def stop_process(proc: subprocess.Popen, grace: float = 3.0, *, group: bool | None = None) -> None:
-    if sys.platform == "win32":
+    if _PLATFORM == "win32":
         _end_tree(proc, group is not False)
         with contextlib.suppress(Exception):
             proc.wait(timeout=10)
@@ -836,7 +840,8 @@ def own_external(path: Path | str) -> Path:
 # application data, as harness.entries.rehost_tools), named haskap-tools-* (the sandbox binds it
 # by that name). It is recorded for removal with the root, as a socket only.
 def tools_socket(tag: str = "") -> Path:
-    where = Path(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir())         if sys.platform == "win32" else Path("/tmp")
+    where = (Path(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir())
+             if _PLATFORM == "win32" else Path("/tmp"))
     path = where / f"haskap-tools-{tag + '-' if tag else ''}{uuid.uuid4().hex[:12]}.sock"
     root = current_root()
     if root is not None:
