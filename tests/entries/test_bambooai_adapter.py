@@ -142,14 +142,14 @@ def test_its_manifest_upstream_copy_and_lockfile():
     assert {o.kind for o in m.entry_points[0].outputs} == {"report", "image", "data"}
     for connection in ("api_key", "openrouter", "claude_sub", "chatgpt_sub"):
         assert support.refusal(m, connection) == "", connection
-    lock = (Path(e.adapter_dir) / "requirements.lock").read_text()
+    lock = (Path(e.adapter_dir) / "requirements.lock").read_text(encoding="utf-8")
     assert "plotly==5.24.1" in lock and "kaleido==0.2.1" in lock and "--hash=sha256:" in lock
     # Its whole declared environment: its web app, readers, integrations, every provider's
     # client, its "analysis" extra.
     for present in ("flask==", "gunicorn==", "google-genai==", "groq==", "newspaper3k==",
                     "pdfplumber==", "geopandas==", "yfinance=="):
         assert present in lock, present
-    builds = (Path(e.adapter_dir) / "source-builds.txt").read_text()
+    builds = (Path(e.adapter_dir) / "source-builds.txt").read_text(encoding="utf-8")
     assert all(f"{n}-" in builds for n in ("tinysegmenter", "feedfinder2", "jieba3k"))
     # Its own Anthropic client, pinned and hash-locked, for an Anthropic model on an API key.
     assert "anthropic==2.8.0" in lock
@@ -168,7 +168,7 @@ def test_its_settings_and_refusals(tmp_path):
     e = registry.entries()["bambooai"]
     (tmp_path / "ws").mkdir()
     task = tmp_path / "task.md"
-    task.write_text("Mean of y?\n")
+    task.write_text("Mean of y?\n", encoding="utf-8")
     ctx = SimpleNamespace(entry=e, inputs={"task": task}, connection="api_key",
                           model="openai/gpt-x", workspace=tmp_path / "ws")
     with pytest.raises(ValueError, match="no data file"):
@@ -199,9 +199,9 @@ def test_its_own_gemini_search_is_a_setting(tmp_path):
     assert m.models.intercept == ("generativelanguage.googleapis.com",) and m.network.gemini
     ws, scratch = tmp_path / "ws", tmp_path / "scratch"
     ws.mkdir()
-    (ws / "yield.csv").write_text("x,y\na,1\n")
+    (ws / "yield.csv").write_text("x,y\na,1\n", encoding="utf-8")
     task = tmp_path / "task.md"
-    task.write_text("search: gemini\nWhat is new about haskap yields?\n")
+    task.write_text("search: gemini\nWhat is new about haskap yields?\n", encoding="utf-8")
     ctx = RunContext(entry=e, entry_point=e.manifest.entry_points[0], install_dir=tmp_path / "inst",
                      workspace=ws, outputs_dir=tmp_path / "out", scratch=scratch,
                      inputs={"task": task}, connection="api_key", model="openai/gpt-x",
@@ -209,7 +209,7 @@ def test_its_own_gemini_search_is_a_setting(tmp_path):
     plan = runner.RUNNER.prepare(ctx)
     assert "--web" in plan.argv and "--gemini-search" in plan.argv
     assert plan.env["GEMINI_API_KEY"] == "hx-grant-token"
-    written = json.loads((scratch / "LLM_CONFIG.json").read_text())
+    written = json.loads((scratch / "LLM_CONFIG.json").read_text(encoding="utf-8"))
     assert any(s["details"]["provider"] == "gemini" for s in written["agent_configs"])
 
 
@@ -222,9 +222,9 @@ def test_an_anthropic_model_on_a_key_uses_its_own_anthropic_client_at_the_proxy(
     e = registry.entries()["bambooai"]
     ws, scratch = tmp_path / "ws", tmp_path / "scratch"
     ws.mkdir()
-    (ws / "yield.csv").write_text("x,y\na,1\n")
+    (ws / "yield.csv").write_text("x,y\na,1\n", encoding="utf-8")
     task = tmp_path / "task.md"
-    task.write_text("Mean of y?\n")
+    task.write_text("Mean of y?\n", encoding="utf-8")
 
     def plan(connection, model):
         return runner.RUNNER.prepare(RunContext(
@@ -234,14 +234,14 @@ def test_an_anthropic_model_on_a_key_uses_its_own_anthropic_client_at_the_proxy(
             proxy_token="hx-grant"))
 
     p = plan("api_key", "anthropic/claude-haiku-4-5")
-    cfg = json.loads((scratch / "LLM_CONFIG.json").read_text())
+    cfg = json.loads((scratch / "LLM_CONFIG.json").read_text(encoding="utf-8"))
     assert {s["details"]["provider"] for s in cfg["agent_configs"]} == {"anthropic"}
     assert p.env["ANTHROPIC_BASE_URL"] == f"http://127.0.0.1:{broker.PROXY_PORT}"
     assert p.env["ANTHROPIC_API_KEY"] == "hx-grant"
     # Its synthesis infographic is on: its own SVG renderer, no image model.
     assert p.env["SYNTHESIS_INFOGRAPHIC"] == "true"
     plan("claude_sub", "claude-code/claude-haiku-5-5")
-    cfg = json.loads((scratch / "LLM_CONFIG.json").read_text())
+    cfg = json.loads((scratch / "LLM_CONFIG.json").read_text(encoding="utf-8"))
     assert {s["details"]["provider"] for s in cfg["agent_configs"]} == {"openai"}
 
 
@@ -283,10 +283,10 @@ def test_it_runs_jailed_searches_through_haskap_and_draws_its_figure(tmp_path, m
     ptmp = Path(tempfile.mkdtemp(prefix="hxb-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     task = tmp_path / "task.md"
-    task.write_text("What is the mean yield y? Draw a bar chart of y by plot x.\n")
+    task.write_text("What is the mean yield y? Draw a bar chart of y by plot x.\n", encoding="utf-8")
     data = tmp_path / "data"
     data.mkdir()
-    (data / "yield.csv").write_text("x,y\na,1\nb,2\nc,3\nd,4\n")
+    (data / "yield.csv").write_text("x,y\na,1\nb,2\nc,3\nd,4\n", encoding="utf-8")
     (tmp_path / "ws").mkdir()
     (tmp_path / "record").mkdir()
     checker = Checker(tmp_path / "record")
@@ -305,14 +305,14 @@ def test_it_runs_jailed_searches_through_haskap_and_draws_its_figure(tmp_path, m
     assert outcome.status == "completed", outcome
     assert "reproduced the cited results" in outcome.detail
     out = tmp_path / "out"
-    report = (out / "report.md").read_text()
+    report = (out / "report.md").read_text(encoding="utf-8")
     assert report.startswith("# The mean yield is 2.5 kg") and "Yield for each plot" in report
     assert (out / "figures" / "figure-1.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
-    assert json.loads((out / "figures" / "figure-1.json").read_text())["data"]
-    assert "m = float" in (out / "analysis.py").read_text()
+    assert json.loads((out / "figures" / "figure-1.json").read_text(encoding="utf-8"))["data"]
+    assert "m = float" in (out / "analysis.py").read_text(encoding="utf-8")
     # The Python its model wrote could not find the run's grant anywhere.
-    assert grant_probe.found((tmp_path / "scratch" / "grant-probe.txt").read_text()) == "none"
-    record = json.loads((out / "run.json").read_text())
+    assert grant_probe.found((tmp_path / "scratch" / "grant-probe.txt").read_text(encoding="utf-8")) == "none"
+    record = json.loads((out / "run.json").read_text(encoding="utf-8"))
     assert record["searches"] == [{"query": "haskap yield units",
                                    "results": ["https://example.org/yield"]}]
     # Only through its way out, only with its grants: its model on the model grant, its
@@ -327,7 +327,7 @@ def test_it_runs_jailed_searches_through_haskap_and_draws_its_figure(tmp_path, m
     # record: the kernel's own Python worker (allowed by its rules), and kaleido's bundled
     # browser drawing the PNG (escalated to the run's safety check, which was asked).
     rows = [json.loads(ln) for ln in (tmp_path / "record" / "execve-audit.jsonl")
-            .read_text().splitlines() if ln.strip()]
+            .read_text(encoding="utf-8").splitlines() if ln.strip()]
     assert rows and all(r.get("decision") == "allow" for r in rows), rows
     shown = [(str(r.get("via")), " ".join(r.get("argv") or [])) for r in rows]
     assert any(v == "classify" and " -u " in a and "/python" in a for v, a in shown), shown
@@ -377,7 +377,7 @@ def test_its_web_app_runs_on_the_runs_model_in_its_kept_home(tmp_path, monkeypat
     (home / "config" / "u1").mkdir(parents=True)
     (home / "config" / "u1" / "LLM_CONFIG.json").write_text(json.dumps({"agent_configs": [
         {"agent": "Analyst", "details": {"model": "gpt-old", "provider": "groq",
-                                         "temperature": 0.4}}], "model_properties": {}}))
+                                         "temperature": 0.4}}], "model_properties": {}}), encoding="utf-8")
     for d in ("ws", "out", "scratch"):
         (tmp_path / d).mkdir()
     plan = runner.RUNNER.prepare(RunContext(
@@ -393,12 +393,12 @@ def test_its_web_app_runs_on_the_runs_model_in_its_kept_home(tmp_path, monkeypat
     assert argv[argv.index("--compute") + 1] == "local"
     assert home.parent in plan.rw
     assert plan.env["OPENAI_API_KEY"] == "hx-grant"
-    template = json.loads((home / "LLM_CONFIG_template.json").read_text())
+    template = json.loads((home / "LLM_CONFIG_template.json").read_text(encoding="utf-8"))
     seats = [s["details"] for k, v in template.items() if k.endswith("agent_configs") for s in v]
     assert seats and {(s["model"], s["provider"]) for s in seats} == {
         ("qwen/qwen3-coder", "openai")}
     assert "qwen/qwen3-coder" in template["model_properties"]
-    own = json.loads((home / "config" / "u1" / "LLM_CONFIG.json").read_text())
+    own = json.loads((home / "config" / "u1" / "LLM_CONFIG.json").read_text(encoding="utf-8"))
     assert own["agent_configs"][0]["details"] == {"model": "qwen/qwen3-coder",
                                                    "provider": "openai", "temperature": 0.4}
     done = runner.RUNNER.interpret(RunContext(
@@ -425,14 +425,14 @@ def test_its_auxiliary_datasets_documents_prompts_and_memory(tmp_path, monkeypat
     ws.mkdir()
     lib.mkdir()
     for n in ("a.csv", "b.csv", "c.parquet", "d.json", "e.csv"):
-        (ws / n).write_text("x,y\na,1\n")
-    (ws / "p.yaml").write_text("{}\n")
-    (lib / "notes.md").write_text("# Notes\n")
+        (ws / n).write_text("x,y\na,1\n", encoding="utf-8")
+    (ws / "p.yaml").write_text("{}\n", encoding="utf-8")
+    (lib / "notes.md").write_text("# Notes\n", encoding="utf-8")
     (lib / "photo.png").write_bytes(b"\x89PNG")
     task = tmp_path / "task.md"
 
     def plan(text):
-        task.write_text(text)
+        task.write_text(text, encoding="utf-8")
         return runner.RUNNER.prepare(RunContext(
             entry=e, entry_point=e.manifest.entry_points[0], install_dir=tmp_path / "inst",
             workspace=ws, outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch",

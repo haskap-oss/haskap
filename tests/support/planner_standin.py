@@ -17,9 +17,10 @@
 from __future__ import annotations
 
 import json
-import socket
 import threading
 import time
+
+from harness.runtime import winsock_unix
 
 CONNECTION = "claude-code/claude-haiku-5-5"
 HOLD_SECONDS = 300.0
@@ -54,8 +55,7 @@ class _Session:
         self.ctl, self.kw = ctl, kw
 
     def _mcp(self, method: str, params: dict) -> dict:
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as c:
-            c.connect(str(self.kw["tools_socket"]))
+        with winsock_unix.unix_connect(str(self.kw["tools_socket"])) as c:
             f = c.makefile("rwb")
             f.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": method,
                                 "params": params}).encode() + b"\n")

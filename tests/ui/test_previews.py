@@ -54,7 +54,7 @@ def test_the_bridge_lists_ports_and_joins_a_connection_to_the_one_named(tmp_path
     port, other = _free_port(), _free_port()
     site = tmp_path / "site"
     site.mkdir()
-    (site / "index.html").write_text("hello from the jail\n")
+    (site / "index.html").write_text("hello from the jail\n", encoding="utf-8")
     where = tmp_path / "preview"
     where.mkdir()
     proc = subprocess.Popen(
@@ -91,7 +91,7 @@ def test_the_bridge_reaches_a_server_on_ipv6_loopback(tmp_path):
     probe.close()
     site = tmp_path / "site"
     site.mkdir()
-    (site / "index.html").write_text("hello over ipv6\n")
+    (site / "index.html").write_text("hello over ipv6\n", encoding="utf-8")
     where = tmp_path / "preview"
     where.mkdir()
     proc = subprocess.Popen(
@@ -204,7 +204,7 @@ class _StandinBridge:
     def __init__(self, where: Path, ports):
         where.mkdir(parents=True, exist_ok=True)
         self.where = where
-        (where / "ports.json").write_text(json.dumps({"ports": ports, "at": time.time()}))
+        (where / "ports.json").write_text(json.dumps({"ports": ports, "at": time.time()}), encoding="utf-8")
         self.srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         fd = os.open(where, os.O_PATH | os.O_DIRECTORY)
         try:
@@ -291,8 +291,8 @@ def test_a_port_in_use_on_this_computer_is_said_plainly(tmp_path):
 def test_an_old_list_of_ports_is_a_run_that_is_gone(tmp_path):
     where = tmp_path / "p"
     where.mkdir()
-    (where / "bridge.sock").write_text("")
-    (where / "ports.json").write_text(json.dumps({"ports": [5173], "at": time.time() - 60}))
+    (where / "bridge.sock").write_text("", encoding="utf-8")
+    (where / "ports.json").write_text(json.dumps({"ports": [5173], "at": time.time() - 60}), encoding="utf-8")
     assert previews.ports_in(where) == []
 
 
@@ -308,12 +308,12 @@ def test_a_runs_exposed_ports_are_read_while_they_are_served(tmp_path):
     d.mkdir(parents=True)
     doc = {"host": "127.0.0.1", "port": 8091, "inside": 8090, "what": "OWASP ZAP's proxy",
            "at": time.time()}
-    (d / inbound.EXPOSED).write_text(json.dumps(doc))
+    (d / inbound.EXPOSED).write_text(json.dumps(doc), encoding="utf-8")
     assert previews.exposed_of(run) == [{"step": "zap-1", "what": "OWASP ZAP's proxy",
                                          "address": "127.0.0.1:8091", "port": 8091,
                                          "inside": 8090}]
     assert previews.exposed_of(run, now=time.time() + 60) == []
-    (d / inbound.EXPOSED).write_text(json.dumps({**doc, "host": "0.0.0.0"}))
+    (d / inbound.EXPOSED).write_text(json.dumps({**doc, "host": "0.0.0.0"}), encoding="utf-8")
     assert previews.exposed_of(run) == []
 
 
@@ -327,10 +327,10 @@ def test_an_exposed_port_is_named_in_its_preview_folder_while_served(tmp_path, m
     host, port = srv.getsockname()[:2]
     with inbound.serve_exposed(srv, 8090, tmp_path, lambda e: None, "OWASP ZAP's proxy"):
         _until(lambda: (tmp_path / inbound.EXPOSED).exists())
-        doc = json.loads((tmp_path / inbound.EXPOSED).read_text())
+        doc = json.loads((tmp_path / inbound.EXPOSED).read_text(encoding="utf-8"))
         first = doc.pop("at")
         assert doc == {"host": host, "port": port, "inside": 8090, "what": "OWASP ZAP's proxy"}
-        _until(lambda: json.loads((tmp_path / inbound.EXPOSED).read_text())["at"] > first)
+        _until(lambda: json.loads((tmp_path / inbound.EXPOSED).read_text(encoding="utf-8"))["at"] > first)
     assert not (tmp_path / inbound.EXPOSED).exists()
 
 
@@ -347,7 +347,7 @@ def test_an_exposed_port_reaches_a_jail_on_a_machine_through_the_bridges_dials(t
     port = _free_port()
     site = tmp_path / "site"
     site.mkdir()
-    (site / "index.html").write_text("hello from the machine\n")
+    (site / "index.html").write_text("hello from the machine\n", encoding="utf-8")
     short = Path(tempfile.mkdtemp(prefix="hxd-", dir="/tmp"))
     where = tmp_path / "preview"
     where.mkdir()
@@ -412,7 +412,7 @@ def test_a_preview_of_a_run_on_a_machine_is_served_here(tmp_path, monkeypatch):
     port, hidden = _free_port(), _free_port()
     site = tmp_path / "site"
     site.mkdir()
-    (site / "index.html").write_text("a page on the machine\n")
+    (site / "index.html").write_text("a page on the machine\n", encoding="utf-8")
     short = Path(tempfile.mkdtemp(prefix="hxd-", dir="/tmp"))
     where = tmp_path / "there"
     where.mkdir()
@@ -421,7 +421,8 @@ def test_a_preview_of_a_run_on_a_machine_is_served_here(tmp_path, monkeypatch):
     try:
         dial = inbound.dial_socket(short / "d.sock")
         with inbound.serve_machine_bridge(dial, here):
-            assert oct((here / "bridge.sock").stat().st_mode & 0o777) == "0o600"
+            if os.name != "nt":  # Windows has no permission bits: its access lists decide
+                assert oct((here / "bridge.sock").stat().st_mode & 0o777) == "0o600"
             # (In a network of its own, as a jail on a machine is: the same port here serves
             # the preview.)
             proc = subprocess.Popen(
@@ -453,8 +454,8 @@ def test_a_preview_of_a_run_on_a_machine_is_served_here(tmp_path, monkeypatch):
                     status, _, body = ask("/index.html", cookie)
                     assert status == 200 and body == b"a page on the machine\n"
                 # (Its list is said again while it stays the same: still listed later.)
-                first = json.loads((here / "ports.json").read_text())["at"]
-                _until(lambda: json.loads((here / "ports.json").read_text())["at"] > first)
+                first = json.loads((here / "ports.json").read_text(encoding="utf-8"))["at"]
+                _until(lambda: json.loads((here / "ports.json").read_text(encoding="utf-8"))["at"] > first)
                 # The bridge there refuses a port it excludes, asked for through this one.
                 s = previews.connect(here)
                 s.settimeout(20)
@@ -483,8 +484,8 @@ def test_the_bridge_says_its_ports_again_while_they_stay_the_same(tmp_path):
                              sys.executable, "-c", "import time; time.sleep(60)"])
     try:
         _until(lambda: port in previews.ports_in(where))
-        first = json.loads((where / "ports.json").read_text())["at"]
-        _until(lambda: json.loads((where / "ports.json").read_text())["at"] > first)
+        first = json.loads((where / "ports.json").read_text(encoding="utf-8"))["at"]
+        _until(lambda: json.loads((where / "ports.json").read_text(encoding="utf-8"))["at"] > first)
     finally:
         proc.terminate()
         proc.wait(timeout=10)

@@ -13,7 +13,7 @@ import re
 import tomllib
 from pathlib import Path
 
-_PYPROJECT = tomllib.loads((Path(__file__).resolve().parents[2] / "pyproject.toml").read_text())
+_PYPROJECT = tomllib.loads((Path(__file__).resolve().parents[2] / "pyproject.toml").read_text(encoding="utf-8"))
 
 VERSION = _PYPROJECT["project"]["version"]
 # Its display form (PEP 440 "0.1.0a1" is "0.1.0-alpha.1"), worked out here

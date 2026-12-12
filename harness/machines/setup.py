@@ -29,7 +29,7 @@ import yaml
 from harness.machines import tunnel
 from harness.machines.registry import MachineError
 from harness.paths import harness_root
-from harness.runtime import toolchains
+from harness.runtime import file_lock, toolchains
 
 SHARED = Path("adapters") / "_shared" / "machines"
 SCRIPT = SHARED / "prepare_incus.sh"
@@ -91,7 +91,7 @@ def ansible_argv(m: dict, vars_file: Path, *, ask_sudo: bool = False,
     # Its own settings only, in the run's own folder beside the variables: an empty
     # ansible.cfg (none from the current folder or home) and no collections or roles.
     work = Path(vars_file).parent
-    (work / "ansible.cfg").write_text("[defaults]\n")
+    (work / "ansible.cfg").write_text("[defaults]\n", encoding="utf-8")
     (work / "none").mkdir(exist_ok=True)
     argv = [str(exe), "-i", f"{ssh['host']},", "-u", str(ssh["user"]),
             "-e", f"ansible_port={int(ssh['port'])}", "-e", f"@{vars_file}",
@@ -129,7 +129,7 @@ def run_with(m: dict, variables: dict, playbook: Path, *, ask_sudo: bool = False
              runner=subprocess.run, again: str = "") -> str:
     with tempfile.TemporaryDirectory(prefix="haskap-setup-") as d:
         vars_file = Path(d) / "vars.json"
-        fd = os.open(vars_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        fd = os.open(vars_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL | file_lock.BINARY, 0o600)
         with os.fdopen(fd, "w") as fh:
             json.dump(variables, fh)
         argv, env = ansible_argv(m, vars_file, ask_sudo=ask_sudo, playbook=playbook)
@@ -183,7 +183,7 @@ def failure(out: str) -> str:
 #   running): what lets them log in to a new machine as NEW_USER.
 def agent_keys() -> list[str]:
     try:
-        p = subprocess.run(["ssh-add", "-L"], capture_output=True, text=True, timeout=10,
+        p = subprocess.run(["ssh-add", "-L"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10,
                            env=tunnel.subprocess_env(), check=False)
     except (OSError, subprocess.TimeoutExpired):
         return []

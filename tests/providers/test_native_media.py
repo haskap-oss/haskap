@@ -125,7 +125,7 @@ def _post(base, token, path, doc, sse=False):
 
 
 def _records(tmp_path, route):
-    return [r for r in (json.loads(x) for x in (tmp_path / "proxy.jsonl").read_text()
+    return [r for r in (json.loads(x) for x in (tmp_path / "proxy.jsonl").read_text(encoding="utf-8")
                         .splitlines()) if r.get("route") == route]
 
 

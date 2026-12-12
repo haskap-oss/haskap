@@ -18,7 +18,7 @@ from harness.runtime import toolchain_install, toolchains
 # A config/toolchains.yaml that is not valid YAML reads as no declarations.
 def test_a_declaration_file_that_is_not_yaml_reads_as_empty(tmp_path, monkeypatch):
     (tmp_path / "config").mkdir()
-    (tmp_path / toolchains.DECLARED).write_text("node: [unclosed\n")
+    (tmp_path / toolchains.DECLARED).write_text("node: [unclosed\n", encoding="utf-8")
     monkeypatch.setattr(toolchains, "harness_root", lambda: tmp_path)
     assert toolchains.declared() == {}
 

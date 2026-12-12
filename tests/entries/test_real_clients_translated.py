@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import json
 import os
-import socket
 import subprocess
 import tempfile
 import threading
@@ -27,7 +26,7 @@ import pytest
 from harness.entries import install, registry, support
 from harness.entries import run as entry_run
 from harness.entries.contract import RunContext
-from harness.runtime import dispatch_gate, proxy
+from harness.runtime import dispatch_gate, proxy, winsock_unix
 from tests.support import strict_providers as sp
 
 OPENROUTER_KEY = "sk-or-v1-fixture-key-never-real-1234"
@@ -54,9 +53,7 @@ def risk():
     folder = tempfile.mkdtemp(prefix="hk-risk-")
     path = os.path.join(folder, "r.sock")
     asked: list[str] = []
-    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    srv.bind(path)
-    srv.listen(8)
+    srv = winsock_unix.unix_listen(path, 8)
 
     def serve():
         while True:
@@ -110,7 +107,7 @@ def test_the_real_client_runs_translated(tmp_path, monkeypatch, risk, entry_id, 
             for d in ("ws", "outputs", "scratch"):
                 (tmp_path / d).mkdir()
             task = tmp_path / "task.md"
-            task.write_text("Write the proof file with your shell tool, then say you are done.\n")
+            task.write_text("Write the proof file with your shell tool, then say you are done.\n", encoding="utf-8")
             ctx = RunContext(entry=entry, entry_point=entry.manifest.entry_points[0],
                              install_dir=install.installed(entry), workspace=tmp_path / "ws",
                              outputs_dir=tmp_path / "outputs", scratch=tmp_path / "scratch",
@@ -132,6 +129,6 @@ def test_the_real_client_runs_translated(tmp_path, monkeypatch, risk, entry_id, 
     assert r.returncode == 0, said
     assert sp.SEEN and not [s["refused"] for s in sp.SEEN if s["refused"]], said
     assert risk.asked == [f"echo {sp.PROOF} > proof.txt"], (risk.asked, said)
-    assert (tmp_path / "ws" / "proof.txt").read_text().strip() == sp.PROOF, said
+    assert (tmp_path / "ws" / "proof.txt").read_text(encoding="utf-8").strip() == sp.PROOF, said
     assert all(c.status == 200 and c.provider == provider for c in calls), calls
     assert token not in json.dumps(sp.SEEN)

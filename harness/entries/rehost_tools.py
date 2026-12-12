@@ -19,6 +19,7 @@ import os
 import queue
 import secrets
 import socket
+import sys
 import tempfile
 import threading
 from dataclasses import dataclass, field
@@ -51,15 +52,26 @@ class Tools:
         # Bound in a private 0700 folder and made 0600 there, then moved to ``parent`` under
         # the name the Mac's native plan runtimes accept for a session's tool server
         # (haskap-tools-*.sock: harness.subscription.native_claude, native_codex).
+        if sys.platform == "win32" and parent == "/tmp":
+            # Windows has no /tmp: this user's local application data, which only they may
+            # read (and a short path: a Unix socket's is limited to 107 bytes).
+            parent = os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()
         self._dir = Path(tempfile.mkdtemp(prefix="hxr-", dir=parent))
         os.chmod(self._dir, 0o700)
-        staged = self._dir / "tools.sock"
-        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.sock.bind(str(staged))
-        os.chmod(staged, 0o600)
         self.path = Path(parent) / f"haskap-tools-{secrets.token_hex(8)}.sock"
-        os.rename(staged, self.path)
-        self.sock.listen(4)
+        if sys.platform == "win32":
+            # Bound where it is named (Winsock's AF_UNIX, harness.runtime.winsock_unix): its
+            # folder is the person's own, which Windows keeps to them.
+            from harness.runtime import winsock_unix
+
+            self.sock = winsock_unix.unix_listen(str(self.path), 4)
+        else:
+            staged = self._dir / "tools.sock"
+            self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            self.sock.bind(str(staged))
+            os.chmod(staged, 0o600)
+            os.rename(staged, self.path)
+            self.sock.listen(4)
         self.pending: dict[str, Pending] = {}
         self._lock = threading.Lock()
         self._closed = False

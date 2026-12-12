@@ -133,10 +133,10 @@ def scenario(run_dir: Path, provider: str = "openai",
     ptmp = Path(tempfile.mkdtemp(prefix="hxg-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir]).start()
     task = run_dir / "task.md"
-    task.write_text("How cold-hardy is the haskap berry?\n")
+    task.write_text("How cold-hardy is the haskap berry?\n", encoding="utf-8")
     docs = run_dir / "docs"
     docs.mkdir(exist_ok=True)
-    (docs / "notes.txt").write_text(DOCUMENT)
+    (docs / "notes.txt").write_text(DOCUMENT, encoding="utf-8")
     try:
         outcome = entry_run.run_entry(
             "gpt-researcher", "research", proxy_state=proxy.ProxyState({}, generations={}),
@@ -180,7 +180,7 @@ def test_its_manifest_and_upstream_copy():
     assert ("mcp", "data", False) in [(i.name, i.kind, i.required)
                                      for i in m.entry_points[0].inputs]
     assert m.network.input_hosts is True and m.risk.tier == "R2"
-    lock = (e.adapter_dir / "requirements.lock").read_text()
+    lock = (e.adapter_dir / "requirements.lock").read_text(encoding="utf-8")
     assert "\nlangchain-mcp-adapters==" in lock
 
 
@@ -225,7 +225,7 @@ def _mcp_ctx(tmp_path: Path, task: str, mcp: str | None = None):
 
     inputs = {}
     if mcp is not None:
-        (tmp_path / "mcp.json").write_text(mcp)
+        (tmp_path / "mcp.json").write_text(mcp, encoding="utf-8")
         inputs["mcp"] = tmp_path / "mcp.json"
     return SimpleNamespace(inputs=inputs), task
 
@@ -310,11 +310,11 @@ def test_its_shim_gives_the_servers_to_gpt_researcher(tmp_path, monkeypatch):
     monkeypatch.setitem(sys.modules, "risk_client", risk)
     cfg = tmp_path / "mcp.json"
     cfg.write_text(json.dumps([{"name": "a", "connection_url": "https://m.example.org/"},
-                               {"name": "bad", "command": "rm", "args": ["-rf", "/"]}]))
+                               {"name": "bad", "command": "rm", "args": ["-rf", "/"]}]), encoding="utf-8")
     monkeypatch.setenv("HASKAP_GPTR_MCP", str(cfg))
     cli = tmp_path / "cli.py"
     cli.write_text("import sys\nfrom gpt_researcher import GPTResearcher\n"
-                   "GPTResearcher(sys.argv[1], report_type='research_report')\n")
+                   "GPTResearcher(sys.argv[1], report_type='research_report')\n", encoding="utf-8")
     assert mod.main([str(cli), "the question"]) == 0
     assert seen["query"] == "the question" and seen["report_type"] == "research_report"
     assert seen["mcp_configs"] == [{"name": "a", "connection_url": "https://m.example.org/"}]
@@ -337,7 +337,7 @@ def test_the_run_allows_only_the_hosts_its_inputs_name_where_the_manifest_says(t
 
 def test_its_retriever_plugin_is_registered_and_searches_nothing():
     shim = Path(registry.entries()["gpt-researcher"].adapter_dir) / "shim"
-    eps = (shim / "haskap_gptr_retriever-1.0.dist-info" / "entry_points.txt").read_text()
+    eps = (shim / "haskap_gptr_retriever-1.0.dist-info" / "entry_points.txt").read_text(encoding="utf-8")
     assert "[gpt_researcher.retrievers]" in eps
     assert "haskap_none = haskap_gptr_retriever:NoWebSearch" in eps
     import importlib.util
@@ -363,7 +363,7 @@ def test_it_runs_jailed_and_writes_a_cited_report_from_the_documents(tmp_path):
     assert outcome.status == "completed", outcome
     report = next(o for o in outcome.outputs if o.name == "report")
     assert report.kind == "report" and report.path.suffix == ".md"
-    text = report.path.read_text()
+    text = report.path.read_text(encoding="utf-8")
     assert "notes.txt" in text and "-46 C" in text
     # Its PDF (md2pdf with WeasyPrint) and Word (htmldocx) copies, as its command line makes
     # them, each checked to be what its kind says.
@@ -398,7 +398,7 @@ def test_its_shim_loads_only_the_modelslab_key_from_the_runs_file(tmp_path, monk
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     f = tmp_path / "accounts.json"
-    f.write_text(json.dumps({"MODELSLAB_API_KEY": "ml-test", "PATH": "/evil"}))
+    f.write_text(json.dumps({"MODELSLAB_API_KEY": "ml-test", "PATH": "/evil"}), encoding="utf-8")
     monkeypatch.setenv("HASKAP_GPTR_ACCOUNTS", str(f))
     monkeypatch.delenv("MODELSLAB_API_KEY", raising=False)
     path = os.environ["PATH"]
@@ -432,7 +432,7 @@ def test_its_multi_agent_mode_takes_its_settings_from_the_task(tmp_path):
     r = _runner()
     task = tmp_path / "t.md"
     task.write_text("sections: 2\nguidelines: Write in Spanish\nformats: markdown, pdf\n"
-                    "Is haskap a superfood?\n")
+                    "Is haskap a superfood?\n", encoding="utf-8")
     e = registry.entries()["gpt-researcher"]
     point = next(p for p in e.manifest.entry_points if p.id == "multi-agent")
     ctx = SimpleNamespace(entry=e, entry_point=point, inputs={"task": task},
@@ -444,7 +444,7 @@ def test_its_multi_agent_mode_takes_its_settings_from_the_task(tmp_path):
         plan = r.RUNNER.prepare(ctx)
     except (AttributeError, TypeError, KeyError):
         pytest.skip("its environment needs a full run context here")
-    given = json_mod.loads(Path(next(a for a in plan.argv if a.endswith("multi-task.json"))).read_text())
+    given = json_mod.loads(Path(next(a for a in plan.argv if a.endswith("multi-task.json"))).read_text(encoding="utf-8"))
     assert given["query"] == "Is haskap a superfood?" and given["max_sections"] == 2
     assert given["guidelines"] == ["Write in Spanish"] and given["follow_guidelines"]
     assert given["publish_formats"] == {"markdown": True, "pdf": True, "docx": False}

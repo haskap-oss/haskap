@@ -28,7 +28,7 @@ def repository(root, names):
     for name in names:
         target = root / name
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text("fixture")
+        target.write_text("fixture", encoding="utf-8")
 
 
 def test_generated_and_private_trees_are_excluded(tmp_path):
@@ -117,7 +117,7 @@ def test_snapshot_preserves_canonical_source_and_stages_the_backend(tmp_path):
     assert (destination / "scripts/desktop.py").is_file()
     assert (destination / "desktop/Dockerfile").is_file()
     assert (destination / "desktop/entrypoint.py").is_file()
-    entry = (destination / "desktop/entrypoint.py").read_text()
+    entry = (destination / "desktop/entrypoint.py").read_text(encoding="utf-8")
     assert "HASKAP_DESKTOP_CONTAINER" in entry
     assert "original_server" in entry
     assert '"--desktop-container"' not in entry
@@ -129,9 +129,9 @@ def test_snapshot_preserves_canonical_source_and_stages_the_backend(tmp_path):
             if p.is_file()] == ["tests/system/check_installation.py"]
     assert (destination / "scripts/run_tests.py").is_file()
     # The revision digest is recorded for the stale-image check, and labelled into the image.
-    digest = (destination / "desktop/package-revision.txt").read_text().strip()
+    digest = (destination / "desktop/package-revision.txt").read_text(encoding="utf-8").strip()
     assert len(digest) == 64 and digest.isalnum()
-    assert f'LABEL org.haskap.desktop.source="{digest}"' in (destination / "desktop/Dockerfile").read_text()
+    assert f'LABEL org.haskap.desktop.source="{digest}"' in (destination / "desktop/Dockerfile").read_text(encoding="utf-8")
 
 
 # A pinned upstream copy, which git ignores but for its record, is staged as its record only:
@@ -140,9 +140,9 @@ def test_a_pinned_copy_is_staged_as_its_record_only(tmp_path):
     repository(tmp_path, ["setup.sh"])
     pinned = tmp_path / "system_upstream/langmem"
     (pinned / "pkg").mkdir(parents=True)
-    (pinned / "pkg/a.py").write_text("print('a')\n")
-    (pinned / ".haskap-upstream.json").write_text("{}\n")
-    (tmp_path / ".gitignore").write_text("/system_upstream/*/\n")
+    (pinned / "pkg/a.py").write_text("print('a')\n", encoding="utf-8")
+    (pinned / ".haskap-upstream.json").write_text("{}\n", encoding="utf-8")
+    (tmp_path / ".gitignore").write_text("/system_upstream/*/\n", encoding="utf-8")
     subprocess.run(["git", "-C", str(tmp_path), "add", "-f",
                     "system_upstream/langmem/.haskap-upstream.json"], check=True)
     assert set(stage_runtime.source_files(tmp_path)) == {

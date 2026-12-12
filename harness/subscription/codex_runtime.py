@@ -28,14 +28,13 @@ import contextlib
 import json
 import os
 import queue
-import shutil
 import subprocess
 import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from harness.runtime import toolchains
+from harness.runtime import file_lock, toolchains
 from harness.runtime.run_env import subprocess_env
 
 PROVIDER_ID = "haskap_chatgpt_plan"
@@ -199,7 +198,7 @@ def model_catalog(home: Path) -> Path:
         return out
     try:
         proc = subprocess.run([str(binary()), "debug", "models", "--bundled"], capture_output=True,
-                              text=True, env=subprocess_env(_base_env(home), harness_tools=False),
+                              text=True, encoding="utf-8", errors="replace", env=subprocess_env(_base_env(home), harness_tools=False),
                               timeout=CATALOG_SECONDS, check=False)
     except subprocess.TimeoutExpired:
         raise RuntimeUnavailable("the Codex runtime did not list its models within "
@@ -224,7 +223,7 @@ def model_catalog(home: Path) -> Path:
                       "token_budget"):
                 messages.pop(k, None)
     tmp = out.with_suffix(".tmp")
-    tmp.write_text(json.dumps(catalog))
+    tmp.write_text(json.dumps(catalog), encoding="utf-8")
     tmp.replace(out)
     return out
 
@@ -247,7 +246,7 @@ def _catalog_shape(catalog) -> bool:
 # Errors: none.
 def known_models(home: Path) -> dict[str, dict]:
     try:
-        catalog = json.loads(model_catalog(home).read_text())
+        catalog = json.loads(model_catalog(home).read_text(encoding="utf-8"))
     except (OSError, ValueError, RuntimeUnavailable):
         return {}
     if not _catalog_shape(catalog):
@@ -271,7 +270,7 @@ def plan_lists(home: Path) -> dict[str, list[str]]:
     home.mkdir(parents=True, exist_ok=True)
     out = home / f"haskap-plans-{version()}.json"
     with contextlib.suppress(OSError, ValueError):
-        got = json.loads(out.read_text())
+        got = json.loads(out.read_text(encoding="utf-8"))
         if isinstance(got, dict):
             return got
     try:
@@ -282,7 +281,7 @@ def plan_lists(home: Path) -> dict[str, list[str]]:
         found = {}
     with contextlib.suppress(OSError):
         tmp = out.with_suffix(".tmp")
-        tmp.write_text(json.dumps(found))
+        tmp.write_text(json.dumps(found), encoding="utf-8")
         tmp.replace(out)
     return found
 
@@ -429,10 +428,16 @@ def config_args(*, base_url: str, catalog: Path, mcp: dict | None,
 # A Python for the bridge and hook that the runtime's sandbox can see (the system's).
 # Errors: RuntimeUnavailable when there is none.
 def system_python() -> str:
+    import sys
+
     from harness.subscription import native_codex
+
     if native_codex.enabled():
-        import sys
         return str(Path(sys.executable).resolve())
+    if sys.platform == "win32":
+        # Haskap's own interpreter: the Windows jail grants its folder (and a virtual
+        # environment's pyvenv.cfg and base interpreter) read to the container.
+        return sys.executable
     for c in ("/usr/bin/python3", "/usr/local/bin/python3"):
         if os.access(c, os.X_OK):
             return c
@@ -576,7 +581,7 @@ class AppServer:
     # written in its home.
     def purge(self) -> None:
         self._token = ""
-        shutil.rmtree(self.workdir, ignore_errors=True)
+        file_lock.rmtree(self.workdir, ignore_errors=True)
         (self.home / "auth.json").unlink(missing_ok=True)
 
     # ---- process
@@ -605,20 +610,20 @@ class AppServer:
         catalog = model_catalog(self.home)
         # Haskap's own configuration file, so nothing else in the runtime's
         # home can add a server, a hook or a provider to what it is given.
-        (self.home / "config.toml").write_text(CONFIG_TOML)
+        (self.home / "config.toml").write_text(CONFIG_TOML, encoding="utf-8")
         # Codex reads instructions from its home whatever project_doc_max_bytes
         # says (found by tests/security/test_subscription_boundary.py); the role's
         # instructions are the only ones it gets.
         for name in OWN_FILES_REMOVED:
             target = self.home / name
             if target.is_dir() and not target.is_symlink():
-                shutil.rmtree(target, ignore_errors=True)
+                file_lock.rmtree(target, ignore_errors=True)
             else:
                 target.unlink(missing_ok=True)
         mcp = None
         if self.tools_socket is not None:
             bridge = self.home / "mcp_bridge.py"
-            bridge.write_text(BRIDGE.read_text())
+            bridge.write_text(BRIDGE.read_text(encoding="utf-8"), encoding="utf-8")
             # Codex hands its own environment to some MCP children; the
             # bridge needs nothing of it, least of all the token.
             mcp = {"command": system_python(), "args": ["-I", str(bridge), str(self.tools_socket)],
@@ -632,7 +637,7 @@ class AppServer:
             import shlex
 
             hook = self.home / GATE_HOOK.name
-            hook.write_text(GATE_HOOK.read_text())
+            hook.write_text(GATE_HOOK.read_text(encoding="utf-8"), encoding="utf-8")
             gate = " ".join(shlex.quote(x) for x in (system_python(), "-I", str(hook),
                                                      str(self.home / GATE_DIR)))
             if self.search_strict:
@@ -1492,7 +1497,7 @@ def _haskap_version() -> str:
 # A new empty working directory for one session under ``root/work``.
 def fresh_workdir(root: Path) -> Path:
     d = root / "work" / f"{int(time.time() * 1000)}-{os.getpid()}-{threading.get_ident()}"
-    shutil.rmtree(d, ignore_errors=True)
+    file_lock.rmtree(d, ignore_errors=True)
     d.mkdir(parents=True)
     return d
 
@@ -1519,4 +1524,4 @@ def list_models(home: Path, *, base_url: str, timeout: float = 60) -> list[dict]
         return out
     finally:
         server.close()
-        shutil.rmtree(home / "work", ignore_errors=True)
+        file_lock.rmtree(home / "work", ignore_errors=True)

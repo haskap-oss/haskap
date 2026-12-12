@@ -14,13 +14,13 @@
 from __future__ import annotations
 
 import shutil
-import socket
 import subprocess
 from pathlib import Path
 
 import pytest
 
 from harness.entries import accounts, install, manifest, registry
+from harness.runtime import winsock_unix
 
 # The parts of every computer's downloads, and those published for some computers only.
 EVERYWHERE = ("uv-", "rustc-1.99.1", "rust-std-1.99.1", "cargo-1.99.1", "go1.27.4",
@@ -56,7 +56,7 @@ def test_its_tools_are_pinned_for_every_computer_their_projects_publish_for():
     downloads = [*m.install.release.values(), *m.install.data,
                  *(d for ds in m.install.extra.values() for d in ds)]
     assert all(d.url.startswith("https://") and len(d.sha256) == 64 for d in downloads)
-    lock = (_pack().adapter_dir / "requirements.lock").read_text()
+    lock = (_pack().adapter_dir / "requirements.lock").read_text(encoding="utf-8")
     for pin in ("semgrep==", "slither-analyzer==", "crytic-compile==", "solc-select==",
                 "trailmark==", "yara-python=="):
         assert pin in lock, pin
@@ -65,7 +65,7 @@ def test_its_tools_are_pinned_for_every_computer_their_projects_publish_for():
 
 def test_no_note_says_a_tool_it_installs_is_missing():
     m = _pack().manifest
-    text = (_pack().adapter_dir / "manifest.yaml").read_text()
+    text = (_pack().adapter_dir / "manifest.yaml").read_text(encoding="utf-8")
     for s in m.pack.skills:
         assert "Haskap does not install" not in s.note, s.name
         assert "no network" not in s.note, s.name
@@ -97,8 +97,7 @@ def _jailed(tmp_path: Path, script: str, timeout: int = 900) -> subprocess.Compl
     ws.mkdir(parents=True, exist_ok=True)
     (run / "home").mkdir(exist_ok=True)
     ptmp.mkdir()
-    relay = socket.socket(socket.AF_UNIX)
-    relay.bind(str(ptmp / "relay.sock"))
+    relay = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
     b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
     req = {"entry": "claude-code", "pack": "trail-of-bits-skills",
            "proxy_socket": "/tmp/relay.sock",
@@ -134,7 +133,7 @@ def test_the_jail_runs_each_tool_from_path(tmp_path):
     ws = tmp_path / "run" / "ws"
     ws.mkdir(parents=True)
     for name, text in FILES.items():
-        (ws / name).write_text(text)
+        (ws / name).write_text(text, encoding="utf-8")
     proc = _jailed(tmp_path, (
         "set -e; semgrep --version; "
         "semgrep --config rule.yaml --metrics off --json app.py > semgrep.json; "
@@ -173,8 +172,8 @@ AFL_TARGET = ("#include <stdio.h>\n#include <string.h>\n#include <unistd.h>\n"
 def test_the_jail_fuzzes_with_afl_built_from_source(tmp_path):
     ws = tmp_path / "run" / "ws"
     (ws / "in").mkdir(parents=True)
-    (ws / "target.c").write_text(AFL_TARGET)
-    (ws / "in" / "seed").write_text("abc")
+    (ws / "target.c").write_text(AFL_TARGET, encoding="utf-8")
+    (ws / "in" / "seed").write_text("abc", encoding="utf-8")
     proc = _jailed(tmp_path, (
         "set -e; afl-fuzz -h 2>&1 | head -2; "
         "afl-clang-fast -o target target.c; "
@@ -195,7 +194,7 @@ def test_the_jail_runs_proverif_built_from_source(tmp_path):
     ws = tmp_path / "run" / "ws"
     ws.mkdir(parents=True)
     (ws / "p.pv").write_text("free c: channel.\nfree s: bitstring [private].\n"
-                             "query attacker(s).\nprocess out(c, s)\n")
+                             "query attacker(s).\nprocess out(c, s)\n", encoding="utf-8")
     proc = _jailed(tmp_path, "set -e; proverif p.pv | grep RESULT")
     assert proc.returncode == 0, (proc.stdout[-3000:], proc.stderr[-3000:])
     assert "RESULT not attacker(s[]) is false." in proc.stdout

@@ -38,8 +38,8 @@ def _checkout(tmp_path: Path, monkeypatch, *, real: bool = True) -> Path:
     co = tmp_path / "any-name-for-a-clone"
     (co / "harness").mkdir(parents=True)
     if real:
-        (co / "setup.sh").write_text("#!/bin/sh\n")
-        (co / "pyproject.toml").write_text("[project]\nname='x'\n")
+        (co / "setup.sh").write_text("#!/bin/sh\n", encoding="utf-8")
+        (co / "pyproject.toml").write_text("[project]\nname='x'\n", encoding="utf-8")
     monkeypatch.setattr(paths, "harness_root", lambda: co)
     for name in ("HASKAP_LAYOUT", "HASKAP_HOME", "HASKAP_DATA_HOME"):
         monkeypatch.delenv(name, raising=False)
@@ -99,8 +99,8 @@ def test_git_ignores_everything_under_the_checkouts_haskap_data(tmp_path):
     repo = tmp_path / "clone"
     repo.mkdir()
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
-    (repo / ".gitignore").write_text((ROOT / ".gitignore").read_text())
-    (repo / "README.md").write_text("x\n")
+    (repo / ".gitignore").write_text((ROOT / ".gitignore").read_text(encoding="utf-8"), encoding="utf-8")
+    (repo / "README.md").write_text("x\n", encoding="utf-8")
     samples = ["haskap-data/config/provider-keys.json", "haskap-data/config/access-owner.json",
                "haskap-data/state/ui-8766.log", "haskap-data/state/claude-code/config/x.json",
                "haskap-data/copies/acme-1/.git/config", "haskap-data/copies/acme-1/src/a.py",
@@ -108,7 +108,7 @@ def test_git_ignores_everything_under_the_checkouts_haskap_data(tmp_path):
                "haskap-data/.haskap-root.json", "haskap-data/config/access.json.damaged-1"]
     for s in samples:
         (repo / s).parent.mkdir(parents=True, exist_ok=True)
-        (repo / s).write_text("fake\n")
+        (repo / s).write_text("fake\n", encoding="utf-8")
     for s in samples:
         assert _git(repo, "check-ignore", "-q", s).returncode == 0, s
     status = _git(repo, "status", "--porcelain", "--ignored", "--untracked-files=all").stdout
@@ -154,16 +154,16 @@ def _installation(root: Path) -> dict:
     worktree = copy / ".haskap-worktrees" / "builder-a"
     subprocess.run(["git", "-C", str(copy), "worktree", "add", "-q", str(worktree), "-b",
                     "haskap/run-1/builder-a"], check=True, capture_output=True, env=env)
-    (worktree / "work.txt").write_text("the builder's unfinished work\n")
+    (worktree / "work.txt").write_text("the builder's unfinished work\n", encoding="utf-8")
     run = root / "runs" / "run-1"
     run.mkdir(parents=True)
     (run / "audit.jsonl").write_text(json.dumps({"event": "working_copy", "path": str(copy),
-                                                 "origin": str(origin)}) + "\n")
+                                                 "origin": str(origin)}) + "\n", encoding="utf-8")
     work = root / "state" / "claude-code" / "work"
     work.mkdir(parents=True)
     session = root / "state/claude-code/config/projects" / root_move._slug(str(work))
     session.mkdir(parents=True)
-    (session / "sess-1.jsonl").write_text('{"type":"user"}\n')
+    (session / "sess-1.jsonl").write_text('{"type":"user"}\n', encoding="utf-8")
     return {"copy": copy}
 
 
@@ -199,7 +199,7 @@ def test_a_moved_root_is_found_and_its_git_and_sessions_repaired(tmp_path, monke
     assert (moved / "state/claude-code/config/projects" /
             root_move._slug(str(moved / "state/claude-code/work"))).is_dir()
     # Records still name where the run was; read, they name where it is.
-    recorded = json.loads((moved / "runs/run-1/audit.jsonl").read_text())["path"]
+    recorded = json.loads((moved / "runs/run-1/audit.jsonl").read_text(encoding="utf-8"))["path"]
     assert recorded == str(layout["copy"]) and paths.current_path(recorded) == copy
     handed = json.loads(storage.moves_env()[storage.MOVES_ENV])
     assert [str(root), str(moved)] in handed["relocated"]
@@ -214,7 +214,8 @@ def test_ensure_home_makes_the_root_private(tmp_path, monkeypatch):
     monkeypatch.setenv("HASKAP_HOME", str(tmp_path / "fresh"))
     home = root_move.ensure_home()
     assert home == tmp_path / "fresh"
-    assert [_mode(home), _mode(home / "config"), _mode(home / "state")] == [0o700] * 3
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert [_mode(home), _mode(home / "config"), _mode(home / "state")] == [0o700] * 3
     assert root_move.read_marker(home)["path"] == str(home)
 
 

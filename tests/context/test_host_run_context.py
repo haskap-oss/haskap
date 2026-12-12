@@ -89,7 +89,7 @@ def _finished_run(root: Path, rid: str = "host-20261201-100000-aaaaaa") -> Path:
         "tests": {"passed": True, "command": "pytest -q", "summary": "3 passed"},
         "findings": [{"check": "protected_files", "passed": False,
                       "detail": "config/secrets.yaml changed"},
-                     {"check": "human_approval", "passed": False, "detail": "awaiting"}]}))
+                     {"check": "human_approval", "passed": False, "detail": "awaiting"}]}), encoding="utf-8")
     return d
 
 
@@ -210,7 +210,7 @@ def test_which_conversation_a_host_run_belongs_to(tmp_path):
     # A folder of the deleted loop engine is no host run: not read.
     loop = tmp_path / "runs" / "run-20261019-old1"
     loop.mkdir(parents=True)
-    (loop / "audit.jsonl").write_text(json.dumps({"event": "run_start"}) + "\n")
+    (loop / "audit.jsonl").write_text(json.dumps({"event": "run_start"}) + "\n", encoding="utf-8")
     assert ps.run_facts(loop) == {}
     assert ps.extract_run(loop, CID) == ([], "unsupported")
 

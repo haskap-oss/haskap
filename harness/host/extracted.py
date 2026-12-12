@@ -33,10 +33,11 @@ import hashlib
 import importlib.util
 import json
 import re
-import shutil
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
+
+from harness.runtime import file_lock
 
 # The reference executor's files, copied into the node's folder for the jail (paths from
 # the checkout's root); nothing else of Haskap's is.
@@ -360,7 +361,7 @@ def staged_hashes(agent: Agent) -> dict[str, str]:
 # Errors: ValueError when the spec changed since it was read.
 def stage(dest: Path, agent: Agent) -> dict[str, str]:
     if dest.exists():
-        shutil.rmtree(dest)
+        file_lock.rmtree(dest)
     out: dict[str, str] = {}
     for rel, data in staged_files(agent).items():
         p = dest / rel

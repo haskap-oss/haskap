@@ -56,21 +56,21 @@ def home(tmp_path, monkeypatch):
                         "Writing Patterns\n")),
                        ("devops/sdlc-review", "---\nname: sdlc-review\n---\nNo heading.\n")):
         (h / "skills" / slug).mkdir(parents=True)
-        (h / "skills" / slug / "SKILL.md").write_text(text)
+        (h / "skills" / slug / "SKILL.md").write_text(text, encoding="utf-8")
     (h / "skills" / ".hub" / "x").mkdir(parents=True)
-    (h / "skills" / ".hub" / "x" / "SKILL.md").write_text("# Hidden\n")
+    (h / "skills" / ".hub" / "x" / "SKILL.md").write_text("# Hidden\n", encoding="utf-8")
     (h / "memories").mkdir()
-    (h / "memories" / "MEMORY.md").write_text("Likes short replies\n§\nUses fish shell\n")
-    (h / "memories" / "USER.md").write_text("Sam's timezone is PST\n")
+    (h / "memories" / "MEMORY.md").write_text("Likes short replies\n§\nUses fish shell\n", encoding="utf-8")
+    (h / "memories" / "USER.md").write_text("Sam's timezone is PST\n", encoding="utf-8")
     (h / "cron").mkdir()
     (h / "cron" / "jobs.json").write_text(json.dumps({"jobs": [
         {"id": "j1", "name": "Morning summary", "prompt": "Summarise my inbox",
-         "schedule": {"display": "every day at 08:00"}, "enabled": True}]}))
+         "schedule": {"display": "every day at 08:00"}, "enabled": True}]}), encoding="utf-8")
     _db(h / "state.db", [("s1", "Trip plans", [("user", "Plan my trip"),
                                                ("assistant", "Here is a plan")]),
                          ("s2", None, [("user", "hi")])])
     (h / "packages").mkdir()
-    (h / "packages" / "facts.json").write_text(json.dumps({"rg": {"version": "1", "sha256": "a"}}))
+    (h / "packages" / "facts.json").write_text(json.dumps({"rg": {"version": "1", "sha256": "a"}}), encoding="utf-8")
     return h
 
 
@@ -114,7 +114,7 @@ def test_forget_one_at_a_time_and_a_session_stays_forgotten(home, tmp_path):
     setup.forget_item(e, "memory:memories/USER.md")
     assert not (home / "memories" / "USER.md").exists()
     setup.forget_item(e, "job:j1")
-    assert json.loads((home / "cron" / "jobs.json").read_text())["jobs"] == []
+    assert json.loads((home / "cron" / "jobs.json").read_text(encoding="utf-8"))["jobs"] == []
     setup.forget_item(e, "session:s1")
     sessions.merge_back(run_db, base_db, home / "state.db")
     con = sqlite3.connect(home / "state.db")

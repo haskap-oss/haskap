@@ -108,9 +108,9 @@ def _run_graphs(root: Path) -> list[tuple[str, dict, dict]]:
                 (d / "host" / "status.json").write_text(json.dumps({
                     "status": "ended", "outcome": "external_blocker", "node": "not-passed",
                     "detail": "Haskap's checks of what it made did not pass.",
-                    "trail": ["run", "check", "not-passed"]}))
-                rows = (d / "audit.jsonl").read_text().replace('"outcome": "passed"', '"outcome": "failed"')
-                (d / "audit.jsonl").write_text(rows)
+                    "trail": ["run", "check", "not-passed"]}), encoding="utf-8")
+                rows = (d / "audit.jsonl").read_text(encoding="utf-8").replace('"outcome": "passed"', '"outcome": "failed"')
+                (d / "audit.jsonl").write_text(rows, encoding="utf-8")
             status, g = host_runs.run_graph(state, rid)
             assert status == 200, g
             name = f"run:{entry}:{'ended' if ended else 'waiting'}"

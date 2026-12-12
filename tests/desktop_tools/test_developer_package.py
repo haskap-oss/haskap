@@ -22,11 +22,11 @@ class DeveloperPackageTests(unittest.TestCase):
         subprocess.run(['git', 'init', '-q', str(root)], check=True)
         subprocess.run(['git', '-C', str(root), '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
                         'commit', '-q', '--allow-empty', '-m', 'Fixture'], check=True)
-        (root / 'pyproject.toml').write_text('[project]\nversion="1.2.3"\n')
+        (root / 'pyproject.toml').write_text('[project]\nversion="1.2.3"\n', encoding="utf-8")
         (root / 'dev/tools').mkdir(parents=True)
-        (root / 'dev/tools/preview.py').write_text('print("fixture")\n')
+        (root / 'dev/tools/preview.py').write_text('print("fixture")\n', encoding="utf-8")
         (root / 'tests').mkdir()
-        (root / 'tests/test_core.py').write_text('fixture')
+        (root / 'tests/test_core.py').write_text('fixture', encoding="utf-8")
 
     def test_archive_is_deterministic_optional_overlay_with_checksum(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -37,16 +37,16 @@ class DeveloperPackageTests(unittest.TestCase):
             with zipfile.ZipFile(first) as package:
                 self.assertEqual(package.namelist(), ['dev/tools/preview.py'])
                 self.assertEqual(package.read('dev/tools/preview.py'), b'print("fixture")\n')
-            checksum = first.with_suffix('.zip.sha256').read_text().split()[0]
+            checksum = first.with_suffix('.zip.sha256').read_text(encoding="utf-8").split()[0]
             self.assertEqual(checksum, hashlib.sha256(first.read_bytes()).hexdigest())
-            manifest = json.loads(first.with_suffix('.manifest.json').read_text())
+            manifest = json.loads(first.with_suffix('.manifest.json').read_text(encoding="utf-8"))
             self.assertEqual(manifest['version'], '1.2.3')
             self.assertEqual(manifest['files'][0]['path'], 'dev/tools/preview.py')
 
     def test_credentials_and_symlinks_are_refused(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary); self.fixture(root)
-            secret = root / 'dev/private.key'; secret.write_text('not a real credential')
+            secret = root / 'dev/private.key'; secret.write_text('not a real credential', encoding="utf-8")
             with self.assertRaisesRegex(ValueError, 'credential'):
                 builder.files(root)
             secret.unlink()

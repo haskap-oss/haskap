@@ -73,7 +73,7 @@ def test_its_brief_names_its_scripts_by_their_real_path(tmp_path, monkeypatch):
     text = packs.brief(e, tmp_path / "out")
     script = e.source_dir / "skills/reverse-engineer-marketing/scripts/teardown.mjs"
     assert f"node {script.parent}/teardown.mjs" in text
-    assert "import.meta.url === pathToFileURL(process.argv[1]" in script.read_text()
+    assert "import.meta.url === pathToFileURL(process.argv[1]" in script.read_text(encoding="utf-8")
 
 
 def _jail_ready() -> bool:
@@ -159,7 +159,7 @@ def test_the_jail_runs_its_collector_through_the_public_web_way_out(tmp_path, mo
         shutil.rmtree(ptmp, ignore_errors=True)
     assert proc.returncode == 0, (proc.stdout[-2000:], proc.stderr[-2000:])
     assert asked[:2] == ["/robots.txt", "/sitemap.xml"], asked
-    rows = (ws / "urls.csv").read_text()
+    rows = (ws / "urls.csv").read_text(encoding="utf-8")
     for page in ("pricing", "blog/one", "vs/rival"):
         assert f"https://{name}/{page}" in rows, rows
     recorded = way_out.rows(run)

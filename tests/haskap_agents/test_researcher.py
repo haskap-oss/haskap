@@ -384,13 +384,13 @@ def _host_run(tmp_path, monkeypatch, status: str, outputs: dict[str, str]):
     for name, text in outputs.items():
         f = d / "host" / "nodes" / "run-1" / "outputs" / f"{name}.out"
         f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text(text)
+        f.write_text(text, encoding="utf-8")
         made.append({"name": name, "path": str(f.relative_to(d))})
     (d / "host" / "loop" / "journal.jsonl").write_text("\n".join(json.dumps(x) for x in (
         {"event": "started", "node": "run", "op_id": "o1", "kind": "entry"},
-        {"event": "finished", "op_id": "o1", "result": {"status": status, "outputs": made}})))
+        {"event": "finished", "op_id": "o1", "result": {"status": status, "outputs": made}})), encoding="utf-8")
     (d / "searches.jsonl").write_text(json.dumps(
-        {"status": "searched", "query": "q", "results": [{"title": "W", "url": WIKI}]}) + "\n")
+        {"status": "searched", "query": "q", "results": [{"title": "W", "url": WIKI}]}) + "\n", encoding="utf-8")
     started = []
     monkeypatch.setattr(host_runs, "start", lambda state, entry, body: (
         started.append((entry, body)) or (202, {"run_id": "host-x"})))
@@ -434,12 +434,12 @@ def test_a_run_that_has_only_just_started_is_waited_for(tmp_path, monkeypatch):
         return None if polls["n"] < 4 else there(run_id)
 
     journal = there("host-x") / "host" / "loop" / "journal.jsonl"
-    written = journal.read_text()
-    journal.write_text("")
+    written = journal.read_text(encoding="utf-8")
+    journal.write_text("", encoding="utf-8")
 
     def describe(d):
         if polls["n"] >= 6:
-            journal.write_text(written)
+            journal.write_text(written, encoding="utf-8")
         return {"state": "interrupted"}
 
     monkeypatch.setattr(e, "_dir", folder)

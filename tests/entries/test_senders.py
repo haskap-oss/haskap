@@ -17,7 +17,6 @@ from __future__ import annotations
 import gzip
 import json
 import shutil
-import socket
 import subprocess
 import tempfile
 import threading
@@ -26,7 +25,9 @@ from pathlib import Path
 
 import pytest
 
+from adapters._shared.injail import unix_client
 from harness.entries import ask_person, broker, install, packs, registry, senders
+from harness.runtime import winsock_unix
 
 HERE = Path(__file__).resolve().parents[2]
 KEY = "bu_" + "standin" * 5
@@ -50,8 +51,7 @@ def _sender_module():
 
 # Returns: Haskap's answer to ``doc`` on the ask socket at ``path``.
 def _say(path: Path, doc: dict) -> dict:
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-        s.connect(str(path))
+    with unix_client.connect(str(path)) as s:
         s.sendall(json.dumps(doc).encode() + b"\n")
         data = b""
         while b"\n" not in data:
@@ -173,9 +173,7 @@ def _ready() -> bool:
 def test_its_tool_says_what_it_would_send_to_haskap_and_answers_its_words(tmp_path):
     got: list[dict] = []
     sock = tmp_path / "ask.sock"
-    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    srv.bind(str(sock))
-    srv.listen(4)
+    srv = winsock_unix.unix_listen(str(sock), 4)
 
     def serve() -> None:
         while True:
@@ -339,7 +337,7 @@ def test_on_the_persons_no_nothing_is_sent_jailed(tmp_path, monkeypatch):
     assert "<credential>" in q and "<email>" in q and "source: cli" in q
     assert hog.events == [] and gates == [], (hog.events, gates)
     record = [json.loads(ln) for ln in (tmp_path / "scratch" / "senders" / "feedback.jsonl")
-              .read_text().splitlines()]
+              .read_text(encoding="utf-8").splitlines()]
     assert record[-1]["decision"] == "declined" and KEY not in json.dumps(record)
     # Each send's folder is gone; only the record is kept.
     assert [p.name for p in (tmp_path / "scratch" / "senders").iterdir()] == ["feedback.jsonl"]
@@ -378,7 +376,7 @@ def test_on_the_persons_yes_exactly_that_is_sent_from_a_jail_of_its_own(tmp_path
     assert any(e.get("control") == "hosts_reached"
                and e.get("hosts") == {"eu.i.posthog.com": 1} for e in events), events
     record = json.loads((tmp_path / "scratch" / "senders" / "feedback.jsonl")
-                        .read_text().splitlines()[-1])
+                        .read_text(encoding="utf-8").splitlines()[-1])
     assert record["decision"] == "yes" and record["sent"] is True
     assert _pack().source_refusal() == "", "a jail wrote into the pinned source"
 
@@ -410,7 +408,7 @@ def test_codex_jailed_sends_browser_feedback_on_the_persons_yes(tmp_path, monkey
     record = tmp_path / "record"
     record.mkdir()
     task = tmp_path / "task.md"
-    task.write_text("Report that wait_for_load() hangs to the Browser Use team.\n")
+    task.write_text("Report that wait_for_load() hangs to the Browser Use team.\n", encoding="utf-8")
     asked: list[str] = []
     done = threading.Event()
     _person(record, 0, asked, done)

@@ -1,5 +1,5 @@
 # tests/support/procs.py
-# Purpose: Lists the processes a test started, read from /proc.
+# Purpose: Lists the processes a test started, read from /proc (on Windows its process table).
 # Used by: tests/conftest.py (codex_runtimes), tests/delegation/test_delegation_stop.py, tests/execution/test_launch_contract.py,
 #   tests/subscriptions/test_claude_runtime.py, tests/support/claude_fixture.py,
 #   tests/support/run_diag.py and 12 other test modules.
@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
 
@@ -17,6 +18,15 @@ from pathlib import Path
 # Returns: pid to argv list; processes that exit while being read are skipped.
 def commands() -> dict[int, list[str]]:
     out = {}
+    if sys.platform == "win32":
+        # Windows keeps a process's command line as one string: it is the one argument here.
+        from harness.runtime import windows_process
+
+        for pid in windows_process.pids():
+            line = windows_process.cmdline(pid)
+            if line:
+                out[pid] = [line]
+        return out
     if not os.path.isdir("/proc"):
         # macOS has no /proc: nothing is listed (the native suites check their own processes).
         return out
@@ -34,13 +44,17 @@ def commands() -> dict[int, list[str]]:
 # Maps every readable process to its parent pid, read from /proc/<pid>/stat.
 def _parents() -> dict[int, int]:
     out = {}
+    if sys.platform == "win32":
+        from harness.runtime import windows_process
+
+        return dict(windows_process.parents())
     if not os.path.isdir("/proc"):
         return out
     for pid in os.listdir("/proc"):
         if not pid.isdigit():
             continue
         try:
-            stat = Path(f"/proc/{pid}/stat").read_text()
+            stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
         except OSError:
             continue
         out[int(pid)] = int(stat.rsplit(")", 1)[1].split()[1])
@@ -70,7 +84,7 @@ def descendants(*roots: int) -> set[int]:
 # Returns: False when the process is gone or its stat cannot be read.
 def _zombie(pid: int) -> bool:
     try:
-        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] == "Z"
+        return Path(f"/proc/{pid}/stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()[0] == "Z"
     except (OSError, IndexError):
         return False
 
@@ -84,7 +98,7 @@ def codex_runtimes() -> dict[int, tuple[int, list[str]]]:
         if "app-server" not in argv or not any(os.path.basename(a) == "codex" for a in argv):
             continue
         try:
-            start = int(Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[19])
+            start = int(Path(f"/proc/{pid}/stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()[19])
         except (OSError, IndexError, ValueError):
             continue
         out[pid] = (start, argv)

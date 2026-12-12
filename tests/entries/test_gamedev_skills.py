@@ -17,7 +17,6 @@
 from __future__ import annotations
 
 import shutil
-import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -25,6 +24,7 @@ from pathlib import Path
 import pytest
 
 from harness.entries import accounts, broker, install, manifest, packs, registry
+from harness.runtime import winsock_unix
 
 # The programs every computer's installation gives, and those that differ by computer.
 TOOLS = {"dotnet", "cargo", "rustc", "rustfmt", "cargo-clippy", "go", "gofmt", "lune", "rojo",
@@ -47,7 +47,7 @@ def test_every_skill_is_offered():
     assert offered == found | {"router"}
     assert {"unity-cli", "unreal-engine"} <= set(e.manifest.pack.companions)
     # The reasons are in its manifest for the person reading it.
-    text = (e.adapter_dir / "manifest.yaml").read_text()
+    text = (e.adapter_dir / "manifest.yaml").read_text(encoding="utf-8")
     for word in ("Unity's Terms of Service", "Authorized Agentic Access", "Unreal Engine EULA",
                  "SteamCMD", "Roblox Studio"):
         assert word in text, word
@@ -186,8 +186,7 @@ def _jailed(tmp_path: Path, script: str, timeout: int = 900) -> subprocess.Compl
     ws.mkdir(parents=True, exist_ok=True)
     (run / "home").mkdir(exist_ok=True)
     ptmp.mkdir()
-    relay = socket.socket(socket.AF_UNIX)
-    relay.bind(str(ptmp / "relay.sock"))
+    relay = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
     b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
     req = {"entry": "claude-code", "pack": "gamedev-skills", "proxy_socket": "/tmp/relay.sock",
            "plan": {"argv": ["/bin/sh", "-c", script],
@@ -207,7 +206,7 @@ def _jailed(tmp_path: Path, script: str, timeout: int = 900) -> subprocess.Compl
 def _files(root: Path, files: dict[str, str]) -> None:
     for name, text in files.items():
         (root / name).parent.mkdir(parents=True, exist_ok=True)
-        (root / name).write_text(text)
+        (root / name).write_text(text, encoding="utf-8")
 
 
 # A tiny Godot project: one scene whose script prints a sum and quits, and a Linux preset.

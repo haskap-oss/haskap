@@ -22,13 +22,14 @@ shown to the signed-in owner on this Mac.
 from __future__ import annotations
 
 import json
-import os
 import signal
 import subprocess
 import sys
 import threading
 import time
 from pathlib import Path
+
+from harness.runtime import run_control
 
 ROOT = Path(__file__).resolve().parents[2]
 # What the page may install: the setup components with an installer that works on a Mac.
@@ -124,7 +125,7 @@ def _run(cid: str) -> None:
                 return
             proc = subprocess.Popen(command(cid), cwd=ROOT, env=subprocess_env(cwd=ROOT),
                                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                    stderr=subprocess.STDOUT, text=True, errors="replace",
+                                    stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
                                     start_new_session=True)
             _PROCESS = proc
         timer = threading.Timer(TIMEOUT, _stop, args=(proc,))
@@ -194,7 +195,7 @@ def _stop(proc: subprocess.Popen) -> None:
 def _kill(proc: subprocess.Popen) -> None:
     # The job's own process group only (start_new_session); never by name.
     try:
-        os.killpg(proc.pid, signal.SIGTERM)
+        run_control.signal_popen_group(proc, signal.SIGTERM)
     except (ProcessLookupError, PermissionError):
         pass
 

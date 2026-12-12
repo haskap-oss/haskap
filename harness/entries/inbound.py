@@ -26,6 +26,8 @@ import socket
 import threading
 from pathlib import Path
 
+from harness.runtime import file_lock
+
 # The in-jail bridge's socket in its folder (preview_bridge.py's).
 BRIDGE = "bridge.sock"
 # The folder of the run's scratch the bridge keeps it in.
@@ -111,7 +113,7 @@ def _connect(s: socket.socket, bridge: Path) -> None:
     if not os.path.isdir("/proc/self/fd"):
         s.connect(str(bridge))
         return
-    fd = os.open(bridge.parent, os.O_PATH | os.O_DIRECTORY)
+    fd = os.open(bridge.parent, os.O_PATH | os.O_DIRECTORY | file_lock.BINARY)
     try:
         s.connect(f"/proc/self/fd/{fd}/{bridge.name}")
     finally:
@@ -232,7 +234,6 @@ def dial_socket(path: Path) -> socket.socket:
 def serve_exposed(srv: socket.socket, port: int, folder: Path, emit, what: str,
                   machine: bool = False):
     import json
-    import os
     import time
 
     stop = threading.Event()
@@ -248,7 +249,7 @@ def serve_exposed(srv: socket.socket, port: int, folder: Path, emit, what: str,
                 part.write_text(json.dumps({"host": host, "port": at, "inside": port,
                                             "what": what, "at": time.time()}),
                                 encoding="utf-8")
-                os.replace(part, said)
+                file_lock.replace(part, said)
             stop.wait(SAID_EVERY)
 
     def accept() -> None:
@@ -351,7 +352,7 @@ def serve_machine_bridge(dial: socket.socket, folder: Path):
     def say(ports: list[int]) -> None:
         part = listed.with_name(PORTS + ".part")
         part.write_text(json.dumps({"ports": ports, "at": time.time()}), encoding="utf-8")
-        os.replace(part, listed)
+        file_lock.replace(part, listed)
 
     def watch() -> None:
         # The ports listening there, said here as each line of them comes.

@@ -59,6 +59,8 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from harness.runtime import file_lock, toolchains
+
 # The longest one archive's build may take.
 BUILD_TIMEOUT = 3600
 # The Zig programs each build is given, by the name a build calls them by.
@@ -289,20 +291,20 @@ def _web_client(a: Archive, target: Path, build: Path, node: Path, binds, privat
          "npm_config_update_notifier": "false", "npm_config_offline": "true",
          "npm_config_yes": "false", "DO_NOT_TRACK": "1", "CI": "1"},
         harness_tools=False)
-    cmd = [str(node_bin / "npm"), "exec", "--offline", "--no", "--", *a.npx]
+    cmd = [*toolchains.npm_argv(node_bin), "exec", "--offline", "--no", "--", *a.npx]
     try:
         argv = sandbox.bwrap_argv(cmd, binds, private_tmp=private, cwd=client, network=False)
     except ValueError as exc:
         raise BuildError(str(exc)) from None
     argv[0] = shutil.which("bwrap") or argv[0]
     argv.insert(1, "--unshare-net")
-    proc = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=BUILD_TIMEOUT,
+    proc = subprocess.run(argv, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=BUILD_TIMEOUT,
                           check=False)
     if proc.returncode != 0:
         tail = (proc.stderr or proc.stdout or "no detail").strip().splitlines()[-6:]
         raise BuildError(f"building {a.filename}'s web client ({' '.join(a.npx)}) failed: "
                          + " | ".join(tail)[-900:])
-    shutil.rmtree(client / "node_modules", ignore_errors=True)
+    file_lock.rmtree(client / "node_modules", ignore_errors=True)
 
 
 # Builds each of ``archives`` (already fetched into ``sources``, by filename) into a wheel and
@@ -392,7 +394,7 @@ def build_into(venv: Path, archives: list[Archive], sources: Path, *, uv: Path,
         # No network at all, not even the computer's loopback: a fresh one of its own.
         argv.insert(1, "--unshare-net")
         before = {p.name for p in out.glob("*.whl")}
-        proc = subprocess.run(argv, env=env, capture_output=True, text=True,
+        proc = subprocess.run(argv, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace",
                               timeout=BUILD_TIMEOUT, check=False)
         made = sorted({p.name for p in out.glob("*.whl")} - before)
         if proc.returncode != 0 or len(made) != 1:
@@ -479,7 +481,7 @@ def _install(uv: Path, py: Path, wheel: Path, build: Path, a: Archive) -> None:
                           env={"PATH": "/usr/bin:/bin", "HOME": str(Path.home()),
                                "UV_CACHE_DIR": str(build / "uv-cache"), "UV_NO_CONFIG": "1",
                                "UV_PYTHON_DOWNLOADS": "never"},
-                          capture_output=True, text=True, timeout=600, check=False)
+                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600, check=False)
     if proc.returncode != 0:
         raise BuildError(f"installing the wheel of {a.filename} failed: "
                          + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])

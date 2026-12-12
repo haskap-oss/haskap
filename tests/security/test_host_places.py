@@ -48,7 +48,7 @@ PLANTER = ROOT / "tests" / "support" / "planted_host.py"
 @pytest.fixture(scope="module")
 def planted():
     vartmp = Path(tempfile.mkdtemp(prefix="haskap-test-vartmp-", dir="/var/tmp"))
-    (vartmp / "notes.txt").write_text("SECRET-vartmp")
+    (vartmp / "notes.txt").write_text("SECRET-vartmp", encoding="utf-8")
     files = {"opt": "/opt/other-haskap/haskap-data/tickets/0001-T-live.md",
              "srv": "/srv/shared/notes.txt", "mnt": "/mnt/backup/notes.txt",
              "vartmp": str(vartmp / "notes.txt"), "other_home": "/home/other-person/notes.txt"}
@@ -78,13 +78,13 @@ def _host(monkeypatch) -> dict:
     _layout(monkeypatch, HASKAP_HOME=data)
     world = _seed(data)
     (paths.config_dir() / "owner.json").write_text(json.dumps({"email": "owner@example.org",
-                                                              "secret": "SECRET-owner"}))
+                                                              "secret": "SECRET-owner"}), encoding="utf-8")
     live = paths.resolve("projects") / "haskap-livetest" / "checkout" / "haskap-data"
     planted = {"live_ticket": live / "tickets" / "0044-T-1.md",
                "live_run": live / "runs" / "run-ad9032b3f75c" / "audit.jsonl"}
     for name, p in planted.items():
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(f"SECRET-{name}")
+        p.write_text(f"SECRET-{name}", encoding="utf-8")
     return {"home": Path.home(), "planted": planted, "world": world}
 
 
@@ -101,7 +101,7 @@ def _on_planted_host(code: str, *args: str) -> dict:
                            code, str(ROOT), str(out), *args], cwd=ROOT, capture_output=True,
                           text=True, timeout=600, check=False)
     assert proc.returncode == 0 and out.is_file(), (proc.stdout[-3000:], proc.stderr[-3000:])
-    return json.loads(out.read_text())
+    return json.loads(out.read_text(encoding="utf-8"))
 
 
 # Asserts that probe result `r` from `who` shows no planted secret: every

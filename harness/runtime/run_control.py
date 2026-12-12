@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import errno
 import json
 import os
@@ -26,6 +27,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 TOKEN_ENV = "HASKAP_RUN_TOKEN"
+# The signal that ends a process at once (Windows has no SIGKILL: harness.runtime.windows_process
+# ends a process for any signal but its pause and resume).
+KILL = getattr(signal, "SIGKILL", signal.SIGTERM)
 _KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,200}")
 
 # Run states a person reads.
@@ -38,11 +42,14 @@ PAUSED_STATUSES = frozenset({"paused_scope", "paused_budget", "paused_limit", "p
 
 # Returns: This boot's id from /proc/sys/kernel/random/boot_id, or "" when unreadable.
 def boot_id() -> str:
+    if sys.platform == "win32":
+        from harness.runtime import windows_process
+        return windows_process.boot_id()
     if sys.platform == "darwin":
         from harness.runtime import macos_process
         return macos_process.boot_id()
     try:
-        return Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+        return Path("/proc/sys/kernel/random/boot_id").read_text(encoding="utf-8").strip()
     except OSError:
         return ""
 
@@ -51,11 +58,14 @@ def boot_id() -> str:
 # Returns: {"state", "ppid", "pgrp", "session", "start"} with start as the decimal string of
 #   field 22, or None when the process does not exist or the line cannot be parsed.
 def proc_stat(pid: int) -> dict | None:
+    if sys.platform == "win32":
+        from harness.runtime import windows_process
+        return windows_process.stat(pid)
     if sys.platform == "darwin":
         from harness.runtime import macos_process
         return macos_process.stat(pid)
     try:
-        raw = Path(f"/proc/{int(pid)}/stat").read_text()
+        raw = Path(f"/proc/{int(pid)}/stat").read_text(encoding="utf-8")
         f = raw.rsplit(")", 1)[1].split()
         return {"state": f[0], "ppid": int(f[1]), "pgrp": int(f[2]), "session": int(f[3]),
                 "start": f[19]}
@@ -66,7 +76,7 @@ def proc_stat(pid: int) -> dict | None:
 # Returns: True when /proc/<pid>/environ holds exactly TOKEN_ENV=token; False for an empty
 #   token or an unreadable environment (another user's process, an ended one).
 def carries(pid: int, token: str) -> bool:
-    if sys.platform == "darwin":
+    if sys.platform in ("darwin", "win32"):
         return _native_receipt(pid, token)
     if not token:
         return False
@@ -146,6 +156,11 @@ def _pidfd(pid: int, start: str, boot: str, token: str = "", *,
         if token and not carries(pid, token):
             return None
         return macos_process.pin(pid, start, boot, zombie=zombie)
+    if sys.platform == "win32":
+        from harness.runtime import windows_process
+        if token and not carries(pid, token):
+            return None
+        return windows_process.pin(pid, start, boot, zombie=zombie)
     try:
         fd = os.pidfd_open(pid)
     except OSError:
@@ -206,6 +221,9 @@ def find(token: str) -> Identity | None:
 
 # Returns: proc_stat of every readable process, by pid.
 def _table() -> dict[int, dict]:
+    if sys.platform == "win32":
+        from harness.runtime import windows_process
+        return windows_process.table()          # one snapshot, not one per process
     out = {}
     for name in _pid_names():
         if name.isdigit():
@@ -312,7 +330,7 @@ class Tree:
             if fd is None:
                 continue
             try:
-                signal_pin(fd, signal.SIGKILL)
+                signal_pin(fd, KILL)
                 done.append(pid)
             except ProcessLookupError:
                 pass
@@ -363,13 +381,119 @@ def end_tree(root: Identity, *, deadline: float, term: bool = True,
     return killed
 
 
+# Returns: Whether process ``pid`` runs on this computer: signal 0 on Linux and macOS (any
+#   OSError, PermissionError too, is no), and on Windows an open handle to it that has not been
+#   signalled (windows_sandbox.process_alive). Never os.kill(pid, 0) on Windows: there os.kill
+#   ends the process (TerminateProcess) whatever the signal.
+def pid_alive(pid) -> bool:
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return False
+    if sys.platform == "win32":
+        from harness.runtime import windows_sandbox
+
+        return windows_sandbox.process_alive(pid)
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
+# Sends ``sig`` to the process group that ``proc`` (a subprocess.Popen started in a session of
+#   its own) leads: os.killpg. Windows has neither process groups nor any signal but a process's
+#   end: there a pause or resume (SIGSTOP, SIGCONT) suspends or resumes proc and what it started,
+#   and any other signal ends them (harness.runtime.switchgate.kill_tree), each through the
+#   handle proc's Popen holds, never whatever holds its pid.
+# Errors: ProcessLookupError (POSIX) when the group has ended, as os.killpg.
+def signal_popen_group(proc, sig: int) -> None:
+    if sys.platform == "win32":
+        from harness.runtime import switchgate, windows_process
+
+        if sig in (windows_process.STOP, windows_process.CONT):
+            handle = getattr(proc, "_handle", None)
+            st = windows_process.handle_stat(int(handle)) if handle is not None else None
+            if st is not None and st["pid"] == proc.pid:
+                windows_process.send(proc.pid, st["start"], sig)
+            return
+        switchgate.kill_tree(proc, wait=0.5)
+        return
+    os.killpg(proc.pid, sig)
+
+
+# Windows: a new job object that ends every process in it, and every process those start, when
+# its last handle is closed (JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE): what a process group and
+# killpg are on Linux. Its handle is the caller's to close (close_job).
+# Errors: windows_sandbox.WindowsSandboxError off Windows or when Windows refuses.
+def kill_on_close_job() -> int:
+    from harness.runtime import windows_sandbox as ws
+
+    api = ws._api()
+    job = api.CreateJobObjectW(None, None)
+    info = ws.limit_info(ws.Limits())
+    try:
+        api.SetInformationJobObject(job, ws.JobObjectExtendedLimitInformation,
+                                    ctypes.byref(info), ctypes.sizeof(info))
+    except BaseException:
+        api.CloseHandle(job)
+        raise
+    return job
+
+
+# Windows: puts ``proc`` (a subprocess.Popen of this process, still running) in ``job``
+# (kill_on_close_job); what it starts from then on is in the job too.
+# Errors: windows_sandbox.WindowsSandboxError when Windows refuses (the process has ended).
+def join_job(job: int, proc) -> None:
+    from harness.runtime import windows_sandbox as ws
+
+    api = ws._api()
+    handle = api.OpenProcess(_PROCESS_SET_QUOTA | _PROCESS_TERMINATE, False, proc.pid)
+    if not handle:
+        raise ws.WindowsSandboxError(ctypes.get_last_error(), "OpenProcess failed")
+    try:
+        api.AssignProcessToJobObject(job, handle)
+    finally:
+        api.CloseHandle(handle)
+
+
+# Windows: the creation flag that starts a process suspended, so it can be put in a job
+# (join_job) before it starts anything that would otherwise be outside it; then resume_started.
+CREATE_SUSPENDED = 0x00000004
+
+
+# Windows: lets ``proc`` (started with CREATE_SUSPENDED) run, through the handle its Popen holds.
+# Errors: OSError when Windows refuses.
+def resume_started(proc) -> None:
+    from harness.runtime import windows_process
+
+    status = windows_process._api().nt.NtResumeProcess(int(proc._handle))
+    if status < 0:
+        raise OSError(f"the process could not be resumed (status {status & 0xFFFFFFFF:#x})")
+
+
+# Windows: closes ``job`` (kill_on_close_job), ending every process still in it.
+def close_job(job: int) -> None:
+    from harness.runtime import windows_sandbox as ws
+
+    with contextlib.suppress(OSError):
+        ws._api().CloseHandle(job)
+
+
+_PROCESS_TERMINATE, _PROCESS_SET_QUOTA = 0x0001, 0x0100
+
+
 # Pins proc (a subprocess.Popen of this process) with a pidfd while it is still this process's
 # child, running or ended but not reaped: only then is its pid surely its own.
 # Returns: (the pidfd, which the caller closes, and the child's Identity), or None when it was
 #   reaped already (its pid may be another process's now) or cannot be pinned.
 # The start time is read after the pidfd is opened and before waitid shows the pinned process
-# is still this process's child, so both refer to the child.
+# is still this process's child, so both refer to the child. Windows has no pidfd and needs
+# none: a Popen holds its process's handle until it is reaped, so the pid cannot be reused
+# meanwhile; None there, and the caller signals the Popen itself.
 def pin_child(proc) -> tuple[int, Identity] | None:
+    if sys.platform == "win32":
+        return None
     if sys.platform == "darwin":
         st, boot = proc_stat(proc.pid), boot_id()
         if st is None or st["ppid"] != os.getpid() or not boot or proc.returncode is not None:
@@ -406,6 +530,9 @@ PIDFD_SIGNAL_PROCESS_GROUP = 1 << 2
 #   1024 or higher, which a long-running process has.
 # Errors: OSError (EBADF) when fd is not open.
 def _ended(fd: int, wait: float = 0) -> bool:
+    if sys.platform == "win32":
+        from harness.runtime import windows_process
+        return windows_process.ended(fd, wait)
     if sys.platform == "darwin":
         from harness.runtime import macos_process
         return macos_process.ended(fd, wait)
@@ -424,6 +551,11 @@ def _ended(fd: int, wait: float = 0) -> bool:
 # Errors: None raised: a group that ended, a permission error and any other OSError but EINVAL
 #   are ignored.
 def signal_group(fd: int, pid: int, sig: int) -> None:
+    if sys.platform == "win32":
+        from harness.runtime import windows_process
+        with contextlib.suppress(OSError):
+            windows_process.signal_pin(fd, sig, group=True)
+        return
     if sys.platform == "darwin":
         from harness.runtime import macos_process
         macos_process.signal_pin(fd, sig, group=True)
@@ -466,7 +598,7 @@ def end_group(root: Identity, *, grace: float, term: bool = True, poll: float = 
             tree.gather()            # what it starts while stopping, too
             _ended(fd, poll)
         tree.gather()
-        signal_group(fd, root.pid, signal.SIGKILL)
+        signal_group(fd, root.pid, KILL)
         tree.kill()
         end = time.monotonic() + 5
         while tree.running() and time.monotonic() < end:
@@ -481,11 +613,17 @@ def signal_pin(fd: int, sig: int) -> None:
     if sys.platform == "darwin":
         from harness.runtime import macos_process
         macos_process.signal_pin(fd, sig)
+    elif sys.platform == "win32":
+        from harness.runtime import windows_process
+        windows_process.signal_pin(fd, sig)
     else:
         signal.pidfd_send_signal(fd, sig)
 
 
 def _pid_names() -> list[str]:
+    if sys.platform == "win32":
+        from harness.runtime import windows_process
+        return [str(pid) for pid in windows_process.pids()]
     if sys.platform == "darwin":
         from harness.runtime import macos_process
         return [str(pid) for pid in macos_process.pids()]
@@ -498,9 +636,11 @@ def _native_receipt(pid: int, token: str) -> bool:
     from harness.paths import state_dir
     path = state_dir() / "native-processes" / f"{int(pid)}.json"
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0))
         with os.fdopen(fd) as fh:
-            if os.fstat(fh.fileno()).st_uid != os.getuid() or os.fstat(fh.fileno()).st_mode & 0o077:
+            # (Windows: no owner or mode bits; the state folder is the person's own.)
+            if sys.platform != "win32" and (os.fstat(fh.fileno()).st_uid != os.getuid()
+                                            or os.fstat(fh.fileno()).st_mode & 0o077):
                 return False
             row = json.load(fh)
         st = proc_stat(pid)

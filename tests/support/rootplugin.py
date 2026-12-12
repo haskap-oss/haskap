@@ -78,7 +78,9 @@ def pytest_configure(config):
     testroot.install_process_tracker()
     testroot.install_port_quarantine()
     atexit.register(_at_exit)
-    for sig in (signal.SIGTERM, signal.SIGHUP):
+    for sig in (signal.SIGTERM, getattr(signal, "SIGHUP", None)):
+        if sig is None:                                # Windows has no SIGHUP
+            continue
         with contextlib.suppress(ValueError):          # not the main thread
             signal.signal(sig, _terminate)
     if signal.getsignal(signal.SIGINT) == signal.SIG_IGN:      # started in a script's background
@@ -100,14 +102,29 @@ def _note_failure(item) -> None:
     if path not in _state["keep"]:
         _state["keep"].append(path)
         _state["failed"].append(item.nodeid)
-    with contextlib.suppress(OSError), open(root / "failed" / f"{os.getpid()}.jsonl", "a") as fh:
+    with contextlib.suppress(OSError), open(root / "failed" / f"{os.getpid()}.jsonl", "a", encoding="utf-8") as fh:
         fh.write(json.dumps({"nodeid": item.nodeid, "path": str(path)}) + "\n")
 
 
-# Hook wrapper: notes each failing report's test.
+# Windows' error when this user may not create a symbolic link (ERROR_PRIVILEGE_NOT_HELD: only
+# an administrator, or anyone with Developer Mode on, may).
+_NO_SYMLINK_PRIVILEGE = 1314
+
+
+# Hook wrapper: notes each failing report's test. On Windows, a test that failed only because it
+# could not create a symbolic link is reported skipped, with that reason (as CPython's own tests
+# skip_unless_symlink): it says nothing about the code under test there.
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_makereport(item, call):
     report = yield
+    exc = call.excinfo.value if call.excinfo is not None else None
+    if (report.failed and testroot._PLATFORM == "win32" and isinstance(exc, OSError)
+            and getattr(exc, "winerror", None) == _NO_SYMLINK_PRIVILEGE):
+        report.outcome = "skipped"
+        why = ("Skipped: it makes a symbolic link, which Windows allows only an administrator "
+               "or with Developer Mode on")
+        report.longrepr = (str(item.path), item.location[1] or 0, why)
+        return report
     if report.failed:
         _note_failure(item)
     return report

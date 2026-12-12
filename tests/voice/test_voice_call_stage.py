@@ -207,7 +207,7 @@ def test_a_slide_embeds_the_gist_the_real_card_or_the_plans_graph():
     assert "[[embed plan card]]" in call_tools.DECK_SCHEMA["properties"]["markdown"]["description"]
     from harness.paths import harness_root
 
-    skill = (harness_root() / "harness" / "haskap_agents" / "skills" / "stage.md").read_text()
+    skill = (harness_root() / "harness" / "haskap_agents" / "skills" / "stage.md").read_text(encoding="utf-8")
     assert "[[embed plan card]]" in skill and "[[embed plan graph]]" in skill and "gist" in skill
 
 
@@ -265,7 +265,7 @@ def test_the_stage_tools_install_from_their_pinned_tarballs(tmp_path, monkeypatc
     assert stage.state()["state"] == "not_installed"
     stage.install()
     home = stage.find()
-    got = sorted(str(p.relative_to(home)) for p in home.rglob("*") if p.is_file())
+    got = sorted(p.relative_to(home).as_posix() for p in home.rglob("*") if p.is_file())
     assert got == [".haskap-sha256", "runtime.json", "tool/LICENSE", "tool/dist/app.js",
                    "tool/dist/assets/a.woff2"]
     # A tarball that is not the pinned one, or holds a link, installs nothing.
@@ -309,8 +309,8 @@ def test_the_stage_frames_serve_only_their_files(tmp_path, monkeypatch):
     assert "img-src 'self' data: blob:" in stage_view.POLICY and "worker-src 'none'" in stage_view.POLICY
     home = tmp_path / "stage"
     (home / "reveal" / "dist").mkdir(parents=True)
-    (home / "reveal" / "dist" / "reveal.js").write_text("x")
-    (tmp_path / "secret.js").write_text("no")
+    (home / "reveal" / "dist" / "reveal.js").write_text("x", encoding="utf-8")
+    (tmp_path / "secret.js").write_text("no", encoding="utf-8")
     monkeypatch.setattr(stage, "find", lambda: home)
     assert stage_view.frame_file("lib/reveal/dist/reveal.js") == (b"x", "text/javascript")
     for bad in ("lib/reveal/../../secret.js", "lib/other/x.js", "lib/reveal/dist/none.js",

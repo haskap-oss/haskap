@@ -30,7 +30,7 @@ import tempfile
 import threading
 from pathlib import Path, PurePosixPath
 
-from harness.runtime import toolchains
+from harness.runtime import file_lock, toolchains
 from harness.voice import runtime
 
 PREFIX = "voice-stage-"
@@ -230,7 +230,7 @@ def find() -> Path | None:
         return None
     home = home_dir(decl)
     try:
-        return home if (home / toolchains.MARKER).read_text().strip() == digest(decl) else None
+        return home if (home / toolchains.MARKER).read_text(encoding="utf-8").strip() == digest(decl) else None
     except OSError:
         return None
 
@@ -320,9 +320,9 @@ def install(progress=None) -> str:
         (home / runtime.INFO).write_text(json.dumps(
             {"format": 1, "digest": digest(decl), "packages": {
                 k: {"name": v.get("name"), "licence": v.get("licence"), "url": v.get("url")}
-                for k, v in pkgs.items()}}, indent=1) + "\n")
-        (home / toolchains.MARKER).write_text(digest(decl) + "\n")
-        shutil.rmtree(dest, ignore_errors=True)
+                for k, v in pkgs.items()}}, indent=1) + "\n", encoding="utf-8")
+        (home / toolchains.MARKER).write_text(digest(decl) + "\n", encoding="utf-8")
+        file_lock.rmtree(dest, ignore_errors=True)
         home.rename(dest)
     return f"The stage's tools are installed at {dest}"
 

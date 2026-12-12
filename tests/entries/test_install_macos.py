@@ -141,7 +141,7 @@ def _fake(tmp_path, *, method="release", builds=(), archives=None):
     source_builds = ""
     if archives is not None:
         (adapter / "builds.txt").write_text("".join(
-            f"https://example.org/{a} --hash=sha256:{'a' * 64}\n" for a in archives))
+            f"https://example.org/{a} --hash=sha256:{'a' * 64}\n" for a in archives), encoding="utf-8")
         source_builds = "builds.txt"
     inst = SimpleNamespace(method=method, source_builds=source_builds, environments={},
                            builds={"darwin-arm64": tuple(SimpleNamespace(name=b) for b in builds)})

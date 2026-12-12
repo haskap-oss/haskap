@@ -415,7 +415,7 @@ class Availability(unittest.TestCase):
 class Routes(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        tree = ast.parse((ROOT / "harness/ui/server.py").read_text())
+        tree = ast.parse((ROOT / "harness/ui/server.py").read_text(encoding="utf-8"))
         methods = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name in ("do_GET", "_do_post")]
         # (server.py's own: its person-facing words.)
         from harness.ui.words import tr, tr_n

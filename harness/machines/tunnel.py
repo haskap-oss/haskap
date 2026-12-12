@@ -23,6 +23,7 @@ import time
 from pathlib import Path
 
 from harness.machines.registry import MachineError
+from harness.runtime import file_lock
 from harness.runtime.language import kept
 from harness.ui.words import saying
 
@@ -66,7 +67,7 @@ def their_keys(host: str, port: int, theirs: Path | None = None) -> list[str]:
     lines: list[str] = []
     if theirs.is_file() and shutil.which("ssh-keygen"):
         p = subprocess.run(["ssh-keygen", "-F", name, "-f", str(theirs)], capture_output=True,
-                           text=True, timeout=15, env=subprocess_env(), check=False)
+                           text=True, encoding="utf-8", errors="replace", timeout=15, env=subprocess_env(), check=False)
         lines = [ln.strip() for ln in p.stdout.splitlines()
                  if ln.strip() and not ln.startswith("#")]
     if not lines:
@@ -82,11 +83,11 @@ def their_keys(host: str, port: int, theirs: Path | None = None) -> list[str]:
 def pin(host: str, port: int, lines: list[str]) -> None:
     f = known_hosts()
     name = host_name(host, port)
-    keep = [ln for ln in f.read_text().splitlines() if ln.split(" ", 1)[0] != name]
+    keep = [ln for ln in f.read_text(encoding="utf-8").splitlines() if ln.split(" ", 1)[0] != name]
     tmp = f.with_name(f.name + ".new")
-    tmp.write_text("".join(f"{ln}\n" for ln in [*keep, *lines]))
+    tmp.write_text("".join(f"{ln}\n" for ln in [*keep, *lines]), encoding="utf-8")
     os.chmod(tmp, 0o600)
-    os.replace(tmp, f)
+    file_lock.replace(tmp, f)
 
 
 # Removes the pinned keys of ``host``/``port``.
@@ -162,7 +163,7 @@ def run(m: dict, command: str, *, timeout: float = 60.0, input: str | None = Non
         ) -> subprocess.CompletedProcess:
     try:
         p = subprocess.run(dies_with_parent(argv(m, command=command)), input=input,
-                           capture_output=True, text=True, timeout=timeout, env=subprocess_env(),
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, env=subprocess_env(),
                            check=False)
     except subprocess.TimeoutExpired:
         raise MachineError("The machine did not answer in time.") from None

@@ -2087,7 +2087,7 @@ class _BrowserRun:
             # Where it is now, so the run's safety check still knows it was downloaded.
             browser_relay.Record(Path(self.request["record"]), entry_id=self.entry_id).add(
                 {"kind": "download", "status": "handed_on", "guid": guid, "path": str(target)})
-        shutil.rmtree(src, ignore_errors=True)
+        file_lock.rmtree(src, ignore_errors=True)
 
 
 # Returns: The _BrowserRun of an entry run whose manifest (or its pack's) needs a browser, or

@@ -12,11 +12,14 @@
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from harness.entries import broker, install, registry
 from harness.entries.contract import RunContext
 from harness.entries.manifest import CONNECTIONS
+from harness.runtime import winsock_unix
 
 
 def _entry():
@@ -77,7 +80,7 @@ def test_its_lockfile_pins_packages_with_integrity_hashes():
 
     lock = _entry().adapter_dir / "package-lock.json"
     assert lock.is_file()
-    data = json.loads(lock.read_text())
+    data = json.loads(lock.read_text(encoding="utf-8"))
     pkgs = {k: v for k, v in data.get("packages", {}).items() if k}
     assert any("codex-security" in k for k in pkgs)
     assert all(v.get("integrity", "").startswith("sha512-") for v in pkgs.values()
@@ -91,7 +94,7 @@ def test_its_runner_builds_a_plan_with_the_proxy_and_no_telemetry(tmp_path):
 
     e = _entry()
     task = tmp_path / "target.md"
-    task.write_text("Scan the working copy for vulnerabilities\n")
+    task.write_text("Scan the working copy for vulnerabilities\n", encoding="utf-8")
     inst = tmp_path / "inst"
     (inst / "node" / "bin").mkdir(parents=True)
     (inst / "node" / "bin" / "node").write_bytes(b"#!/usr/bin/env node\n")
@@ -124,7 +127,8 @@ def test_its_runner_builds_a_plan_with_the_proxy_and_no_telemetry(tmp_path):
     settings = plan.env["HASKAP_CS_SETTINGS"]
     assert "hooks.PreToolUse" in settings and "pretooluse_hook.py" in settings
     assert "shell_environment_policy.exclude" in settings
-    assert (tmp_path / "s").stat().st_mode & 0o077 == 0
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert (tmp_path / "s").stat().st_mode & 0o077 == 0
     assert plan.env["DO_NOT_TRACK"] == "1"
     assert "CODEX_SECURITY_STATE_DIR" in plan.env
     assert plan.env["PATH"].startswith(str(inst / "node" / "bin"))
@@ -141,7 +145,7 @@ def _shim(tmp_path, *argv):
     import subprocess
 
     fake = tmp_path / "codex-real"
-    fake.write_text("#!/usr/bin/python3\nimport json, sys\nprint(json.dumps(sys.argv[1:]))\n")
+    fake.write_text("#!/usr/bin/python3\nimport json, sys\nprint(json.dumps(sys.argv[1:]))\n", encoding="utf-8")
     fake.chmod(0o755)
     shim = _entry().adapter_dir / "shim" / "codex"
     out = subprocess.run([str(shim), *argv], capture_output=True, text=True, timeout=30, check=False, env={
@@ -199,7 +203,7 @@ def test_its_scan_options_and_other_commands_come_from_the_task(tmp_path, monkey
     codex.write_bytes(b"")
     (tmp_path / "ws").mkdir()
     task = tmp_path / "target.md"
-    task.write_text("Scan it.\ncodex-security: --path src --mode deep --validate\n")
+    task.write_text("Scan it.\ncodex-security: --path src --mode deep --validate\n", encoding="utf-8")
     ctx = RunContext(entry=e, entry_point=e.manifest.entry_points[0], install_dir=inst,
                      workspace=tmp_path / "ws", outputs_dir=tmp_path / "out",
                      scratch=tmp_path / "s", inputs={"target": task}, connection="api_key",
@@ -211,16 +215,16 @@ def test_its_scan_options_and_other_commands_come_from_the_task(tmp_path, monkey
     assert argv[argv.index("--mode") + 1] == "deep"
     # Its scan history in its home, kept across runs.
     assert plan.env["CODEX_SECURITY_STATE_DIR"] == str(tmp_path / "home" / "state")
-    task.write_text("Scan it.\ncodex-security: --output-dir /elsewhere\n")
+    task.write_text("Scan it.\ncodex-security: --output-dir /elsewhere\n", encoding="utf-8")
     with pytest.raises(ValueError, match="Haskap sets"):
         runner.RUNNER.prepare(ctx)
     command = dataclasses.replace(ctx, entry_point=e.manifest.entry_points[1],
                                   inputs={"task": task})
-    task.write_text("command: export --scan latest --format csv\n")
+    task.write_text("command: export --scan latest --format csv\n", encoding="utf-8")
     argv = list(runner.RUNNER.prepare(command).argv)
     assert argv[2:7] == ["export", "--scan", "latest", "--format", "csv"]
     for line in ("command: auth login", "command: mcp add", "Do it."):
-        task.write_text(line + "\n")
+        task.write_text(line + "\n", encoding="utf-8")
         with pytest.raises(ValueError):
             runner.RUNNER.prepare(command)
 
@@ -262,7 +266,7 @@ def test_its_integrations_use_the_persons_accounts_and_their_hosts_only(tmp_path
                      proxy_token="hx-grant")
 
     def plan(line):
-        task.write_text(line + "\n")
+        task.write_text(line + "\n", encoding="utf-8")
         return runner.RUNNER.prepare(ctx)
 
     # Each key in a private file its shell reads and removes, never the jail's environment
@@ -270,11 +274,12 @@ def test_its_integrations_use_the_persons_accounts_and_their_hosts_only(tmp_path
     sealed = tmp_path / "s" / runner.SEALED
 
     def keys():
-        return sealed.read_text() if sealed.is_file() else ""
+        return sealed.read_text(encoding="utf-8") if sealed.is_file() else ""
 
     p = plan("command: import github example/project --format json")
     assert p.hosts == ("api.github.com",) and "GH_TOKEN" not in p.env
-    assert keys() == "export GH_TOKEN=ghp-person\n" and sealed.stat().st_mode & 0o077 == 0
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert keys() == "export GH_TOKEN=ghp-person\n" and sealed.stat().st_mode & 0o077 == 0
     assert p.argv[:4] == ("/bin/sh", "-c", '. "$0" && rm -f "$0" && exec "$@"', str(sealed))
     assert "--auth" not in p.argv and "import" in p.argv
     assert str(inst / "gh" / "bin") in p.env["PATH"].split(":")
@@ -307,7 +312,7 @@ def test_its_integrations_use_the_persons_accounts_and_their_hosts_only(tmp_path
     assert p.hosts == () and keys() == ""
     scan = dataclasses.replace(ctx, entry_point=e.manifest.entry_points[0],
                                inputs={"target": task})
-    task.write_text("Scan it.\n")
+    task.write_text("Scan it.\n", encoding="utf-8")
     p = runner.RUNNER.prepare(scan)
     assert p.hosts == () and keys() == ""
     saved.clear()
@@ -329,7 +334,7 @@ def test_its_github_import_signs_in_through_its_gh_in_its_jail(tmp_path, monkeyp
     monkeypatch.setattr(homes, "home", lambda _i: tmp_path / "home")
     monkeypatch.setattr(accounts, "env_for", lambda _m: {"GH_TOKEN": "ghp-not-a-real-token"})
     task = tmp_path / "task.md"
-    task.write_text("command: import github example/project --format json\n")
+    task.write_text("command: import github example/project --format json\n", encoding="utf-8")
     ws = tmp_path / "ws"
     ws.mkdir()
     outcome, _out, _gate = scan("codex-security", ws, tmp_path, point_id="command",
@@ -373,14 +378,14 @@ def test_its_github_import_reaches_the_persons_github_enterprise_server(tmp_path
     sealed = tmp_path / "s" / runner.SEALED
 
     def plan(text):
-        task.write_text(text)
+        task.write_text(text, encoding="utf-8")
         return runner.RUNNER.prepare(ctx)
 
     # Their only GitHub: its server, with no line needed.
     p = plan("command: import github team/app --format json\n")
     assert p.hosts == ("ghe.example.internal",)
     assert p.env["GH_HOST"] == "ghe.example.internal" and "GH_ENTERPRISE_TOKEN" not in p.env
-    assert sealed.read_text() == "export GH_ENTERPRISE_TOKEN=ghe-person\n"
+    assert sealed.read_text(encoding="utf-8") == "export GH_ENTERPRISE_TOKEN=ghe-person\n"
     assert str(inst / "gh" / "bin") in p.env["PATH"].split(":")
     # Both connected: github.com unless the task's line picks the server.
     saved["GH_TOKEN"] = "ghp-person"
@@ -388,7 +393,7 @@ def test_its_github_import_reaches_the_persons_github_enterprise_server(tmp_path
     assert p.hosts == ("api.github.com",) and p.env["GH_HOST"] == "github.com"
     p = plan("github: enterprise\ncommand: import github-advisories team/app\n")
     assert p.hosts == ("ghe.example.internal",)
-    assert sealed.read_text() == "export GH_ENTERPRISE_TOKEN=ghe-person\n"
+    assert sealed.read_text(encoding="utf-8") == "export GH_ENTERPRISE_TOKEN=ghe-person\n"
     # A server given as its URL is read as its host; GitHub Enterprise Cloud with data
     # residency through its api.<host>, on GH_TOKEN (as gh reads it for such a host).
     saved["GH_HOST"] = "https://ghe.example.internal/"
@@ -397,7 +402,7 @@ def test_its_github_import_reaches_the_persons_github_enterprise_server(tmp_path
     saved["GH_HOST"] = "octo.ghe.com"
     p = plan("github: enterprise\ncommand: import github team/app\n")
     assert p.hosts == ("api.octo.ghe.com",) and p.env["GH_HOST"] == "octo.ghe.com"
-    assert sealed.read_text() == "export GH_TOKEN=ghe-person\n"
+    assert sealed.read_text(encoding="utf-8") == "export GH_TOKEN=ghe-person\n"
     for host, why in (("ghe.example.internal:8443", "port 443"), ("github.com", "host"),
                       ("not a host", "host")):
         saved["GH_HOST"] = host
@@ -425,7 +430,7 @@ def test_its_github_enterprise_import_signs_in_through_its_gh_in_its_jail(tmp_pa
     monkeypatch.setattr(accounts, "env_for", lambda _m: {
         "GH_HOST": "ghe.example.invalid", "GH_ENTERPRISE_TOKEN": "ghe-not-a-real-token"})
     task = tmp_path / "task.md"
-    task.write_text("github: enterprise\ncommand: import github team/app --format json\n")
+    task.write_text("github: enterprise\ncommand: import github team/app --format json\n", encoding="utf-8")
     ws = tmp_path / "ws"
     ws.mkdir()
     outcome, _out, gate = scan(
@@ -455,7 +460,7 @@ def test_its_github_import_reaches_github_through_its_way_out(tmp_path, monkeypa
     monkeypatch.setattr(homes, "home", lambda _i: tmp_path / "home")
     monkeypatch.setattr(accounts, "env_for", lambda _m: {"GH_TOKEN": "ghp-not-a-real-token"})
     task = tmp_path / "task.md"
-    task.write_text("command: import github octocat/Hello-World --format json\n")
+    task.write_text("command: import github octocat/Hello-World --format json\n", encoding="utf-8")
     ws = tmp_path / "ws"
     ws.mkdir()
     outcome, _out, gate = scan("codex-security", ws, tmp_path, point_id="command",
@@ -521,12 +526,12 @@ def test_its_sonar_import_uses_the_persons_sonarqube_cloud_account(tmp_path, mon
 
     def plan(line):
         sealed.unlink(missing_ok=True)
-        task.write_text(line + "\n")
+        task.write_text(line + "\n", encoding="utf-8")
         return runner.RUNNER.prepare(ctx)
 
     p = plan("command: import sonar --sonar-project person-org_app --dry-run --format json")
     assert p.hosts == ("sonarcloud.io", "api.sonarcloud.io")
-    assert sealed.read_text() == "export SONARQUBE_CLI_TOKEN=squ-person\n"
+    assert sealed.read_text(encoding="utf-8") == "export SONARQUBE_CLI_TOKEN=squ-person\n"
     assert "SONARQUBE_CLI_TOKEN" not in p.env and p.argv[0] == "/bin/sh"
     assert p.env["SONARQUBE_CLI_ORG"] == "person-org"
     assert p.env["SONARQUBE_CLI_SERVER"] == "https://sonarcloud.io"
@@ -536,7 +541,8 @@ def test_its_sonar_import_uses_the_persons_sonarqube_cloud_account(tmp_path, mon
     # Its private copy, the download's bytes, which only its owner may run.
     copy = tmp_path / "s" / runner.SONAR_COPY / "sonar"
     assert str(copy.parent) in p.env["PATH"].split(":")
-    assert copy.read_bytes() == b"sonar-cli-bytes" and copy.stat().st_mode & 0o777 == 0o500
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert copy.read_bytes() == b"sonar-cli-bytes" and copy.stat().st_mode & 0o777 == 0o500
     assert any('"SONARQUBE_CLI_TOKEN"' in x for x in json.loads(p.env["HASKAP_CS_SETTINGS"]))
     # Its US region's own hosts.
     saved["SONARQUBE_CLI_SERVER"] = "https://sonarqube.us/"
@@ -729,7 +735,7 @@ def test_its_sonar_import_runs_jailed_and_reaches_only_its_regions_hosts(tmp_pat
                                                          "SONARQUBE_CLI_ORG": ORG})
     ws = tmp_path / "ws"
     (ws / "src").mkdir(parents=True)
-    (ws / "src" / "app.py").write_text("import sqlite3\n\ndb.execute('SELECT ' + name)\n")
+    (ws / "src" / "app.py").write_text("import sqlite3\n\ndb.execute('SELECT ' + name)\n", encoding="utf-8")
     git = {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
            "PATH": "/usr/bin:/bin", "HOME": str(tmp_path)}
     for cmd in (["init", "-q", "-b", "main"], ["remote", "add", "origin", REPO + ".git"],
@@ -747,7 +753,7 @@ def test_its_sonar_import_runs_jailed_and_reaches_only_its_regions_hosts(tmp_pat
 
     task = tmp_path / "task.md"
     task.write_text(f"command: import sonar --sonar-project {PROJECT} --dry-run "
-                    "--format json\n")
+                    "--format json\n", encoding="utf-8")
     try:
         outcome, _out, g = scan("codex-security", ws, tmp_path, point_id="command",
                                 inputs={"task": task}, make_gate=gate,
@@ -765,7 +771,7 @@ def test_its_sonar_import_runs_jailed_and_reaches_only_its_regions_hosts(tmp_pat
     # Its preview names the capture it saved in its home, with the issue in it.
     captures = sorted((tmp_path / "home" / "state" / "imports" / "sonar").glob("*.json"))
     assert len(captures) == 1, captures
-    assert "AX-1" in captures[0].read_text()
+    assert "AX-1" in captures[0].read_text(encoding="utf-8")
     db = tmp_path / "home" / "state" / "workbench.sqlite3"
     assert not db.exists() or b"AX-1" not in db.read_bytes()
     # Its run's copy of the CLI and the token's file are gone.
@@ -773,7 +779,7 @@ def test_its_sonar_import_runs_jailed_and_reaches_only_its_regions_hosts(tmp_pat
     assert not (tmp_path / "scratch" / runner.SEALED).exists()
 
     # The capture's replay, confirmed: imported locally, with no Sonar server reached.
-    task.write_text(f"command: import sonar {captures[0]} --yes --format json\n")
+    task.write_text(f"command: import sonar {captures[0]} --yes --format json\n", encoding="utf-8")
     outcome, _out, _g = scan("codex-security", ws, tmp_path, point_id="command",
                              inputs={"task": task})
     assert outcome.status == "completed", outcome.detail
@@ -806,7 +812,7 @@ def test_its_sonar_import_reaches_sonarqube_cloud_through_its_way_out(tmp_path, 
         "SONARQUBE_CLI_ORG": "haskap-test-" + secrets.token_hex(4)})
     hosts = runner.SONAR_REGIONS["https://sonarcloud.io"]
     task = tmp_path / "task.md"
-    task.write_text("command: import sonar --sonar-project example_project --dry-run\n")
+    task.write_text("command: import sonar --sonar-project example_project --dry-run\n", encoding="utf-8")
     ws = tmp_path / "ws"
     ws.mkdir()
     outcome, _out, gate = scan("codex-security", ws, tmp_path, point_id="command",
@@ -938,7 +944,7 @@ def test_its_cloud_publication_is_signed_in_by_the_runs_grant_alone(tmp_path, mo
     auth = tmp_path / "home" / "state" / runner.CRED_HOME / "auth.json"
 
     def plan(line):
-        task.write_text(line + "\n")
+        task.write_text(line + "\n", encoding="utf-8")
         return runner.RUNNER.prepare(ctx)
 
     monkeypatch.setattr(__import__("harness.subscription.store", fromlist=["x"]),
@@ -959,12 +965,13 @@ def test_its_cloud_publication_is_signed_in_by_the_runs_grant_alone(tmp_path, mo
             f"http://127.0.0.1:{broker.PROXY_PORT}/aardvark"
         assert p.env["CODEX_SECURITY_CLOUD_WEB_URL"] == runner.CLOUD_WEB
         assert p.argv[1:3] == ("--import", runner.GATE.as_uri()) and runner.GATE.is_file()
-        doc = json.loads(auth.read_text())
+        doc = json.loads(auth.read_text(encoding="utf-8"))
         assert doc["tokens"]["access_token"] == "hx-grant"
         assert doc["tokens"]["account_id"].startswith(runner.MARKER)
-        assert auth.stat().st_mode & 0o077 == 0 and auth.parent.stat().st_mode & 0o077 == 0
+        if os.name != "nt":  # Windows has no permission bits: its access lists decide
+            assert auth.stat().st_mode & 0o077 == 0 and auth.parent.stat().st_mode & 0o077 == 0
         # Neither the person's ChatGPT token nor their account id is anywhere in the jail.
-        seen = json.dumps([list(p.argv), p.env]) + auth.read_text()
+        seen = json.dumps([list(p.argv), p.env]) + auth.read_text(encoding="utf-8")
         assert token not in seen and "acct-person-1" not in seen
     # Its terminal question for an import's upload is Haskap's gate's: given --yes.
     assert "--yes" in plan("command: publish findings r.json --to cloud --repository R "
@@ -1109,9 +1116,9 @@ def test_its_cloud_upload_runs_jailed_on_the_persons_chatgpt_signin(tmp_path, mo
     monkeypatch.setattr(homes, "home", lambda _i: tmp_path / "home")
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "findings.csv").write_text(CLOUD_CSV)
+    (ws / "findings.csv").write_text(CLOUD_CSV, encoding="utf-8")
     task = tmp_path / "task.md"
-    task.write_text("command: publish scan --to cloud --csv findings.csv --format json\n")
+    task.write_text("command: publish scan --to cloud --csv findings.csv --format json\n", encoding="utf-8")
     jailed: dict = {}
 
     class Watched(type(runner.RUNNER)):
@@ -1119,7 +1126,7 @@ def test_its_cloud_upload_runs_jailed_on_the_persons_chatgpt_signin(tmp_path, mo
         def prepare(self, ctx):
             plan = super().prepare(ctx)
             auth = runner._state(ctx) / runner.CRED_HOME / "auth.json"
-            jailed.update(plan=dataclasses.asdict(plan), auth=auth.read_text())
+            jailed.update(plan=dataclasses.asdict(plan), auth=auth.read_text(encoding="utf-8"))
             return plan
 
     asked: list[str] = []
@@ -1166,9 +1173,9 @@ def test_its_cloud_upload_runs_jailed_on_the_persons_chatgpt_signin(tmp_path, mo
     assert len(asked) == 1, asked
     assert "Unsafe archive extraction" in asked[0] and "src/extract.py:41" in asked[0]
     assert "[high]" in asked[0] and "chatgpt.com" in asked[0]
-    kept = json.loads((tmp_path / "out" / "cloud" / "upload-1.json").read_text())
+    kept = json.loads((tmp_path / "out" / "cloud" / "upload-1.json").read_text(encoding="utf-8"))
     assert kept["findings"][0]["title"].startswith("Unsafe archive extraction")
-    record = json.loads((tmp_path / "out" / "cloud" / "uploads.json").read_text())["uploads"]
+    record = json.loads((tmp_path / "out" / "cloud" / "uploads.json").read_text(encoding="utf-8"))["uploads"]
     cloud_calls = [c for c in p.state.calls if c.route.startswith("/aardvark/")]
     if choice == 2:
         assert cloud.seen == [] and cloud_calls == []
@@ -1195,7 +1202,6 @@ def test_its_cloud_upload_runs_jailed_on_the_persons_chatgpt_signin(tmp_path, mo
 @pytest.mark.parametrize("choice", [1, 2])
 def test_its_cloud_gate_asks_before_each_import_upload(tmp_path, choice):
     import json
-    import socket
     import subprocess
     import threading
 
@@ -1209,9 +1215,7 @@ def test_its_cloud_gate_asks_before_each_import_upload(tmp_path, choice):
     cloud = _Aardvark()
     asked: list[dict] = []
     sock_path = tmp_path / "ask.sock"
-    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    srv.bind(str(sock_path))
-    srv.listen(4)
+    srv = winsock_unix.unix_listen(str(sock_path), 4)
 
     def person() -> None:
         while True:
@@ -1251,7 +1255,7 @@ out.push((await fetch(base + "/finding-imports/jobs", {{method: "POST", headers:
     input: {{format: "wiz-issues/v1"}}, default_targets: [{{repo_id: "repo-1"}}]}})}})).status);
 console.log(JSON.stringify(out));
 """
-    (tmp_path / "s.mjs").write_text(script)
+    (tmp_path / "s.mjs").write_text(script, encoding="utf-8")
     out = tmp_path / "out"
     try:
         proc = subprocess.run(
@@ -1264,7 +1268,7 @@ console.log(JSON.stringify(out));
         cloud.close()
     assert proc.returncode == 0, proc.stderr
     statuses = json.loads(proc.stdout.strip().splitlines()[-1])
-    record = json.loads((out / "uploads.json").read_text())["uploads"]
+    record = json.loads((out / "uploads.json").read_text(encoding="utf-8"))["uploads"]
     assert [u["path"] for u in record] == ["/external/v2/finding_imports",
                                            "/finding-imports/files", "/finding-imports/jobs"]
     # Asked once, for the batch, with its finding and destination.
@@ -1274,7 +1278,7 @@ console.log(JSON.stringify(out));
     assert "[high] SQL injection (src/app.py:3)" in q
     assert [c["label"] for c in asked[0]["choices"]] == [
         "Upload it", "Upload it and the rest", "Don't upload"]
-    assert (out / "upload-2-file.json").read_text() == '{"issues": []}'
+    assert (out / "upload-2-file.json").read_text(encoding="utf-8") == '{"issues": []}'
     paths = [s["path"].removeprefix("/backend-api/aardvark") for s in cloud.seen]
     if choice == 1:
         # (The stand-in answers its imports 404: they were sent.)
@@ -1503,7 +1507,7 @@ def test_its_cloud_findings_runs_codex_with_its_skill_on_the_grant_alone(tmp_pat
     point = next(p for p in e.manifest.entry_points if p.id == "cloud-findings")
     (tmp_path / "ws").mkdir()
     task = tmp_path / "task.md"
-    task.write_text("List the open findings for example/security-demo.\n")
+    task.write_text("List the open findings for example/security-demo.\n", encoding="utf-8")
     ctx = RunContext(entry=e, entry_point=point, install_dir=inst, workspace=tmp_path / "ws",
                      outputs_dir=tmp_path / "out", scratch=tmp_path / "s",
                      inputs={"task": task}, connection="api_key", model="openai/gpt-5.5",
@@ -1524,11 +1528,12 @@ def test_its_cloud_findings_runs_codex_with_its_skill_on_the_grant_alone(tmp_pat
                if a.startswith("shell_environment_policy.exclude"))
     home = __import__("pathlib").Path(plan.env["CODEX_HOME"])
     assert (home / "skills" / "cloud-findings" / "SKILL.md").is_file()
-    auth = json.loads((home / "auth.json").read_text())
+    auth = json.loads((home / "auth.json").read_text(encoding="utf-8"))
     assert auth["auth_mode"] == "chatgpt" and "hx-" not in json.dumps(auth)
-    assert (home / "auth.json").stat().st_mode & 0o077 == 0
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert (home / "auth.json").stat().st_mode & 0o077 == 0
     assert ctx.workspace in plan.ro and ctx.workspace not in plan.rw
-    seen = json.dumps([argv, plan.env]) + (home / "auth.json").read_text()
+    seen = json.dumps([argv, plan.env]) + (home / "auth.json").read_text(encoding="utf-8")
     assert person not in seen and "acct-person-5" not in seen
 
 
@@ -1565,14 +1570,14 @@ def test_its_cloud_findings_reads_cloud_jailed_through_the_proxy(tmp_path, monke
     ws.mkdir()
     task = tmp_path / "task.md"
     task.write_text("Use $cloud-findings to list the open findings for "
-                    "example/security-demo. Do not change anything.\n")
+                    "example/security-demo. Do not change anything.\n", encoding="utf-8")
     jailed: dict = {}
 
     class Watched(type(runner.RUNNER)):
         def prepare(self, ctx):
             plan = super().prepare(ctx)
             jailed.update(plan=dataclasses.asdict(plan),
-                          auth=(Path(plan.env["CODEX_HOME"]) / "auth.json").read_text())
+                          auth=(Path(plan.env["CODEX_HOME"]) / "auth.json").read_text(encoding="utf-8"))
             return plan
 
     p = proxy.Proxy({"OPENAI_API_KEY": "sk-test"}, generations={}).start()
@@ -1597,7 +1602,7 @@ def test_its_cloud_findings_reads_cloud_jailed_through_the_proxy(tmp_path, monke
         apps.close()
         shutil.rmtree(ptmp, ignore_errors=True)
     assert outcome.status == "completed", outcome.detail
-    answer = (tmp_path / "out" / "last_message.md").read_text()
+    answer = (tmp_path / "out" / "last_message.md").read_text(encoding="utf-8")
     assert "SQL injection in search" in answer
     # Its Apps requests: an MCP session, the tool list, and the two reads, each on the
     # person's ChatGPT sign-in, never the grant.
@@ -1677,7 +1682,7 @@ def test_two_runs_reaching_its_cloud_sign_it_in_one_at_a_time(tmp_path, monkeypa
     auth = runner._state(first) / runner.CRED_HOME / "auth.json"
 
     def token():
-        return json.loads(auth.read_text())["tokens"]["access_token"]
+        return json.loads(auth.read_text(encoding="utf-8"))["tokens"]["access_token"]
 
     runner.cloud_signin(first)
     assert token() == "hx-first"

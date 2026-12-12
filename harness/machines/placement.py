@@ -49,7 +49,7 @@ from pathlib import Path
 from harness.entries import remote
 from harness.machines import incus, registry, tunnel
 from harness.machines.fit import fit  # placement.fit(step needs, machine)
-from harness.runtime import no_core
+from harness.runtime import file_lock, no_core
 from harness.runtime.language import kept
 from harness.ui.words import saying
 
@@ -231,7 +231,7 @@ def image_pin(t: Target, call, ref: str) -> str:
 # Errors: incus.IncusError when a step of it fails (the builder is deleted then);
 #   remote.RemoteRefused for a machine's image made by an older setup.
 def ensure_local_image(t: Target, call=None) -> None:
-    import fcntl
+    from harness.runtime import file_lock
 
     call = call or _call
     if not t.local:
@@ -251,8 +251,8 @@ def ensure_local_image(t: Target, call=None) -> None:
 
     lock = cache_dir() / "incus-image.lock"
     lock.parent.mkdir(parents=True, exist_ok=True)
-    with open(lock, "a") as fh:
-        fcntl.flock(fh, fcntl.LOCK_EX)
+    with open(lock, "a", encoding="utf-8") as fh:
+        file_lock.flock(fh, file_lock.LOCK_EX)
         old = ""
         try:
             info = call(["image", "info", f"{t.remote}:{IMAGE}", *t.p()]).stdout or ""
@@ -455,11 +455,10 @@ def check_pulled(tar_path: Path, prints: dict, into: Path,
                 raise remote.RemoteRefused(f"{name} of what the step wrote is not the file the "
                                            "instance fingerprinted, so none of it was kept")
         for child in work.iterdir():
-            os.replace(child, into / child.name)
+            file_lock.replace(child, into / child.name)
     finally:
-        import shutil
 
-        shutil.rmtree(work, ignore_errors=True)
+        file_lock.rmtree(work, ignore_errors=True)
 
 
 def _sha(p: Path) -> str:

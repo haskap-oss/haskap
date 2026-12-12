@@ -101,7 +101,7 @@ def scenario(run_dir: Path, task_text: str = "Translate this paper into French.\
     ptmp = Path(tempfile.mkdtemp(prefix="hxt-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir]).start()
     task = run_dir / "task.md"
-    task.write_text(task_text)
+    task.write_text(task_text, encoding="utf-8")
     ws = run_dir / "ws"
     ws.mkdir(exist_ok=True)
     (ws / "notes.pdf").write_bytes(tiny_pdf())
@@ -141,7 +141,7 @@ def test_its_manifest_and_upstream_copy():
         assert support.refusal(m, connection) == "", connection
     # Its web interface (gradio, gradio_pdf: its --interactive mode, the app entry point) is
     # locked too; no torch, no Argos models.
-    lock = (e.adapter_dir / m.install.lockfile).read_text()
+    lock = (e.adapter_dir / m.install.lockfile).read_text(encoding="utf-8")
     assert "\ngradio==" in lock and "\ngradio-pdf==" in lock
     assert "\ntorch" not in lock and "\nargostranslate" not in lock
     assert "\nbabeldoc==0.2.33 \\" in lock and "\npymupdf==1.25.2 \\" in lock
@@ -166,7 +166,7 @@ def test_its_assets_are_pinned_data_files_of_its_installation():
     assert pmt.font_for("ko") == "SourceHanSerifKR-Regular.ttf"
     assert pmt.font_for("fr") == "GoNotoKurrent-Regular.ttf"
     upstream = (registry.entries()["pdf-math-translate"].source_dir / "pdf2zh"
-                / "high_level.py").read_text()
+                / "high_level.py").read_text(encoding="utf-8")
     assert '"GoNotoKurrent-Regular.ttf"' in upstream and 'SourceHanSerif{region}' in upstream
 
 
@@ -269,13 +269,13 @@ def test_its_service_and_options_come_from_the_task(tmp_path):
     spec.loader.exec_module(r)
     task = tmp_path / "task.md"
     text = "into French\nservice: google\npdf2zh: --pages 1-3 --babeldoc\n"
-    task.write_text(text)
+    task.write_text(text, encoding="utf-8")
     ctx = SimpleNamespace(inputs={"task": task})
     assert r.task_service(ctx, text, "gpt-x") == ("google", ["--pages", "1-3", "--babeldoc"])
-    task.write_text("into French\n")
+    task.write_text("into French\n", encoding="utf-8")
     assert r.task_service(ctx, "into French\n", "gpt-x") == ("openai:gpt-x", [])
     for bad in ("service: yandex\n", "pdf2zh: --service ollama\n"):
-        task.write_text("into French\n" + bad)
+        task.write_text("into French\n" + bad, encoding="utf-8")
         with pytest.raises(ValueError):
             r.task_service(ctx, "into French\n" + bad, "gpt-x")
 
@@ -318,12 +318,12 @@ def test_its_argos_translator_is_locked_and_every_pair_pinned():
     m = e.manifest.install
     layer = m.environments["argos"]
     assert layer.layered and not layer.platforms
-    lock = (e.adapter_dir / layer.lockfile).read_text()
+    lock = (e.adapter_dir / layer.lockfile).read_text(encoding="utf-8")
     assert lock.startswith("argostranslate==1.11.0 \\")
     for name in ("stanza", "ctranslate2", "sentencepiece", "minisbd", "spacy", "sacremoses"):
         assert f"\n{name}==" in lock, name
     assert "download-r2.pytorch.org/whl/cpu/torch-" in lock and "nvidia" not in lock
-    main = (e.adapter_dir / m.lockfile).read_text()
+    main = (e.adapter_dir / m.lockfile).read_text(encoding="utf-8")
     assert "\nnumpy==" in main and "\nnumpy==" not in lock
     index = next(d for d in m.data if d.to == f"{pmt.ASSETS}/{pmt.ARGOS_INDEX}/index.json")
     assert re.fullmatch(r"https://raw\.githubusercontent\.com/argosopentech/argospm-index/"
@@ -349,7 +349,7 @@ def test_its_argos_translator_is_locked_and_every_pair_pinned():
     # Installed, its pinned index lists exactly these pairs, each from the same address.
     where = _installed()
     if where is not None:
-        listed = json.loads((where / index.to).read_text())
+        listed = json.loads((where / index.to).read_text(encoding="utf-8"))
         assert {f"{p['from_code']}_{p['to_code']}": p["links"][0] for p in listed} == {
             pair: d.files[0].url for pair, d in sets.items()}
 
@@ -376,8 +376,8 @@ def test_argos_finds_its_pinned_package_where_it_looks(tmp_path):
     with pytest.raises(ValueError, match="no package from en to xx.*en to de"):
         pmt.argos_set(ctx, "en", "xx")
     task = tmp_path / "task.md"
-    task.write_text("into German\nservice: argos\n")
-    assert pmt.task_service(SimpleNamespace(inputs={"task": task}), task.read_text(),
+    task.write_text("into German\nservice: argos\n", encoding="utf-8")
+    assert pmt.task_service(SimpleNamespace(inputs={"task": task}), task.read_text(encoding="utf-8"),
                             "m") == ("argos", [])
 
 
@@ -446,10 +446,10 @@ def test_its_api_serves_its_flask_app_with_its_worker_on_a_queue_of_its_own(tmp_
     e = registry.get("pdf-math-translate")
     point = next(p for p in e.manifest.entry_points if p.id == "api")
     assert point.outputs[0].glob == "translations/*.pdf"
-    lock = (e.adapter_dir / e.manifest.install.lockfile).read_text()
+    lock = (e.adapter_dir / e.manifest.install.lockfile).read_text(encoding="utf-8")
     for name in ("flask", "celery", "redis", "kombu", "mcp"):
         assert f"\n{name}==" in lock, name
-    shim = (e.adapter_dir / "shim" / "haskap_pdf2zh_api.py").read_text()
+    shim = (e.adapter_dir / "shim" / "haskap_pdf2zh_api.py").read_text(encoding="utf-8")
     assert '"--celery", "worker"' in shim and '"--flask"' in shim
     assert pmt.API_PORT == 11008
 

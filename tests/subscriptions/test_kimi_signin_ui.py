@@ -120,7 +120,7 @@ def test_continue_with_kimi_signs_the_account_in_from_another_device(journey, ki
         dom = page.js("return document.documentElement.outerHTML")
         assert kimi_server.token() not in dom
         for f in (kimi_server.cli_home() / "credentials").glob("*.json"):
-            assert f.read_text()[20:60] not in dom
+            assert f.read_text(encoding="utf-8")[20:60] not in dom
         assert page.errors == []
     finally:
         page.close()
@@ -200,7 +200,7 @@ def _open_signed(journey, tmp_path):
 # schema-drift switch) is reported on the card with the install command and a Help link,
 # and shows no code.
 def test_a_cli_haskap_cannot_use_is_said_on_the_card_with_help(journey, kimi, tmp_path):
-    (kimi.switches / "schema-drift").write_text("1")
+    (kimi.switches / "schema-drift").write_text("1", encoding="utf-8")
     page = _open(journey, tmp_path, "desktop")
     try:
         page.click("#kimi-connect")

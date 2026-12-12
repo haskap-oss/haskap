@@ -74,11 +74,11 @@ class AuthorizationTests(unittest.TestCase):
 
     def test_unrelated_file_and_missing_uninstaller_refuse(self):
         extra = self.root / 'personal.txt'
-        extra.write_text('keep')
+        extra.write_text('keep', encoding="utf-8")
         with self.assertRaises(inventory.InventoryError):
             self.authorize()
 
-        self.assertEqual(extra.read_text(), 'keep')
+        self.assertEqual(extra.read_text(encoding="utf-8"), 'keep')
         extra.unlink()
         (self.root / inventory.UNINSTALLER).unlink()
         with self.assertRaises(inventory.InventoryError):

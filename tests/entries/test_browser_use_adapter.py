@@ -149,7 +149,7 @@ def test_its_manifest_upstream_copy_lockfile_and_support():
     # Every connection and compute: the browser stays on this computer with its relay, and a
     # run on a machine reaches it through the tunnel home.
     assert not any(why for row in support.adapter_matrix(m).values() for why in row.values())
-    lock = (Path(e.adapter_dir) / "requirements.lock").read_text()
+    lock = (Path(e.adapter_dir) / "requirements.lock").read_text(encoding="utf-8")
     for pin in ("browser-harness==0.1.13", "pydantic-ai-slim==2.66.0", "websockets==15.0.1",
                 "cdp-use==1.4.5", "mcp==2.3.0"):
         assert pin in lock, pin
@@ -166,7 +166,7 @@ def test_its_settings(tmp_path):
     assert runner.task_of("steps: 999\nx", 25)[1] == runner.MOST_STEPS
     e = registry.entries()["browser-use"]
     task = tmp_path / "task.md"
-    task.write_text("Read the heading of example.com\n")
+    task.write_text("Read the heading of example.com\n", encoding="utf-8")
 
     def plan(connection, model):
         return runner.RUNNER.prepare(RunContext(
@@ -183,7 +183,7 @@ def test_its_settings(tmp_path):
     p = plan("claude_sub", "claude-code/claude-haiku-5-5")
     assert p.argv[p.argv.index("--provider") + 1] == "openai"
     assert p.argv[p.argv.index("--model") + 1] == "claude-haiku-5-5"
-    task.write_text("   \n")
+    task.write_text("   \n", encoding="utf-8")
     with pytest.raises(ValueError, match="empty"):
         plan("api_key", "openai/gpt-x")
 
@@ -211,7 +211,7 @@ def test_its_own_options_and_library_uploads(tmp_path):
     lib.mkdir()
     (lib / "cv.pdf").write_bytes(b"%PDF-1.4")
     task = tmp_path / "task.md"
-    task.write_text("mode: ultrafast\nUpload cv.pdf on example.com\n")
+    task.write_text("mode: ultrafast\nUpload cv.pdf on example.com\n", encoding="utf-8")
     p = runner.RUNNER.prepare(RunContext(
         entry=e, entry_point=e.manifest.entry_points[0], install_dir=tmp_path / "inst",
         workspace=tmp_path / "ws", outputs_dir=tmp_path / "out", scratch=tmp_path / "s",
@@ -219,9 +219,9 @@ def test_its_own_options_and_library_uploads(tmp_path):
         proxy_port=broker.PROXY_PORT, proxy_token="hx-grant"))
     uploads = tmp_path / "s" / "workspace" / "library"
     assert p.browser_uploads == (uploads,) and (uploads / "cv.pdf").is_file()
-    given = json.loads(Path(p.argv[p.argv.index("--options") + 1]).read_text())
+    given = json.loads(Path(p.argv[p.argv.index("--options") + 1]).read_text(encoding="utf-8"))
     assert given == {"options": {"mode": "ultrafast"}, "library": ["cv.pdf"]}
-    assert (tmp_path / "s" / "browser-task.md").read_text() == "Upload cv.pdf on example.com\n"
+    assert (tmp_path / "s" / "browser-task.md").read_text(encoding="utf-8") == "Upload cv.pdf on example.com\n"
 
 
 def _ready() -> bool:
@@ -241,7 +241,7 @@ def test_it_runs_jailed_and_reads_a_page_through_the_relay(tmp_path):
     ptmp = Path(tempfile.mkdtemp(prefix="hxbu-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     task = tmp_path / "task.md"
-    task.write_text(f"steps: 5\nOpen {Model.site}/ and tell me its main heading.\n")
+    task.write_text(f"steps: 5\nOpen {Model.site}/ and tell me its main heading.\n", encoding="utf-8")
     (tmp_path / "ws").mkdir()
     record = tmp_path / "record"
     record.mkdir()
@@ -259,8 +259,8 @@ def test_it_runs_jailed_and_reads_a_page_through_the_relay(tmp_path):
         model.shutdown()
         shutil.rmtree(ptmp, ignore_errors=True)
     assert outcome.status == "completed", outcome
-    assert (tmp_path / "out" / "result.md").read_text().strip() == "Example Stand-in"
-    run = json.loads((tmp_path / "out" / "run.json").read_text())
+    assert (tmp_path / "out" / "result.md").read_text(encoding="utf-8").strip() == "Example Stand-in"
+    run = json.loads((tmp_path / "out" / "run.json").read_text(encoding="utf-8"))
     assert run["done"] is True and run["success"] is True
     # The Python its model wrote could not find the run's grant anywhere.
     told = json.dumps([m for s in Model.seen for m in s["body"].get("messages") or []
@@ -276,7 +276,7 @@ def test_it_runs_jailed_and_reads_a_page_through_the_relay(tmp_path):
     assert Model.seen[0]["auth"].startswith("Bearer hx-")
     assert {s["path"] for s in Model.seen} == {"/chat/completions"}
     # Every program it started went through the kernel-level exec check.
-    audit = [json.loads(ln) for ln in (record / "execve-audit.jsonl").read_text().splitlines()
+    audit = [json.loads(ln) for ln in (record / "execve-audit.jsonl").read_text(encoding="utf-8").splitlines()
              if ln.strip()]
     assert audit and all(r.get("decision") == "allow" for r in audit), audit
     started = " ".join(" ".join(r.get("argv") or []) for r in audit)
@@ -385,7 +385,7 @@ def test_its_cli_task(tmp_path):
             runner.options_of(bad)
     e = registry.entries()["browser-use"]
     task = tmp_path / "task.md"
-    task.write_text("```python\nprint(1)\n```\n")
+    task.write_text("```python\nprint(1)\n```\n", encoding="utf-8")
     point = next(p for p in e.manifest.entry_points if p.id == "cli")
     assert point.model is False
     p = runner.RUNNER.prepare(RunContext(
@@ -394,7 +394,7 @@ def test_its_cli_task(tmp_path):
         connection="api_key", model="openai/gpt-x", proxy_port=broker.PROXY_PORT,
         proxy_token="hx-grant"))
     assert "OPENAI_API_KEY" not in p.env and p.env["ANONYMIZED_TELEMETRY"] == "false"
-    assert (tmp_path / "s" / "browser-cli.py").read_text() == "print(1)\n"
+    assert (tmp_path / "s" / "browser-cli.py").read_text(encoding="utf-8") == "print(1)\n"
     assert json.loads(p.argv[p.argv.index("--args") + 1]) == []
     # (No Browser Use Cloud key and no host beyond its relay, but for its cloud commands.)
     assert runner.CLOUD_KEY not in p.env and p.hosts == () and "HTTPS_PROXY" not in p.env
@@ -404,7 +404,7 @@ def test_its_cli_task(tmp_path):
     from harness.entries import homes
     from harness.entries.contract import LaunchPlan
 
-    task.write_text("profile: work\nmode: ultrafast\nRead the heading of example.com\n")
+    task.write_text("profile: work\nmode: ultrafast\nRead the heading of example.com\n", encoding="utf-8")
 
     def browse():
         return runner.RUNNER.prepare(RunContext(
@@ -421,7 +421,7 @@ def test_its_cli_task(tmp_path):
     kept = homes.home("browser-use") / runner.PROFILES / "work"
     assert p.browser_profile == kept and kept.is_dir()
     assert kept not in p.rw and not any(kept.is_relative_to(x) for x in p.rw)
-    given = json.loads(Path(p.argv[p.argv.index("--options") + 1]).read_text())
+    given = json.loads(Path(p.argv[p.argv.index("--options") + 1]).read_text(encoding="utf-8"))
     assert given["options"] == {"mode": "ultrafast"}
 
 
@@ -438,7 +438,7 @@ def test_its_cli_runs_jailed_through_the_relay(tmp_path):
     task.write_text("```python\n"
                     f"new_tab({url!r})\nwait_for_load()\n"
                     "print('heading:', js(\"document.querySelector('h1').textContent\"))\n"
-                    "capture_screenshot('shot.png')\n```\n")
+                    "capture_screenshot('shot.png')\n```\n", encoding="utf-8")
     (tmp_path / "ws").mkdir()
     record = tmp_path / "record"
     record.mkdir()
@@ -453,13 +453,13 @@ def test_its_cli_runs_jailed_through_the_relay(tmp_path):
         b.stop()
         site.shutdown()
         shutil.rmtree(ptmp, ignore_errors=True)
-    said = (tmp_path / "out" / "output.txt").read_text()
+    said = (tmp_path / "out" / "output.txt").read_text(encoding="utf-8")
     assert outcome.status == "completed", (outcome, said)
     assert "heading: Example Stand-in" in said, said
     assert (tmp_path / "out" / "files" / "shot.png").read_bytes()[:4] == b"\x89PNG"
     rows = browser_relay.rows(record / browser_relay.RECORD)
     assert [r["url"] for r in rows if r["kind"] == "page" and r["status"] == "opened"] == [url]
-    audit = [json.loads(ln) for ln in (record / "execve-audit.jsonl").read_text().splitlines()
+    audit = [json.loads(ln) for ln in (record / "execve-audit.jsonl").read_text(encoding="utf-8").splitlines()
              if ln.strip()]
     started = " ".join(" ".join(r.get("argv") or []) for r in audit)
     assert "-m browser_use" in started and "browser_harness.daemon" in started
@@ -567,7 +567,7 @@ def test_its_mcp_server_serves_jailed_over_stdio(tmp_path):
     assert base64.b64decode(shot["content"][0]["data"])[:4] == b"\x89PNG"
     rows = browser_relay.rows(record / browser_relay.RECORD)
     assert [r["url"] for r in rows if r["kind"] == "page" and r["status"] == "opened"] == [url]
-    audit = [json.loads(ln) for ln in (record / "execve-audit.jsonl").read_text().splitlines()
+    audit = [json.loads(ln) for ln in (record / "execve-audit.jsonl").read_text(encoding="utf-8").splitlines()
              if ln.strip()]
     assert audit and "browser_harness.daemon" in " ".join(
         " ".join(r.get("argv") or []) for r in audit)
@@ -580,7 +580,7 @@ def _cli_run(tmp_path, name: str, code: str, profile: str = ""):
     for d in ("ws", "record"):
         (base / d).mkdir(parents=True)
     task = base / "task.md"
-    task.write_text((f"profile: {profile}\n" if profile else "") + f"```python\n{code}```\n")
+    task.write_text((f"profile: {profile}\n" if profile else "") + f"```python\n{code}```\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxbu-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     try:
@@ -593,7 +593,7 @@ def _cli_run(tmp_path, name: str, code: str, profile: str = ""):
     finally:
         b.stop()
         shutil.rmtree(ptmp, ignore_errors=True)
-    return outcome, (base / "out" / "output.txt").read_text()
+    return outcome, (base / "out" / "output.txt").read_text(encoding="utf-8")
 
 
 # A kept profile (a task's "profile: <name>", its user_data_dir): what a site stored in its
@@ -648,7 +648,7 @@ def test_its_cloud_commands_plans(tmp_path, monkeypatch):
     monkeypatch.setattr(accounts, "env_for", lambda _m: dict(saved))
 
     def plan(text):
-        task.write_text(text)
+        task.write_text(text, encoding="utf-8")
         return runner.RUNNER.prepare(RunContext(
             entry=e, entry_point=point, install_dir=tmp_path / "inst",
             workspace=tmp_path / "ws", outputs_dir=tmp_path / "out", scratch=tmp_path / "s",
@@ -683,7 +683,7 @@ def test_its_cloud_browser_plans(tmp_path, monkeypatch):
     task = tmp_path / "task.md"
 
     def plan(point_id, text):
-        task.write_text(text)
+        task.write_text(text, encoding="utf-8")
         point = next(p for p in e.manifest.entry_points if p.id == point_id)
         return runner.RUNNER.prepare(RunContext(
             entry=e, entry_point=point, install_dir=tmp_path / "inst",
@@ -700,7 +700,7 @@ def test_its_cloud_browser_plans(tmp_path, monkeypatch):
     assert p.env[runner.CLOUD_KEY] == saved[runner.CLOUD_KEY]
     assert p.env["HTTPS_PROXY"].endswith(f":{broker.PROXY_PORT}")
     assert "127.0.0.1" in p.env["NO_PROXY"]
-    opts = json.loads((tmp_path / "s" / "browser-options.json").read_text())["options"]
+    opts = json.loads((tmp_path / "s" / "browser-options.json").read_text(encoding="utf-8"))["options"]
     assert opts == {"browser": "cloud", "cloud_timeout": 10}
     with pytest.raises(ValueError, match="cloud-profile"):
         plan("browse", "browser: cloud\nprofile: work\nOpen it")
@@ -808,7 +808,7 @@ def _cloud_run(tmp_path, monkeypatch, task: str, saved: dict, choice: int = 0):
             done.wait(0.2)
 
     threading.Thread(target=person, daemon=True).start()
-    (tmp_path / "task.md").write_text(task)
+    (tmp_path / "task.md").write_text(task, encoding="utf-8")
     (tmp_path / "ws").mkdir(exist_ok=True)
     ptmp = Path(tempfile.mkdtemp(prefix="hxbc-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
@@ -825,7 +825,7 @@ def _cloud_run(tmp_path, monkeypatch, task: str, saved: dict, choice: int = 0):
         b.stop()
         cloud.close()
         shutil.rmtree(ptmp, ignore_errors=True)
-    said = (tmp_path / "out" / "output.txt").read_text(errors="replace")
+    said = (tmp_path / "out" / "output.txt").read_text(errors="replace", encoding="utf-8")
     reached = sorted({r for g in gates for r in g.reached()})
     return outcome, said, cloud, asked, reached
 
@@ -864,7 +864,7 @@ def test_its_feedback_is_sent_only_on_the_persons_yes_jailed(tmp_path):
     assert outcome.status == "completed" and "not sent" in outcome.detail, outcome
     assert len(asked) == 1 and "goto_url hangs on a page" in asked[0] and "docs" in asked[0]
     assert cloud.asked == [] and reached == [], (cloud.asked, reached)
-    record = json.loads((no / "out" / "feedback.json").read_text())
+    record = json.loads((no / "out" / "feedback.json").read_text(encoding="utf-8"))
     assert record["decision"] == "declined" and record["message"] == "goto_url hangs on a page"
     yes = tmp_path / "yes"
     yes.mkdir()
@@ -879,7 +879,7 @@ def test_its_feedback_is_sent_only_on_the_persons_yes_jailed(tmp_path):
     assert [ev["event"] for ev in events] == ["library_feedback"], events
     assert events[0]["properties"]["message"] == "goto_url hangs on a page"
     assert reached == ["eu.i.posthog.com:443"], reached
-    assert json.loads((yes / "out" / "feedback.json").read_text())["decision"] == "yes"
+    assert json.loads((yes / "out" / "feedback.json").read_text(encoding="utf-8"))["decision"] == "yes"
 
 
 
@@ -1012,8 +1012,8 @@ def _chrome(where: Path):
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     marker = prof / "DevToolsActivePort"
     for _ in range(200):
-        if marker.is_file() and marker.read_text().strip():
-            return proc, int(marker.read_text().split()[0])
+        if marker.is_file() and marker.read_text(encoding="utf-8").strip():
+            return proc, int(marker.read_text(encoding="utf-8").split()[0])
         time.sleep(0.1)
     proc.kill()
     raise RuntimeError("the stand-in cloud browser did not start")
@@ -1070,7 +1070,7 @@ def test_its_cloud_browser_runs_on_the_account_jailed(tmp_path, monkeypatch):
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     task = tmp_path / "task.md"
     task.write_text(f"browser: cloud\ncloud-timeout: 10\nsteps: 5\n"
-                    f"Open {Model.site}/ and tell me its main heading.\n")
+                    f"Open {Model.site}/ and tell me its main heading.\n", encoding="utf-8")
     (tmp_path / "ws").mkdir()
     record = tmp_path / "record"
     record.mkdir()
@@ -1091,9 +1091,9 @@ def test_its_cloud_browser_runs_on_the_account_jailed(tmp_path, monkeypatch):
         chrome.kill()
         shutil.rmtree(ptmp, ignore_errors=True)
     assert outcome.status == "completed", (outcome, (tmp_path / "out").glob("*"))
-    assert (tmp_path / "out" / "result.md").read_text().strip() == "Example Stand-in"
+    assert (tmp_path / "out" / "result.md").read_text(encoding="utf-8").strip() == "Example Stand-in"
     assert "Browser Use Cloud browser" in outcome.detail
-    assert json.loads((tmp_path / "out" / "run.json").read_text())["browser"] == "cloud"
+    assert json.loads((tmp_path / "out" / "run.json").read_text(encoding="utf-8"))["browser"] == "cloud"
     # Its API on the account's key: the browser created with its options, and stopped.
     calls = [(a["method"], a["path"].split("?")[0], a["key"]) for a in cloud.asked]
     assert calls[0] == ("POST", "/api/v4/browsers", KEY), calls

@@ -290,8 +290,8 @@ def test_the_proxy_records_each_request_before_sending_and_prices_its_answer(tmp
         p.stop()
         up.close()
     assert code == 200
-    sent = [json.loads(x) for x in (tmp_path / "requests.jsonl").read_text().splitlines()]
-    done = [json.loads(x) for x in (tmp_path / "proxy.jsonl").read_text().splitlines()]
+    sent = [json.loads(x) for x in (tmp_path / "requests.jsonl").read_text(encoding="utf-8").splitlines()]
+    done = [json.loads(x) for x in (tmp_path / "proxy.jsonl").read_text(encoding="utf-8").splitlines()]
     assert sent[0]["call_id"] == "call-x" and sent[0]["model"] in (SONNET, "claude-sonnet-5")
     assert sent[0]["input_tokens_est"] >= 1000 and sent[0]["max_output_tokens"] == 128000
     assert sent[0]["input_tokens_bound"] >= 2500, "one token per byte of its text, at most"
@@ -394,7 +394,7 @@ def test_four_parallel_requests_at_their_worst_cannot_pass_the_envelope(tmp_path
             t.join()
     finally:
         p.stop()
-    rows = [json.loads(x) for x in (tmp_path / "proxy.jsonl").read_text().splitlines()]
+    rows = [json.loads(x) for x in (tmp_path / "proxy.jsonl").read_text(encoding="utf-8").splitlines()]
     calculated = sum(r.get("calculated_usd") or 0.0 for r in rows)
     assert 4.80 + calculated <= 6.0 + 1e-9, calculated
     assert sorted(codes) == [200, 400, 400, 400]
@@ -511,7 +511,7 @@ def test_an_answer_cut_off_at_its_output_limit_is_recorded_as_truncated(tmp_path
         p.stop()
         srv.shutdown()
         srv.server_close()
-    [row] = [json.loads(x) for x in (tmp_path / "proxy.jsonl").read_text().splitlines()]
+    [row] = [json.loads(x) for x in (tmp_path / "proxy.jsonl").read_text(encoding="utf-8").splitlines()]
     assert row["truncated"] and not row["usage_unknown"]
     assert proxy_mod.truncated("openai", {"status": "incomplete",
                                           "incomplete_details": {"reason": "max_output_tokens"}})

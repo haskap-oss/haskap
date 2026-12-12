@@ -39,7 +39,7 @@ def test_an_attachment_already_gone_is_told_apart_by_its_class(tmp_path):
     assert issubclass(attachments.NoSuchAttachment, attachments.AttachmentError)
     d = attachments.root_of(tmp_path) / "att-00000000000000aa"
     d.mkdir(parents=True)
-    (d / "record.json").write_text(json.dumps({"session_id": "planner-0123456789abcdef"}))
+    (d / "record.json").write_text(json.dumps({"session_id": "planner-0123456789abcdef"}), encoding="utf-8")
     with pytest.raises(attachments.AttachmentError) as err:
         attachments.discard(tmp_path, "att-00000000000000aa")
     assert not isinstance(err.value, attachments.NoSuchAttachment)

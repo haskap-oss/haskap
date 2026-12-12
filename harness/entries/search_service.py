@@ -61,6 +61,8 @@ import threading
 from datetime import UTC, datetime
 from pathlib import Path
 
+from harness.runtime import file_lock
+
 SEARCH_ADAPTER = "haskap-search"
 PATH = "/haskap/search"
 FETCH_PATH = "/haskap/fetch"
@@ -145,8 +147,8 @@ def record(state, row: dict) -> None:
                       ensure_ascii=False) + "\n"
     with _LOCK, contextlib.suppress(OSError):
         path.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW
-                     | os.O_CLOEXEC, 0o644)
+        fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+                     | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0), 0o644)
         try:
             os.write(fd, line.encode("utf-8"))
         finally:
@@ -691,7 +693,7 @@ def _save_page(state, text_sha: str, text: str, suffix: str = ".txt") -> str:
         if not target.is_file() or target.is_symlink():
             tmp = folder / f".{text_sha}.tmp"
             tmp.write_text(text, encoding="utf-8")
-            os.replace(tmp, target)
+            file_lock.replace(tmp, target)
     return rel
 
 

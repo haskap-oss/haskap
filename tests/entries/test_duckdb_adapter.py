@@ -38,7 +38,7 @@ def test_its_manifest_and_pin():
     e = _entry()
     m = e.manifest
     assert m.upstream.commit == "d54cbbe3df17e8e5ce68312f483b4155836112aa"
-    assert m.upstream.licence == "MIT" and "DuckDB Foundation" in (e.source_dir / "LICENSE").read_text()
+    assert m.upstream.licence == "MIT" and "DuckDB Foundation" in (e.source_dir / "LICENSE").read_text(encoding="utf-8")
     assert e.source_refusal() == ""
     assert m.install.release["linux-x64"].sha256 == (
         "c6507206baf7793c6013dbd82368469a45f20dc0e17a6f92f204602f652ed2bc")
@@ -119,12 +119,12 @@ def _run(tmp_path: Path, sql: str, entry_id: str = "duckdb", checker=None):
 
     data = tmp_path / "data"
     data.mkdir(exist_ok=True)
-    (data / "sales.csv").write_text("region,amount\nnorth,10\nsouth,5\nnorth,7\n")
-    (data / "people.json").write_text('[{"region": "north", "lead": "Ann"}]')
+    (data / "sales.csv").write_text("region,amount\nnorth,10\nsouth,5\nnorth,7\n", encoding="utf-8")
+    (data / "people.json").write_text('[{"region": "north", "lead": "Ann"}]', encoding="utf-8")
     ws = tmp_path / "ws"
     ws.mkdir(exist_ok=True)
     task = tmp_path / "task.sql"
-    task.write_text(sql)
+    task.write_text(sql, encoding="utf-8")
     out = tmp_path / "out"
     ptmp = Path(tempfile.mkdtemp(prefix="hxd-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
@@ -153,7 +153,7 @@ def test_the_jail_runs_sql_over_csv_and_json(tmp_path):
                                   "FROM 'sales.csv' s JOIN 'people.json' p USING (region) "
                                   "GROUP BY ALL ORDER BY total DESC;")
     assert outcome.status == "completed", outcome
-    assert (out / "result.csv").read_text().splitlines() == ["region,total,lead",
+    assert (out / "result.csv").read_text(encoding="utf-8").splitlines() == ["region,total,lead",
                                                              "north,17,Ann"]
 
 
@@ -187,7 +187,7 @@ SELECT (SELECT sum(total) FROM read_xlsx('{out}/sheet.xlsx')) AS from_sheet,
        (SELECT n FROM lite.t) AS lite;
 """.replace("{out}", str(tmp_path / "out")))
     assert outcome.status == "completed", outcome
-    assert (out / "result.csv").read_text().splitlines() == [
+    assert (out / "result.csv").read_text(encoding="utf-8").splitlines() == [
         "from_sheet,nations,point,found,lite", "22.0,25,POINT (1 2),1,42"]
     # In a run of its own, reading a spreadsheet loads excel by itself, from its installation.
     data = tmp_path / "two" / "data"
@@ -195,7 +195,7 @@ SELECT (SELECT sum(total) FROM read_xlsx('{out}/sheet.xlsx')) AS from_sheet,
     (data / "sheet.xlsx").write_bytes((out / "sheet.xlsx").read_bytes())
     outcome, out = _run(tmp_path / "two", "SELECT * FROM read_xlsx('sheet.xlsx');")
     assert outcome.status == "completed", outcome
-    assert (out / "result.csv").read_text().splitlines() == ["region,total", "north,17.0",
+    assert (out / "result.csv").read_text(encoding="utf-8").splitlines() == ["region,total", "north,17.0",
                                                               "south,5.0"]
 
 
@@ -225,7 +225,7 @@ def test_the_jail_keeps_what_its_sql_writes_and_a_named_database(tmp_path, monke
     outcome, out = _run(tmp_path / "c", "database: berries\nLOAD httpfs; LOAD aws; "
                                         "LOAD iceberg; LOAD unity_catalog; SELECT n FROM t;")
     assert outcome.status == "completed", outcome
-    assert (out / "result.csv").read_text().splitlines() == ["n", "7"]
+    assert (out / "result.csv").read_text(encoding="utf-8").splitlines() == ["n", "7"]
 
 
 # Returns: Whether ui.duckdb.org (where its UI's pages come from) answers from here.
@@ -557,7 +557,7 @@ def test_motherduck_loads_in_the_jail_offline_from_its_pinned_files(tmp_path, md
                                   "FROM duckdb_extensions() WHERE extension_name LIKE "
                                   "'motherduck%' ORDER BY 1;", entry_id="motherduck")
     assert outcome.status == "completed", outcome
-    assert (out / "result.csv").read_text().splitlines() == [
+    assert (out / "result.csv").read_text(encoding="utf-8").splitlines() == [
         "extension_name,extension_version,pinned", f"motherduck,{MD_IMPL},true",
         f"motherduck_impl,{MD_IMPL},true"]
 
@@ -595,7 +595,7 @@ def test_motherduck_is_reached_through_the_way_out(tmp_path, monkeypatch, md_acc
     assert outcome.status == "failed", outcome
     assert "Please check your MotherDuck token" in outcome.detail, outcome.detail
     rows = [json.loads(line) for line in (tmp_path / "run" / "hosts.jsonl")
-            .read_text().splitlines()]
+            .read_text(encoding="utf-8").splitlines()]
     reached = {r["target"].rpartition(":")[0] for r in rows if r["allowed"]}
     theirs = {a[4][0] for h in ("api.motherduck.com", "auth.motherduck.com")
               for a in socket.getaddrinfo(h, 443)}

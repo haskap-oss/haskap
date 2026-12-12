@@ -22,6 +22,7 @@ from seatbelt_check import sandbox_denies
 from harness.runtime import macos_seatbelt
 
 
+@unittest.skipIf(sys.platform == "win32", "the native Mac app's sandbox, under /tmp")
 class NativePolicyScope(unittest.TestCase):
     def setUp(self):
         self.root = Path(tempfile.mkdtemp(prefix="haskap-native-security-")).resolve()
@@ -31,13 +32,13 @@ class NativePolicyScope(unittest.TestCase):
 
     def test_existing_hardlink_alias_refuses_protected_file_before_start(self):
         fixed = self.own / "fixed.txt"
-        fixed.write_text("protected")
+        fixed.write_text("protected", encoding="utf-8")
         os.link(fixed, self.own / "alias.txt")
         with self.assertRaisesRegex(ValueError, "hardlink"):
             macos_seatbelt.profile([self.own], protected=[fixed])
         with self.assertRaisesRegex(ValueError, "hardlink"):
             macos_seatbelt.profile([self.own], protected=[self.own])
-        self.assertEqual(fixed.read_text(), "protected")
+        self.assertEqual(fixed.read_text(encoding="utf-8"), "protected")
 
     def test_a_failed_host_argument_control_cannot_report_available(self):
         observed = {
@@ -73,8 +74,8 @@ class NativeKernelSecurity(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="haskap-policy-query-") as folder:
             root = Path(folder).resolve()
             allowed, denied = root / "allowed", root / "denied"
-            allowed.write_text("nonsecret positive control")
-            denied.write_text("nonsecret negative control")
+            allowed.write_text("nonsecret positive control", encoding="utf-8")
+            denied.write_text("nonsecret negative control", encoding="utf-8")
             policy = macos_seatbelt.profile(readable=[allowed], hidden=[denied])
             code = r"""import json,pathlib,sys
 positive=pathlib.Path(sys.argv[1]).read_text()=='nonsecret positive control'

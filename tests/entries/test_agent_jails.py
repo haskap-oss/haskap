@@ -87,13 +87,13 @@ def test_the_codex_tui_is_refused_even_inside_an_orchestrator_session(tmp_path):
     import subprocess
 
     binary = tmp_path / "codex-stub"
-    binary.write_text("#!/bin/sh\necho RAN \"$@\"\n")
+    binary.write_text("#!/bin/sh\necho RAN \"$@\"\n", encoding="utf-8")
     binary.chmod(binary.stat().st_mode | stat.S_IEXEC)
     h = host_agents.Hosted(host="codex", command="codex", binary=binary,
                            flags=("--controlled",), env={"OPENAI_API_KEY": "hx-x"},
                            bin_dir=tmp_path, ro=(), rw=(), workdirs=(tmp_path,))
     wrapper = tmp_path / "codex"
-    wrapper.write_text(host_agents.wrapper_text(h))
+    wrapper.write_text(host_agents.wrapper_text(h), encoding="utf-8")
     wrapper.chmod(0o700)
 
     def run(*args):
@@ -278,12 +278,12 @@ HOSTS = {
 def _entry_dir(co: Path, entry_id: str, manifest: dict, runner: str, files: dict) -> None:
     ad = co / "adapters" / f"{entry_id.replace('-', '_')}_adapter"
     ad.mkdir(parents=True)
-    (ad / "manifest.yaml").write_text(yaml.safe_dump(manifest))
-    (ad / "runner.py").write_text(runner)
+    (ad / "manifest.yaml").write_text(yaml.safe_dump(manifest), encoding="utf-8")
+    (ad / "runner.py").write_text(runner, encoding="utf-8")
     src = co / "catalog_upstream" / entry_id
     src.mkdir(parents=True)
     for name, text in files.items():
-        (src / name).write_text(text)
+        (src / name).write_text(text, encoding="utf-8")
         (src / name).chmod(0o755)
     upstream.write_record(src, repo="https://github.com/e/e", commit=COMMIT, tag="v1",
                           licence="MIT", imported="2026-11-14")
@@ -301,7 +301,7 @@ def test_each_agent_has_its_own_jail_grant_and_way_out(tmp_path, monkeypatch):
     (co / "adapters").mkdir(parents=True)
     shutil.copytree(harness_root() / "adapters" / "_shared", co / "adapters" / "_shared")
     (co / "adapters" / "index.yaml").write_text(yaml.safe_dump(
-        {"entries": ["echo-agent", "claude-code", "codex"]}))
+        {"entries": ["echo-agent", "claude-code", "codex"]}), encoding="utf-8")
     _entry_dir(co, "echo-agent", _m(agents=["claude-code", "codex"], models__connections=dict(TWO), models__max_connections=2),
                RUNNER, {"orch.py": ORCHESTRATOR})
     for host, extra in HOSTS.items():
@@ -337,7 +337,7 @@ def test_each_agent_has_its_own_jail_grant_and_way_out(tmp_path, monkeypatch):
     (run_dir / "ws").mkdir(parents=True)
     task = run_dir / "inputs" / "task.md"
     task.parent.mkdir()
-    task.write_text("Use both.")
+    task.write_text("Use both.", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxa-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir],
                       base=co).start()
@@ -360,10 +360,10 @@ def test_each_agent_has_its_own_jail_grant_and_way_out(tmp_path, monkeypatch):
         plan_api.shutdown()
         echo.close()
     assert outcome.status == "completed", outcome
-    got = json.loads((run_dir / "out" / "report.md").read_text().split("\n\n", 1)[1])
+    got = json.loads((run_dir / "out" / "report.md").read_text(encoding="utf-8").split("\n\n", 1)[1])
     work = run_dir / "scratch" / "work"
-    claude = json.loads((work / "FIRST.json").read_text())
-    codex = json.loads((work / "SECOND.json").read_text())
+    claude = json.loads((work / "FIRST.json").read_text(encoding="utf-8"))
+    codex = json.loads((work / "SECOND.json").read_text(encoding="utf-8"))
     # The Claude plan's agent: only its own grant, only the plan's allow-list route (the
     # proxy relay is not on its way out), only its own files.
     assert claude["tokens"] == ["FIRST"] and claude["own_file"] and not claude["other_file"]
@@ -395,4 +395,4 @@ def test_each_agent_has_its_own_jail_grant_and_way_out(tmp_path, monkeypatch):
                if e.get("control") == "agent_jail_started"]
     assert sorted(started) == [("claude-code", "claude_sub"), ("codex", "chatgpt_sub")]
     assert all(g.revoked for g in grants.values())
-    assert not (run_dir / "scratch" / "bin" / "claude").read_text().count("hx-")
+    assert not (run_dir / "scratch" / "bin" / "claude").read_text(encoding="utf-8").count("hx-")

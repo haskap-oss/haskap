@@ -134,7 +134,7 @@ def test_on_an_anthropic_key_claude_code_plans_through_haskaps_proxy(world, tmp_
     # Priced on the conversation's ledger, kept in its place.
     assert r["usd"] > 0 and r["limit"] == 2.0
     assert gateway.spending(place)["usd"] == pytest.approx(r["usd"])
-    log = [json.loads(x) for x in (tmp_path / "proxy" / "proxy.jsonl").read_text().splitlines()]
+    log = [json.loads(x) for x in (tmp_path / "proxy" / "proxy.jsonl").read_text(encoding="utf-8").splitlines()]
     assert {x.get("role") for x in log if x.get("role")} == {"haskap:planner"}
 
 

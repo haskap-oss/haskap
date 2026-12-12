@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import json
 import shutil
-import socket
 import subprocess
 from pathlib import Path
 
@@ -20,6 +19,7 @@ import pytest
 
 from harness.entries import areas, install, manifest, registry
 from harness.haskap_agents import planner
+from harness.runtime import winsock_unix
 
 
 def _entry() -> registry.Entry:
@@ -35,7 +35,7 @@ def test_it_is_non_free_kept_apart_labelled_and_asked_about():
     assert areas.area(m) == areas.NON_FREE
     assert areas.licence_line(m) == "GitHub CodeQL Terms · non-free"
     assert e.source_dir.parent.name == "nonfree_upstream" and e.source_refusal() == ""
-    assert "GitHub CodeQL Terms and Conditions" in (e.source_dir / "LICENSE.md").read_text()
+    assert "GitHub CodeQL Terms and Conditions" in (e.source_dir / "LICENSE.md").read_text(encoding="utf-8")
     # Haskap asks before a plan uses it whether the work is within its terms.
     q, why = planner.licence_question("codeql")
     assert why == "" and q["entry"] == "codeql" and "open-source code" in q["question"]
@@ -77,9 +77,8 @@ def test_the_jail_builds_a_database_and_finds_the_injection(tmp_path):
     ws.mkdir(parents=True)
     (run / "home").mkdir()
     ptmp.mkdir()
-    (ws / "app.py").write_text(APP)
-    relay = socket.socket(socket.AF_UNIX)
-    relay.bind(str(ptmp / "relay.sock"))
+    (ws / "app.py").write_text(APP, encoding="utf-8")
+    relay = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
     script = ("set -e; codeql version --format=terse; "
               "codeql database create ../db --language=python --source-root=. -q; "
               "codeql database analyze ../db "
@@ -98,7 +97,7 @@ def test_the_jail_builds_a_database_and_finds_the_injection(tmp_path):
         relay.close()
     assert proc.returncode == 0, (proc.stdout[-3000:], proc.stderr[-3000:])
     assert "2.27.5" in proc.stdout
-    sarif = json.loads((run / "out.sarif").read_text())
+    sarif = json.loads((run / "out.sarif").read_text(encoding="utf-8"))
     rules = {r["ruleId"] for r in sarif["runs"][0]["results"]}
     assert "py/command-line-injection" in rules, rules
     assert Path(run / "db").is_dir()

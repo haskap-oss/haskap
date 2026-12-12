@@ -39,7 +39,7 @@ def _prepared(tmp_path, monkeypatch, entry: str, mint, *, off: bool = False):
         raise _Stop
 
     task = tmp_path / "task.md"
-    task.write_text("Look something up.\n")
+    task.write_text("Look something up.\n", encoding="utf-8")
     state = proxy.ProxyState({}, generations={})
     state.search_off = off
     with pytest.raises(_Stop):

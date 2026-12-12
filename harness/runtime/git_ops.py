@@ -13,14 +13,13 @@ from __future__ import annotations
 import hashlib
 import os
 import re
-import shutil
 import stat
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
 from harness.models import Diff
-from harness.runtime import host_git
+from harness.runtime import file_lock, host_git
 from harness.runtime.host_git import DIFF_FLAGS, GitError
 
 __all__ = ["GitError"]
@@ -251,7 +250,7 @@ EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 def freeze(*, repo: Path, branch: str, expect: str, dest: Path) -> Path:
     dest = Path(dest)
     if dest.exists():
-        shutil.rmtree(dest)
+        file_lock.rmtree(dest)
     dest.mkdir(parents=True)
     host_git.out(dest, "init", "-q", "--bare")
     host_git.out(dest, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head",
@@ -295,7 +294,7 @@ def candidate_tree(worktree: Path | str) -> Path:
 def export_tree(git_dir: Path, sha: str, dest: Path) -> Path:
     dest = Path(dest)
     if dest.exists():
-        shutil.rmtree(dest)
+        file_lock.rmtree(dest)
     dest.mkdir(parents=True)
     index = dest.parent / f".{dest.name}.index"
     env = {"GIT_INDEX_FILE": str(index)}
@@ -310,17 +309,21 @@ def export_tree(git_dir: Path, sha: str, dest: Path) -> Path:
     room = Path(tempfile.mkdtemp(prefix="haskap-export-"))
     try:
         host_git.out(room, "init", "-q", "--bare")
-        (room / "objects" / "info" / "alternates").write_text(f"{common / 'objects'}\n")
+        # (One LF line: git would take a CR, as Windows' text mode writes it, as part of the path.)
+        (room / "objects" / "info" / "alternates").write_bytes(
+            f"{common / 'objects'}\n".encode())
         # --work-tree: the repository is bare.
         for args in (("read-tree", tree), ("checkout-index", "--all", "--force")):
+            # (core.longpaths: Git for Windows refuses paths past 260 characters otherwise.)
             proc = host_git.run(room, f"--attr-source={EMPTY_TREE}", "-c",
-                                "core.autocrlf=false", "--work-tree", str(dest), *args,
+                                "core.autocrlf=false", "-c", "core.longpaths=true",
+                                "--work-tree", str(dest), *args,
                                 extra_env=env)
             if proc.returncode != 0:
                 raise GitError(f"could not export {sha}: {proc.stderr.strip()[:200]}")
     finally:
         index.unlink(missing_ok=True)
-        shutil.rmtree(room, ignore_errors=True)
+        file_lock.rmtree(room, ignore_errors=True)
     real = dest.resolve()
     for link in (p for p in dest.rglob("*") if p.is_symlink()):
         if not link.resolve().is_relative_to(real):

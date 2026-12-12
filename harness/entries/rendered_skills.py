@@ -37,7 +37,6 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import socket
 import stat
 import tempfile
@@ -45,6 +44,8 @@ import threading
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
+
+from harness.runtime import file_lock
 
 SOCKET_INSIDE = "/run/haskap-skills.sock"
 SOCKET_ENV = "HASKAP_SKILLS_SOCKET"
@@ -162,7 +163,7 @@ def write_plugin(dest: Path, skills: dict[str, dict[str, bytes]], *,
                 raise Refused(f"the skill {name} names a file outside itself: {rel}")
             target = dest / "skills" / name / Path(*parts)
             target.parent.mkdir(parents=True, exist_ok=True)
-            fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0), 0o600)
             with os.fdopen(fd, "wb") as f:
                 f.write(data)
     # The same skills where Codex reads a home's skills ($HOME/.agents/skills), in a home of
@@ -175,7 +176,7 @@ def write_plugin(dest: Path, skills: dict[str, dict[str, bytes]], *,
         for rel, data in files.items():
             target = home / ".agents" / "skills" / name / Path(*PurePosixPath(rel).parts)
             target.parent.mkdir(parents=True, exist_ok=True)
-            fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0), 0o600)
             with os.fdopen(fd, "wb") as f:
                 f.write(data)
     (home / ".agents" / "skills").mkdir(parents=True, exist_ok=True)
@@ -213,11 +214,10 @@ class SkillService:
         self._closed = threading.Event()
 
     def start(self) -> SkillService:
-        from harness.runtime.sock_compat import bind_private
+        # (sock_compat.listen_private: bound privately, or Winsock's AF_UNIX on Windows.)
+        from harness.runtime.sock_compat import listen_private
 
-        srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        bind_private(srv, str(self.path))
-        srv.listen(16)
+        srv = listen_private(str(self.path), 16)
         self._srv = srv
         threading.Thread(target=self._accept, daemon=True, name="skill-service").start()
         return self
@@ -316,7 +316,7 @@ class SkillService:
                      "cwd": cwd, **r} for r in copilot_sessions.record_rows(req)]
             with contextlib.suppress(OSError):
                 fd = os.open(self.record, os.O_WRONLY | os.O_APPEND | os.O_CREAT
-                             | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644)
+                             | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0), 0o644)
                 try:
                     os.write(fd, "".join(json.dumps(r) + "\n" for r in rows).encode("utf-8"))
                 finally:
@@ -346,8 +346,8 @@ class SkillService:
                 or [{"ts": ts, "entry_id": self.entry_id, "status": "none", "call": n,
                      "cwd": cwd}])
         with contextlib.suppress(OSError):
-            fd = os.open(self.record, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW
-                         | os.O_CLOEXEC, 0o644)
+            fd = os.open(self.record, os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+                         | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0), 0o644)
             try:
                 os.write(fd, "".join(json.dumps(r) + "\n" for r in rows).encode("utf-8"))
             finally:
@@ -382,4 +382,4 @@ def serve(*, roots, offered, record, entry_id: str = "",
         yield svc
     finally:
         svc.close()
-        shutil.rmtree(d, ignore_errors=True)
+        file_lock.rmtree(d, ignore_errors=True)

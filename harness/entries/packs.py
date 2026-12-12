@@ -36,6 +36,7 @@ import yaml
 
 from harness.entries import registry
 from harness.entries.manifest import EntryManifest
+from harness.runtime import file_lock
 
 # A connection's provider (the route of "route/model") and the client protocol of the host
 # that speaks to it with an API key: an Anthropic key is Claude Code's, an OpenAI key Codex's.
@@ -326,7 +327,6 @@ def _not_plain_or_link(folder: str, names: list[str]) -> list[str]:
 #   tree may hold one, and following it would copy a host file into the jail's skill).
 def derived_skill(pack: registry.Entry, name: str, folder: Path) -> Path | None:
     import hashlib
-    import os
     import secrets
     import shutil
 
@@ -370,13 +370,13 @@ def derived_skill(pack: registry.Entry, name: str, folder: Path) -> Path | None:
     (tmp / "SKILL.md").write_text(body, encoding="utf-8")
     old = where.with_name(f".{where.name}.{secrets.token_hex(4)}.old")
     if where.exists():
-        os.replace(where, old)
+        file_lock.replace(where, old)
     try:
-        os.replace(tmp, where)
+        file_lock.replace(tmp, where)
     except OSError:
         # Another process made it first: its copy is the same.
-        shutil.rmtree(tmp, ignore_errors=True)
-    shutil.rmtree(old, ignore_errors=True)
+        file_lock.rmtree(tmp, ignore_errors=True)
+    file_lock.rmtree(old, ignore_errors=True)
     return where.resolve()
 
 
@@ -901,7 +901,7 @@ def prepare_workdir(pack: registry.Entry, scratch: Path) -> Path | None:
     if pack.source_dir is None or pack.source_refusal():
         raise ValueError(f"{m.name}'s pinned source is not as imported")
     dest = Path(scratch) / w.name
-    shutil.rmtree(dest, ignore_errors=True)
+    file_lock.rmtree(dest, ignore_errors=True)
     shutil.copytree(pack.source_dir, dest, symlinks=True,
                     ignore=shutil.ignore_patterns(".haskap-upstream.json"))
     if w.links:
@@ -917,7 +917,7 @@ def prepare_workdir(pack: registry.Entry, scratch: Path) -> Path | None:
             if place.is_symlink() or place.is_file():
                 place.unlink()
             elif place.is_dir():
-                shutil.rmtree(place)
+                file_lock.rmtree(place)
             place.mkdir(parents=True)
     for where, rel in sorted(w.files.items()):
         shutil.copyfile(pack.adapter_dir / rel, dest / where)
@@ -1152,13 +1152,13 @@ def _write_new(d: int, name: str, data: bytes, mode: int) -> None:
     import os
 
     _clear(d, name)
-    fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+    fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | file_lock.NOFOLLOW | file_lock.CLOEXEC,
                  0o600, dir_fd=d)
     try:
         view = memoryview(data)
         while view:
             view = view[os.write(fd, view):]
-        os.fchmod(fd, mode)
+        file_lock.fchmod(fd, mode)
     finally:
         os.close(fd)
 
@@ -1184,19 +1184,19 @@ def _copy_into(src: Path, d: int, skip: tuple[str, ...]) -> None:
         elif stat.S_ISDIR(st.st_mode):
             sub = _folder_at(d, entry.name)
             try:
-                os.fchmod(sub, stat.S_IMODE(os.fstat(sub).st_mode) | 0o700)
+                file_lock.fchmod(sub, stat.S_IMODE(os.fstat(sub).st_mode) | 0o700)
                 _copy_into(Path(entry.path), sub, skip)
-                os.fchmod(sub, stat.S_IMODE(st.st_mode) | 0o700)
+                file_lock.fchmod(sub, stat.S_IMODE(st.st_mode) | 0o700)
             finally:
                 os.close(sub)
         elif stat.S_ISREG(st.st_mode):
             _clear(d, entry.name)
-            fd = os.open(entry.name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
-                         | os.O_CLOEXEC, 0o600, dir_fd=d)
+            fd = os.open(entry.name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | file_lock.NOFOLLOW
+                         | file_lock.CLOEXEC, 0o600, dir_fd=d)
             try:
                 with open(entry.path, "rb") as fin, os.fdopen(fd, "wb", closefd=False) as fout:
                     shutil.copyfileobj(fin, fout)
-                os.fchmod(fd, stat.S_IMODE(st.st_mode) | 0o200)
+                file_lock.fchmod(fd, stat.S_IMODE(st.st_mode) | 0o200)
                 os.utime(fd, ns=(st.st_atime_ns, st.st_mtime_ns))
             finally:
                 os.close(fd)

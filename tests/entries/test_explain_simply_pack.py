@@ -77,7 +77,7 @@ def test_codex_jailed_follows_the_skill(tmp_path):
     stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
     (tmp_path / "ws").mkdir()
     task = tmp_path / "task.md"
-    task.write_text("Explain what an API rate limit is, for a total beginner.\n")
+    task.write_text("Explain what an API rate limit is, for a total beginner.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxe-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     try:

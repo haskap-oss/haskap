@@ -33,11 +33,12 @@ from __future__ import annotations
 
 import contextlib
 import json
-import os
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+
+from harness.runtime import file_lock
 
 # The run folder's record of the steps moved or stopped (beside the host's other records).
 RECORD = "refusals.json"
@@ -215,7 +216,7 @@ def remember(host_dir: Path, row: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.tmp")
     tmp.write_text(json.dumps(rows, indent=1), encoding="utf-8")
-    os.replace(tmp, path)
+    file_lock.replace(tmp, path)
     with contextlib.suppress(OSError, Exception):
         from harness import paths
 

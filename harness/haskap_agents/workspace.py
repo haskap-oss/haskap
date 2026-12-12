@@ -39,6 +39,8 @@ import threading
 import time
 from pathlib import Path
 
+from harness.runtime import file_lock
+
 # How Haskap's tools name a workspace file.
 PREFIX = "@workspace/"
 # One extraction: at most this many files, and bytes unpacked; an entry of at least RATIO_FLOOR
@@ -81,6 +83,14 @@ class WorkspaceError(ValueError):
 # the workspace, a zip bomb, no confinement here, no room): a WorkspaceError, said as refused.
 class WorkspaceRefused(WorkspaceError):
     pass
+
+
+# Why a command is not run in the workspace on Windows: it runs in a POSIX shell, which the
+# risky-command check reads, and no POSIX shell starts in Windows' sandbox (Git for Windows' sh
+# ends at once in an AppContainer); a command in another shell would not be the one checked.
+NO_SHELL_HERE = ("The command was not run: commands run in Haskap's workspace through a POSIX "
+                 "shell, and on Windows none runs inside Haskap's sandbox. Reading, writing, "
+                 "searching and extracting files in the workspace still work.")
 
 
 def _lock(cid: str) -> threading.RLock:
@@ -150,7 +160,7 @@ def remove(cid: str, root: Path | None = None) -> bool:
     there = folder(cid, root)
     had = there.is_dir()
     if had and not there.is_symlink():
-        shutil.rmtree(there, ignore_errors=True)
+        file_lock.rmtree(there, ignore_errors=True)
     for p in (_meta_path(cid, root), audit_path(cid, root)):
         with contextlib.suppress(OSError):
             p.unlink()
@@ -251,7 +261,7 @@ class Workspace:
     # Opens workspace file ``p`` for reading, never through a link, and checks it is still
     # inside the workspace once open.
     def _open(self, p: Path):
-        fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        fd = os.open(p, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0))
         real = os.path.realpath(f"/proc/self/fd/{fd}") if os.path.exists("/proc/self/fd") \
             else os.path.realpath(p)
         base = os.path.realpath(self.dir)
@@ -532,9 +542,9 @@ class Workspace:
                 if not stat.S_ISREG(st.st_mode):
                     raise WorkspaceError(f"{rel} is not a plain file, so it is not written.")
             self._parents(rel)
-            flags = os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC | (
+            flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0) | (
                 os.O_APPEND if append else os.O_TRUNC)
-            fd = os.open(p, flags, 0o600)
+            fd = os.open(p, flags | getattr(os, "O_BINARY", 0), 0o600)
             with os.fdopen(fd, "wb") as f:
                 f.write(data)
             size = os.lstat(p).st_size
@@ -596,7 +606,7 @@ class Workspace:
             else:
                 n = sum(len(f) for _d, _s, f in os.walk(p, followlinks=False))
                 freed = tree_bytes(p)
-                shutil.rmtree(p)
+                file_lock.rmtree(p)
             self.forget(rel)
         return rel, n, freed
 
@@ -620,12 +630,12 @@ class Workspace:
             taken = [p.name for p in parent.iterdir()] if parent.is_dir() else []
             final = same_name.free_name(base, taken)
             rel = f"{where}/{final}" if where else final
-            fd = os.open(src, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+            fd = os.open(src, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0))
             with os.fdopen(fd, "rb") as f_in:
                 size = os.fstat(f_in.fileno()).st_size
                 self.check_room(size)
-                out = os.open(self.path(rel), os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
-                              | os.O_CLOEXEC, 0o600)
+                out = os.open(self.path(rel), os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+                              | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0), 0o600)
                 with os.fdopen(out, "wb") as f_out:
                     shutil.copyfileobj(f_in, f_out, 1024 * 1024)
             self.note(rel, origin, about)
@@ -692,7 +702,7 @@ class Workspace:
                                   "max_files": EXTRACT_FILES, "max_bytes": room,
                                   "max_ratio": MAX_RATIO, "ratio_floor": RATIO_FLOOR}, limits)
             if not res.get("ok"):
-                shutil.rmtree(staging, ignore_errors=True)
+                file_lock.rmtree(staging, ignore_errors=True)
                 why = res.get("refused") or res.get("error") or "it could not be extracted"
                 raise (WorkspaceRefused if res.get("refused") else WorkspaceError)(
                     f"{rel} was not extracted: {why}. Nothing of it was kept.")
@@ -733,6 +743,8 @@ class Workspace:
         command = str(command or "").strip()
         if not command:
             raise WorkspaceError("Give the command to run.")
+        if sys.platform == "win32":
+            raise WorkspaceRefused(NO_SHELL_HERE)
         seconds = min(max(float(seconds or COMMAND_SECONDS), 1.0), float(COMMAND_MAX))
         decision = download_scope.check_command(command, "haskap")
         if not decision.allowed:

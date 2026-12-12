@@ -70,7 +70,7 @@ def home_dir(decl: dict | None = None) -> Path:
 # Returns: The digest in a folder's marker (stripped), or "" when unreadable.
 def _marker(home: Path) -> str:
     try:
-        return (home / toolchains.MARKER).read_text().strip()
+        return (home / toolchains.MARKER).read_text(encoding="utf-8").strip()
     except OSError:
         return ""
 
@@ -84,7 +84,7 @@ def find() -> Runtime | None:
     if _marker(home) != digest(decl) or not (home / READERS).is_dir():
         return None
     try:
-        meta = json.loads((home / INFO).read_text())
+        meta = json.loads((home / INFO).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         meta = {}
     return Runtime(home=home, readers=home / READERS,
@@ -112,7 +112,7 @@ def _probe(rt: Runtime) -> tuple[bool, str]:
         return _PROBED[key]
     try:
         done = subprocess.run([sys.executable, "-I", "-S", "-B", "-c", PROBE, str(rt.readers)],
-                              capture_output=True, text=True, timeout=60, check=False,
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, check=False,
                               cwd=str(rt.home), env=subprocess_env(harness_tools=False))
         ok = done.returncode == 0 and "pypdf" in json.loads(done.stdout.strip().splitlines()[-1])
         why = "" if ok else ("they could not be imported: " + (

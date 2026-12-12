@@ -81,18 +81,18 @@ def _looks(page, name):
 
 
 def _status(d, doc):
-    (d / "host" / "status.json").write_text(json.dumps(doc))
+    (d / "host" / "status.json").write_text(json.dumps(doc), encoding="utf-8")
 
 
 def _audit(d, *rows):
-    with open(d / "audit.jsonl", "a") as fh:
+    with open(d / "audit.jsonl", "a", encoding="utf-8") as fh:
         fh.writelines(json.dumps(r) + "\n" for r in rows)
 
 
 # The approval mode before a step: a workflow whose person step comes before another step.
 def _before_a_step(root):
     d = _waiting(root, "host-20261121-090000-aaaaa1")
-    wf = json.loads((d / "host" / "workflow.json").read_text())
+    wf = json.loads((d / "host" / "workflow.json").read_text(encoding="utf-8"))
     run = next(n for n in wf["nodes"] if n["id"] == "run")
     wf["nodes"] += [{**run, "id": "run2", "label": "tests"},
                     {"id": "ask", "type": "person", "question": "Go on?", "of": ["run"]}]
@@ -102,7 +102,7 @@ def _before_a_step(root):
                    {"from": "ask", "to": "run", "when": ["revise"], "max": 2},
                    {"from": "run2", "to": "check", "when": ["completed"]},
                    *[e for e in wf["edges"] if e["from"] in ("check", "approve")]]
-    (d / "host" / "workflow.json").write_text(json.dumps(wf))
+    (d / "host" / "workflow.json").write_text(json.dumps(wf), encoding="utf-8")
     _status(d, {"status": "waiting", "reason": "person", "node": "ask", "question": "Go on?",
                 "approval_mode": {"mode": "ask", "mode_name": "Ask"}})
     return d
@@ -121,18 +121,18 @@ def test_the_scenario_cards_and_their_first_buttons(journey, tmp_path, monkeypat
     _status(budget, {"status": "paused", "reason": "budget", "node": "run",
                      "detail": "it spent $5.00 of $5.00"})
     (budget / "host" / "run.json").write_text(json.dumps({"run_id": budget.name, "model": "a/b",
-                                                          "max_usd": 5}))
-    (budget / "host" / "ledger.json").write_text(json.dumps({"usd": 5.0}))
+                                                          "max_usd": 5}), encoding="utf-8")
+    (budget / "host" / "ledger.json").write_text(json.dumps({"usd": 5.0}), encoding="utf-8")
     ui = host_runs._ui_dir(state, budget.name)
     ui.mkdir(parents=True, exist_ok=True)
     (ui / "estimate.json").write_text(json.dumps({"steps": [{"node": "run", "usd": {
         "low": 0.8, "median": 1.2, "high": 1.5}}], "total": {"requests": {"low": 1, "median": 1,
-                                                                           "high": 2}}}))
+                                                                           "high": 2}}}), encoding="utf-8")
     # A plan at its usage limit until an hour from now; ChatGPT Plus is free.
     limited = _waiting(root, "host-20261121-090000-aaaaa3")
     _status(limited, {"status": "running"})
     (limited / "host" / "run.json").write_text(json.dumps({"run_id": limited.name, "max_usd": 2,
-                                                           "model": "claude/claude-opus-5-5"}))
+                                                           "model": "claude/claude-opus-5-5"}), encoding="utf-8")
     reset = time.time() + 3600
     monkeypatch.setattr(run_finish, "_limit", lambda r: {"limited": True, "reset_at": reset}
                         if r == "claude" else {"limited": False})
@@ -191,7 +191,7 @@ def test_the_scenario_cards_and_their_first_buttons(journey, tmp_path, monkeypat
         page.js("document.querySelector('[data-part=rc-go-on-at]').click(); return 1")
         got = _card(page, limited.name, "scheduled")
         assert got["text"].startswith(f"It goes on at {words} by itself."), got
-        sch = json.loads((host_runs._ui_dir(state, limited.name) / "scheduled.json").read_text())
+        sch = json.loads((host_runs._ui_dir(state, limited.name) / "scheduled.json").read_text(encoding="utf-8"))
         assert sch["at"] == pytest.approx(reset) and sch["do"] == "resume", sch
 
         got = _card(page, failed.name, "failure")
@@ -243,7 +243,7 @@ def test_a_browser_at_a_login_and_its_screen(journey, tmp_path):
     _status(d, {"status": "running"})
     driver = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)", "host",
                                d.name], start_new_session=True)
-    (d / "host" / "live.json").write_text(json.dumps({"pid": driver.pid}))
+    (d / "host" / "live.json").write_text(json.dumps({"pid": driver.pid}), encoding="utf-8")
     browser_approval.ask(d, {"id": "b1-abc", "action": "login", "url": "https://github.com/login",
                              "what": "Sign in"}, "browser-use")
     (d / run_finish.SCREENS).mkdir()
@@ -278,14 +278,14 @@ def test_a_retry_that_fixed_it_and_a_second_round(journey, tmp_path):
     root = state.host_runs_root = tmp_path / "host-runs"
     _fake_host(state, root)
     d = _waiting(root, "host-20261121-090000-ccccc1")
-    wf = json.loads((d / "host" / "workflow.json").read_text())
+    wf = json.loads((d / "host" / "workflow.json").read_text(encoding="utf-8"))
     wf["nodes"].append({"id": "review", "type": "agent", "agent": "claude-code", "label": "Reviewer",
                         "task": "Review it."})
     wf["edges"] = [{"from": "run", "to": "review", "when": ["completed"]},
                    {"from": "review", "to": "check", "when": ["accept"]},
                    {"from": "review", "to": "run", "when": ["revise"], "max": 2},
                    *[e for e in wf["edges"] if e["from"] != "run"]]
-    (d / "host" / "workflow.json").write_text(json.dumps(wf))
+    (d / "host" / "workflow.json").write_text(json.dumps(wf), encoding="utf-8")
     _audit(d,
            {"ts": "2026-11-14T10:00:04Z", "event": "host_step", "node": "run", "node_type": "entry",
             "outcome": "completed", "next": "review"},

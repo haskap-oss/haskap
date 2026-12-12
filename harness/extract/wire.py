@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
 import socket
 import tempfile
 import threading
@@ -29,6 +28,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from harness.extract import responses_standin as rs
+from harness.runtime import file_lock
 
 CAPTURE_TASK = "HX_CAPTURE_TASK: say done."
 
@@ -211,7 +211,7 @@ def run_original(entry_id: str, entry_point: str, model: str, script: list, task
             requests = list(stand.requests)
     finally:
         b.stop()
-        shutil.rmtree(ptmp, ignore_errors=True)
+        file_lock.rmtree(ptmp, ignore_errors=True)
     last = run_dir / "out" / "last_message.md"
     return Observed(status=outcome.status, exit_code=exit_code_of(outcome.detail),
                     requests=requests, files=snapshot(ws),
@@ -253,7 +253,7 @@ def run_extracted_jailed(agent, model: str, script: list, task: str, run_dir: Pa
             requests = list(stand.requests)
     finally:
         b.stop()
-        shutil.rmtree(ptmp, ignore_errors=True)
+        file_lock.rmtree(ptmp, ignore_errors=True)
     last = run_dir / "out" / "last_message.md"
     traj = hx.trajectory_path(agent, run_dir, run_dir / "out")
     try:
@@ -291,7 +291,7 @@ def capture(entry_id: str, entry_point: str, provider: str, models: list[str],
         (dest / f"{slug}.json").write_text(json.dumps(record, indent=1, ensure_ascii=False)
                                            + "\n", encoding="utf-8")
         out[slug] = record
-        shutil.rmtree(work, ignore_errors=True)
+        file_lock.rmtree(work, ignore_errors=True)
     return out
 
 

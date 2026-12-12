@@ -26,6 +26,12 @@ from harness import install, setup_cli
 from harness.access import config as access_config
 from harness.access import setup as access_setup
 
+# setup.sh is bash's, run here by bash; Windows runs setup.ps1 instead (and its `bash` is WSL's).
+_SETUP_SH = pytest.mark.skipif(sys.platform == "win32", reason="setup.sh is bash's; Windows runs "
+                               "setup.ps1")
+# The setup command as Haskap names it here (setup_cli._say: .\setup.ps1 on Windows).
+_SETUP = ".\\setup.ps1" if sys.platform == "win32" else "./setup.sh"
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -76,7 +82,7 @@ def test_run_starts_haskap_once_then_finds_it_and_stop_stops_it():
         assert rec is not None and install.healthy(port)
         assert install.saved_port() == port, "the next ./setup.sh uses the same port"
         # The background Haskap's log holds no setup link: only this terminal shows it.
-        log = install.log_path(port).read_text()
+        log = install.log_path(port).read_text(encoding="utf-8")
         assert "Haskap UI on" in log and "#setup=" not in log and token not in log, log
 
         # Again: the same Haskap, a new link that replaces the old one.
@@ -200,6 +206,8 @@ def test_the_landlock_line_shows_what_was_found_and_what_is_needed(monkeypatch):
     from harness.runtime import confine
 
     # The Linux row (on macOS the row is the native Seatbelt check, tested below).
+    if sys.platform == "win32":
+        pytest.skip("the Linux row; Windows shows its AppContainer check there")
     monkeypatch.setattr(install.platform, "system", lambda: "Linux")
     monkeypatch.setattr(confine, "abi", lambda: MIN_CONFINEMENT + 2)
     c = next(x for x in install.components() if x.id == "landlock")
@@ -242,7 +250,7 @@ def test_status_shows_what_is_left_and_no_secret():
     js = _setup("status", "--json", "--port", port).stdout
     steps = {s["id"]: s["state"] for s in json.loads(js)["steps"]}
     assert steps == {"mail": "todo", "owner": "todo"}
-    assert "./setup.sh opens the owner's setup" in out.stdout
+    assert f"{_SETUP} opens the owner's setup" in out.stdout
     access_config.configure_mail(sender="me@example.org", host="smtp.example.org", port=465,
                                  security="tls", username="me@example.org",
                                  password="hidden-app-password")
@@ -283,7 +291,7 @@ def _path_without(tmp_path: Path, *missing: str) -> str:
         if found:
             (bin_dir / name).symlink_to(found)
         else:
-            (bin_dir / name).write_text("#!/bin/sh\nexit 0\n")
+            (bin_dir / name).write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
             (bin_dir / name).chmod(0o755)
     return str(bin_dir)
 
@@ -291,6 +299,7 @@ def _path_without(tmp_path: Path, *missing: str) -> str:
 # Checks on Debian and Ubuntu that setup.sh installs missing packages with sudo and
 # apt; a stand-in sudo records what it was asked and fails at apt, and nothing else
 # changes.
+@_SETUP_SH
 def test_setup_sh_installs_missing_system_packages_with_apt_and_sudo(tmp_path):
     if not Path("/etc/debian_version").exists():
         pytest.skip("setup installs system packages on Debian and Ubuntu")
@@ -299,7 +308,7 @@ def test_setup_sh_installs_missing_system_packages_with_apt_and_sudo(tmp_path):
     path = _path_without(tmp_path, "bwrap", "ss")
     asked = tmp_path / "sudo-asked"
     sudo = Path(path) / "sudo"
-    sudo.write_text(f"#!/bin/sh\necho \"$*\" >> {asked}\n[ \"$1\" = -v ] && exit 0\nexit 1\n")
+    sudo.write_text(f"#!/bin/sh\necho \"$*\" >> {asked}\n[ \"$1\" = -v ] && exit 0\nexit 1\n", encoding="utf-8")
     sudo.chmod(0o755)
     out = subprocess.run(["bash", str(root / "setup.sh")], cwd=tmp_path, stdin=subprocess.DEVNULL,
                          env={"PATH": path, "HOME": str(tmp_path / "home"),
@@ -307,7 +316,7 @@ def test_setup_sh_installs_missing_system_packages_with_apt_and_sudo(tmp_path):
                          capture_output=True, text=True, timeout=60, check=False)
     assert out.returncode == 1
     assert "iproute2" in out.stdout and "bubblewrap" in out.stdout, "names what it installs"
-    assert asked.read_text().splitlines() == ["-v", "apt-get update -qq"], "it stops when apt does"
+    assert asked.read_text(encoding="utf-8").splitlines() == ["-v", "apt-get update -qq"], "it stops when apt does"
     assert "Check the connection" in out.stderr
     assert sorted(p.name for p in root.rglob("*")) == before, "nothing else changed"
     assert not (tmp_path / "home").exists()
@@ -316,6 +325,7 @@ def test_setup_sh_installs_missing_system_packages_with_apt_and_sudo(tmp_path):
 # Checks that setup.sh keeps apt's progress output (dpkg's unpacking lines) off the terminal
 # when apt succeeds and removes its log, and that when apt fails it shows apt's error and
 # keeps the whole log. A stand-in sudo plays apt.
+@_SETUP_SH
 def test_setup_sh_shows_apt_output_only_when_apt_fails(tmp_path):
     if not Path("/etc/debian_version").exists():
         pytest.skip("setup installs system packages on Debian and Ubuntu")
@@ -331,7 +341,7 @@ def test_setup_sh_shows_apt_output_only_when_apt_fails(tmp_path):
         "echo 'Selecting previously unselected package bubblewrap.'\n"
         "echo 'Unpacking bubblewrap (0.9.0-1ubuntu0.1) ...'\n"
         f"[ -e {failing} ] && {{ echo 'E: Unable to locate package iproute2' >&2; exit 100; }}\n"
-        "echo 'Setting up bubblewrap (0.9.0-1ubuntu0.1) ...'\nexit 0\n")
+        "echo 'Setting up bubblewrap (0.9.0-1ubuntu0.1) ...'\nexit 0\n", encoding="utf-8")
     sudo.chmod(0o755)
     logs = tmp_path / "tmp"
     logs.mkdir()
@@ -346,7 +356,7 @@ def test_setup_sh_shows_apt_output_only_when_apt_fails(tmp_path):
 
     out = setup()
     said = out.stdout + out.stderr
-    assert any("apt-get install" in a for a in asked.read_text().splitlines()), said
+    assert any("apt-get install" in a for a in asked.read_text(encoding="utf-8").splitlines()), said
     assert "Installing" in out.stdout and "bubblewrap" in out.stdout
     for noise in ("Hit:1", "Selecting previously", "Unpacking", "Setting up bubblewrap"):
         assert noise not in said, noise
@@ -359,12 +369,13 @@ def test_setup_sh_shows_apt_output_only_when_apt_fails(tmp_path):
     assert "apt could not install" in out.stderr and "Unpacking bubblewrap" in out.stderr
     kept = list(logs.iterdir())
     assert len(kept) == 1 and f"All of apt's output: {kept[0]}" in out.stderr
-    assert "E: Unable to locate package iproute2" in kept[0].read_text()
+    assert "E: Unable to locate package iproute2" in kept[0].read_text(encoding="utf-8")
     assert "Setting up" not in out.stdout
 
 
 # Checks that when sudo refuses, setup.sh says so with the root command to run and
 # never asks apt.
+@_SETUP_SH
 def test_setup_sh_says_when_sudo_refuses_rather_than_blaming_the_connection(tmp_path):
     if not Path("/etc/debian_version").exists():
         pytest.skip("setup installs system packages on Debian and Ubuntu")
@@ -372,13 +383,13 @@ def test_setup_sh_says_when_sudo_refuses_rather_than_blaming_the_connection(tmp_
     path = _path_without(tmp_path, "git")
     asked = tmp_path / "sudo-asked"
     sudo = Path(path) / "sudo"
-    sudo.write_text(f"#!/bin/sh\necho \"$*\" >> {asked}\nexit 1\n")
+    sudo.write_text(f"#!/bin/sh\necho \"$*\" >> {asked}\nexit 1\n", encoding="utf-8")
     sudo.chmod(0o755)
     out = subprocess.run(["bash", str(root / "setup.sh")], cwd=tmp_path, stdin=subprocess.DEVNULL,
                          env={"PATH": path, "HOME": str(tmp_path / "home")},
                          capture_output=True, text=True, timeout=60, check=False)
     assert out.returncode == 1
-    assert asked.read_text().splitlines() == ["-v"], "apt is not asked once sudo refused"
+    assert asked.read_text(encoding="utf-8").splitlines() == ["-v"], "apt is not asked once sudo refused"
     assert "sudo did not accept" in out.stderr and "apt-get install -y git" in out.stderr
     assert "Check the connection" not in out.stderr
 
@@ -387,6 +398,7 @@ def test_setup_sh_says_when_sudo_refuses_rather_than_blaming_the_connection(tmp_
 # computer checks, changing nothing.
 @pytest.mark.parametrize("args", [["--bogus"], ["-y"], ["--port"], ["--port", "x"],
                                   ["--no-browser", "frob"]])
+@_SETUP_SH
 def test_setup_sh_refuses_an_unknown_option_before_it_changes_anything(tmp_path, args):
     root = _bare_checkout(tmp_path)
     before = sorted(p.name for p in root.rglob("*"))
@@ -405,6 +417,7 @@ def test_setup_sh_refuses_an_unknown_option_before_it_changes_anything(tmp_path,
 # computer checks.
 @pytest.mark.parametrize("args", [["--port", "8800", "--no-browser"], ["--port=8800"],
                                   ["run", "--no-start", "--required-only", "--restart"]])
+@_SETUP_SH
 def test_setup_sh_takes_its_documented_options(tmp_path, args):
     root = _bare_checkout(tmp_path)
     out = subprocess.run(["bash", str(root / "setup.sh"), *args], cwd=tmp_path,
@@ -420,7 +433,7 @@ def test_setup_sh_takes_its_documented_options(tmp_path, args):
 def _incus_packaged() -> bool:
     try:
         facts = dict(line.split("=", 1) for line in
-                     Path("/etc/os-release").read_text().splitlines() if "=" in line)
+                     Path("/etc/os-release").read_text(encoding="utf-8").splitlines() if "=" in line)
     except OSError:
         return False
     name = facts.get("ID", "").strip('"')
@@ -435,14 +448,14 @@ def _setup_with_sudo(tmp_path: Path, *args: str):
     path = _path_without(tmp_path, "curl")
     asked = tmp_path / "sudo-asked"
     sudo = Path(path) / "sudo"
-    sudo.write_text(f"#!/bin/sh\necho \"$*\" >> {asked}\nexit 0\n")
+    sudo.write_text(f"#!/bin/sh\necho \"$*\" >> {asked}\nexit 0\n", encoding="utf-8")
     sudo.chmod(0o755)
     out = subprocess.run(["bash", str(root / "setup.sh"), *args], cwd=tmp_path,
                          stdin=subprocess.DEVNULL,
                          env={"PATH": path, "HOME": str(tmp_path / "home"), "USER": "nobody-here",
                               "TMPDIR": str(tmp_path)},
                          capture_output=True, text=True, timeout=60, check=False)
-    return out, (asked.read_text().splitlines() if asked.exists() else [])
+    return out, (asked.read_text(encoding="utf-8").splitlines() if asked.exists() else [])
 
 
 # Checks that where the system packages Incus, setup.sh installs it with apt, initialises it
@@ -472,6 +485,7 @@ def test_setup_sh_required_only_skips_incus(tmp_path):
 
 # Checks that without sudo setup.sh exits 1 with the apt-get command to run as
 # root.
+@_SETUP_SH
 def test_setup_sh_without_sudo_says_what_to_run_as_root(tmp_path):
     if not Path("/etc/debian_version").exists():
         pytest.skip("setup installs system packages on Debian and Ubuntu")
@@ -485,6 +499,7 @@ def test_setup_sh_without_sudo_says_what_to_run_as_root(tmp_path):
 
 # Checks that `setup.sh status` before installation says to run ./setup.sh and
 # creates no .venv.
+@_SETUP_SH
 def test_setup_sh_status_before_install_says_to_run_setup(tmp_path):
     root = _bare_checkout(tmp_path)
     out = subprocess.run(["bash", str(root / "setup.sh"), "status"], capture_output=True,
@@ -495,6 +510,7 @@ def test_setup_sh_status_before_install_says_to_run_setup(tmp_path):
 
 # Checks that `setup.sh --help` works with nothing installed and lists its
 # commands.
+@_SETUP_SH
 def test_setup_sh_help_needs_nothing_installed(tmp_path):
     root = _bare_checkout(tmp_path)
     out = subprocess.run(["bash", str(root / "setup.sh"), "--help"], capture_output=True,
@@ -502,3 +518,22 @@ def test_setup_sh_help_needs_nothing_installed(tmp_path):
     assert out.returncode == 0
     for command in ("status", "stop", "link", "recover-owner", "install", "--no-browser"):
         assert command in out.stdout
+
+
+# On Windows `harness setup check` (what .\setup.ps1 check runs) reports Haskap's components
+# itself (there is no setup.sh to hand over to): 0 when every required one is ready, 1 when one
+# is not; an optional one not ready is said and fails nothing.
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows' setup check")
+def test_windows_setup_check_reports_the_components(monkeypatch, capsys):
+    import argparse
+
+    ok = install.Component("git", "git", True, "", "ready")
+    optional = install.Component("windows-git-view", "Sandboxed git (Windows)", False, "",
+                                 "unavailable", "An administrator can allow it once")
+    monkeypatch.setattr(install, "components", lambda: [ok, optional])
+    assert setup_cli.cmd_check(argparse.Namespace(json=False)) == 0
+    out = capsys.readouterr().out
+    assert "Sandboxed git (Windows)" in out and "allow it once" in out
+    missing = install.Component("bubblewrap", "Windows sandbox", True, "", "unavailable", "no")
+    monkeypatch.setattr(install, "components", lambda: [ok, missing])
+    assert setup_cli.cmd_check(argparse.Namespace(json=True)) == 1

@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import json
+import os
 import stat
 import time
 
@@ -79,10 +80,11 @@ def test_the_gmail_form_enrolls_the_owner_with_one_address(gmail):
     assert (m.preset, m.host, m.port, m.security, m.sender, m.username) == (
         "gmail", "smtp.gmail.com", 465, "tls", GMAIL, GMAIL)
     # The app password: only in its own 0600 file, nowhere else.
-    assert config.smtp_password_path().read_text() == APP_PASSWORD_SAVED
-    assert stat.S_IMODE(config.smtp_password_path().stat().st_mode) == 0o600
+    assert config.smtp_password_path().read_text(encoding="utf-8") == APP_PASSWORD_SAVED
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(config.smtp_password_path().stat().st_mode) == 0o600
     for path in (config.config_path(), owner.owner_path()):
-        assert APP_PASSWORD_SAVED not in path.read_text()
+        assert APP_PASSWORD_SAVED not in path.read_text(encoding="utf-8")
     assert access_setup.check(grant) == "" and not access_setup.draft_path().exists()
 
 
@@ -100,7 +102,7 @@ def test_a_wrong_app_password_is_refused_on_its_field_then_a_new_one_works(gmail
     assert not config.smtp_password_path().exists() and not config.mail_ready()
     st, page = w.setup(grant, "/api/setup/status")
     assert page["draft"]["email"] == GMAIL and page["draft"]["password_saved"]
-    assert PASSWORD not in access_setup.draft_path().read_text()
+    assert PASSWORD not in access_setup.draft_path().read_text(encoding="utf-8")
     # Only a new app password: the Haskap password is not typed again.
     st, sent = w.submit_gmail(grant, password=None)
     assert st == 200, sent

@@ -38,10 +38,18 @@ import os
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
+from harness.runtime import file_lock
+
 RECORD = ".haskap-upstream.json"
+# Windows only, beside the record: what git says each path that is not a plain file is
+# ("exec" or "link"), written when the source is fetched. Windows has no executable bit and
+# checks a symlink out as a file holding its target, so tree_sha256 takes these kinds from here;
+# the content is still read from disk, and a kind given wrongly gives another hash (refused).
+MODES = ".haskap-modes.json"
 # The folders of pinned sources, in the checkout: the catalog entries' under free licences,
 # Haskap's own, and the catalog entries' under licences that are not free (Debian's non-free
 # area: carried under their own licences, which allow redistribution, and not part of Haskap;
@@ -72,19 +80,25 @@ def tree_sha256(root: Path) -> str:
     root = Path(root)
     h = hashlib.sha256()
     rows: list[tuple[str, str, str]] = []
+    kinds = _modes(root) if sys.platform == "win32" else None
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         dirnames.sort()
         for name in [*filenames, *(d for d in dirnames if (Path(dirpath) / d).is_symlink())]:
             p = Path(dirpath) / name
             rel = p.relative_to(root).as_posix()
-            if rel == RECORD:
+            if rel in (RECORD, MODES):
                 continue
             st = p.lstat()
             if stat.S_ISLNK(st.st_mode):
                 rows.append((rel, "link", hashlib.sha256(
                     os.fsencode(os.readlink(p))).hexdigest()))
             elif stat.S_ISREG(st.st_mode):
-                mode = "exec" if st.st_mode & 0o111 else "file"
+                if kinds is None:
+                    mode = "exec" if st.st_mode & 0o111 else "file"
+                else:
+                    # Windows: the kind git gave it (MODES); a link there is a file holding
+                    # its target, which is what a link's row hashes.
+                    mode = kinds.get(rel, "file")
                 fh = hashlib.sha256()
                 with p.open("rb") as f:
                     for chunk in iter(lambda: f.read(1 << 20), b""):
@@ -95,6 +109,35 @@ def tree_sha256(root: Path) -> str:
     for rel, mode, digest in sorted(rows):
         h.update(f"{rel}\0{mode}\0{digest}\n".encode())
     return h.hexdigest()
+
+
+# Returns: The kinds MODES records in ``root`` ({path: "exec" | "link"}), {} when there is none.
+# Errors: ValueError when it is there but not such a mapping.
+def _modes(root: Path) -> dict[str, str]:
+    path = Path(root) / MODES
+    if not path.is_file():
+        return {}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or not all(
+            isinstance(k, str) and v in ("exec", "link") for k, v in data.items()):
+        raise ValueError(f"{path}: not a mapping of paths to exec or link")
+    return data
+
+
+# Writes MODES in ``work`` from its git index (before its .git is removed): each path git holds
+# as executable (100755) or a symlink (120000) that is checked out.
+def _write_modes(work: Path, git) -> None:
+    kinds = {}
+    for row in git("ls-files", "-s", "-z").split("\0"):
+        if not row:
+            continue
+        meta, rel = row.split("\t", 1)
+        mode = meta.split(" ", 1)[0]
+        kind = {"100755": "exec", "120000": "link"}.get(mode)
+        if kind and os.path.lexists(work / rel):
+            kinds[rel] = kind
+    (work / MODES).write_text(json.dumps(kinds, indent=1, sort_keys=True) + "\n",
+                              encoding="utf-8")
 
 
 # Returns: The record in ``root``.
@@ -337,7 +380,7 @@ def fetch(repo: str, commit: str, work: Path, keep: tuple[str, ...] = (), *,
             first, subprocess.CalledProcessError) else str(first)
     for p in list(Path(work).iterdir()):         # what the failed fetch left
         if p.is_dir() and not p.is_symlink():
-            shutil.rmtree(p)
+            file_lock.rmtree(p)
         else:
             p.unlink()
     try:
@@ -357,13 +400,22 @@ def fetch(repo: str, commit: str, work: Path, keep: tuple[str, ...] = (), *,
 # history, as a mirror served as plain files needs.
 def _fetch_from(repo: str, commit: str, work: Path, keep: tuple[str, ...] = (),
                 shallow_first: bool = False) -> None:
+    from harness.runtime.git_ops import EMPTY_TREE
     from harness.runtime.run_env import subprocess_env
 
+    # Checked out byte for byte as the commit holds it, whatever this computer's git settings
+    # and the repository's own attributes say: Git for Windows turns line ends into CRLF by
+    # default, and it (or any git with git-lfs installed) puts the large files a repository's
+    # .gitattributes gives to Git LFS in place of the small pointer files the commit holds (vhs's
+    # GIFs, Roo Code's demo): either way the tree would not be the pinned one. It also refuses
+    # paths past Windows' old 260 characters unless core.longpaths says otherwise.
     def git(*a: str) -> str:
-        return subprocess.run(["git", "-C", str(work), *a], check=True,
+        return subprocess.run(["git", f"--attr-source={EMPTY_TREE}", "-c", "core.autocrlf=false",
+                               "-c", "core.eol=lf", "-c", "core.longpaths=true",
+                               "-C", str(work), *a], check=True,
                               env={**subprocess_env(harness_tools=False),
-                                   "GIT_TERMINAL_PROMPT": "0"},
-                              capture_output=True, text=True).stdout.strip()
+                                   "GIT_TERMINAL_PROMPT": "0", "GIT_LFS_SKIP_SMUDGE": "1"},
+                              capture_output=True, text=True, encoding="utf-8", errors="replace").stdout.strip()
 
     git("init", "-q")
     git("remote", "add", "origin", repo)
@@ -383,7 +435,9 @@ def _fetch_from(repo: str, commit: str, work: Path, keep: tuple[str, ...] = (),
     got = git("rev-parse", "HEAD")
     if got != commit:
         raise ValueError(f"fetched {got}, not {commit}")
-    shutil.rmtree(work / ".git")
+    if sys.platform == "win32":
+        _write_modes(work, git)
+    file_lock.rmtree(work / ".git")
 
 
 # Returns: Whether ``root`` holds its record and nothing else (its source not fetched yet).
@@ -403,13 +457,16 @@ SHIPPED_BESIDE_RECORD = ("pnpm-lock.yaml",)
 # image's lower layer, as in a container) a copy, symlinks kept, then the original removed.
 # Errors: OSError.
 def move_dir(src: Path, dst: Path) -> None:
+    if os.path.lexists(dst):
+        raise FileExistsError(errno.EEXIST, "already there", str(dst))
     try:
-        Path(src).rename(dst)
+        # (file_lock.replace: tried again for a moment on Windows while a scanner holds it.)
+        file_lock.replace(src, dst)
     except OSError as exc:
         if exc.errno != errno.EXDEV:
             raise
         shutil.copytree(src, dst, symlinks=True)
-        shutil.rmtree(src)
+        file_lock.rmtree(src)
 
 
 # Restores ``root``'s source from its record: fetched at the recorded commit (and paths),
@@ -455,13 +512,20 @@ def restore_from(root: Path) -> tuple[str, str]:
                              f"({got[:12]}, pinned {record['tree_sha256'][:12]})")
         shutil.copy2(root / RECORD, work / RECORD)
         staged = root.with_name(root.name + ".restoring")
-        shutil.rmtree(staged, ignore_errors=True)
+        file_lock.rmtree(staged, ignore_errors=True)
         shutil.copytree(work, staged, symlinks=True)
         old = root.with_name(root.name + ".replaced")
-        shutil.rmtree(old, ignore_errors=True)
+        file_lock.rmtree(old, ignore_errors=True)
         move_dir(root, old)
-        move_dir(staged, root)
-        shutil.rmtree(old, ignore_errors=True)
+        try:
+            move_dir(staged, root)
+        except BaseException:
+            # The record's folder put back as it was, never left missing (the catalog reads it).
+            if not os.path.lexists(root):
+                move_dir(old, root)
+            file_lock.rmtree(staged, ignore_errors=True)
+            raise
+        file_lock.rmtree(old, ignore_errors=True)
     line = f"{root.name}: restored at {pin} (tree {record['tree_sha256'][:12]})"
     if source == "mirror":
         line += f", from Haskap's mirror: {record['repo']} could not serve it"

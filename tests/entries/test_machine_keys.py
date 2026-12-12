@@ -31,7 +31,9 @@ from types import SimpleNamespace
 
 import pytest
 
+from adapters._shared.injail import unix_client
 from harness.entries import accounts, intercept
+from harness.runtime import winsock_unix
 
 TG = "123456789:AAHreal-telegram-token-0123456789abcd"
 SERP = "serpREALkey0123456789abcdef0123456789abcd"
@@ -168,7 +170,7 @@ class _Svc:
 
     def _one(self, c):
         try:
-            t = self.ctx.wrap_socket(c, server_side=True)
+            t = self.ctx.wrap_socket(winsock_unix.tls_ready(c), server_side=True)
             f = t.makefile("rb")
             while True:
                 head = b""
@@ -229,9 +231,7 @@ class _WayOut:
         self.path = tmp / "w.sock"
         self.port = port
         self.connects: list[bytes] = []
-        self.srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.srv.bind(str(self.path))
-        self.srv.listen(8)
+        self.srv = winsock_unix.unix_listen(str(self.path), 8)
         threading.Thread(target=self._accept, daemon=True).start()
 
     def _accept(self):
@@ -283,15 +283,14 @@ def gate(tmp_path, saved, monkeypatch):
 # Returns: The TLS connection to ``host`` through the gate, as the jail's client makes it (a
 #   CONNECT, then TLS trusting the run's authority).
 def _connect(g, host: str, connect: bytes | None = None):
-    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    s.connect(str(g.gate.path))
+    s = unix_client.connect(str(g.gate.path))
     s.sendall(connect or f"CONNECT {host}:443 HTTP/1.1\r\nHost: {host}:443\r\n\r\n".encode())
     got = b""
     while b"\r\n\r\n" not in got:
         got += s.recv(1)
     assert got.startswith(b"HTTP/1.1 200"), got
     ctx = ssl.create_default_context(cafile=g.ca)
-    return ctx.wrap_socket(s, server_hostname=host)
+    return ctx.wrap_socket(winsock_unix.tls_ready(s), server_hostname=host)
 
 
 def _ask(g, host: str, request: bytes, connect: bytes | None = None) -> bytes:
@@ -344,14 +343,12 @@ def test_a_key_is_put_in_only_on_its_own_accounts_hosts(gate):
     assert TG.encode() not in sent and tg.encode() in sent
     # A host no account declares: the gate does not stand in for it (the jail's client sees
     # the service's own certificate, through the way out, untouched).
-    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    s.connect(str(gate.gate.path))
+    s = unix_client.connect(str(gate.gate.path))
     s.sendall(b"CONNECT elsewhere.example:443 HTTP/1.1\r\nHost: elsewhere.example:443\r\n\r\n")
     got = b""
     while b"\r\n\r\n" not in got:
         got += s.recv(1)
-    t = ssl.create_default_context(cafile=str(gate.svc.cafile)).wrap_socket(
-        s, server_hostname="elsewhere.example")
+    t = ssl.create_default_context(cafile=str(gate.svc.cafile)).wrap_socket(winsock_unix.tls_ready(s), server_hostname="elsewhere.example")
     t.sendall(f"GET /?k={serp} HTTP/1.1\r\nAuthorization: {serp}\r\n\r\n".encode())
     assert t.makefile("rb").readline().startswith(b"HTTP/1.1 200")
     t.close()
@@ -594,8 +591,7 @@ class _Forwarder:
                 c, _ = self.srv.accept()
             except OSError:
                 return
-            up = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            up.connect(self.gate_path)
+            up = unix_client.connect(self.gate_path)
             threading.Thread(target=_splice, args=(c, up), daemon=True).start()
 
     def close(self):
@@ -651,7 +647,7 @@ class _Https:
                 pass
 
         self.srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
-        self.srv.socket = first.wrap_socket(self.srv.socket, server_side=True)
+        self.srv.socket = first.wrap_socket(winsock_unix.tls_ready(self.srv.socket), server_side=True)
         self.port = self.srv.server_address[1]
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
 
@@ -926,7 +922,7 @@ def test_a_service_account_key_file_is_stood_in_for_and_its_grant_signed_again(
         assert {k: v for k, v in doc.items() if k != "private_key"} == \
             {k: v for k, v in json.loads(SA_JSON).items() if k != "private_key"}
         assert SA_PEM not in stand_in
-        (tmp_path / "sa.json").write_text(stand_in)
+        (tmp_path / "sa.json").write_text(stand_in, encoding="utf-8")
         monkeypatch.setenv("HTTPS_PROXY", f"http://127.0.0.1:{g.fwd.port}")
         monkeypatch.setenv("REQUESTS_CA_BUNDLE", g.ca)
         creds = service_account.Credentials.from_service_account_file(
@@ -1029,7 +1025,7 @@ class _LineServer:
 
     def _one(self, c):
         try:
-            s = self.ctx.wrap_socket(c, server_side=True) if self.tls_first else c
+            s = self.ctx.wrap_socket(winsock_unix.tls_ready(c), server_side=True) if self.tls_first else c
             f = s.makefile("rb")
 
             def read():
@@ -1048,14 +1044,13 @@ class _LineServer:
 # A connection to ``host``:``port`` through the gate, as the jail's client makes it (CONNECT,
 # then TLS trusting the run's authority).
 def _wire_socket(g, host: str, port: int, tls: bool = True):
-    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    s.connect(str(g.gate.path))
+    s = unix_client.connect(str(g.gate.path))
     s.sendall(f"CONNECT {host}:{port} HTTP/1.1\r\nHost: {host}:{port}\r\n\r\n".encode())
     got = b""
     while b"\r\n\r\n" not in got:
         got += s.recv(1)
     assert got.startswith(b"HTTP/1.1 200"), got
-    return ssl.create_default_context(cafile=g.ca).wrap_socket(s, server_hostname=host) \
+    return ssl.create_default_context(cafile=g.ca).wrap_socket(winsock_unix.tls_ready(s), server_hostname=host) \
         if tls else s
 
 
@@ -1227,16 +1222,14 @@ MAIL_ACCT = {"hermes-email": {"EMAIL_ADDRESS": "me@mail.example", "EMAIL_PASSWOR
 # Logs in as ``ph`` on a connection asked for by ``connect`` (TLS when ``tls``, for
 # imap.mail.example) and returns the server's answer to it.
 def _imap_login(g, connect: bytes, ph: str, tls: bool) -> bytes:
-    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    s.connect(str(g.gate.path))
+    s = unix_client.connect(str(g.gate.path))
     s.sendall(connect)
     got = b""
     while b"\r\n\r\n" not in got:
         got += s.recv(1)
     assert got.startswith(b"HTTP/1.1 200"), got
     if tls:
-        s = ssl.create_default_context(cafile=g.ca).wrap_socket(
-            s, server_hostname="imap.mail.example")
+        s = ssl.create_default_context(cafile=g.ca).wrap_socket(winsock_unix.tls_ready(s), server_hostname="imap.mail.example")
     f = s.makefile("rb")
     f.readline()
     s.sendall(f"a1 LOGIN me@mail.example {ph}\r\n".encode())
@@ -1323,7 +1316,7 @@ def _mysql_server(after, tmp=None):
             seq, body = h[3], exact(h[0] | h[1] << 8 | h[2] << 16)
             if ctx is not None and not conn[2] and len(body) == 32:     # its SSLRequest
                 conn[2] = True
-                conn[0] = ctx.wrap_socket(c, server_side=True)
+                conn[0] = ctx.wrap_socket(winsock_unix.tls_ready(c), server_side=True)
                 tls.append(True)
                 return read()
             got.append(body)
@@ -1354,8 +1347,7 @@ def _mysql_server(after, tmp=None):
 def _mysql_login(g, ph: str) -> bytes:
     from harness.entries import key_wire
 
-    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    s.connect(str(g.gate.path))
+    s = unix_client.connect(str(g.gate.path))
     s.sendall(b"CONNECT db.example.org:3306 HTTP/1.1\r\n\r\n")
     head = b""
     while b"\r\n\r\n" not in head:
@@ -1486,7 +1478,7 @@ def _pg_server(sub: int, tmp=None):
                 s.sendall(b"N")
             else:
                 s.sendall(b"S")
-                s = ctx.wrap_socket(c, server_side=True)
+                s = ctx.wrap_socket(winsock_unix.tls_ready(c), server_side=True)
                 f = s.makefile("rb")
                 tls.append(True)
             n = struct.unpack("!I", f.read(4))[0]
@@ -1520,8 +1512,7 @@ def _quiet(fn, c):
 # Returns: The gate's answer (its first message's kind and body) to the jail's client logging in
 #   to PostgreSQL (no TLS) as "me" with ``ph``.
 def _pg_login(g, ph: str) -> bytes:
-    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    s.connect(str(g.gate.path))
+    s = unix_client.connect(str(g.gate.path))
     s.sendall(b"CONNECT db.example.org:5432 HTTP/1.1\r\n\r\n")
     head = b""
     while b"\r\n\r\n" not in head:
@@ -1672,8 +1663,8 @@ def test_a_pinned_tree_holding_a_key_is_never_shipped(tmp_path, saved):
     clean, dirty = tmp_path / "clean", tmp_path / "dirty"
     for d in (clean, dirty):
         d.mkdir()
-        (d / "a.txt").write_text("nothing here\n")
-    (dirty / "conf.ini").write_text(f"key={SERP}\n")
+        (d / "a.txt").write_text("nothing here\n", encoding="utf-8")
+    (dirty / "conf.ini").write_text(f"key={SERP}\n", encoding="utf-8")
     launch = SimpleNamespace(keys=kp, entry_name="E")
     remote._assert_no_keys(clean, remote.tree_digest(clean), launch)
     with pytest.raises(remote.RemoteRefused, match="would carry one of its account keys"):
@@ -1764,7 +1755,7 @@ class _Relay(_Svc):
         from harness.entries import key_nostr as kn
 
         try:
-            t = c = self.ctx.wrap_socket(c, server_side=True)
+            t = c = self.ctx.wrap_socket(winsock_unix.tls_ready(c), server_side=True)
             f = t.makefile("rb")
             head = b""
             while not head.endswith(b"\r\n\r\n"):
@@ -2231,7 +2222,7 @@ def test_a_runs_outputs_from_a_machine_have_their_presigned_urls_signed_again(tm
     url = f"https://{S3_HOST}/reports/r.csv"
     there = tmp_path / "there"
     there.mkdir()
-    (there / "result.md").write_text(f"Get it at {_presign(monkeypatch, ph, url, now)}\n")
+    (there / "result.md").write_text(f"Get it at {_presign(monkeypatch, ph, url, now)}\n", encoding="utf-8")
     here = tmp_path / "here"
     here.mkdir()
 
@@ -2244,7 +2235,7 @@ def test_a_runs_outputs_from_a_machine_have_their_presigned_urls_signed_again(tm
     launch = SimpleNamespace(keys=kp, guard=None)
     monkeypatch.setattr(remote, "spool_dir", lambda: tmp_path)
     assert remote._bring_back(m, plan, launch, "/run", None) == ""
-    assert (here / "result.md").read_text() == \
+    assert (here / "result.md").read_text(encoding="utf-8") == \
         f"Get it at {_presign(monkeypatch, AWS_SECRET, url, now)}\n"
     assert [r["file"] for r in kp.resigned] == ["result.md"]
 
@@ -2274,9 +2265,9 @@ def test_a_presigned_url_that_cannot_be_signed_again_is_said_in_words(
     url = req.prepare().url
     out = tmp_path / "back"
     out.mkdir()
-    (out / "answer.txt").write_text(f"Upload with PUT to {url}\n")
+    (out / "answer.txt").write_text(f"Upload with PUT to {url}\n", encoding="utf-8")
     kp.resigned.extend(intercept.resign_outputs(out, kp))
-    assert (out / "answer.txt").read_text() == f"Upload with PUT to {url}\n"
+    assert (out / "answer.txt").read_text(encoding="utf-8") == f"Upload with PUT to {url}\n"
     (rec,) = kp.resigned
     assert rec["control"] == "presigned_left" and rec["headers"] == ["x-amz-meta-owner"]
     words = host_runs.event_words(rec)
@@ -2484,7 +2475,7 @@ def _node_run(tmp_path, g, script: str, cafile, env: dict) -> str:
     node, mods = _NODE
     (tmp_path / "trust.pem").write_bytes(Path(g.ca).read_bytes() + b"\n"
                                          + Path(cafile).read_bytes())
-    (tmp_path / "run.cjs").write_text(script)
+    (tmp_path / "run.cjs").write_text(script, encoding="utf-8")
     got = subprocess.run(
         [str(node), str(tmp_path / "run.cjs")], cwd=tmp_path, capture_output=True, text=True,
         timeout=120, check=False, env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path),
@@ -2621,7 +2612,7 @@ def test_a_github_enterprise_servers_own_ca_is_trusted_for_its_host_alone(tmp_pa
     got = []
     svc = _Https(tmp_path, [ghe, other], lambda m, p, h, b: (
         got.append((p, h.get("Authorization"))) or (200, {}, b"{}")))
-    private_ca = svc.cafile.read_text()
+    private_ca = svc.cafile.read_text(encoding="utf-8")
     try:
         g = make_gate({"github-enterprise": {"GH_HOST": ghe, "GH_PORT": "8443",
                                              "GH_ENTERPRISE_TOKEN": token},
@@ -2868,7 +2859,7 @@ def test_sharepoints_certificate_assertion_is_signed_again_with_the_real_key(tmp
         # Its certificate as it is; its private key one made for the run, of the same kind.
         assert cert_block in stand_in and key_block not in stand_in
         assert stand_in.startswith("-----BEGIN PRIVATE KEY-----")
-        (tmp_path / "app.pem").write_text(stand_in)
+        (tmp_path / "app.pem").write_text(stand_in, encoding="utf-8")
         token = _node_run(tmp_path, g, _SHAREPOINT_TOKEN, svc.cafile, {
             "SHAREPOINT_CERT_PATH": str(tmp_path / "app.pem"), "SHAREPOINT_TENANT_ID": TENANT,
             "SHAREPOINT_CLIENT_ID": CLIENT,
@@ -2950,7 +2941,7 @@ def test_an_http2_request_body_takes_the_key_in_its_documented_field(tmp_path, m
 
     def serve():
         c, _ = lsock.accept()
-        t = sctx.wrap_socket(c, server_side=True)
+        t = sctx.wrap_socket(winsock_unix.tls_ready(c), server_side=True)
         conn = h2.connection.H2Connection(h2.config.H2Configuration(client_side=False))
         conn.initiate_connection()
         t.sendall(conn.data_to_send())
@@ -2976,15 +2967,14 @@ def test_an_http2_request_body_takes_the_key_in_its_documented_field(tmp_path, m
     try:
         g = make_gate({"tavily": {"TAVILY_API_KEY": TAVILY}}, lsock.getsockname()[1], cafile)
         ph = g.given["TAVILY_API_KEY"]
-        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        s.connect(str(g.gate.path))
+        s = unix_client.connect(str(g.gate.path))
         s.sendall(f"CONNECT {host}:443 HTTP/1.1\r\nHost: {host}:443\r\n\r\n".encode())
         head = b""
         while b"\r\n\r\n" not in head:
             head += s.recv(1)
         cctx = ssl.create_default_context(cafile=g.ca)
         cctx.set_alpn_protocols(["h2"])
-        t = cctx.wrap_socket(s, server_hostname=host)
+        t = cctx.wrap_socket(winsock_unix.tls_ready(s), server_hostname=host)
         assert t.selected_alpn_protocol() == "h2"
         conn = h2.connection.H2Connection(h2.config.H2Configuration(client_side=True))
         conn.initiate_connection()
@@ -3048,7 +3038,7 @@ class _Glacier2(_Svc):
 
     def _one(self, c):
         try:
-            t = self.ctx.wrap_socket(c, server_side=True)
+            t = self.ctx.wrap_socket(winsock_unix.tls_ready(c), server_side=True)
             t.sendall(b"IceP\x01\x00\x01\x00\x03\x00" + struct.pack("<i", 14))
             f = t.makefile("rb")
             while True:
@@ -3089,8 +3079,7 @@ class _Transparent:
                 c, _ = self.srv.accept()
             except OSError:
                 return
-            up = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            up.connect(self.gate_path)
+            up = unix_client.connect(self.gate_path)
             up.sendall(self.ask)
             got = b""
             while b"\r\n\r\n" not in got:

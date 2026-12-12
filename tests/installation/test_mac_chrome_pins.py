@@ -15,7 +15,7 @@ from harness.runtime import toolchain_install as ti
 from harness.runtime import toolchains
 
 ROOT = Path(__file__).resolve().parents[2]
-DOC = yaml.safe_load((ROOT / "config/toolchains.yaml").read_text())
+DOC = yaml.safe_load((ROOT / "config/toolchains.yaml").read_text(encoding="utf-8"))
 BROWSER = DOC["browser"]
 
 

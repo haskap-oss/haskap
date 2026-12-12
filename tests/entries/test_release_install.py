@@ -58,16 +58,16 @@ def world(tmp_path, monkeypatch):
     co = tmp_path / "co"
     adapters = co / "adapters"
     (adapters / "echo_agent_adapter").mkdir(parents=True)
-    (adapters / "index.yaml").write_text(yaml.safe_dump({"entries": ["echo-agent"]}))
+    (adapters / "index.yaml").write_text(yaml.safe_dump({"entries": ["echo-agent"]}), encoding="utf-8")
     src = co / "catalog_upstream" / "echo-agent"
     src.mkdir(parents=True)
-    (src / "tool.go").write_text("package main\n")
+    (src / "tool.go").write_text("package main\n", encoding="utf-8")
     upstream.write_record(src, repo="https://github.com/example/echo", commit=COMMIT,
                           tag="v1", licence="MIT", imported="2026-11-13")
 
     def write(install_section: dict):
         data = _m(install=install_section)
-        (adapters / "echo_agent_adapter" / "manifest.yaml").write_text(yaml.safe_dump(data))
+        (adapters / "echo_agent_adapter" / "manifest.yaml").write_text(yaml.safe_dump(data), encoding="utf-8")
         return registry.entries(co)["echo-agent"]
 
     with Releases(tmp_path / "served") as rel:
@@ -85,9 +85,10 @@ def test_installs_the_pinned_release_into_a_folder_named_by_the_pin(world):
     assert dest.name == f"{COMMIT[:12]}-{install.lock_sha256(entry)[:12]}"
     assert "checked against its pinned sha256" in line
     prog = install.program(entry, dest)
-    assert prog.read_bytes() == PROGRAM and prog.stat().st_mode & 0o111
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert prog.read_bytes() == PROGRAM and prog.stat().st_mode & 0o111
     assert (dest / "data" / "rules.json").read_bytes() == DATA
-    marker = json.loads((dest / install.MARKER).read_text())
+    marker = json.loads((dest / install.MARKER).read_text(encoding="utf-8"))
     assert marker["platform"] == install.platform_key()
     assert marker["downloads"] == [_sha(world["archive"]), _sha(DATA)]
     # Fetched from the stand-in at the pinned URLs' paths, and never run.
@@ -167,7 +168,7 @@ def test_a_zip_keeps_a_link_that_stays_inside_as_a_mac_app_carries_it(world):
     link = next(root.rglob("F.framework"))
     assert (link / "Versions" / "Current").is_symlink()
     assert os.readlink(link / "Versions" / "Current") == "A"
-    assert (link / "lib").read_text() == "lib\n"
+    assert (link / "lib").read_text(encoding="utf-8") == "lib\n"
 
 
 def _inside(root, p) -> bool:
@@ -197,7 +198,7 @@ def test_a_zip_never_makes_the_marker_land_outside_the_installation(world, tmp_p
     work = tmp_path / "entries_id" / "tmpXYZ" / "env"
     work.mkdir(parents=True)
     victim = tmp_path / "entries_id" / "victim"
-    victim.write_text("ORIGINAL\n")
+    victim.write_text("ORIGINAL\n", encoding="utf-8")
     zp = tmp_path / "rel.zip"
     zp.write_bytes(zip_bytes({"bin/tool": (PROGRAM, 0o100755), "a/b": (b"..", 0o120777),
                               "a/b/c": (b"..", 0o120777), "a/b/c/d": (b"..", 0o120777),
@@ -205,7 +206,7 @@ def test_a_zip_never_makes_the_marker_land_outside_the_installation(world, tmp_p
     with pytest.raises(InstallError):
         install._unzip(zp, work)
         install._write_marker(entry, work, {})
-    assert victim.read_text() == "ORIGINAL\n"
+    assert victim.read_text(encoding="utf-8") == "ORIGINAL\n"
 
 
 def test_the_marker_is_never_written_through_a_link(world, tmp_path):
@@ -213,12 +214,12 @@ def test_the_marker_is_never_written_through_a_link(world, tmp_path):
     work = tmp_path / "work"
     work.mkdir()
     victim = tmp_path / "victim"
-    victim.write_text("ORIGINAL\n")
+    victim.write_text("ORIGINAL\n", encoding="utf-8")
     (work / install.MARKER).symlink_to(victim)
     with pytest.raises(InstallError, match="is a link"):
         install._write_marker(entry, work, {})
     install._note_source(work, "mirror")
-    assert victim.read_text() == "ORIGINAL\n"
+    assert victim.read_text(encoding="utf-8") == "ORIGINAL\n"
 
 
 def test_a_program_is_never_made_executable_through_a_link_leading_out(world, tmp_path):
@@ -226,12 +227,13 @@ def test_a_program_is_never_made_executable_through_a_link_leading_out(world, tm
     work.mkdir()
     outside = tmp_path / "outside"
     outside.mkdir()
-    (outside / "tool").write_text("x")
+    (outside / "tool").write_text("x", encoding="utf-8")
     (outside / "tool").chmod(0o600)
     (work / "bin").symlink_to(outside)
     with pytest.raises(InstallError, match="leads out"):
         install._chmod_inside(work, work / "bin" / "tool", 0o755)
-    assert (outside / "tool").stat().st_mode & 0o777 == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert (outside / "tool").stat().st_mode & 0o777 == 0o600
 
 
 def test_an_installation_waits_for_another_process_installing_the_same_entry(world):
@@ -270,11 +272,11 @@ def test_an_installation_another_process_finished_meanwhile_is_kept(world, monke
     def theirs_first(e, work, fetched):
         marker(e, work, fetched)
         shutil.copytree(work, dest, symlinks=True)       # the other process's rename
-        (dest / "theirs").write_text("in use\n")
+        (dest / "theirs").write_text("in use\n", encoding="utf-8")
 
     monkeypatch.setattr(install, "_write_marker", theirs_first)
     install.install(entry, index_url=world["rel"].url)
-    assert (dest / "theirs").read_text() == "in use\n"
+    assert (dest / "theirs").read_text(encoding="utf-8") == "in use\n"
     assert install.installed(entry) == dest
 
 
@@ -288,8 +290,10 @@ def test_a_zip_release_keeps_its_executable_bits(world):
     install.install(entry, index_url=world["rel"].url)
     dest = install.installed(entry)
     assert dest is not None
-    assert install.program(entry, dest).stat().st_mode & 0o111
-    assert not (dest / "tool-1.0" / "README").stat().st_mode & 0o111
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert install.program(entry, dest).stat().st_mode & 0o111
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert not (dest / "tool-1.0" / "README").stat().st_mode & 0o111
 
 
 def test_a_download_without_its_program_is_refused(world):
@@ -312,7 +316,7 @@ def test_a_platform_it_is_not_pinned_for_is_refused_before_anything_is_fetched(w
 
 def test_an_edited_upstream_copy_is_refused_before_anything_is_fetched(world):
     entry = world["write"](_release(_sha(world["archive"]), _sha(DATA)))
-    (world["src"] / "tool.go").write_text("package patched\n")
+    (world["src"] / "tool.go").write_text("package patched\n", encoding="utf-8")
     with pytest.raises(InstallError, match="changed since it was imported"):
         install.install(entry, index_url=world["rel"].url)
     assert world["rel"].requests == []
@@ -518,7 +522,8 @@ def test_a_wheels_build_archive_is_unpacked_from_its_member(world):
     got = sorted(p.name for p in (dest / "ffmpeg" / "bin").iterdir())
     # Only the chosen members of the build, none of the wheel's own files, nothing left over.
     assert got == ["LICENSE.txt", "ffmpeg", "ffprobe"]
-    assert (dest / "ffmpeg" / "bin" / "ffprobe").stat().st_mode & 0o111
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert (dest / "ffmpeg" / "bin" / "ffprobe").stat().st_mode & 0o111
     assert not (dest / "pkg").exists() and not list(dest.glob("**/member"))
     assert not (world["tmp"] / "home" / "ran-at-install").exists()
 
@@ -557,3 +562,14 @@ def test_a_download_moved_to_another_address_keeps_the_pin_but_other_bytes_move_
     assert install.lock_sha256(world["write"](section)) == pinned
     section["data"][0]["sha256"] = "0" * 64
     assert install.lock_sha256(world["write"](section)) != pinned
+
+
+# A source that could not be restored says what git said last (its own reason, such as a path
+# too long for Windows), and nothing for a failure that is not git's.
+def test_a_restore_refusal_quotes_git():
+    import subprocess as sp
+
+    failed = sp.CalledProcessError(128, ["git", "checkout"],
+                                   stderr="warning: x\nfatal: cannot create directory: Filename too long\n")
+    assert install._git_said(failed) == " (git: fatal: cannot create directory: Filename too long)"
+    assert install._git_said(ValueError("fetched another commit")) == ""

@@ -18,13 +18,15 @@ from __future__ import annotations
 
 import json
 import os
-import pwd
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 import pytest
+
+# The Linux sandbox's agent home: an account's home from the user database, which Windows lacks.
+pwd = pytest.importorskip("pwd", reason="no user database (pwd) on Windows")
 
 from harness.runtime import confine, host_view, sandbox
 
@@ -95,7 +97,7 @@ def test_a_bind_through_a_hosts_absolute_link_starts_in_the_whole_root(monkeypat
     base = Path(tempfile.mkdtemp(prefix="haskap-test-link-", dir="/var/tmp"))
     try:
         (base / "real-1.2.3").mkdir()
-        (base / "real-1.2.3" / "tool.txt").write_text("TOOL")
+        (base / "real-1.2.3" / "tool.txt").write_text("TOOL", encoding="utf-8")
         (base / "real-1.2").symlink_to(base / "real-1.2.3")       # absolute, as uv makes it
         b = sandbox.Binds()
         b.add_ro(ROOT, base / "real-1.2")

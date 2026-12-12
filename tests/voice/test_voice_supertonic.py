@@ -10,6 +10,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 import queue
 import tarfile
 from pathlib import Path
@@ -90,7 +91,8 @@ def test_the_terms_are_accepted_before_anything_is_fetched(world, tmp_path):
         supertonic.accept("0" * 64)
     doc = supertonic.accept(p["terms"]["sha256"], who="sam")
     assert doc["sha256"] == p["terms"]["sha256"] and doc["accepted_by"] == "sam"
-    assert supertonic.record_path().stat().st_mode & 0o777 == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert supertonic.record_path().stat().st_mode & 0o777 == 0o600
     st = supertonic.state()
     assert st["state"] == "not_installed" and st["accepted_by"] == "sam"
     p["terms"]["sha256"] = "1" * 64

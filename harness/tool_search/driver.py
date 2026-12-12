@@ -26,7 +26,6 @@ from __future__ import annotations
 import base64
 import json
 import math
-import resource
 import sys
 import time
 
@@ -37,6 +36,12 @@ BATCH = 8
 # Lowers this process's limits to limits ([cpu seconds, memory MB, largest file MB]); no core
 # files. Threads stay allowed: the model runs on a few.
 def _limit(limits) -> None:
+    if sys.platform == "win32":
+        # Windows has no rlimits: a jail's job object holds its memory and processes
+        # (windows_sandbox.Limits); CPU time and file size are not limited there.
+        return
+    import resource
+
     try:
         cpu, mem, fsize = (int(x) for x in limits)
     except (TypeError, ValueError):

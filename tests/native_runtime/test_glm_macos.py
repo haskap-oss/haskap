@@ -132,10 +132,10 @@ class _Base(unittest.TestCase):
                                   allowed_hosts=("api.z.ai",), confined_network=True)
         self.cli = self.tmp / "cli"
         self.cli.mkdir()
-        (self.cli / "probe.py").write_text(PROBE)
+        (self.cli / "probe.py").write_text(PROBE, encoding="utf-8")
         script = self.cli / "claude"
         script.write_text(f'#!/bin/sh\nexec "{os.path.realpath(sys.executable)}" -I -S '
-                          f'"{self.cli / "probe.py"}" "$@"\n')
+                          f'"{self.cli / "probe.py"}" "$@"\n', encoding="utf-8")
         script.chmod(0o755)
         self.found = {"binary": script, "home": self.cli, "version": native_claude.SUPPORTED_VERSION}
         self.upstream = _server(_echo)
@@ -185,7 +185,7 @@ class MacGlmSession(_Base):
         other = _server(_echo)
         self.addCleanup(other.close)
         secret = self.tmp / "secret"
-        secret.write_text("private")
+        secret.write_text("private", encoding="utf-8")
         env["HASKAP_PROBE"] = json.dumps({
             "other": other.getsockname()[1], "own": str(cc.work_dir(self.profile) / "f"),
             "outside": str(self.tmp / "outside"), "secret": str(secret)})

@@ -10,13 +10,13 @@ from harness.host import checks
 
 
 def test_a_new_js_project_with_test_files_is_tested_with_node(tmp_path):
-    (tmp_path / "game-logic.test.mjs").write_text("import test from 'node:test';\n")
+    (tmp_path / "game-logic.test.mjs").write_text("import test from 'node:test';\n", encoding="utf-8")
     (tmp_path / "node_modules" / "x").mkdir(parents=True)
     assert checks.tests_of_change(tmp_path) == "node --test"
 
 
 def test_test_files_only_under_node_modules_do_not_count(tmp_path):
     (tmp_path / "node_modules" / "dep").mkdir(parents=True)
-    (tmp_path / "node_modules" / "dep" / "a.test.js").write_text("")
-    (tmp_path / "index.html").write_text("<p>hi</p>")
+    (tmp_path / "node_modules" / "dep" / "a.test.js").write_text("", encoding="utf-8")
+    (tmp_path / "index.html").write_text("<p>hi</p>", encoding="utf-8")
     assert checks.tests_of_change(tmp_path) == ""

@@ -21,6 +21,8 @@ import sys
 import time
 from pathlib import Path
 
+from harness.runtime import file_lock
+
 SUPPORTED_VERSION = "2.1.316"
 # Anthropic's manifest, read 2026-11-03 over its official HTTPS origin:
 # https://downloads.claude.ai/claude-code-releases/2.1.316/manifest.json
@@ -160,7 +162,7 @@ def _check(path: Path) -> dict | None:
             cwd="/private/tmp",
             stdin=subprocess.DEVNULL,
             capture_output=True,
-            text=True,
+            text=True, encoding="utf-8", errors="replace",
             timeout=10,
             check=False,
         )
@@ -256,7 +258,6 @@ def installed() -> dict | None:
 #   OSError errors propagate.
 def install() -> str:
     import hashlib
-    import shutil
     import tempfile
     import urllib.request
 
@@ -293,10 +294,10 @@ def install() -> str:
                                f"and {expected}; nothing was installed")
         part.chmod(0o755)
         staged.chmod(0o755)
-        shutil.rmtree(dest.parent, ignore_errors=True)
+        file_lock.rmtree(dest.parent, ignore_errors=True)
         staged.rename(dest.parent)
     if _check(dest) is None:
-        shutil.rmtree(dest.parent, ignore_errors=True)
+        file_lock.rmtree(dest.parent, ignore_errors=True)
         raise InstallError(f"refused: the downloaded file has Anthropic's published bytes but did "
                            f"not report Claude Code {SUPPORTED_VERSION}; it was removed")
     find(fresh=True)

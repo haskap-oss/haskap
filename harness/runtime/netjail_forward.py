@@ -35,7 +35,6 @@
 
 import json
 import os
-import resource
 import socket
 import ssl
 import struct
@@ -401,7 +400,7 @@ def _intercept(conn, name, path):
 
 # Reads the interception's routes from folder ``where`` (``--intercept``).
 def load_intercept(where):
-    with open(os.path.join(where, "routes.json")) as f:
+    with open(os.path.join(where, "routes.json"), encoding="utf-8") as f:
         routes = json.load(f)
     INTERCEPT["dir"] = where
     INTERCEPT["routes"] = {str(k): v for k, v in routes.items() if isinstance(v, dict)}
@@ -446,6 +445,8 @@ def _serve(port, tcp, dns, path, ready):
 def main():
     # No core dump from the forwarder or the command it becomes (it would hold the jail's
     # memory, tokens included); soft and hard, so neither can raise it again.
+    import resource
+
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     argv = sys.argv[1:]
     # The command's environment from a descriptor (harness.runtime.env_exec), read only once

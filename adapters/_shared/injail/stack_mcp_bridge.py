@@ -17,9 +17,15 @@ from __future__ import annotations
 
 import json
 import os
-import socket
 import sys
 import threading
+
+# Haskap's sockets through socket.AF_UNIX, or Winsock's on Windows (unix_client.py).
+try:
+    from . import unix_client
+except ImportError:
+    sys.path.append(os.path.dirname(os.path.abspath(__file__)))     # python -I leaves it out
+    import unix_client
 
 SOCKET_ENV = "HASKAP_STACK_MCP_SOCKET"
 PATH_ENV = "HASKAP_STACK_MCP_PATH"
@@ -37,9 +43,7 @@ def _write(obj) -> None:
 
 # Returns: (status, {lower-cased header: value}, body) of POSTing ``body`` to the gate.
 def _post(sock: str, path: str, body: bytes) -> tuple[int, dict, bytes]:
-    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    s.settimeout(TIMEOUT_S)
-    s.connect(sock)
+    s = unix_client.connect(sock, TIMEOUT_S)
     head = [f"POST {path} HTTP/1.1", "Host: haskap", "Content-Type: application/json",
             "Accept: application/json, text/event-stream", f"Content-Length: {len(body)}",
             "Connection: close", *(f"{k}: {v}" for k, v in sorted(_HEADERS.items()))]

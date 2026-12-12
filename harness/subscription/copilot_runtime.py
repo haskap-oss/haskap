@@ -41,7 +41,6 @@ import contextlib
 import json
 import os
 import queue
-import shutil
 import signal
 import socket
 import subprocess
@@ -51,6 +50,7 @@ import time
 import uuid
 from pathlib import Path
 
+from harness.runtime import file_lock
 from harness.subscription import classify
 from harness.subscription import copilot_cli as cli
 from harness.subscription.codex_runtime import (
@@ -177,7 +177,7 @@ class ToolGate:
         self._closed = True
         self.end()
         served.close(self._sock)
-        shutil.rmtree(self.dir, ignore_errors=True)
+        file_lock.rmtree(self.dir, ignore_errors=True)
 
     def _take_conns(self) -> list[socket.socket]:
         with self._cv:
@@ -326,10 +326,10 @@ class CopilotRuntime:
         d.mkdir(parents=True, exist_ok=True)
         os.chmod(d, 0o700)
         self._agent_path().write_text(agent_file(self._name, self.instructions,
-                                                 self.tools_socket is not None))
+                                                 self.tools_socket is not None), encoding="utf-8")
         bridge = cli.copilot_home() / "mcp_bridge.py"
-        if not bridge.is_file() or bridge.read_text() != BRIDGE.read_text():
-            bridge.write_text(BRIDGE.read_text())
+        if not bridge.is_file() or bridge.read_text(encoding="utf-8") != BRIDGE.read_text(encoding="utf-8"):
+            bridge.write_text(BRIDGE.read_text(encoding="utf-8"), encoding="utf-8")
         if self.tools_socket is not None:
             # The CLI reaches Haskap's tools only through the session's gate (the request grant).
             if self.gate is None:
@@ -337,7 +337,7 @@ class CopilotRuntime:
             mcp = {"mcpServers": {MCP_SERVER: {
                 "type": "local", "command": cli.system_python(),
                 "args": ["-I", str(bridge), str(self.gate.path)], "tools": ["*"]}}}
-            (d / "mcp.json").write_text(json.dumps(mcp, indent=1))
+            (d / "mcp.json").write_text(json.dumps(mcp, indent=1), encoding="utf-8")
         self.boundary = {"runtime": "copilot", "cli_version": str(found.get("version") or ""),
                          "sandbox": "bwrap", "writable": str(cli.copilot_home()),
                          "sockets": [str(self.gate.path)] if self.gate else [],
@@ -657,7 +657,7 @@ class CopilotRuntime:
     # Drops the session's own files (its agent and MCP configuration).
     def purge(self) -> None:
         self._agent_path().unlink(missing_ok=True)
-        shutil.rmtree(self._dir(), ignore_errors=True)
+        file_lock.rmtree(self._dir(), ignore_errors=True)
         if self.gate is not None:
             self.gate.close()
             self.gate = None
@@ -687,7 +687,7 @@ def _end(proc: subprocess.Popen, hard: bool = False) -> None:
 # Returns: The CLI's final usage file (``--usage-output-file``), or {}.
 def _usage_file(path: Path) -> dict:
     try:
-        data = json.loads(path.read_text())
+        data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}

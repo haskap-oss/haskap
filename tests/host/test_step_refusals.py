@@ -206,9 +206,9 @@ def test_detect_reads_stop_reasons_policy_codes_and_plain_refusals(tmp_path):
                            ).how == "stop_reason"
     # A step that did its work is not a refusal: a long answer, a changed working copy, or
     # another output beside the message.
-    (tmp_path / "a.md").write_text("I can't help with that part, but here is the rest. " * 40)
+    (tmp_path / "a.md").write_text("I can't help with that part, but here is the rest. " * 40, encoding="utf-8")
     assert refusals.detect({"outputs": [{"path": "a.md", "kind": "document"}]}, (), tmp_path) is None
-    (tmp_path / "b.md").write_text("I can't help with that.")
+    (tmp_path / "b.md").write_text("I can't help with that.", encoding="utf-8")
     rec = {"outputs": [{"path": "b.md", "kind": "document"}]}
     assert refusals.detect(rec, (), tmp_path).how == "words"
     assert refusals.detect(rec, (), tmp_path, changed=True) is None
@@ -264,7 +264,7 @@ def test_the_planner_is_told_of_an_entry_its_model_declined_before(tmp_path, mon
     from harness.haskap_agents import planner
 
     assert planner._refused_before({"entry": "reverser", "name": "Reverser"}, MODEL) == note
-    assert json.loads((tmp_path / "host" / refusals.RECORD).read_text())[0]["step"] == "s1"
+    assert json.loads((tmp_path / "host" / refusals.RECORD).read_text(encoding="utf-8"))[0]["step"] == "s1"
 
 
 # The rule written where the move is made: only the provider changes, never the words.

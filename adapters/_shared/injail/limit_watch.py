@@ -11,10 +11,17 @@ import contextlib
 import json
 import os
 import signal
-import socket
 import subprocess
+import sys
 import threading
 import time
+
+# Haskap's sockets through socket.AF_UNIX, or Winsock's on Windows (unix_client.py).
+try:
+    from . import unix_client
+except ImportError:
+    sys.path.append(os.path.dirname(os.path.abspath(__file__)))     # python -I leaves it out
+    import unix_client
 
 EVERY = 0.25
 
@@ -22,9 +29,7 @@ EVERY = 0.25
 # Returns: The meter's answer to a read ({} when it cannot be reached).
 def total(sock: str) -> dict:
     try:
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-            s.settimeout(10)
-            s.connect(sock)
+        with unix_client.connect(sock, 10) as s:
             s.sendall(b'{"op": "total"}\n')
             data = b""
             while b"\n" not in data:

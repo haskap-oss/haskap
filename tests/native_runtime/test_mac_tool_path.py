@@ -7,8 +7,15 @@
 from __future__ import annotations
 
 import os
+import sys
+
+import pytest
 
 from harness.runtime import run_env
+
+# Mac or Linux only: Windows has none of it.
+pytestmark = pytest.mark.skipif(sys.platform == "win32",
+                                reason="a Mac's PATH, made with POSIX separators")
 
 
 def test_homebrew_is_added_after_the_system_path_on_a_mac(monkeypatch):

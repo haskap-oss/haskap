@@ -15,43 +15,47 @@
 from __future__ import annotations
 
 import os
+import platform
+import sys
 from copy import deepcopy
 from functools import lru_cache
 from pathlib import Path
 
 from harness.paths import env, harness_root
+from harness.runtime import file_lock
 
 DECLARED = "config/toolchains.yaml"
 
 # The machines the pins cover, (system, machine) to the platform tag of its toolchain
 # directories' names (the publishers' own: node-v26-linux-arm64, claude-code-darwin-arm64).
 PLATFORMS = {("Linux", "x86_64"): "linux-x64", ("Linux", "aarch64"): "linux-arm64",
-             ("Darwin", "aarch64"): "darwin-arm64", ("Darwin", "x86_64"): "darwin-x64"}
+             ("Darwin", "aarch64"): "darwin-arm64", ("Darwin", "x86_64"): "darwin-x64",
+             ("Windows", "x86_64"): "win32-x64", ("Windows", "aarch64"): "win32-arm64"}
 
 # The key of each platform's block inside a declaration in config/toolchains.yaml. A
 # declaration's own keys are x86_64 Linux's, so linux-x64 has no block; ARM64 Linux's block
-# keeps its original name "aarch64".
+# keeps its original name "aarch64". Windows blocks pin what runs natively there (today the
+# desktop installer's python_runtime).
 BLOCKS = {"linux-arm64": "aarch64", "darwin-arm64": "darwin-arm64", "darwin-x64": "darwin-x64",
-          # Windows blocks pin only what the desktop installer bundles (python_runtime); the
-          # backend itself never runs on Windows, so no PLATFORMS entry resolves to them.
           "win32-x64": "win32-x64", "win32-arm64": "win32-arm64"}
 BLOCK_KEYS = frozenset(BLOCKS.values())
 
-# The keys a declaration without a block for this Mac loses on macOS: its base keys name
-# x86_64 Linux artifacts, which must never be installed on a Mac.
+# The keys a declaration without a block for this Mac or Windows PC loses there: its base keys
+# name x86_64 Linux artifacts, which must never be installed on either.
 _PER_MACHINE_KEYS = ("url", "sha256", "sha512", "shasum", "binary", "binary_sha256", "package")
 
 
 # Returns this computer's machine name as the kernel reports it, with AMD64 and arm64 (the
-# names other systems use) given as x86_64 and aarch64.
+# names other systems use, Windows' among them) given as x86_64 and aarch64.
 def machine() -> str:
-    m = os.uname().machine
-    return {"AMD64": "x86_64", "amd64": "x86_64", "arm64": "aarch64"}.get(m, m)
+    m = os.uname().machine if hasattr(os, "uname") else platform.machine()
+    return {"AMD64": "x86_64", "amd64": "x86_64", "arm64": "aarch64",
+            "ARM64": "aarch64"}.get(m, m)
 
 
-# Returns this computer's operating system as the kernel names it (Linux, Darwin, ...).
+# Returns this computer's operating system as the kernel names it (Linux, Darwin, Windows).
 def system() -> str:
-    return os.uname().sysname
+    return os.uname().sysname if hasattr(os, "uname") else platform.system()
 
 
 # Returns whether this is macOS.
@@ -67,8 +71,9 @@ def platform_tag() -> str:
 
 # Resolves one declaration for a platform tag: the platform's block (BLOCKS) replaces the keys
 # it names, and every block is removed. linux-x64 keeps the base keys; so does ARM64 Linux
-# without a block (as before). On macOS, a declaration that has per-machine blocks but none
-# for this Mac keeps none of its per-machine keys and gets "unavailable" saying so; a block
+# without a block (as before). On macOS and Windows, a declaration that has per-machine blocks
+# but none for this computer keeps none of its per-machine keys and gets "unavailable" saying
+# so (a declaration with no blocks at all is the same everywhere); a block
 # may also set "unavailable" itself. The installers refuse such a declaration.
 def resolve(decl, tag: str):
     if not isinstance(decl, dict) or not BLOCK_KEYS & set(decl):
@@ -77,7 +82,7 @@ def resolve(decl, tag: str):
     out = {k: v for k, v in decl.items() if k not in BLOCK_KEYS}
     if isinstance(own, dict):
         out.update(own)
-    elif tag.startswith("darwin-"):
+    elif tag.startswith(("darwin-", "win32-")):
         for k in _PER_MACHINE_KEYS:
             out.pop(k, None)
         out["unavailable"] = f"config/toolchains.yaml pins no {tag} build of this"
@@ -161,7 +166,7 @@ MARKER = ".haskap-sha256"
 # Returns the digest recorded in a toolchain directory's marker file (stripped), or None when it cannot be read.
 def _marker(home: Path) -> str | None:
     try:
-        return (home / MARKER).read_text().strip()
+        return (home / MARKER).read_text(encoding="utf-8").strip()
     except OSError:
         return None
 
@@ -188,9 +193,26 @@ def _checks() -> dict:
     return out
 
 
-# Returns the Node directory name for a declaration: node-v<version>-<platform_tag()>.
+# Returns the Node directory name for a declaration: node-v<version>-<platform_tag()>, as Node's
+# own archives name it (on Windows "win-x64" and "win-arm64", not the win32-* tags).
 def _node_name(decl: dict) -> str:
-    return f"node-v{decl.get('version', '')}-{platform_tag()}"
+    return f"node-v{decl.get('version', '')}-{platform_tag().replace('win32-', 'win-')}"
+
+
+# The Node program inside its directory: bin/node, or node.exe at the top on Windows.
+NODE_PROGRAM = "node.exe" if sys.platform == "win32" else "bin/node"
+
+
+# Returns: The command that runs the npm of the Node whose programs are in ``node_bin`` (node()'s
+#   "bin"): its npm script, or on Windows node.exe with npm's own entry point, never npm.cmd
+#   (Windows runs a batch file through cmd.exe, which reads its own metacharacters in the
+#   arguments however they are quoted).
+def npm_argv(node_bin: Path | str) -> list[str]:
+    node_bin = Path(node_bin)
+    if sys.platform == "win32":
+        return [str(node_bin / "node.exe"),
+                str(node_bin / "node_modules" / "npm" / "bin" / "npm-cli.js")]
+    return [str(node_bin / "npm")]
 
 
 # Returns the Codex directory name for a declaration: codex-<version>-<platform_tag()>.
@@ -242,7 +264,7 @@ def _binary_ok(decl: dict, binary: str, digest: str = "sha256"):
 # The check per toolchain key: the file that must be present and the declared digest the
 # marker must equal.
 _VALID = {
-    "node": lambda decl: _binary_ok(decl, "bin/node"),
+    "node": lambda decl: _binary_ok(decl, NODE_PROGRAM),
     "codex": lambda decl: _binary_ok(decl, str(decl.get("binary") or "")),
     "kimi_code": lambda decl: _binary_ok(decl, str(decl.get("entry") or ""), "lockfile_sha256"),
     "claude_code": lambda decl: _binary_ok(decl, str(decl.get("binary") or "")),
@@ -261,12 +283,12 @@ def node_home(node_decl: dict | None = None) -> Path:
 def node() -> dict | None:
     node_decl = declared().get("node") or {}
     home = node_home(node_decl)
-    if not node_decl.get("version") or not (home / "bin" / "node").is_file():
+    if not node_decl.get("version") or not (home / NODE_PROGRAM).is_file():
         return None
     if _marker(home) != node_decl.get("sha256", ""):
         return None
     return {"version": node_decl["version"], "npm": node_decl.get("npm", ""), "home": home,
-            "bin": home / "bin"}
+            "bin": (home / NODE_PROGRAM).parent}
 
 
 # Returns the directory of the declared Codex runtime (the given declaration, else the declared one).
@@ -308,7 +330,7 @@ def kimi_code() -> dict | None:
     if _marker(home) != decl.get("lockfile_sha256", ""):
         return None
     return {"version": decl["version"], "home": home, "entry": entry,
-            "node": n["bin"] / "node", "node_home": n["home"]}
+            "node": n["home"] / NODE_PROGRAM, "node_home": n["home"]}
 
 
 # Returns the directory of the declared Claude Code (the given declaration, else the declared one).
@@ -466,7 +488,8 @@ def superseded() -> list[dict]:
     for key, (name_of, pattern) in _FAMILIES.items():
         if key not in checks or not checks[key][1](root / checks[key][0]):
             continue
-        rx = re.compile(pattern.format(tag=re.escape(platform_tag())))
+        tag = platform_tag().replace("win32-", "win-") if key == "node" else platform_tag()
+        rx = re.compile(pattern.format(tag=re.escape(tag)))
         for d in sorted(root.iterdir()):
             m = rx.fullmatch(d.name)
             if m and d.name != checks[key][0] and d.is_dir() and not d.is_symlink() \
@@ -496,14 +519,13 @@ def running_from(home: Path) -> list[int]:
 # cannot be removed stays too.
 # Returns: The names of the folders removed.
 def remove_idle(homes) -> list[str]:
-    import shutil
 
     gone = []
     for home in homes:
         if running_from(home):
             continue
         try:
-            shutil.rmtree(home)
+            file_lock.rmtree(home)
         except OSError:
             continue
         gone.append(home.name)
@@ -532,7 +554,7 @@ def _processes() -> list[tuple[int, list[str]]]:
 
     try:
         listing = subprocess.run(["/bin/ps", "-axww", "-o", "pid=,command="],
-                                 capture_output=True, text=True, timeout=20, check=False,
+                                 capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20, check=False,
                                  env=subprocess_env()).stdout
     except (OSError, subprocess.SubprocessError):
         return []
@@ -547,7 +569,7 @@ def _processes() -> list[tuple[int, list[str]]]:
 # for the given or declared declaration.
 def uv_home_dir(decl: dict | None = None) -> Path:
     decl = decl if decl is not None else (declared().get("uv") or {})
-    kind = "darwin" if is_darwin() else "linux"
+    kind = "darwin" if is_darwin() else "windows" if system() == "Windows" else "linux"
     return _home(f"uv-{decl.get('version', '')}-{machine()}-{kind}",
                  _binary_ok(decl, str(decl.get("binary") or "uv")))
 

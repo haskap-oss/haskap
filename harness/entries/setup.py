@@ -42,9 +42,9 @@
 
 from __future__ import annotations
 
-import shutil
 from pathlib import Path
 
+from harness.runtime import file_lock
 from harness.ui.words import Said
 
 # The Markdown files of a home the page may show: only these folders, only .md, at most this big.
@@ -508,7 +508,7 @@ def delete_home(entry, *, running: bool = False) -> bool:
     if running:
         raise SetupRefused("{name} is running now: turn off its services and let its runs end "
                            "first.", name=entry.manifest.name)
-    shutil.rmtree(home)
+    file_lock.rmtree(home)
     return True
 
 

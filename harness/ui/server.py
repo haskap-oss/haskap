@@ -2718,7 +2718,7 @@ class Handler(BaseHTTPRequestHandler):
             if not helper.is_file():
                 return self._json(404, {"error": tr("This installation does not include the "
                                                     "removal helper.")})
-            return self._json(200, {"filename": "haskap-uninstall.py", "source": helper.read_text()})
+            return self._json(200, {"filename": "haskap-uninstall.py", "source": helper.read_text(encoding="utf-8")})
         if path == "/api/attachments":
             # JSON like every other write (the same-site rule above depends on
             # it), with the file base64-encoded; read here, before the small

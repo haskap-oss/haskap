@@ -26,7 +26,7 @@ def test_presses_start_one_round(tmp_path, monkeypatch):
         ui = tmp_path / host_runs.UI_DIR / new
         ui.mkdir(parents=True)
         (ui / "started.json").write_text(json.dumps({"again_of": rid, "at": time.time(),
-                                                     "prepared": True}))
+                                                     "prepared": True}), encoding="utf-8")
         started.append(new)
         return 202, {"run_id": new}
 
@@ -50,7 +50,7 @@ def test_a_round_that_ended_can_be_tried_again(tmp_path, monkeypatch):
     ui = tmp_path / host_runs.UI_DIR / "host-20261123-111501-974926"
     ui.mkdir(parents=True)
     (ui / "started.json").write_text(json.dumps({"again_of": OLD, "at": time.time() - 600,
-                                                 "prepared": True}))
+                                                 "prepared": True}), encoding="utf-8")
     monkeypatch.setattr(host_runs, "view", lambda st, rid: (200, {"state": "ended"}))
     assert run_finish.live_again(state, OLD) == ""
 
@@ -93,9 +93,9 @@ def test_a_round_that_failed_to_start_does_not_block_the_next_press(tmp_path, mo
     monkeypatch.setattr(run_finish, "_folder", lambda st, rid: tmp_path / OLD)
     monkeypatch.setattr(run_finish, "_ui", lambda st, rid: tmp_path / host_runs.UI_DIR / rid)
     (tmp_path / host_runs.UI_DIR / OLD).mkdir(parents=True)
-    (tmp_path / host_runs.UI_DIR / OLD / "started.json").write_text('{"entry": "x"}')
+    (tmp_path / host_runs.UI_DIR / OLD / "started.json").write_text('{"entry": "x"}', encoding="utf-8")
     (tmp_path / OLD / "host").mkdir()
-    (tmp_path / OLD / "host" / "workflow.json").write_text('{"nodes": []}')
+    (tmp_path / OLD / "host" / "workflow.json").write_text('{"nodes": []}', encoding="utf-8")
     monkeypatch.setattr(host_runs, "view", lambda st, rid: (200, {"state": "not_started"}))
     assert run_finish.act(state, OLD, {"action": "rerun"})[0] == 500
     code, out = run_finish.act(state, OLD, {"action": "rerun"})

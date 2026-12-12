@@ -41,6 +41,7 @@ import yaml
 
 from harness.extract import agentspec, executor, recorder, standin
 from harness.extract.clone import OBSERVE_DIR, Clone, ExtractionConfig
+from harness.runtime import file_lock
 
 OBSERVE_FILE = "hx-observe.jsonl"
 NORMAL_EXITS = frozenset({"Submitted", "LimitsExceeded", "TimeExceeded", "RepeatedFormatError"})
@@ -200,7 +201,7 @@ def run_jailed(cfg: ExtractionConfig, suite: Suite, doc: dict, case: Case, run_d
             requests = [r["body"] for r in model.requests]
     finally:
         b.stop()
-        shutil.rmtree(ptmp, ignore_errors=True)
+        file_lock.rmtree(ptmp, ignore_errors=True)
     traj_path = run_dir / "out" / suite.trajectory
     traj = json.loads(traj_path.read_text(encoding="utf-8")) if traj_path.is_file() else {}
     info = traj.get("info") or {}
@@ -530,7 +531,7 @@ def run_wire_case(cfg: ExtractionConfig, suite: WireSuite, doc: dict, case: Wire
                           if binary.name else ""})
         finally:
             server.close()
-            shutil.rmtree(Path(server.path).parent, ignore_errors=True)
+            file_lock.rmtree(Path(server.path).parent, ignore_errors=True)
         mine_requests = model.requests
         mine_paths = {str(home): "<codex_home>", str(ws): "<cwd>",
                       str(base / "extracted"): "<run>"}

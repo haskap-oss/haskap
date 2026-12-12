@@ -20,7 +20,7 @@ def pins(monkeypatch, tmp_path):
 
 
 def test_identical_contents_parse_once_but_results_are_independent(pins, monkeypatch):
-    pins.write_text("node:\n  version: one\n  nested: [original]\n")
+    pins.write_text("node:\n  version: one\n  nested: [original]\n", encoding="utf-8")
     original = yaml.safe_load
     calls = []
 
@@ -37,16 +37,16 @@ def test_identical_contents_parse_once_but_results_are_independent(pins, monkeyp
 
 
 def test_same_size_and_timestamp_pin_edit_is_seen(pins):
-    pins.write_text("node: {version: one}\n")
+    pins.write_text("node: {version: one}\n", encoding="utf-8")
     stamp = pins.stat()
     assert toolchains.declared()["node"]["version"] == "one"
-    pins.write_text("node: {version: two}\n")
+    pins.write_text("node: {version: two}\n", encoding="utf-8")
     os.utime(pins, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
     assert toolchains.declared()["node"]["version"] == "two"
 
 
 def test_platform_resolution_is_not_cached(pins, monkeypatch):
-    pins.write_text("node:\n  url: linux\n  darwin-arm64: {url: mac}\n")
+    pins.write_text("node:\n  url: linux\n  darwin-arm64: {url: mac}\n", encoding="utf-8")
     monkeypatch.setattr(toolchains, "platform_tag", lambda: "linux-x64")
     assert toolchains.declared()["node"]["url"] == "linux"
     monkeypatch.setattr(toolchains, "platform_tag", lambda: "darwin-arm64")
@@ -54,14 +54,14 @@ def test_platform_resolution_is_not_cached(pins, monkeypatch):
 
 
 def test_installation_changes_are_seen_with_unchanged_pins(pins, monkeypatch, tmp_path):
-    pins.write_text("node: {version: '1.2.3', sha256: pinned, url: unused}\n")
+    pins.write_text("node: {version: '1.2.3', sha256: pinned, url: unused}\n", encoding="utf-8")
     monkeypatch.setattr(toolchains, "install_root", lambda: tmp_path / "tools")
     monkeypatch.setattr(toolchains, "platform_tag", lambda: "linux-x64")
     assert toolchains.node() is None
     home = toolchains.node_home(toolchains.declared()["node"])
     (home / "bin").mkdir(parents=True)
-    (home / "bin/node").write_text("executable")
-    (home / toolchains.MARKER).write_text("pinned\n")
+    (home / "bin/node").write_text("executable", encoding="utf-8")
+    (home / toolchains.MARKER).write_text("pinned\n", encoding="utf-8")
     assert toolchains.node() is not None
     (home / "bin/node").unlink()
     assert toolchains.node() is None
@@ -69,9 +69,9 @@ def test_installation_changes_are_seen_with_unchanged_pins(pins, monkeypatch, tm
 
 @pytest.mark.parametrize("content", ["[broken", "[]", "null", "scalar"])
 def test_invalid_or_nonmapping_pins_do_not_reuse_previous_success(pins, content):
-    pins.write_text("node: {version: one}\n")
+    pins.write_text("node: {version: one}\n", encoding="utf-8")
     assert toolchains.declared()
-    pins.write_text(content)
+    pins.write_text(content, encoding="utf-8")
     assert toolchains.declared() == {}
     pins.unlink()
     assert toolchains.declared() == {}

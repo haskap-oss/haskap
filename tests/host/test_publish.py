@@ -223,7 +223,7 @@ def test_a_project_with_no_github_origin_publishes_nothing(tmp_path, monkeypatch
 def test_the_description_leaves_no_mention_or_reference_live(tmp_path, monkeypatch):
     w, _g = _world(tmp_path, monkeypatch)
     (w.run_dir / "host" / "run.json").write_text(
-        '{"goal": "Ping @octocat and close #12 with ```fences```", "max_usd": 2}')
+        '{"goal": "Ping @octocat and close #12 with ```fences```", "max_usd": 2}', encoding="utf-8")
     d = publish.draft(w.run_dir)
     assert "@octocat" not in d["body"] and "@\u200boctocat" in d["body"]
     assert "````text\n" in d["body"]          # a fence longer than the task's own

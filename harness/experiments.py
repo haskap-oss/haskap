@@ -17,10 +17,11 @@ from __future__ import annotations
 
 import contextlib
 import json
-import os
 import threading
 import time
 from pathlib import Path
+
+from harness.runtime import file_lock
 
 ID = "experiments"
 NAME = "Experiments: Crews and voice calls"
@@ -48,7 +49,7 @@ def _mark(value: bool) -> None:
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(".tmp")
     tmp.write_text(json.dumps({"on": value, "at": round(time.time(), 3)}), encoding="utf-8")
-    os.replace(tmp, p)
+    file_lock.replace(tmp, p)
 
 
 # Returns: What installing them downloads, in bytes (the voices and the stage's tools that are

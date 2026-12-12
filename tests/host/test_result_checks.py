@@ -53,7 +53,7 @@ def _checks(w: World) -> list:
 def test_a_report_is_reviewed_by_another_family_and_its_quotes_checked(tmp_path, monkeypatch):
     w = World(tmp_path, monkeypatch)
     (w.workspace / "paper.md").write_text("We found that recall rose on every benchmark we "
-                                          "tried.")
+                                          "tried.", encoding="utf-8")
     w.script = {"researcher": _report()}
     status = w.host(_wf([RESEARCH, CHECK, STUCK], EDGES), reviewers=(REVIEWER,)).start()
     assert status["outcome"] == "completed", status
@@ -81,7 +81,7 @@ def test_the_result_reviewer_is_told_the_persons_notes_and_still_decides(tmp_pat
 
     w = World(tmp_path, monkeypatch)
     (w.workspace / "paper.md").write_text("We found that recall rose on every benchmark we "
-                                          "tried.")
+                                          "tried.", encoding="utf-8")
 
     def research(_n):
         steering.post(w.run_dir, "Only cover the 2024 paper", by="person", step="research")
@@ -109,7 +109,7 @@ def test_the_result_reviewer_is_told_the_persons_notes_and_still_decides(tmp_pat
 
 def test_a_quote_not_in_its_source_fails_naming_it(tmp_path, monkeypatch):
     w = World(tmp_path, monkeypatch)
-    (w.workspace / "paper.md").write_text("Recall fell on most benchmarks.")
+    (w.workspace / "paper.md").write_text("Recall fell on most benchmarks.", encoding="utf-8")
     w.script = {"researcher": _report()}
     status = w.host(_wf([RESEARCH, CHECK, STUCK], EDGES), reviewers=(REVIEWER,)).start()
     assert status["outcome"] == "external_blocker"
@@ -129,7 +129,7 @@ def test_a_quote_not_in_its_source_fails_naming_it(tmp_path, monkeypatch):
 
 def test_a_reviewer_that_blocks_or_gives_no_verdict_fails_the_check(tmp_path, monkeypatch):
     w = World(tmp_path, monkeypatch)
-    (w.workspace / "paper.md").write_text("recall rose on every benchmark we tried")
+    (w.workspace / "paper.md").write_text("recall rose on every benchmark we tried", encoding="utf-8")
     w.script = {"researcher": _report()}
     w.result_answer = lambda user: json.dumps(
         {"verdict": "block", "reasoning": "it does not answer", "checked": ["the question"],

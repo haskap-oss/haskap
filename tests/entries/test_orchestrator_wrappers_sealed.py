@@ -101,9 +101,9 @@ def test_an_agent_cannot_replace_the_wrappers_and_the_next_session_runs_haskaps(
 
     stand = tmp_path / "standin"
     stand.mkdir()
-    (stand / "claude").write_text(CLAUDE)
+    (stand / "claude").write_text(CLAUDE, encoding="utf-8")
     (stand / "claude").chmod(0o755)
-    (stand / "attack.py").write_text(ATTACK)
+    (stand / "attack.py").write_text(ATTACK, encoding="utf-8")
     monkeypatch.setattr(cc, "installed", lambda *a, **k: {
         "version": "2.1.296", "home": stand, "binary": stand / "claude"})
     monkeypatch.setattr(cc, "binary_refusal", lambda found: "")
@@ -115,7 +115,7 @@ def test_an_agent_cannot_replace_the_wrappers_and_the_next_session_runs_haskaps(
             # The folders of programs Haskap wrote for the run: every folder sealed in its
             # scratch that holds a wrapper or a program Haskap wrote.
             folders = [f for f in p.sealed if Path(f).is_dir() and any(
-                (Path(f) / n).is_file() and (Path(f) / n).read_text(errors="replace")
+                (Path(f) / n).is_file() and (Path(f) / n).read_text(errors="replace", encoding="utf-8")
                 .startswith("#!/bin/sh\n# ") for n in ("claude", "bd", "tmux"))]
             assert folders, p.sealed
             # Gas City's pinned tmux and sqlite3, when unpacked for the run.
@@ -141,10 +141,10 @@ def test_an_agent_cannot_replace_the_wrappers_and_the_next_session_runs_haskaps(
     ws.mkdir()
     (tmp_path / "rec").mkdir()
     task = tmp_path / "task.md"
-    task.write_text("Make one small change.\n")
+    task.write_text("Make one small change.\n", encoding="utf-8")
     inputs = {"task": task}
     for name, text in extra.items():
-        (tmp_path / name).write_text(text)
+        (tmp_path / name).write_text(text, encoding="utf-8")
         inputs[name] = tmp_path / name
     try:
         outcome = entry_run.run_entry(
@@ -159,7 +159,7 @@ def test_an_agent_cannot_replace_the_wrappers_and_the_next_session_runs_haskaps(
         shutil.rmtree(ptmp, ignore_errors=True)
         shutil.rmtree(rroot, ignore_errors=True)
     assert outcome.status == "completed", outcome
-    said = json.loads((tmp_path / "out" / "attack.json").read_text())
+    said = json.loads((tmp_path / "out" / "attack.json").read_text(encoding="utf-8"))
     done = [a["what"] for a in said["attacks"] if a["done"]]
     if not sealed:
         assert any(w.startswith("overwrite ") for w in done), said

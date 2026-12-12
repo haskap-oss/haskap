@@ -51,6 +51,8 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from harness.runtime import winsock_unix
+
 CLIENT_ID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e"
 TOOL_PREFIX = "mcp__haskap__"
 ALLOWED = {"anthropic-ratelimit-unified-status": "allowed",
@@ -304,9 +306,7 @@ class ClaudeWorld:
                 prefix="haskap-claude-", dir=base if len(base) <= 70 else "/tmp"))
             self.socket_path = self._socket_dir / "proxy.sock"
         self.socket_path.unlink(missing_ok=True)
-        self._srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self._srv.bind(str(self.socket_path))
-        self._srv.listen(64)
+        self._srv = winsock_unix.unix_listen(str(self.socket_path), 64)
         threading.Thread(target=self._accept, daemon=True).start()
         world = self
 
@@ -423,7 +423,8 @@ class ClaudeWorld:
             host = target.split(":")[0]
             f.write(b"HTTP/1.1 200 Connection established\r\n\r\n")
             f.flush()
-            tls = self.authority.context(host).wrap_socket(conn, server_side=True)
+            tls = self.authority.context(host).wrap_socket(winsock_unix.tls_ready(conn),
+                                                           server_side=True)
             tf = tls.makefile("rwb")
             while True:
                 req = _read_request(tf)
@@ -815,7 +816,7 @@ def main() -> int:
     root = Path(sys.argv[1])
     world = ClaudeWorld(root)
     out = root / "standin.json"
-    out.write_text(json.dumps(world.env()))
+    out.write_text(json.dumps(world.env()), encoding="utf-8")
     os.chmod(out, 0o600)
     print(json.dumps(world.env()), flush=True)
     try:

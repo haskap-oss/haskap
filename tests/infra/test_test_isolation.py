@@ -90,7 +90,7 @@ def test_a_required_sandbox_that_is_missing_stops_the_run_and_says_why(tmp_path)
 
 # Writes "x" to target.
 def _write(target: Path) -> None:
-    with open(target, "w") as fh:
+    with open(target, "w", encoding="utf-8") as fh:
         fh.write("x")
 
 
@@ -114,7 +114,7 @@ def test_this_process_cannot_change_the_persons_own_places(tmp_path):
                                match="never changes the person's own Haskap places|the person's own Haskap data"):
                 attempt(target)
     _write(tmp_path / "x")                          # elsewhere, writing goes on as usual
-    assert (tmp_path / "x").read_text() == "x"
+    assert (tmp_path / "x").read_text(encoding="utf-8") == "x"
 
 
 # Checks that realhome.changes names entries that appeared or disappeared and a place that
@@ -146,7 +146,7 @@ def test_a_child_process_changing_the_persons_places_fails_the_session(tmp_path)
         "import subprocess\n"
         "def test_a_child_writes_where_it_must_not():\n"
         f"    subprocess.run(['mkdir', {str(home / '.local/share/haskap/copies')!r}], check=True)\n"
-        f"    subprocess.run(['rmdir', {str(home / '.local/share/haskap/runs')!r}], check=True)\n")
+        f"    subprocess.run(['rmdir', {str(home / '.local/share/haskap/runs')!r}], check=True)\n", encoding="utf-8")
     blank = {name: "" for name in ("XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME")}
     out = _child_pytest("-p", "tests.conftest", str(probe / "test_probe.py"),
                         env={"HOME": str(home), **blank})
@@ -165,7 +165,7 @@ def test_a_change_to_the_checkouts_own_haskap_data_fails_the_run(tmp_path):
     data = fake / "haskap-data"
     (data / "config").mkdir(parents=True)
     kept = data / "config" / "provider-keys.json"
-    kept.write_text("{}\n")
+    kept.write_text("{}\n", encoding="utf-8")
     os.utime(kept, ns=(1_000_000_000, 1_000_000_000))
     probe = tmp_path / "probe"
     probe.mkdir()
@@ -176,7 +176,7 @@ def test_a_change_to_the_checkouts_own_haskap_data_fails_the_run(tmp_path):
         f"echo changed > {kept}'], check=True)\n"
         "def test_this_process_may_not():\n"
         "    with pytest.raises(PermissionError):\n"
-        f"        open({str(data / 'state.json')!r}, 'w')\n")
+        f"        open({str(data / 'state.json')!r}, 'w')\n", encoding="utf-8")
     out = _child_pytest("-p", "tests.conftest", str(probe / "test_probe.py"),
                         env={"HASKAP_REALHOME_CHECKOUT": str(fake)})
     said = out.stdout + out.stderr
@@ -200,9 +200,9 @@ def test_a_change_to_the_checkouts_data_is_reported_with_its_time_and_the_proces
     data = fake / "haskap-data"
     (data / "config").mkdir(parents=True)
     sessions = data / "config" / "access-sessions.json"
-    sessions.write_text("{}\n")
+    sessions.write_text("{}\n", encoding="utf-8")
     os.utime(sessions, ns=(1_000_000_000, 1_000_000_000))
-    (data / "config" / "access-sessions.writers.log").write_text("")
+    (data / "config" / "access-sessions.writers.log").write_text("", encoding="utf-8")
     pidfile = tmp_path / "server.pid"
     probe = tmp_path / "probe"
     probe.mkdir()
@@ -218,15 +218,15 @@ def test_a_change_to_the_checkouts_data_is_reported_with_its_time_and_the_proces
         f"        if Path({str(pidfile)!r}).read_text().strip() if Path({str(pidfile)!r}).exists() else '':\n"
         "            break\n"
         "        time.sleep(0.05)\n"
-        "    time.sleep(0.3)\n")
+        "    time.sleep(0.3)\n", encoding="utf-8")
     try:
         out = _child_pytest("-p", "tests.conftest", str(probe / "test_probe.py"),
                             env={"HASKAP_REALHOME_CHECKOUT": str(fake)})
-        server = pidfile.read_text().strip()
+        server = pidfile.read_text(encoding="utf-8").strip()
         said = out.stdout + out.stderr
     finally:
-        if pidfile.exists() and pidfile.read_text().strip():
-            subprocess.run(["kill", pidfile.read_text().strip()], check=False)
+        if pidfile.exists() and pidfile.read_text(encoding="utf-8").strip():
+            subprocess.run(["kill", pidfile.read_text(encoding="utf-8").strip()], check=False)
     # The guard is as it was: the run fails, naming the file.
     assert out.returncode == 1, said
     assert "1 passed" in said and f"{sessions}: changed" in said, said

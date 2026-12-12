@@ -14,6 +14,7 @@ import http.client
 import json
 import shutil
 import subprocess
+import sys
 
 import pytest
 
@@ -101,6 +102,7 @@ def test_the_route_limits_and_refusals(auth):
 
 # Status says whether voice input is ready and the limits; a silent clip is empty text where it
 # is installed, and the install command where it is not.
+@pytest.mark.skipif(sys.platform == "win32", reason="no voice build is pinned for Windows (its speech engine, eSpeak NG and Japanese reader are per platform)")
 def test_the_route_answers_status_and_a_clip(auth):
     auth.enroll()
     session = auth.sign_in()
@@ -154,7 +156,7 @@ def test_voice_js_writes_a_wav_the_server_reads(tmp_path):
         "const v = ctx.window.HaskapVoice; const n = 48000, c = new Float32Array(n);\n"
         "for (let i = 0; i < n; i++) c[i] = 0.25 * Math.sin(2 * Math.PI * 220 * i / 48000);\n"
         "const s = v._resample([c.subarray(0, 20000), c.subarray(20000)], 48000);\n"
-        "process.stdout.write(Buffer.from(v._wav(s)).toString('base64'));\n")
+        "process.stdout.write(Buffer.from(v._wav(s)).toString('base64'));\n", encoding="utf-8")
     done = subprocess.run([node, str(script), str(VOICE_JS)], capture_output=True, text=True,
                           timeout=60, check=False)
     assert done.returncode == 0, done.stderr

@@ -20,6 +20,8 @@ import pytest
 from harness.entries import install, needs, registry, support
 from harness.runtime import memory_limit
 
+SIGKILL = getattr(signal, "SIGKILL", signal.SIGTERM)   # Windows has none: its SIGTERM ends a process at once
+
 MAC = sys.platform == "darwin"
 
 
@@ -210,7 +212,7 @@ def test_over_the_limit_every_process_is_killed_and_the_run_told():
         kill=lambda pid, sig: killed.append(("pid", pid, sig)),
         killpg=lambda pg, sig: killed.append(("pg", pg, sig)), on_exceeded=told.append)
     assert lim.check() is True
-    assert ("pg", 101, signal.SIGKILL) in killed and ("pid", 102, signal.SIGKILL) in killed
+    assert ("pg", 101, SIGKILL) in killed and ("pid", 102, SIGKILL) in killed
     assert lim.oom and told and "memory limit of 100 MB" in told[0]
     assert lim.stop()["oom"] is True and lim.stop()["peak_mb"] == 180
     assert lim.check() is False            # once
@@ -252,7 +254,7 @@ def test_the_relays_browser_policy_on_a_mac(monkeypatch, tmp_path):
     app = tmp_path / "Google Chrome.app"
     exe = app / "Contents" / "MacOS" / "Google Chrome"
     exe.parent.mkdir(parents=True)
-    exe.write_text("")
+    exe.write_text("", encoding="utf-8")
     monkeypatch.setattr(browser_relay, "MAC", True)
     monkeypatch.setattr(host_view, "mac_chrome", lambda: (app,))
     monkeypatch.setattr(sandbox, "secret_paths", list)
@@ -439,7 +441,7 @@ def test_the_polled_limit_ends_a_real_group_on_this_mac():
         p.wait(timeout=10)
         lim.stop()
         assert told and lim.oom
-        assert p.returncode == -signal.SIGKILL
+        assert p.returncode == -SIGKILL
     finally:
         if p.poll() is None:
             p.kill()

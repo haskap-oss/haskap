@@ -31,7 +31,6 @@
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import json
 import os
 import secrets
@@ -47,6 +46,7 @@ import urllib.request
 from pathlib import Path
 
 from harness.local_llm import catalogue, settings
+from harness.runtime import file_lock, run_control
 
 STATE = "server.json"
 LOCK = "server.lock"
@@ -87,20 +87,20 @@ def folder() -> Path:
 @contextlib.contextmanager
 def _locked():
     with _LOCAL:
-        fd = os.open(folder() / LOCK, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
+        fd = os.open(folder() / LOCK, os.O_RDWR | os.O_CREAT | file_lock.CLOEXEC, 0o600)
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX)
+            file_lock.flock(fd, file_lock.LOCK_EX)
             yield
         finally:
             with contextlib.suppress(OSError):
-                fcntl.flock(fd, fcntl.LOCK_UN)
+                file_lock.flock(fd, file_lock.LOCK_UN)
             os.close(fd)
 
 
 # Returns: The state file's contents ({} when none or unreadable).
 def read_state() -> dict:
     try:
-        doc = json.loads((folder() / STATE).read_text())
+        doc = json.loads((folder() / STATE).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
     return doc if isinstance(doc, dict) else {}
@@ -120,16 +120,21 @@ def _alive(pid: int, unit: str = "") -> bool:
     proc = _WATCHING.get("proc")
     if proc is not None and proc.pid == int(pid) and proc.poll() is not None:
         return False                    # this process's child, ended (and now reaped)
+    if sys.platform == "win32":
+        # No os.kill(pid, 0) (it would end the process there), no /proc, no systemd scope.
+        from harness.runtime import run_control
+
+        return run_control.pid_alive(pid)
     try:
         os.kill(int(pid), 0)
-        if Path(f"/proc/{int(pid)}/stat").read_text().rsplit(")", 1)[1].split()[0] == "Z":
+        if Path(f"/proc/{int(pid)}/stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()[0] == "Z":
             return False                # ended, not yet reaped by its parent
     except (OSError, ValueError, IndexError):
         return False
     if not unit:
         return True
     try:
-        return unit in Path(f"/proc/{int(pid)}/cgroup").read_text()
+        return unit in Path(f"/proc/{int(pid)}/cgroup").read_text(encoding="utf-8")
     except OSError:
         return False
 
@@ -140,7 +145,7 @@ def _connected(port: int) -> bool:
     want = f":{int(port):04X}"
     for name in ("/proc/net/tcp", "/proc/net/tcp6"):
         try:
-            rows = Path(name).read_text().splitlines()[1:]
+            rows = Path(name).read_text(encoding="utf-8").splitlines()[1:]
         except OSError:
             continue
         for row in rows:
@@ -277,7 +282,7 @@ def _ollama_load(base: str, name: str, timeout: float) -> None:
 # Returns: The last lines of the server's log, for a failure's words.
 def _log_tail(lines: int = 6) -> str:
     try:
-        text = (folder() / LOG).read_text(errors="replace")
+        text = (folder() / LOG).read_text(errors="replace", encoding="utf-8")
     except OSError:
         return ""
     return " | ".join(text.strip().splitlines()[-lines:])[-600:]
@@ -295,9 +300,15 @@ def _stop(st: dict) -> None:
                             f"{unit}.scope"], capture_output=True, timeout=30, check=False,
                            env={**subprocess_env(harness_tools=False), **memory_limit.bus_env()})
     if pid and _alive(pid, unit):
-        for sig in (signal.SIGTERM, signal.SIGKILL):
+        watched = _WATCHING.get("proc")
+        for sig in (signal.SIGTERM, getattr(signal, "SIGKILL", signal.SIGTERM)):
             with contextlib.suppress(OSError):
-                os.killpg(pid, sig)
+                if sys.platform != "win32":
+                    os.killpg(pid, sig)
+                elif watched is not None and watched.pid == pid:
+                    # Windows: through the handle this process holds (no group, and a bare
+                    # pid may be another process's by now); one it did not start is left.
+                    run_control.signal_popen_group(watched, sig)
             for _ in range(50):
                 if not _alive(pid, unit):
                     break
@@ -308,7 +319,7 @@ def _stop(st: dict) -> None:
             proc.wait(timeout=5)
     scratch = st.get("scratch")
     if scratch and Path(scratch).parent == folder():
-        shutil.rmtree(scratch, ignore_errors=True)
+        file_lock.rmtree(scratch, ignore_errors=True)
 
 
 # Returns: How long a start of model m may take (seconds).
@@ -355,7 +366,7 @@ def _start(r, m, rt_home: Path | None = None, m_home: Path | None = None,
         finally:
             log.close()
     except (ServerError, OSError) as exc:
-        shutil.rmtree(scratch, ignore_errors=True)
+        file_lock.rmtree(scratch, ignore_errors=True)
         _write_state({**st, "phase": "failed", "error": str(exc), "pid": 0})
         raise ServerError(str(exc)) from None
     _WATCHING["proc"] = proc

@@ -67,8 +67,8 @@ def _fake_host(state, root: Path) -> list[list[str]]:
             d = root / argv[argv.index("resume") + 1]
             (d / "host" / "status.json").write_text(json.dumps({
                 "status": "ended", "outcome": "completed",
-                "detail": "the workflow reached its end"}))
-            with open(d / "audit.jsonl", "a") as fh:
+                "detail": "the workflow reached its end"}), encoding="utf-8")
+            with open(d / "audit.jsonl", "a", encoding="utf-8") as fh:
                 fh.write(json.dumps({"ts": "2026-11-14T10:01:00Z", "event": "host_step",
                                      "node": "approve", "node_type": "person",
                                      "outcome": "accept", "detail": "the person chose approve"})
@@ -240,7 +240,7 @@ def test_a_catalog_runs_page_takes_notes_and_an_agent(journey, tmp_path):
         page.js("document.querySelector('[data-part=run-proposal] [data-decision=approve]').click();"
                 " await until(() => document.querySelector('[data-part=run-proposal]').dataset.status === 'approved', 20000); return 1")
         assert "Applied." in page.js("return document.querySelector('[data-part=run-proposal]').innerText")
-        wf = json.loads((d / "host" / "workflow.json").read_text())
+        wf = json.loads((d / "host" / "workflow.json").read_text(encoding="utf-8"))
         assert any(n.get("label") == "Critic" for n in wf["nodes"]), wf["nodes"]
         assert not page.errors, page.errors
     finally:
@@ -281,12 +281,12 @@ def test_a_running_runs_browser_pages_and_its_approval(journey, tmp_path):
     state = journey["state"]
     state.host_runs_root = tmp_path / "host-runs"
     d = _waiting(state.host_runs_root, "host-20261115-100000-bbbbbb", entry="browser-use")
-    (d / "host" / "status.json").write_text(json.dumps({"status": "running"}))
+    (d / "host" / "status.json").write_text(json.dumps({"status": "running"}), encoding="utf-8")
     # Its driver: a stand-in for `harness host` driving this run (a run is running only while the
     # process its record names is the one driving it).
     driver = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)", "host",
                                d.name], start_new_session=True)
-    (d / "host" / "live.json").write_text(json.dumps({"pid": driver.pid}))
+    (d / "host" / "live.json").write_text(json.dumps({"pid": driver.pid}), encoding="utf-8")
     rec = browser_relay.Record(d / browser_relay.RECORD, entry_id="browser-use", launch="L1")
     rec.add({"kind": "page", "status": "opened", "url": "https://shop.example/", "request": "r1",
              "n": 1, "limit": 20})
@@ -337,18 +337,18 @@ def test_a_running_runs_exposed_address_and_live_preview_are_in_its_strip(journe
     state = journey["state"]
     state.host_runs_root = tmp_path / "host-runs"
     d = _waiting(state.host_runs_root, "host-20261127-100000-eeeeee", entry="zaproxy")
-    (d / "host" / "status.json").write_text(json.dumps({"status": "running"}))
+    (d / "host" / "status.json").write_text(json.dumps({"status": "running"}), encoding="utf-8")
     driver = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)", "host",
                                d.name], start_new_session=True)
-    (d / "host" / "live.json").write_text(json.dumps({"pid": driver.pid}))
+    (d / "host" / "live.json").write_text(json.dumps({"pid": driver.pid}), encoding="utf-8")
     where = d / "host" / "nodes" / "run-1" / "scratch" / "haskap-preview"
     where.mkdir(parents=True)
     # (Its bridge's socket: there while its jail is; only its being there is read.)
-    (where / "bridge.sock").write_text("")
-    (where / "ports.json").write_text(json.dumps({"ports": [8080], "at": time.time() + 3600}))
+    (where / "bridge.sock").write_text("", encoding="utf-8")
+    (where / "ports.json").write_text(json.dumps({"ports": [8080], "at": time.time() + 3600}), encoding="utf-8")
     said = {"host": "127.0.0.1", "port": 18123, "inside": 8090, "what": "OWASP ZAP's proxy",
             "at": time.time() + 3600}
-    (where / "exposed.json").write_text(json.dumps(said))
+    (where / "exposed.json").write_text(json.dumps(said), encoding="utf-8")
     page = _page(journey, tmp_path)
     try:
         page.js(f"location.hash = '#entryrun/{d.name}';"
@@ -367,8 +367,8 @@ def test_a_running_runs_exposed_address_and_live_preview_are_in_its_strip(journe
         assert not page.js("return document.documentElement.scrollWidth > innerWidth + 1")
         page.size(1280, 900)
         # Its jail gone (its bridge's list and its address no longer said): neither is offered.
-        (where / "ports.json").write_text(json.dumps({"ports": [8080], "at": 1}))
-        (where / "exposed.json").write_text(json.dumps({**said, "at": 1}))
+        (where / "ports.json").write_text(json.dumps({"ports": [8080], "at": 1}), encoding="utf-8")
+        (where / "exposed.json").write_text(json.dumps({**said, "at": 1}), encoding="utf-8")
         page.js("await until(() => !document.querySelector('[data-part=run-strip] [data-part=run-live]'), 20000); return 1")
         assert not page.errors, page.errors
     finally:
@@ -391,8 +391,8 @@ def test_a_run_that_needed_a_connection_offers_connect_in_place(journey, tmp_pat
     d = _waiting(state.host_runs_root, "host-20261120-100000-cccccc", entry="ppt-master")
     (d / "host" / "status.json").write_text(json.dumps({
         "status": "ended", "outcome": "failed",
-        "detail": "ppt-master failed: its ElevenLabs voices need your ElevenLabs account"}))
-    (d / "proxy.jsonl").write_text(json.dumps({"status": 403, "reason": images.CONNECT}) + "\n")
+        "detail": "ppt-master failed: its ElevenLabs voices need your ElevenLabs account"}), encoding="utf-8")
+    (d / "proxy.jsonl").write_text(json.dumps({"status": 403, "reason": images.CONNECT}) + "\n", encoding="utf-8")
     page = _page(journey, tmp_path)
     try:
         page.js(f"location.hash = '#entryrun/{d.name}';"

@@ -100,7 +100,7 @@ def _audit(run_dir: Path, criteria=CRITERIA, failures=FAILURES) -> Path:
          "criteria": criteria, "criteria_source": "listed", "tests_ran": True},
         {"event": "gate", "branch": "b1", "round": 1},
     ]
-    (run_dir / "audit.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    (run_dir / "audit.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
     return run_dir
 
 
@@ -129,7 +129,7 @@ def _with_records(run_dir: Path) -> None:
     from harness.record import events
     from tests.support.completeness_world import make_incomplete
 
-    lines = [json.loads(x) for x in (run_dir / "audit.jsonl").read_text().splitlines()]
+    lines = [json.loads(x) for x in (run_dir / "audit.jsonl").read_text(encoding="utf-8").splitlines()]
     gate = next(e for e in lines if e["event"] == "gate")
     build = next(e for e in lines if e["event"] == "build" and e["branch"] == gate["branch"])
     cid, rnd, ts = build.get("candidate_id") or "candidate-a", gate["round"], gate["ts"]
@@ -153,7 +153,7 @@ def _with_records(run_dir: Path) -> None:
                                     label="Visual inspection")]
     at = lines.index(gate)
     lines[at:at] = [{**r.to_record(run_dir.name), "ts": ts} for r in rec]
-    (run_dir / "audit.jsonl").write_text("".join(json.dumps(e) + "\n" for e in lines))
+    (run_dir / "audit.jsonl").write_text("".join(json.dumps(e) + "\n" for e in lines), encoding="utf-8")
     make_incomplete(run_dir, CRITERIA)
 
 
@@ -227,6 +227,6 @@ def test_a_long_name_in_a_notification_ends_in_an_ellipsis_inside_its_box(ui, tm
 def test_the_notification_builder_gives_its_text_the_shrinkable_column_and_the_whole_name():
     from pathlib import Path
 
-    page = (Path(__file__).resolve().parents[2] / "harness/ui/page/notifications.js").read_text()
+    page = (Path(__file__).resolve().parents[2] / "harness/ui/page/notifications.js").read_text(encoding="utf-8")
     body = page[page.index("function notifCard(it){"):page.index("function notifCard(it){") + 1200]
     assert "el('div', 'tb')" in body and "words.title = said" in body

@@ -44,7 +44,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from harness.context import project_sources as ps
-from harness.runtime import text_words
+from harness.runtime import file_lock, text_words
 
 # 4: the sources are host runs, owned by the conversation with Haskap that started them.
 SCHEMA = "4"
@@ -241,7 +241,7 @@ class Index:
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         with contextlib.suppress(OSError):
             os.chmod(self.path.parent, 0o700)
-        fd = os.open(self.path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        fd = os.open(self.path, os.O_RDWR | os.O_CREAT | file_lock.NOFOLLOW | file_lock.CLOEXEC, 0o600)
         os.close(fd)
         try:
             db = sqlite3.connect(str(self.path), timeout=5.0, isolation_level=None,
@@ -310,7 +310,7 @@ class Index:
             src = Path(str(self.path) + suffix)
             if src.exists():
                 with contextlib.suppress(OSError):
-                    os.replace(src, Path(f"{self.path}.damaged-{stamp}{suffix}"))
+                    file_lock.replace(src, Path(f"{self.path}.damaged-{stamp}{suffix}"))
         olds = sorted(self.path.parent.glob(f"{FILE}.damaged-*"), key=lambda p: p.name)
         stamps = sorted({p.name.split(".damaged-", 1)[1].split("-")[0] for p in olds})
         for p in olds:

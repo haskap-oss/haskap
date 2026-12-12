@@ -1,12 +1,256 @@
 # harness/runtime/file_lock.py
-# Purpose: The os.open flag that refuses to follow a final symbolic link, the same name on
-#   Linux/macOS and Windows (where O_NOFOLLOW does not exist).
-# Used by: harness.entries.run, harness.entries.broker, harness.entries.ask_person.
+# Purpose: Opening and locking files the same way on Linux, macOS and Windows: the os.open flag
+#   that refuses to follow a final symbolic link (NOFOLLOW; Windows has no O_NOFOLLOW), and an
+#   advisory whole-file lock, ``flock(fd, op)`` with flock's operations (LOCK_SH, LOCK_EX,
+#   LOCK_NB, LOCK_UN). On Linux and macOS the lock is fcntl.flock itself. On Windows, where
+#   fcntl does not exist, it is LockFileEx on one byte far beyond any file's end: a Windows lock
+#   is mandatory for the bytes it covers, so locking a byte no file reaches keeps reads and
+#   writes through other handles working, as an advisory flock does (SQLite locks bytes past
+#   the data for the same reason).
+# Used by: harness.entries.run, harness.entries.broker, harness.entries.ask_person (NOFOLLOW);
+#   every module that serialises a shared file across processes and threads (flock:
+#   harness.runtime.private_json, harness.subscription.request_ledger, harness.providers.*,
+#   harness.record.conversations, scripts/run_tests.py, and the rest that imported fcntl for it).
+#
+# As with flock, a lock belongs to the open file (Windows: the handle), is released by LOCK_UN
+# or when the file is closed, and a second lock on the same file converts the first (on
+# Windows by unlocking first, as flock's conversion is not atomic either). LOCK_NB that cannot
+# lock raises BlockingIOError, as fcntl.flock does.
 
 from __future__ import annotations
 
+import errno
 import os
+import shutil
+import stat
+import sys
 
-# open() flags that Windows lacks are 0 there; O_BINARY (0 on POSIX) keeps os.open from
-# translating line ends in the files these flags are used on.
-NOFOLLOW = getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+# open() flags that Windows lacks are 0 there. O_BINARY (0 on POSIX) is in every one: without
+# it os.open on Windows opens the C runtime's text mode, where os.write turns "\n" into "\r\n"
+# and os.read stops at a Ctrl-Z byte.
+BINARY = getattr(os, "O_BINARY", 0)
+NOFOLLOW = getattr(os, "O_NOFOLLOW", 0) | BINARY
+# Windows needs none: every descriptor Python opens there is already not inherited (PEP 446).
+CLOEXEC = getattr(os, "O_CLOEXEC", 0) | BINARY
+
+
+# How long a refused rename is tried again on Windows (replace), and how often; a folder for
+# longer (a source tree just written, thousands of files OneDrive or the scanner reads first).
+RETRY_SECONDS, DIR_RETRY_SECONDS, RETRY_EVERY = 5.0, 60.0, 0.05
+
+
+# Renames ``src`` to ``dst``, replacing a file there (os.replace). On Windows a file or folder
+#   another process has open (a reader of a JSON file: Python opens files without letting them be
+#   renamed over; or OneDrive or the virus scanner looking at what was just written) refuses
+#   the rename with access denied for a moment: it is tried again for up to RETRY_SECONDS (a
+#   folder DIR_RETRY_SECONDS) before that error is raised. Elsewhere it is os.replace itself.
+# Errors: OSError as os.replace.
+def replace(src, dst) -> None:
+    if sys.platform != "win32":
+        os.replace(src, dst)
+        return
+    import time
+
+    deadline = time.monotonic() + (DIR_RETRY_SECONDS if os.path.isdir(src) else RETRY_SECONDS)
+    while True:
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(RETRY_EVERY)
+
+
+# Returns: What ``opened`` (a function opening ``path`` for reading) reads. On Windows a file
+#   being replaced (replace, os.replace) cannot be opened for that instant (the rename holds it
+#   open to delete it, and Python opens files without sharing that): it is tried again for up
+#   to RETRY_SECONDS before that error is raised. Elsewhere it is read once.
+def _read(path, opened):
+    if sys.platform != "win32":
+        with opened() as f:
+            return f.read()
+    import time
+
+    deadline = time.monotonic() + RETRY_SECONDS
+    while True:
+        try:
+            with opened() as f:
+                return f.read()
+        except PermissionError:
+            if time.monotonic() >= deadline or os.path.isdir(path):
+                raise
+            time.sleep(RETRY_EVERY)
+
+
+# Returns: The bytes of the file ``path`` (Path.read_bytes; on Windows tried again while it is
+#   being replaced, _read).
+# Errors: OSError as Path.read_bytes.
+def read_bytes(path) -> bytes:
+    return _read(path, lambda: open(path, "rb"))
+
+
+# Returns: The text of the file ``path`` (Path.read_text; on Windows tried again while it is
+#   being replaced, _read).
+# Errors: OSError and UnicodeDecodeError as Path.read_text.
+def read_text(path, encoding: str = "utf-8", errors: str | None = None) -> str:
+    return _read(path, lambda: open(path, encoding=encoding, errors=errors))
+
+
+# Removes the folder ``path`` and everything in it (shutil.rmtree), ``ignore_errors`` as there.
+#   On Windows a read-only file (git keeps its objects read-only) cannot be deleted, which
+#   rmtree there reports as access denied: such a file or folder is made writable and
+#   removed again; anything else refused stays an error (or is skipped with ignore_errors).
+def rmtree(path, ignore_errors: bool = False) -> None:
+    if sys.platform != "win32":
+        shutil.rmtree(path, ignore_errors=ignore_errors)
+        return
+
+    def again(func, p, exc):
+        if isinstance(exc, PermissionError) and func in (os.unlink, os.remove, os.rmdir):
+            try:
+                os.chmod(p, stat.S_IWRITE)
+                func(p)
+                return
+            except OSError:
+                pass
+        if not ignore_errors:
+            raise exc
+
+    shutil.rmtree(path, onexc=again)
+
+
+# Sets open file ``fd``'s permission bits to ``mode`` (os.fchmod). On Windows there are no
+# permission bits to set (Python 3.12 has no os.fchmod there, and 3.13's only toggles the
+# read-only flag): a file is as private as the access list it inherits from its folder, the
+# person's own (as for harness.runtime.winsock_unix's socket files), so nothing is done.
+def fchmod(fd: int, mode: int) -> None:
+    if sys.platform != "win32":
+        os.fchmod(fd, mode)
+
+
+
+# Returns: Up to ``n`` bytes of open file ``fd`` from ``offset``, its position left as it was
+#   (os.pread). Windows has no os.pread: ReadFile with the offset in an OVERLAPPED (which moves
+#   the position of a handle not opened for overlapped reads), the position then put back. Not
+#   atomic there for another thread using the same descriptor's position (an O_APPEND writer
+#   does not: its writes go to the end).
+# Errors: OSError.
+def pread(fd: int, n: int, offset: int) -> bytes:
+    if sys.platform != "win32":
+        return os.pread(fd, n, offset)
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+
+    class _Overlapped(ctypes.Structure):
+        _fields_ = [("Internal", ctypes.c_size_t), ("InternalHigh", ctypes.c_size_t),
+                    ("Offset", wintypes.DWORD), ("OffsetHigh", wintypes.DWORD),
+                    ("hEvent", wintypes.HANDLE)]
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.ReadFile.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD,
+                             ctypes.POINTER(wintypes.DWORD), ctypes.POINTER(_Overlapped)]
+    buf = ctypes.create_string_buffer(max(n, 0))
+    got = wintypes.DWORD(0)
+    ov = _Overlapped(0, 0, offset & 0xFFFFFFFF, offset >> 32, None)
+    where = os.lseek(fd, 0, os.SEEK_CUR)
+    try:
+        if n and not k32.ReadFile(msvcrt.get_osfhandle(fd), buf, n, ctypes.byref(got),
+                                  ctypes.byref(ov)):
+            err = ctypes.get_last_error()
+            if err != 38:                # ERROR_HANDLE_EOF: at or past the end, nothing to read
+                raise ctypes.WinError(err)
+    finally:
+        os.lseek(fd, where, os.SEEK_SET)
+    return buf.raw[:got.value]
+
+
+# Returns: The disk space the file ``st`` (an os.stat_result) takes: its allocated blocks; on
+#   Windows, which reports none in a stat, its size.
+def disk_bytes(st) -> int:
+    blocks = getattr(st, "st_blocks", None)
+    return int(st.st_size) if blocks is None else int(blocks) * 512
+
+
+# Fsyncs folder ``path`` so a rename in it is durable. Nothing on Windows: a folder cannot be
+# opened or fsynced there, and NTFS journals the rename itself.
+# Errors: OSError through os.open or os.fsync.
+def fsync_dir(path) -> None:
+    if sys.platform == "win32":
+        return
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+LOCK_SH, LOCK_EX, LOCK_NB, LOCK_UN = 1, 2, 4, 8
+
+if sys.platform != "win32":
+    import fcntl
+
+    # Locks or unlocks ``fd`` (a descriptor, or an object with fileno()) as ``op`` says.
+    # Errors: BlockingIOError when LOCK_NB could not lock; OSError otherwise.
+    def flock(fd, op: int) -> None:
+        fcntl.flock(fd, op)
+
+else:
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+
+    # The byte locked: past the end of any real file (NTFS's largest is just under 2**64 bytes
+    # in principle, 16 TiB to 256 TiB in practice), so no read or write ever reaches it.
+    _OFFSET = 0x7FFF_FFFF_FFFF_FFF0
+    _LOCKFILE_FAIL_IMMEDIATELY, _LOCKFILE_EXCLUSIVE_LOCK = 0x1, 0x2
+    _ERROR_LOCK_VIOLATION, _ERROR_IO_PENDING, _ERROR_NOT_LOCKED = 33, 997, 158
+
+    class _OVERLAPPED(ctypes.Structure):
+        _fields_ = [("Internal", ctypes.c_size_t), ("InternalHigh", ctypes.c_size_t),
+                    ("Offset", wintypes.DWORD), ("OffsetHigh", wintypes.DWORD),
+                    ("hEvent", wintypes.HANDLE)]
+
+    _k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    _k32.LockFileEx.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD,
+                                wintypes.DWORD, wintypes.DWORD, ctypes.POINTER(_OVERLAPPED)]
+    _k32.LockFileEx.restype = wintypes.BOOL
+    _k32.UnlockFileEx.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD,
+                                  wintypes.DWORD, ctypes.POINTER(_OVERLAPPED)]
+    _k32.UnlockFileEx.restype = wintypes.BOOL
+
+    def _overlapped() -> _OVERLAPPED:
+        return _OVERLAPPED(0, 0, _OFFSET & 0xFFFF_FFFF, _OFFSET >> 32, None)
+
+    def _handle(fd) -> int:
+        return msvcrt.get_osfhandle(fd if isinstance(fd, int) else fd.fileno())
+
+    def _unlock(handle: int) -> bool:
+        if _k32.UnlockFileEx(handle, 0, 1, 0, ctypes.byref(_overlapped())):
+            return True
+        err = ctypes.get_last_error()
+        if err != _ERROR_NOT_LOCKED:
+            raise ctypes.WinError(err)
+        return False
+
+    # Locks or unlocks ``fd`` (a descriptor, or an object with fileno()) as ``op`` says.
+    # Errors: BlockingIOError when LOCK_NB could not lock; OSError otherwise; ValueError for
+    #   an operation that names neither LOCK_SH, LOCK_EX nor LOCK_UN.
+    def flock(fd, op: int) -> None:
+        handle = _handle(fd)
+        if op & LOCK_UN:
+            _unlock(handle)
+            return
+        if not op & (LOCK_SH | LOCK_EX):
+            raise ValueError(f"flock needs LOCK_SH, LOCK_EX or LOCK_UN, not {op!r}")
+        _unlock(handle)                     # a lock this file already holds is converted
+        flags = _LOCKFILE_EXCLUSIVE_LOCK if op & LOCK_EX else 0
+        if op & LOCK_NB:
+            flags |= _LOCKFILE_FAIL_IMMEDIATELY
+        if _k32.LockFileEx(handle, flags, 0, 1, 0, ctypes.byref(_overlapped())):
+            return
+        err = ctypes.get_last_error()
+        if op & LOCK_NB and err in (_ERROR_LOCK_VIOLATION, _ERROR_IO_PENDING):
+            raise BlockingIOError(errno.EWOULDBLOCK, "the file is locked by another holder")
+        raise ctypes.WinError(err)

@@ -32,12 +32,12 @@ def _help_block(html: str) -> str:
 
 class HelpTopicsTests(unittest.TestCase):
     def test_every_bold_control_in_help_is_still_on_the_page(self):
-        html = (UI / "index.html").read_text()
+        html = (UI / "index.html").read_text(encoding="utf-8")
         block = _help_block(html)
-        rest = html.replace(block, "") + "".join(f.read_text() for f in sorted((UI / "page").glob("*.js")))
-        rest += "".join(f.read_text() for f in sorted((ROOT / "harness").rglob("*.py")))
+        rest = html.replace(block, "") + "".join(f.read_text(encoding="utf-8") for f in sorted((UI / "page").glob("*.js")))
+        rest += "".join(f.read_text(encoding="utf-8") for f in sorted((ROOT / "harness").rglob("*.py")))
         # The desktop app's own menus and startup window (Backend > Stop backend…).
-        rest += "".join((ROOT / "desktop" / "electron" / f).read_text()
+        rest += "".join((ROOT / "desktop" / "electron" / f).read_text(encoding="utf-8")
                         for f in ("main.cjs", "startup/index.html"))
         rest = rest.replace("\\u2019", "’").replace("\\u2026", "…")
         missing, topic = [], ""

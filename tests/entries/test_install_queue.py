@@ -42,7 +42,7 @@ def test_sizes_are_said_as_a_person_reads_them():
 
 
 def test_the_checkout_s_estimates_cover_every_entry_with_the_day_measured():
-    d = json.loads(sizes.DATA.read_text())
+    d = json.loads(sizes.DATA.read_text(encoding="utf-8"))
     assert d["measured"] and d["entries"]
     listed = set(registry.entries())
     assert listed <= set(d["entries"]), listed - set(d["entries"])
@@ -152,10 +152,10 @@ def test_a_skill_pack_whose_source_is_not_fetched_is_not_installed(tmp_path):
     folder.mkdir()
     from harness.entries import upstream
 
-    (folder / upstream.RECORD).write_text("{}")
+    (folder / upstream.RECORD).write_text("{}", encoding="utf-8")
     fake = registry.Entry(manifest=e.manifest, adapter_dir=e.adapter_dir, source_dir=folder)
     assert install.installed(fake) is None
-    (folder / "SKILL.md").write_text("# a skill\n")
+    (folder / "SKILL.md").write_text("# a skill\n", encoding="utf-8")
     assert install.installed(fake) == folder
 
 

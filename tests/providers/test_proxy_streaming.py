@@ -97,7 +97,7 @@ def _request(base: str, path: str, token: str, body: dict, *, on_first=None):
 
 # Returns the run's proxy log rows.
 def _rows(tmp_path, name="run-s") -> list[dict]:
-    return [json.loads(x) for x in (tmp_path / name / "proxy.jsonl").read_text().splitlines()]
+    return [json.loads(x) for x in (tmp_path / name / "proxy.jsonl").read_text(encoding="utf-8").splitlines()]
 
 
 # Returns a request body for the adapter's model, streamed or not, with

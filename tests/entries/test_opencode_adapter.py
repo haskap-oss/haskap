@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import json
 import shutil
-import socket
 import subprocess
 import tempfile
 import threading
@@ -30,7 +29,7 @@ import pytest
 
 from harness.entries import broker, install, registry, support
 from harness.entries import run as entry_run
-from harness.runtime import proxy, risk_checker
+from harness.runtime import proxy, risk_checker, winsock_unix
 from tests.support import grant_probe
 
 HERE = Path(__file__).resolve().parents[2]
@@ -120,7 +119,7 @@ def _serve(steps=STEPS) -> ThreadingHTTPServer:
 def scenario(run_dir: Path):
     srv = _serve()
     task = run_dir / "task.md"
-    task.write_text("Create hello.txt containing 'hello from opencode'.\n")
+    task.write_text("Create hello.txt containing 'hello from opencode'.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxo-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir]).start()
     try:
@@ -233,9 +232,7 @@ def test_its_plugin_fails_closed_without_a_safety_check(tmp_path):
     # The plugin's ask(), loaded as OpenCode loads it (an ES module): no socket configured, a
     # socket nobody answers on, and a refusal, each refuse; an allowance allows.
     sock = tmp_path / "risk.sock"
-    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    srv.bind(str(sock))
-    srv.listen(4)
+    srv = winsock_unix.unix_listen(str(sock), 4)
 
     def answer():
         for allowed in (False, True):
@@ -255,7 +252,7 @@ def test_its_plugin_fails_closed_without_a_safety_check(tmp_path):
         f"out.push(await ask('rm -rf /', '/', {json.dumps(str(sock))}))\n"
         f"out.push(await ask('ls', '/', {json.dumps(str(sock))}))\n"
         "out.push(commandOf('{\"command\": \"ls\"}') ?? null, commandOf({}) ?? null)\n"
-        "console.log(JSON.stringify(out))\n")
+        "console.log(JSON.stringify(out))\n", encoding="utf-8")
     got = subprocess.run([_node(), str(script)], capture_output=True, text=True, timeout=60,
                          check=True)
     srv.close()
@@ -287,7 +284,7 @@ def test_every_shell_it_starts_is_checked_once(tmp_path):
         "try { execFileSync('/bin/sh', ['-c', b.command], { stdio: 'pipe' }) }\n"
         "catch (e) { out = String(e.stderr) + '|' + e.status }\n"
         "console.log(JSON.stringify({ a: a.command, c: c.command, seen, out, "
-        "left: [...allowed] }))\n")
+        "left: [...allowed] }))\n", encoding="utf-8")
     got = json.loads(subprocess.run([_node(), str(script)], capture_output=True, text=True,
                                     timeout=60, check=True).stdout)
     assert got["a"] == "ls -la" and got["c"] == "echo hi" and got["left"] == []
@@ -312,10 +309,10 @@ def test_it_runs_jailed_and_haskaps_plugin_blocks_what_haskap_refuses(tmp_path):
     (tmp_path / "ws").mkdir()
     outcome, seen = scenario(tmp_path)
     assert outcome.status == "completed", outcome
-    assert (tmp_path / "ws" / "hello.txt").read_text() == "hello from opencode\n"
+    assert (tmp_path / "ws" / "hello.txt").read_text(encoding="utf-8") == "hello from opencode\n"
     # The run's grant token never reached a command it ran.
-    assert (tmp_path / "ws" / "grant.txt").read_text() == "[none]\n"
-    assert grant_probe.found((tmp_path / "ws" / "probe.txt").read_text()) == "none"
+    assert (tmp_path / "ws" / "grant.txt").read_text(encoding="utf-8") == "[none]\n"
+    assert grant_probe.found((tmp_path / "ws" / "probe.txt").read_text(encoding="utf-8")) == "none"
     assert not (tmp_path / "ws" / "blocked.txt").exists()
     assert "Haskap's safety check did not allow" in " ".join(tool_results(seen))
     assert seen and all(str(s["auth"]).startswith("Bearer hx-") for s in seen)
@@ -334,7 +331,7 @@ def skill_scenario(tmp: Path):
     skill.mkdir(parents=True)
     (skill / "SKILL.md").write_text(
         "---\nname: say-hello\ndescription: Use when asked to greet.\n---\n"
-        "Greet with the words PACK-SKILL-LOADED.\n")
+        "Greet with the words PACK-SKILL-LOADED.\n", encoding="utf-8")
     srv = _serve([("skill", {"id": "say-hello"}), None])
     try:
         from dataclasses import replace
@@ -345,7 +342,7 @@ def skill_scenario(tmp: Path):
                       inputs={"task": tmp / "task.md"})
         for d in (ctx.workspace, ctx.scratch, ctx.outputs_dir):
             d.mkdir(parents=True, exist_ok=True)
-        (tmp / "task.md").write_text("Greet me.\n")
+        (tmp / "task.md").write_text("Greet me.\n", encoding="utf-8")
         plan = runner.RUNNER.prepare(ctx)
         subprocess.run(list(plan.argv), env=plan.env, cwd=plan.chdir, timeout=180,
                        capture_output=True, check=False)
@@ -403,7 +400,7 @@ def test_its_plugin_lets_an_ops_limited_tool_run_only_those_ops(tmp_path):
         "  try { await hooks['tool.execute.before']({tool: 'godot_client_manage', input}); out.push('ran') }\n"
         "  catch (e) { out.push(String(e.message)) }\n"
         "}\n"
-        "console.log(JSON.stringify(out))\n")
+        "console.log(JSON.stringify(out))\n", encoding="utf-8")
     got = subprocess.run([_node(), str(script)], capture_output=True, text=True, timeout=60,
                          check=True)
     configure, remove, none, status = json.loads(got.stdout)

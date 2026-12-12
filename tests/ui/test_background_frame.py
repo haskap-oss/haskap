@@ -37,8 +37,8 @@ def test_the_frame_is_sealed_and_has_no_network():
 
 
 def test_the_noise_is_the_pinned_upstream_file():
-    pins = json.loads((background_frame.FRAME / background_frame.NOISE / "PINS.json").read_text())
-    record = json.loads((ROOT / "system_upstream/webgl-noise/.haskap-upstream.json").read_text())
+    pins = json.loads((background_frame.FRAME / background_frame.NOISE / "PINS.json").read_text(encoding="utf-8"))
+    record = json.loads((ROOT / "system_upstream/webgl-noise/.haskap-upstream.json").read_text(encoding="utf-8"))
     assert pins["commit"] == record["commit"] and pins["licence"] == record["licence"] == "MIT"
     assert record["repo"] == pins["repo"] == "https://github.com/stegu/webgl-noise"
     for rel, pin in pins["files"].items():

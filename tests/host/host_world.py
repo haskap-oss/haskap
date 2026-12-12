@@ -17,9 +17,12 @@ from __future__ import annotations
 import hashlib
 import json
 import subprocess
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
+
+import pytest
 
 from harness.entries import broker, registry
 from harness.entries import run as entry_run
@@ -44,13 +47,27 @@ TEST_ID = "tests/test_app.py::test_greet"
 TEST_COMMAND = "python -m pytest -q -p no:cacheprovider"
 
 
+# Skips the test on a Windows PC where Haskap's sandboxed git cannot work at ``path``: there
+#   it needs a setting of the PC an administrator makes once, which host_git._unlookable
+#   names (the refusal itself is checked in tests/native_runtime/test_windows_sandbox.py).
+def needs_sandboxed_git(path: Path) -> None:
+    from harness.runtime import host_git
+
+    why = host_git._unlookable(path) if sys.platform == "win32" else ""
+    if why:
+        pytest.skip(why)
+
+
 # Makes a Git repository at path holding files ({relative path: text}), committed.
 # Returns: path.
+# (Skipped where Haskap's sandboxed git cannot work, needs_sandboxed_git: a run's change is
+# checked with it.)
 def git_repo(path: Path, files: dict[str, str]) -> Path:
+    needs_sandboxed_git(path.parent)
     path.mkdir(parents=True)
     for rel, text in files.items():
         (path / rel).parent.mkdir(parents=True, exist_ok=True)
-        (path / rel).write_text(text)
+        (path / rel).write_bytes(text.encode())     # as given (not CRLF on Windows)
     git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-C", str(path)]
     subprocess.run(["git", "init", "-q", "-b", "main", str(path)], check=True)
     subprocess.run([*git, "add", "-A"], check=True)
@@ -135,7 +152,7 @@ class World:
             self.base = host_git.out(self.workspace, "rev-parse", "HEAD").strip()
         else:
             self.workspace.mkdir(parents=True)
-            (self.workspace / "app.py").write_text("print('hello')\n")
+            (self.workspace / "app.py").write_text("print('hello')\n", encoding="utf-8")
         # What a reviewing turn writes as its verdict ({"verdict", "reasoning", ...}); None
         # writes none.
         self.review: dict | None = {"verdict": "pass", "reasoning": "greet now returns what "
@@ -185,7 +202,7 @@ class World:
         if entry_id in self.crash:
             raise self.crash.pop(entry_id)
         n = sum(1 for c in self.calls if c["entry"] == entry_id and not c["review"])
-        task = Path(inputs["task"]).read_text()
+        task = Path(inputs["task"]).read_text(encoding="utf-8")
         review = "You are an independent reviewer" in task
         self.calls.append({"entry": entry_id, "entry_point": entry_point_id, "task": task,
                            "call_id": call_id, "model": model, "workspace": Path(workspace),
@@ -195,7 +212,7 @@ class World:
 
             a = act()
             if self.review is not None:
-                (Path(workspace) / checks.REVIEW_FILE).write_text(json.dumps(self.review))
+                (Path(workspace) / checks.REVIEW_FILE).write_text(json.dumps(self.review), encoding="utf-8")
         else:
             a = self.script.get(entry_id, lambda _n: act())(n)
         on_event({"event": "adapter_started", "entry_id": entry_id,
@@ -204,15 +221,15 @@ class World:
         outs = []
         for name, (kind, rel, text) in a["outputs"].items():
             p = Path(outputs_dir) / rel
-            p.write_text(text)
+            p.write_bytes(text.encode())      # the bytes hashed (text mode writes CRLF on Windows)
             outs.append(OutputFile(name=name, kind=kind, path=p,
                                    sha256=hashlib.sha256(text.encode()).hexdigest()))
         for rel, text in a["workspace"].items():
             (Path(workspace) / rel).parent.mkdir(parents=True, exist_ok=True)
-            (Path(workspace) / rel).write_text(text)
+            (Path(workspace) / rel).write_text(text, encoding="utf-8")
         if a["verdict"]:
             (Path(workspace) / hw.VERDICT_FILE).write_text(
-                json.dumps({"verdict": a["verdict"], "note": a["note"]}))
+                json.dumps({"verdict": a["verdict"], "note": a["note"]}), encoding="utf-8")
         if self.cost:
             self.ledger.charge(stage="build", role="builder", cost_usd=self.cost)
         if a.get("refused"):

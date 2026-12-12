@@ -185,6 +185,8 @@ def cmd_ui(args: argparse.Namespace) -> int:
 # Returns: 0 when nothing is reachable in the jail and every confinement probe passed, 7
 #   otherwise (also when no jail can be made here).
 def cmd_sandbox_check(args: argparse.Namespace) -> int:
+    if sys.platform == "win32":
+        return _windows_sandbox_check()
     from harness.runtime import confine_check
 
     problems: list[str] = []
@@ -216,6 +218,22 @@ def cmd_sandbox_check(args: argparse.Namespace) -> int:
         print(line)
     print("contained" if not problems else "NOT CONTAINED: " + "; ".join(problems))
     return 0 if not problems else 7
+
+
+# `harness sandbox-check` on Windows: each control of the real AppContainer and job probe
+#   (harness.runtime.windows_sandbox.control_results), what an entry's jail there is checked
+#   against before any entry runs natively.
+# Returns: 0 when every control passed, 7 otherwise (also when the probe could not run).
+def _windows_sandbox_check() -> int:
+    from harness.runtime import windows_sandbox
+
+    results = windows_sandbox.control_results()
+    print("entry jail (Windows AppContainer and job object, harness/runtime/windows_sandbox.py):")
+    for key, ok, detail in results:
+        print(f"  {'ok' if ok else 'FAILED':6}  {key}" + (f": {detail}" if detail else ""))
+    failed = [key for key, ok, _ in results if not ok]
+    print("contained" if not failed else "NOT CONTAINED: " + ", ".join(failed))
+    return 0 if not failed else 7
 
 
 # Returns: The names to strip from os.environ before any command is dispatched: every

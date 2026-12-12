@@ -109,7 +109,7 @@ def _version_of(path: str) -> tuple[int, ...] | None:
     key = (path, st.st_dev, st.st_ino, st.st_mtime_ns, st.st_size)
     if key not in _versions:
         try:
-            said = subprocess.run([path, "--version"], capture_output=True, text=True,
+            said = subprocess.run([path, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace",
                                   timeout=30, check=False, cwd="/", stdin=subprocess.DEVNULL,
                                   env={"PATH": "/usr/bin:/bin", "LC_ALL": "C",
                                        **_ISOLATED}).stdout
@@ -245,6 +245,24 @@ def run(repo: Path | str, *args: str, extra_env: dict[str, str] | None = None,
              **_ISOLATED, **_transport_limits(), **(extra_env or {})})
 
 
+# Windows: why git cannot work in ``repo`` from Haskap's sandbox, or "". Git looks at every
+#   folder above a repository before it writes in it; one a sandboxed program may not look at
+#   (C:\Users, whose access list only an administrator may extend) stops it. Said with the
+#   one command an administrator runs, once, to let sandboxed programs see that folder's name
+#   and dates (nothing in it).
+def _unlookable(repo: Path | str) -> str:
+    from harness.runtime import windows_sandbox
+
+    blocked = windows_sandbox.unlookable_above(str(repo))
+    if not blocked:
+        return ""
+    cmds = "; ".join(windows_sandbox.look_command(b) for b in blocked)
+    return ("Haskap's sandboxed git cannot work here: Windows does not let sandboxed programs see "
+            f"the folder {blocked[0]}, above this repository, and git looks at every folder "
+            "above one before it writes. An administrator can allow it once (the folder's name "
+            f"and dates only, nothing in it), in an administrator PowerShell: {cmds}")
+
+
 # Runs git in a repository an agent can write, under the same Landlock confinement as an agent.
 # Inputs: writable is the only set of paths git (and anything the repository makes it run:
 #   a filter, a driver, a signing program) may change, plus the devices confine.py allows;
@@ -266,7 +284,10 @@ def run_confined(repo: Path | str, *args: str, writable: Sequence[Path | str] = 
     from harness.runtime import confine, confine_check, own_git
 
     confine_check.require_confined("git")
-    native = sys.platform == "darwin"
+    blocked = _unlookable(repo) if sys.platform == "win32" else ""
+    if blocked:
+        return subprocess.CompletedProcess([git_binary(), *args], 128, "", blocked)
+    native = sys.platform in ("darwin", "win32")   # reads denied by default there
     read_scope = [*readable, *own_git.read_roots()] if hidden else []
     if native:
         # Native policies deny reads by default. The caller chose this
@@ -292,7 +313,10 @@ def run_confined_bytes(repo: Path | str, *args: str, writable: Sequence[Path | s
     from harness.runtime import confine, confine_check, own_git
 
     confine_check.require_confined("git")
-    native = sys.platform == "darwin"
+    blocked = _unlookable(repo) if sys.platform == "win32" else ""
+    if blocked:
+        return subprocess.CompletedProcess([git_binary(), *args], 128, b"", blocked.encode())
+    native = sys.platform in ("darwin", "win32")   # reads denied by default there
     argv = confine.command([git_binary(), "-C", str(repo), *SAFE_CONFIG, *args],
                            [str(p) for p in writable], parent=os.getpid(),
                            readable=[str(Path(repo).resolve()), *own_git.read_roots()] if native else ())

@@ -68,6 +68,7 @@ from harness.haskap_agents.conversation import (
 )
 from harness.haskap_agents.conversation import listing as _listing
 from harness.haskap_agents.conversation import load as _load
+from harness.runtime import file_lock
 
 # The most questions Haskap may ask in one conversation, across its surveys.
 MAX_SURVEY_QUESTIONS = 16
@@ -581,10 +582,9 @@ class Planner(Conversation):
                 self.doc["files"] = [f for f in self.doc.get("files") or []
                                      if f.get("library") != item]
             self.add("system", f"Removed from this conversation: {gone[0].get('name')}")
-        import shutil
 
         for f in mine:
-            shutil.rmtree(self.files_place() / str(f.get("id") or "-"), ignore_errors=True)
+            file_lock.rmtree(self.files_place() / str(f.get("id") or "-"), ignore_errors=True)
         self.save()
         return True
 

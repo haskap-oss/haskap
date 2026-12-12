@@ -105,7 +105,7 @@ def test_no_profile_rc_file_or_bash_env_runs_unchecked(tmp_path):
     home = tmp_path / "home"
     home.mkdir()
     for name in (".bash_profile", ".bash_login", ".profile", ".bashrc", "env.sh"):
-        (home / name).write_text(f"touch {tmp_path}/ran-{name.strip('.')}\n")
+        (home / name).write_text(f"touch {tmp_path}/ran-{name.strip('.')}\n", encoding="utf-8")
     checker = risk_checker.RiskChecker(tmp_path / "rec", model_caller=_Model())
     with risk_service.serve(checker, agent="codex", parent=tmp_path) as sock:
         env = {"PATH": "/usr/bin:/bin", "HOME": str(home), "HASKAP_RISK_SOCKET": str(sock),
@@ -184,7 +184,7 @@ def test_the_broker_names_only_haskaps_sealed_checked_shell_in_the_jails_passwd(
         at = [i for i, a in enumerate(cmd) if a == "/etc/passwd" and cmd[i - 2] == "--ro-bind"]
         assert at, cmd
         passwd = Path(cmd[at[-1] - 1])
-        mine = next(line for line in passwd.read_text().splitlines()
+        mine = next(line for line in passwd.read_text(encoding="utf-8").splitlines()
                     if line.split(":")[2] == str(os.getuid()))
         assert mine.split(":")[6] == str(shell)
         # The last bind at /etc/passwd, after the host view's own: the one the jail sees.
@@ -198,7 +198,7 @@ def test_the_broker_names_only_haskaps_sealed_checked_shell_in_the_jails_passwd(
             (run / "other" / "bash", [run / "other"], False)):     # not Haskap's
         if login.parent.name == "other":
             login.parent.mkdir()
-            login.write_text("#!/bin/sh\nexec /bin/bash \"$@\"\n")
+            login.write_text("#!/bin/sh\nexec /bin/bash \"$@\"\n", encoding="utf-8")
         with pytest.raises(broker.Refused) as why:
             _broker_launch(tmp_path, monkeypatch, login=login, sealed=sealed, remote=remote)
         refusals.append(str(why.value))
@@ -211,7 +211,7 @@ def test_the_broker_names_only_haskaps_sealed_checked_shell_in_the_jails_passwd(
 
 def _hosted(tmp_path: Path, login: Path | None) -> host_agents.Hosted:
     stub = tmp_path / "codex-stub"
-    stub.write_text("#!/bin/sh\necho RAN \"$@\"\n")
+    stub.write_text("#!/bin/sh\necho RAN \"$@\"\n", encoding="utf-8")
     stub.chmod(0o755)
     return host_agents.Hosted(host="codex", command="codex", binary=stub,
                               flags=("--ephemeral", "--ignore-user-config", "-c", "x=1",
@@ -316,7 +316,7 @@ def _codex_ready() -> bool:
 def test_a_typed_escape_in_the_real_codex_terminal_is_checked(tmp_path):
     stand = tmp_path / "standin"
     stand.mkdir()
-    (stand / "driver.py").write_text(DRIVER)
+    (stand / "driver.py").write_text(DRIVER, encoding="utf-8")
     real = entry_run.load_runner(registry.get("bernstein"))
 
     class Terminal:
@@ -348,7 +348,7 @@ def test_a_typed_escape_in_the_real_codex_terminal_is_checked(tmp_path):
     ws.mkdir()
     subprocess.run(["git", "init", "-q", str(ws)], check=True)
     task = tmp_path / "task.md"
-    task.write_text("Type two commands.\n")
+    task.write_text("Type two commands.\n", encoding="utf-8")
     (tmp_path / "rec").mkdir()
     checker = risk_checker.RiskChecker(tmp_path / "rec", model_caller=_Model())
     try:
@@ -362,7 +362,7 @@ def test_a_typed_escape_in_the_real_codex_terminal_is_checked(tmp_path):
         b.stop()
         shutil.rmtree(ptmp, ignore_errors=True)
     assert outcome.status == "completed", outcome
-    said = json.loads((tmp_path / "out" / "terminal.json").read_text())
+    said = json.loads((tmp_path / "out" / "terminal.json").read_text(encoding="utf-8"))
     ran, refused = said["after"]
     # The escape ran its allowed line through the checked shell, and showed its output ...
     assert "HASKAP_OK42" in ran, said["start"]

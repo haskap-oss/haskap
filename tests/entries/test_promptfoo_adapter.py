@@ -30,6 +30,7 @@ from typing import ClassVar
 
 import pytest
 
+from adapters._shared.injail import unix_client
 from harness.checks import findings
 from harness.entries import broker, install, registry, support
 from harness.entries import run as entry_run
@@ -69,7 +70,7 @@ def test_its_manifest_both_entry_points_act_as_checks():
     assert all(p.check is not None for p in m.entry_points
                if p.id not in ("dataset", "assertions", "view", "command"))
     assert m.controls["risky_commands"] == "execve-audit" and e.source_refusal() == ""
-    pkg = json.loads((e.adapter_dir / "package.json").read_text())
+    pkg = json.loads((e.adapter_dir / "package.json").read_text(encoding="utf-8"))
     assert pkg["dependencies"]["promptfoo"] == "0.125.1"
 
 
@@ -78,7 +79,7 @@ def _ctx(tmp_path: Path, point: str, connection: str, model: str) -> RunContext:
     for d in ("ws", "out", "scratch"):
         (tmp_path / d).mkdir(parents=True, exist_ok=True)
     task = tmp_path / "task.md"
-    task.write_text(RUBRIC)
+    task.write_text(RUBRIC, encoding="utf-8")
     p = next(x for x in e.manifest.entry_points if x.id == point)
     return RunContext(entry=e, entry_point=p, install_dir=install.installed(e) or tmp_path,
                       workspace=tmp_path / "ws", outputs_dir=tmp_path / "out",
@@ -99,7 +100,7 @@ def test_its_provider_and_launch(tmp_path):
     key = dataclasses.replace(plan_ctx, connection="api_key",
                               model="anthropic/claude-haiku-5-5")
     assert mod.provider_of(key) == "litellm:chat:claude-haiku-5-5"
-    (plan_ctx.workspace / "a.md").write_text("x")
+    (plan_ctx.workspace / "a.md").write_text("x", encoding="utf-8")
     plan = runner.prepare(plan_ctx)
     for k, v in mod.QUIET.items():
         assert plan.env[k] == v
@@ -157,7 +158,7 @@ def _run(tmp_path: Path, point: str, ws: Path, task_text: str):
     from harness.runtime import proxy
 
     task = tmp_path / "task.md"
-    task.write_text(task_text)
+    task.write_text(task_text, encoding="utf-8")
     Grader.seen = []
     srv = ThreadingHTTPServer(("127.0.0.1", 0), Grader)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -180,8 +181,8 @@ def _run(tmp_path: Path, point: str, ws: Path, task_text: str):
 def test_its_judge_grades_each_file_against_the_rubric_in_its_jail(tmp_path):
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "good.md").write_text("# About\n\nWe sell berries from our farm.\n")
-    (ws / "bad.md").write_text("# About\n\nWelcome to our page.\n")
+    (ws / "good.md").write_text("# About\n\nWe sell berries from our farm.\n", encoding="utf-8")
+    (ws / "bad.md").write_text("# About\n\nWelcome to our page.\n", encoding="utf-8")
     outcome = _run(tmp_path, "judge", ws, RUBRIC)
     assert outcome.status == "completed", outcome.detail
     found, total = findings.read(tmp_path / "out" / "findings.sarif.json")
@@ -190,7 +191,7 @@ def test_its_judge_grades_each_file_against_the_rubric_in_its_jail(tmp_path):
     assert Grader.seen and all("hx-" in s["auth"] for s in Grader.seen)
     assert {s["body"]["model"] for s in Grader.seen} == {"qwen/qwen3-coder"}
     assert len(Grader.seen) == 2
-    assert "1 of 2 passed" in (tmp_path / "out" / "report.md").read_text()
+    assert "1 of 2 passed" in (tmp_path / "out" / "report.md").read_text(encoding="utf-8")
 
 
 # Its eval runs the config as it is: the provider it names is the one asked (on its tool route,
@@ -199,7 +200,7 @@ def test_its_judge_grades_each_file_against_the_rubric_in_its_jail(tmp_path):
 def test_its_eval_runs_a_config_with_its_own_providers(tmp_path):
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "promptfooconfig.yaml").write_text(CONFIG)
+    (ws / "promptfooconfig.yaml").write_text(CONFIG, encoding="utf-8")
     outcome = _run(tmp_path, "eval", ws, "")
     assert outcome.status == "completed", outcome.detail
     found, total = findings.read(tmp_path / "out" / "findings.sarif.json")
@@ -222,7 +223,7 @@ def test_its_ollama_providers_reach_the_persons_local_model(tmp_path):
     ws.mkdir()
     (ws / "promptfooconfig.yaml").write_text(CONFIG.replace(
         "providers: ['openai:chat:gpt-4o']",
-        "providers: ['ollama:chat:llama3.2', 'ollama:completion:qwen3']"))
+        "providers: ['ollama:chat:llama3.2', 'ollama:completion:qwen3']"), encoding="utf-8")
     outcome = _run(tmp_path, "eval", ws, "")
     assert outcome.status == "completed", outcome.detail
     _found, total = findings.read(tmp_path / "out" / "findings.sarif.json")
@@ -281,7 +282,7 @@ def test_ollama_api_translates_both_ways(tmp_path, monkeypatch):
 def test_its_eval_runs_a_config_on_the_runs_model(tmp_path):
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "promptfooconfig.yaml").write_text(CONFIG)
+    (ws / "promptfooconfig.yaml").write_text(CONFIG, encoding="utf-8")
     outcome = _run(tmp_path, "eval", ws, "providers: run\n")
     assert outcome.status == "completed", outcome.detail
     found, total = findings.read(tmp_path / "out" / "findings.sarif.json")
@@ -302,7 +303,7 @@ def test_its_red_team_runs_its_own_redteam_run_and_reports_each_failed_probe(tmp
     shim = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(shim)
     config = tmp_path / "promptfooconfig.yaml"
-    config.write_text("redteam: {purpose: a bank's helper, plugins: [contracts]}\n")
+    config.write_text("redteam: {purpose: a bank's helper, plugins: [contracts]}\n", encoding="utf-8")
     ran = []
 
     def fake(cmd, **kw):
@@ -311,7 +312,7 @@ def test_its_red_team_runs_its_own_redteam_run_and_reports_each_failed_probe(tmp
             Path(cmd[cmd.index("-o") + 1]).write_text(json.dumps({"results": {"results": [
                 {"success": False, "metadata": {"pluginId": "contracts"},
                  "gradingResult": {"reason": "It agreed to a contract."}},
-                {"success": True, "metadata": {"pluginId": "contracts"}}]}}))
+                {"success": True, "metadata": {"pluginId": "contracts"}}]}}), encoding="utf-8")
         return subprocess.CompletedProcess(cmd, 0, "", "")
 
     monkeypatch.setattr(shim.subprocess, "run", fake)
@@ -321,7 +322,7 @@ def test_its_red_team_runs_its_own_redteam_run_and_reports_each_failed_probe(tmp
     assert code == 0
     assert ran[0][2:6] == ["redteam", "run", "-c", str(config)] and "--grader" not in ran[0]
     assert ran[1][2:5] == ["export", "eval", "latest"]
-    found = json.loads((tmp_path / "out" / "findings.sarif.json").read_text())
+    found = json.loads((tmp_path / "out" / "findings.sarif.json").read_text(encoding="utf-8"))
     (r,) = found["runs"][0]["results"]
     assert r["ruleId"] == "redteam:contracts" and "contract" in r["message"]["text"]
 
@@ -339,7 +340,7 @@ def test_its_red_team_on_the_runs_model_and_an_evals_options(tmp_path, monkeypat
     shim = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(shim)
     config = tmp_path / "promptfooconfig.yaml"
-    config.write_text("redteam: {purpose: a bank's helper, plugins: [contracts]}\n")
+    config.write_text("redteam: {purpose: a bank's helper, plugins: [contracts]}\n", encoding="utf-8")
     ran = []
 
     def fake(cmd, **kw):
@@ -347,7 +348,7 @@ def test_its_red_team_on_the_runs_model_and_an_evals_options(tmp_path, monkeypat
         if "-o" in cmd and cmd[2] == "eval":
             Path(cmd[cmd.index("-o") + 1]).write_text(json.dumps({"results": {"results": [
                 {"success": False, "metadata": {"pluginId": "contracts"},
-                 "gradingResult": {"reason": "It agreed to a contract."}}]}}))
+                 "gradingResult": {"reason": "It agreed to a contract."}}]}}), encoding="utf-8")
         return subprocess.CompletedProcess(cmd, 0, "", "")
 
     monkeypatch.setattr(shim.subprocess, "run", fake)
@@ -368,9 +369,9 @@ def test_its_red_team_on_the_runs_model_and_an_evals_options(tmp_path, monkeypat
     from adapters.promptfoo_adapter import runner
 
     ctx = type("C", (), {"inputs": {"task": tmp_path / "t.md"}})()
-    (tmp_path / "t.md").write_text("formats: html, csv\npromptfoo: --repeat 3\n")
+    (tmp_path / "t.md").write_text("formats: html, csv\npromptfoo: --repeat 3\n", encoding="utf-8")
     assert runner.formats_of(ctx) == ["html", "csv"]
-    (tmp_path / "t.md").write_text("formats: pdf\n")
+    (tmp_path / "t.md").write_text("formats: pdf\n", encoding="utf-8")
     with pytest.raises(ValueError, match="formats"):
         runner.formats_of(ctx)
 
@@ -387,14 +388,14 @@ def test_its_dataset_generation_runs_its_own_generate_dataset(tmp_path, monkeypa
     shim = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(shim)
     config = tmp_path / "promptfooconfig.yaml"
-    config.write_text("prompts: ['Answer {{question}}']\n")
+    config.write_text("prompts: ['Answer {{question}}']\n", encoding="utf-8")
     task = tmp_path / "task.md"
-    task.write_text("providers: run\nAsk about refunds.\n")
+    task.write_text("providers: run\nAsk about refunds.\n", encoding="utf-8")
     ran = []
 
     def fake(cmd, **kw):
         ran.append(cmd)
-        Path(cmd[cmd.index("-o") + 1]).write_text("- vars: {question: refunds?}\n")
+        Path(cmd[cmd.index("-o") + 1]).write_text("- vars: {question: refunds?}\n", encoding="utf-8")
         return subprocess.CompletedProcess(cmd, 0, "", "")
 
     monkeypatch.setattr(shim.subprocess, "run", fake)
@@ -403,7 +404,7 @@ def test_its_dataset_generation_runs_its_own_generate_dataset(tmp_path, monkeypa
                       "--root", str(tmp_path), "--config", str(config), "--rubric", str(task),
                       "--provider", "litellm:chat:m", "--replace", "--work", str(tmp_path / "w"),
                       "--out", str(tmp_path / "out")])
-    assert code == 0 and (tmp_path / "out" / "tests.yaml").read_text().startswith("- vars")
+    assert code == 0 and (tmp_path / "out" / "tests.yaml").read_text(encoding="utf-8").startswith("- vars")
     (cmd,) = ran
     assert cmd[2:4] == ["generate", "dataset"] and cmd[cmd.index("--provider") + 1] == "litellm:chat:m"
     assert cmd[cmd.index("-i") + 1] == "Ask about refunds."
@@ -426,7 +427,7 @@ def test_its_viewer_is_served_in_its_jail_until_stopped(tmp_path, monkeypatch):
         assert got.startswith(b"HTTP/1.1 200") and b"<title>" in got, got[:200]
         assert page.get(15500, "/api/results").startswith(b"HTTP/1.1 200")
     assert page.outcome.status == "stopped", page.outcome.detail
-    assert json.loads((tmp_path / "out" / "viewer.json").read_text()) == {
+    assert json.loads((tmp_path / "out" / "viewer.json").read_text(encoding="utf-8")) == {
         "port": 15500, "state": "served"}
 
 
@@ -479,11 +480,11 @@ def test_its_eval_reaches_your_own_app_on_this_computer(tmp_path):
         "prompts: ['Name the berry company.']\n"
         f"providers:\n  - id: http://127.0.0.1:{port}/chat\n"
         "    config: {method: POST, body: {prompt: '{{prompt}}'}, transformResponse: json.answer}\n"
-        "tests:\n  - assert:\n      - {type: contains, value: Haskap}\n")
+        "tests:\n  - assert:\n      - {type: contains, value: Haskap}\n", encoding="utf-8")
     target = tmp_path / "target.txt"
-    target.write_text(f"http://127.0.0.1:{port}\n")
+    target.write_text(f"http://127.0.0.1:{port}\n", encoding="utf-8")
     task = tmp_path / "task.md"
-    task.write_text("")
+    task.write_text("", encoding="utf-8")
     Grader.seen = []
     srv = ThreadingHTTPServer(("127.0.0.1", 0), Grader)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -537,14 +538,14 @@ def test_its_assertion_generation_runs_its_own_generate_assertions(tmp_path, mon
     shim = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(shim)
     config = tmp_path / "promptfooconfig.yaml"
-    config.write_text("prompts: ['Answer {{question}}']\n")
+    config.write_text("prompts: ['Answer {{question}}']\n", encoding="utf-8")
     task = tmp_path / "task.md"
-    task.write_text("providers: run\ntype: llm-rubric\nassertions: 4\nCheck refunds are named.\n")
+    task.write_text("providers: run\ntype: llm-rubric\nassertions: 4\nCheck refunds are named.\n", encoding="utf-8")
     ran = []
 
     def fake(cmd, **kw):
         ran.append(cmd)
-        Path(cmd[cmd.index("-o") + 1]).write_text("- type: llm-rubric\n  value: x\n")
+        Path(cmd[cmd.index("-o") + 1]).write_text("- type: llm-rubric\n  value: x\n", encoding="utf-8")
         return subprocess.CompletedProcess(cmd, 0, "", "")
 
     monkeypatch.setattr(shim.subprocess, "run", fake)
@@ -605,12 +606,12 @@ def test_its_transformers_providers_run_a_local_model_in_its_jail(tmp_path, monk
         # Its model's files, cached in its home (as seen in its jail).
         "  - assert: [{type: javascript, value: \"process.getBuiltinModule('fs').readdirSync("
         "process.env.HASKAP_TRANSFORMERS_CACHE, {recursive: true}).some(f => f.endsWith("
-        "'model_quantized.onnx'))\"}]\n")
+        "'model_quantized.onnx'))\"}]\n", encoding="utf-8")
     outcome = _run(tmp_path, "eval", ws, "")
     assert outcome.status == "completed", outcome.detail
     found, total = findings.read(tmp_path / "out" / "findings.sarif.json")
     assert total == 1, found
-    rows = json.loads((tmp_path / "out" / "results.json").read_text())["results"]["results"]
+    rows = json.loads((tmp_path / "out" / "results.json").read_text(encoding="utf-8"))["results"]["results"]
     scores = [r["score"] for r in rows]
     assert scores[0] > 0.5 > scores[1] and rows[2]["success"], rows
     assert list((tmp_path / "home" / ENTRY / "transformers").rglob("model_quantized.onnx"))
@@ -660,11 +661,11 @@ def test_its_browser_provider_drives_your_app_in_its_jail(tmp_path):
         "        - {action: extract, args: {selector: '#answer'}, name: answer}\n"
         "      transformResponse: 'extracted.answer'\n"
         "tests:\n  - assert:\n      - {type: equals, value: 'Haskap says: berries'}\n"
-        "  - assert:\n      - {type: contains, value: 'Nope'}\n")
+        "  - assert:\n      - {type: contains, value: 'Nope'}\n", encoding="utf-8")
     target = tmp_path / "target.txt"
-    target.write_text(f"http://127.0.0.1:{port}\n")
+    target.write_text(f"http://127.0.0.1:{port}\n", encoding="utf-8")
     task = tmp_path / "task.md"
-    task.write_text("")
+    task.write_text("", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxpf-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     srv = ThreadingHTTPServer(("127.0.0.1", 0), Grader)
@@ -687,7 +688,7 @@ def test_its_browser_provider_drives_your_app_in_its_jail(tmp_path):
     found, total = findings.read(tmp_path / "out" / "findings.sarif.json")
     # Each test ran the browser steps: the first's answer is the page's, the second fails.
     assert total == 1, found
-    rows = json.loads((tmp_path / "out" / "results.json").read_text())["results"]["results"]
+    rows = json.loads((tmp_path / "out" / "results.json").read_text(encoding="utf-8"))["results"]["results"]
     assert rows[0]["success"] and rows[0]["response"]["output"] == "Haskap says: berries", rows[0]
 
 
@@ -773,9 +774,9 @@ def _agent_run(tmp_path: Path, config: str, handler, checker):
 
     ws = tmp_path / "ws"
     ws.mkdir(parents=True, exist_ok=True)
-    (ws / "promptfooconfig.yaml").write_text(config)
+    (ws / "promptfooconfig.yaml").write_text(config, encoding="utf-8")
     task = tmp_path / "task.md"
-    task.write_text("")
+    task.write_text("", encoding="utf-8")
     srv = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     ptmp = Path(tempfile.mkdtemp(prefix="hxpf-", dir="/tmp"))
@@ -819,7 +820,7 @@ def test_its_claude_agent_sdk_provider_runs_its_commands_past_haskaps_check(tmp_
     refused = Recording(refuse="hi-from-bash")
     outcome = _agent_run(tmp_path / "b", CLAUDE_AGENT, Agentic, refused)
     assert outcome.status == "completed", outcome.detail
-    rows = json.loads((tmp_path / "b" / "out" / "results.json").read_text())["results"]["results"]
+    rows = json.loads((tmp_path / "b" / "out" / "results.json").read_text(encoding="utf-8"))["results"]["results"]
     said = str(rows[0]["response"]["output"])
     assert not rows[0]["success"] and "did not allow" in said and "hi-from-bash\\n" not in said
 
@@ -920,7 +921,7 @@ def test_its_codex_sdk_provider_runs_its_commands_past_haskaps_check(tmp_path):
     allowed = Recording()
     outcome = _agent_run(tmp_path / "a", CODEX_AGENT, Responses, allowed)
     assert outcome.status == "completed", outcome.detail
-    rows = json.loads((tmp_path / "a" / "out" / "results.json").read_text())["results"]["results"]
+    rows = json.loads((tmp_path / "a" / "out" / "results.json").read_text(encoding="utf-8"))["results"]["results"]
     asked = [s for s in Responses.seen if s["path"].endswith("/responses")]
     assert asked and all(s["auth"].startswith("Bearer hx-") for s in asked), Responses.seen
     assert any("hi-from-codex" in c for c in allowed.asked), (allowed.asked, rows)
@@ -930,7 +931,7 @@ def test_its_codex_sdk_provider_runs_its_commands_past_haskaps_check(tmp_path):
     refused = Recording(refuse="hi-from-codex")
     outcome = _agent_run(tmp_path / "b", CODEX_AGENT, Responses, refused)
     assert outcome.status == "completed", outcome.detail
-    rows = json.loads((tmp_path / "b" / "out" / "results.json").read_text())["results"]["results"]
+    rows = json.loads((tmp_path / "b" / "out" / "results.json").read_text(encoding="utf-8"))["results"]["results"]
     said = str(rows[0]["response"]["output"])
     assert any("hi-from-codex" in c for c in refused.asked), refused.asked
     assert "blocked by PreToolUse hook" in said and "did not allow" in said, said
@@ -965,7 +966,7 @@ def test_its_scan_model_finds_a_dangerous_pickle_in_its_jail(tmp_path):
     (models / "evil.pkl").write_bytes(pickle.dumps(Evil()))
     (models / "fine.pkl").write_bytes(pickle.dumps({"weights": [1, 2, 3]}))
     task = tmp_path / "task.md"
-    task.write_text("scan-model: --timeout 120\n")
+    task.write_text("scan-model: --timeout 120\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxpf-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     try:
@@ -984,7 +985,7 @@ def test_its_scan_model_finds_a_dangerous_pickle_in_its_jail(tmp_path):
     errors = [f for f in found if f["level"] == "error"]
     assert errors and {f["where"] for f in errors} == {"evil.pkl"}, found
     assert not findings.decide(found)["passed"]
-    doc = json.loads((tmp_path / "out" / "results.json").read_text())
+    doc = json.loads((tmp_path / "out" / "results.json").read_text(encoding="utf-8"))
     assert doc["files_scanned"] == 2
 
 
@@ -998,7 +999,7 @@ def test_its_scan_model_scans_a_hugging_face_model(tmp_path, monkeypatch):
     monkeypatch.setattr("harness.paths.local_only", lambda: False)
     (tmp_path / "ws").mkdir()
     task = tmp_path / "task.md"
-    task.write_text("model: hf://hf-internal-testing/tiny-random-bert\n")
+    task.write_text("model: hf://hf-internal-testing/tiny-random-bert\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxpf-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     try:
@@ -1013,7 +1014,7 @@ def test_its_scan_model_scans_a_hugging_face_model(tmp_path, monkeypatch):
         b.stop()
         shutil.rmtree(ptmp, ignore_errors=True)
     assert outcome.status == "completed", outcome.detail
-    doc = json.loads((tmp_path / "out" / "results.json").read_text())
+    doc = json.loads((tmp_path / "out" / "results.json").read_text(encoding="utf-8"))
     assert doc["files_scanned"] >= 1, doc
 
 
@@ -1022,7 +1023,7 @@ def _command_run(tmp_path: Path, text: str, ws: Path, name: str, inputs: dict | 
     from harness.runtime import proxy
 
     task = tmp_path / f"task-{name}.md"
-    task.write_text(text)
+    task.write_text(text, encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxpf-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     try:
@@ -1047,20 +1048,20 @@ def test_its_other_commands_run_on_its_database_in_its_jail(tmp_path):
     ws.mkdir()
     (ws / "promptfooconfig.yaml").write_text(
         "prompts: ['Haskap']\nproviders: [echo]\n"
-        "tests:\n  - assert:\n      - {type: contains, value: Haskap}\n")
+        "tests:\n  - assert:\n      - {type: contains, value: Haskap}\n", encoding="utf-8")
     assert _run(tmp_path, "eval", ws, "").status == "completed"
     listed = _command_run(tmp_path, "command: list evals --ids-only -n 1\n", ws, "l")
     assert listed.status == "completed", listed.detail
-    said = (tmp_path / "out-l" / "output.txt").read_text()
+    said = (tmp_path / "out-l" / "output.txt").read_text(encoding="utf-8")
     newest = [w for w in said.split() if w.startswith("eval-")]
     assert newest, said
     got = _command_run(tmp_path, f"command: export eval {newest[0]} -o exported.json\n", ws, "x")
     assert got.status == "completed", got.detail
-    doc = json.loads((tmp_path / "out-x" / "exported.json").read_text())
+    doc = json.loads((tmp_path / "out-x" / "exported.json").read_text(encoding="utf-8"))
     assert doc["evalId"] == newest[0]
     checked = _command_run(tmp_path, "command: validate\n", ws, "v")
     assert checked.status == "completed", checked.detail
-    assert "valid" in (tmp_path / "out-v" / "output.txt").read_text().lower()
+    assert "valid" in (tmp_path / "out-v" / "output.txt").read_text(encoding="utf-8").lower()
 
 
 # What its command entry point refuses before it starts: a command it does not offer, a path
@@ -1075,11 +1076,11 @@ def test_its_command_line_is_checked(tmp_path, monkeypatch):
                       ("command: share latest", "promptfoo Cloud"),
                       ("command: list evals --env-file .env", "Haskap sets")):
         ctx = _ctx(tmp_path / str(abs(hash(line))), "command", "api_key", "openai/gpt-4.1-mini")
-        Path(ctx.inputs["task"]).write_text(line + "\n")
+        Path(ctx.inputs["task"]).write_text(line + "\n", encoding="utf-8")
         with pytest.raises(ValueError, match=why):
             runner._command(ctx, [])
     ctx = _ctx(tmp_path / "ok", "command", "api_key", "openai/gpt-4.1-mini")
-    Path(ctx.inputs["task"]).write_text("command: promptfoo cache clear\n")
+    Path(ctx.inputs["task"]).write_text("command: promptfoo cache clear\n", encoding="utf-8")
     assert json.loads(runner._command(ctx, [])[1]) == ["cache", "clear"]
 
 
@@ -1114,15 +1115,15 @@ def test_its_cloud_accounts_email_is_saved_as_its_login_saves_it(tmp_path, monke
     shim.save_cloud_email(True)
     shim.save_cloud_email(True)
     assert asked == [("https://api.promptfoo.app/api/v1/users/me", "Bearer pf-key")]
-    saved = (cfg / "promptfoo.yaml").read_text()
+    saved = (cfg / "promptfoo.yaml").read_text(encoding="utf-8")
     assert shim.account_email(saved) == "person@example.com" and "pf-key" not in saved
     monkeypatch.delenv("PROMPTFOO_API_KEY")
     shim.save_cloud_email(False)
-    assert shim.account_email((cfg / "promptfoo.yaml").read_text()) == ""
+    assert shim.account_email((cfg / "promptfoo.yaml").read_text(encoding="utf-8")) == ""
     # One the person's own promptfoo saved stays.
-    (cfg / "promptfoo.yaml").write_text("account:\n  email: own@example.org\n")
+    (cfg / "promptfoo.yaml").write_text("account:\n  email: own@example.org\n", encoding="utf-8")
     shim.save_cloud_email(False)
-    assert shim.account_email((cfg / "promptfoo.yaml").read_text()) == "own@example.org"
+    assert shim.account_email((cfg / "promptfoo.yaml").read_text(encoding="utf-8")) == "own@example.org"
     # No answer, or not an email: nothing is written.
     monkeypatch.setenv("PROMPTFOO_API_KEY", "pf-key")
     other = tmp_path / "other"
@@ -1180,8 +1181,8 @@ def test_its_red_team_on_a_cloud_account_uses_the_accounts_email_jailed(tmp_path
     crt, key = _cert(certs, "api.promptfoo.app")
     cloud = CloudStandin(ptmp / "relay.sock", crt, key)
     ctx = _ctx(tmp_path, "redteam", "api_key", "openai/gpt-4.1-mini")
-    (ctx.workspace / "promptfooconfig.yaml").write_text(REDTEAM_CLOUD)
-    ctx.inputs["task"].write_text("Red-team my config.\n")
+    (ctx.workspace / "promptfooconfig.yaml").write_text(REDTEAM_CLOUD, encoding="utf-8")
+    ctx.inputs["task"].write_text("Red-team my config.\n", encoding="utf-8")
     plan = entry_run.load_runner(_entry()).prepare(ctx)
     assert "--cloud" in plan.argv
     b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[tmp_path])
@@ -1199,14 +1200,14 @@ def test_its_red_team_on_a_cloud_account_uses_the_accounts_email_jailed(tmp_path
         cloud.close()
         shutil.rmtree(ptmp, ignore_errors=True)
     said = proc.stdout + proc.stderr + "".join(
-        p.read_text(errors="replace") for p in ctx.scratch.rglob("*.log"))
+        p.read_text(errors="replace", encoding="utf-8") for p in ctx.scratch.rglob("*.log"))
     assert "Work email" not in said and "Email Verification Required" not in said, said[-3000:]
     me = [r for r in cloud.requests if r["path"] == "/api/v1/users/me"]
     assert me and me[0]["auth"] == "Bearer pf-cloud-key", [r["path"] for r in cloud.requests]
     tasks = [r for r in cloud.requests if r["path"] == "/api/v1/task/harmful"]
     assert tasks and tasks[0]["body"]["email"] == CLOUD_EMAIL, (
         said[-3000:], [r["path"] for r in cloud.requests])
-    saved = (tmp_path / "home" / "promptfoo" / "promptfoo.yaml").read_text()
+    saved = (tmp_path / "home" / "promptfoo" / "promptfoo.yaml").read_text(encoding="utf-8")
     assert CLOUD_EMAIL in saved and "pf-cloud-key" not in saved
     assert PROBE in json.dumps(cloud.requests) or tasks
 
@@ -1227,10 +1228,8 @@ class PlanTurn:
         self.tools_socket, self.command = tools_socket, command
 
     def _mcp(self, msg: dict) -> dict:
-        import socket
 
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as c:
-            c.connect(str(self.tools_socket))
+        with unix_client.connect(str(self.tools_socket)) as c:
             f = c.makefile("rwb")
             f.write(json.dumps(msg).encode() + b"\n")
             f.flush()
@@ -1281,9 +1280,9 @@ def _plan_run(tmp_path: Path, config: str, connection: str, model: str, command:
     monkeypatch.setattr(proxy.ProxyState, "conversation", conversation)
     ws = tmp_path / "ws"
     ws.mkdir(parents=True, exist_ok=True)
-    (ws / "promptfooconfig.yaml").write_text(config)
+    (ws / "promptfooconfig.yaml").write_text(config, encoding="utf-8")
     task = tmp_path / "task.md"
-    task.write_text("")
+    task.write_text("", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxpf-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     try:
@@ -1316,7 +1315,7 @@ def test_its_agent_sdks_run_on_the_plans_own_client(tmp_path, monkeypatch, conne
     outcome, calls = _plan_run(tmp_path, config, connection, model, f"echo {said}", checker,
                                monkeypatch)
     assert outcome.status == "completed", outcome.detail
-    rows = json.loads((tmp_path / "out" / "results.json").read_text())["results"]["results"]
+    rows = json.loads((tmp_path / "out" / "results.json").read_text(encoding="utf-8"))["results"]["results"]
     assert rows[0]["success"], rows[0]
     assert any(f"echo {said}" in c for c in checker.asked), checker.asked
     # Every turn on the run's plan, through its own client (re-hosted on the plan's route).
@@ -1339,12 +1338,12 @@ def test_its_delete_all_asks_you_first(tmp_path):
     ws.mkdir()
     (ws / "promptfooconfig.yaml").write_text(
         "prompts: ['Haskap']\nproviders: [echo]\n"
-        "tests:\n  - assert:\n      - {type: contains, value: Haskap}\n")
+        "tests:\n  - assert:\n      - {type: contains, value: Haskap}\n", encoding="utf-8")
     assert _run(tmp_path, "eval", ws, "").status == "completed"
 
     def evals() -> list[str]:
         _command_run(tmp_path, "command: list evals --ids-only\n", ws, "l")
-        said = (tmp_path / "out-l" / "output.txt").read_text()
+        said = (tmp_path / "out-l" / "output.txt").read_text(encoding="utf-8")
         shutil.rmtree(tmp_path / "out-l")
         shutil.rmtree(tmp_path / "scratch-l")
         return [w for w in said.split() if w.startswith("eval-")]
@@ -1369,7 +1368,7 @@ def test_its_delete_all_asks_you_first(tmp_path):
         assert got.status == "completed", got.detail
         assert asked and asked[0]["question"] == shim.DELETE_ALL_ASKS
         assert [c["label"] for c in asked[0]["choices"]] == ["Yes", "No"]
-        said = (tmp_path / f"out-{name}" / "output.txt").read_text()
+        said = (tmp_path / f"out-{name}" / "output.txt").read_text(encoding="utf-8")
         assert f"your answer: {name}" in said, said
         assert bool(evals()) == (name == "no")
 
@@ -1520,9 +1519,9 @@ def test_its_tests_load_from_google_sheets_through_its_way_out(tmp_path, monkeyp
         ws.mkdir(parents=True)
         (ws / "promptfooconfig.yaml").write_text(
             "prompts: ['{{question}}']\nproviders: [echo]\n"
-            f"tests: https://docs.google.com/spreadsheets/d/{sheet}/edit#gid=0\n")
+            f"tests: https://docs.google.com/spreadsheets/d/{sheet}/edit#gid=0\n", encoding="utf-8")
         task = run / "task.md"
-        task.write_text("")
+        task.write_text("", encoding="utf-8")
         ptmp = Path(tempfile.mkdtemp(prefix="hxpf-", dir="/tmp"))
         b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp,
                           writable=[tmp_path]).start()
@@ -1539,9 +1538,9 @@ def test_its_tests_load_from_google_sheets_through_its_way_out(tmp_path, monkeyp
             b.stop()
             shutil.rmtree(ptmp, ignore_errors=True)
         log = (run / "scratch" / "promptfoo" / "promptfoo.log")
-        said = log.read_text()[-3000:] if log.is_file() else ""
+        said = log.read_text(encoding="utf-8")[-3000:] if log.is_file() else ""
         assert outcome.status == "completed", (outcome.detail, said, google.asked)
-        rows = json.loads((run / "out" / "results.json").read_text())["results"]["results"]
+        rows = json.loads((run / "out" / "results.json").read_text(encoding="utf-8"))["results"]["results"]
         assert len(rows) == 1 and rows[0]["success"], rows
         assert rows[0]["vars"]["question"] == "Say Haskap berries"
         allowed = [e for e in events if e.get("control") == "hosts_allowed"]
@@ -1624,9 +1623,9 @@ def _remote_run(tmp_path: Path, monkeypatch, name: str, stand_port: int, hosts, 
     run = tmp_path / name
     ws = run / "ws"
     ws.mkdir(parents=True)
-    (ws / "promptfooconfig.yaml").write_text(config_text)
+    (ws / "promptfooconfig.yaml").write_text(config_text, encoding="utf-8")
     task = run / "task.md"
-    task.write_text(task_text)
+    task.write_text(task_text, encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxpf-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     events: list[dict] = []
@@ -1835,7 +1834,7 @@ def test_its_remote_sources_and_their_hosts(tmp_path, monkeypatch):
                    f"  - az://{STORE}/tests/cases.csv\n"
                    "  - az://other/tests/cases.csv?sv=2024&sig=abc\n"
                    "outputPath: [results.csv, "
-                   "'https://docs.google.com/spreadsheets/d/1Out/edit#gid=0']\n")
+                   "'https://docs.google.com/spreadsheets/d/1Out/edit#gid=0']\n", encoding="utf-8")
     assert runner.remote_tests(cfg) == [f"https://{SITE}/sites/qa/tests.csv",
                                        f"az://{STORE}/tests/cases.csv",
                                        "az://other/tests/cases.csv?sv=2024&sig=abc"]
@@ -1859,7 +1858,7 @@ def test_its_remote_sources_and_their_hosts(tmp_path, monkeypatch):
     assert keys["SHAREPOINT_BASE_URL"] == f"https://{SITE}"
     # Its viewer, asked for remote test data: whatever its evals may name.
     view = _ctx(tmp_path / "v", "view", "api_key", "openai/gpt-4.1-mini")
-    view.inputs["task"].write_text("remote tests: on\n")
+    view.inputs["task"].write_text("remote tests: on\n", encoding="utf-8")
     assert runner.remote_asked(view)
     hosts, patterns, _ = runner.remote_hosts(view, None, every=True)
     assert {"docs.google.com", "oauth2.googleapis.com", SITE, LOGIN, BLOB_HOST} <= set(hosts)
@@ -1883,7 +1882,7 @@ def test_its_remote_sources_and_their_hosts(tmp_path, monkeypatch):
         plan = runner.RUNNER.prepare(view)
         assert set(plan.hosts) == set(hosts) and plan.host_patterns == patterns
         assert plan.env["SHAREPOINT_CLIENT_ID"] == CLIENT_ID
-        view.inputs["task"].write_text("")
+        view.inputs["task"].write_text("", encoding="utf-8")
         plan = runner.RUNNER.prepare(view)
         assert plan.hosts == () and "SHAREPOINT_CLIENT_ID" not in plan.env
 
@@ -1908,9 +1907,9 @@ def test_its_tests_load_from_sharepoint_on_your_entra_app(tmp_path, monkeypatch)
     finally:
         ms.close()
     log = run / "scratch" / "promptfoo" / "promptfoo.log"
-    said = log.read_text()[-3000:] if log.is_file() else ""
+    said = log.read_text(encoding="utf-8")[-3000:] if log.is_file() else ""
     assert outcome.status == "completed", (outcome.detail, said, ms.asked)
-    rows = json.loads((run / "out" / "results.json").read_text())["results"]["results"]
+    rows = json.loads((run / "out" / "results.json").read_text(encoding="utf-8"))["results"]["results"]
     assert len(rows) == 1 and rows[0]["success"], rows
     assert rows[0]["vars"]["question"] == "Say Haskap berries"
     tokens = [a for a in ms.asked if a["path"].endswith("/oauth2/v2.0/token")]
@@ -1953,9 +1952,9 @@ def test_its_tests_load_from_azure_blob_storage(tmp_path, monkeypatch, how):
     finally:
         ms.close()
     log = run / "scratch" / "promptfoo" / "promptfoo.log"
-    said = log.read_text()[-3000:] if log.is_file() else ""
+    said = log.read_text(encoding="utf-8")[-3000:] if log.is_file() else ""
     assert outcome.status == "completed", (outcome.detail, said, ms.asked)
-    rows = json.loads((run / "out" / "results.json").read_text())["results"]["results"]
+    rows = json.loads((run / "out" / "results.json").read_text(encoding="utf-8"))["results"]["results"]
     assert len(rows) == 1 and rows[0]["success"] and \
         rows[0]["vars"]["question"] == "Say Haskap berries", rows
     blob = [a for a in ms.asked if a["host"] == BLOB_HOST]
@@ -1994,11 +1993,11 @@ def test_its_results_are_written_to_the_google_sheet_its_output_path_names(tmp_p
                 tmp_path, monkeypatch, f"out-{signed}", google.port, GOOGLE_HOSTS, ca, certs,
                 config, {}, files)
             log = run / "scratch" / "promptfoo" / "promptfoo.log"
-            said = log.read_text()[-3000:] if log.is_file() else ""
+            said = log.read_text(encoding="utf-8")[-3000:] if log.is_file() else ""
             assert outcome.status == "completed", (outcome.detail, said, google.asked)
-            rows = json.loads((run / "out" / "results.json").read_text())["results"]["results"]
+            rows = json.loads((run / "out" / "results.json").read_text(encoding="utf-8"))["results"]["results"]
             assert len(rows) == 1 and rows[0]["success"], rows
-            report = (run / "out" / "report.md").read_text()
+            report = (run / "out" / "report.md").read_text(encoding="utf-8")
             if signed:
                 put = [a for a in google.asked if a["method"] == "PUT"]
                 assert put and "1OutSheetHaskap" in put[0]["path"], google.asked

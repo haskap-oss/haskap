@@ -261,11 +261,11 @@ def send(pid: int, start: str, sig: int) -> bool:
 # The home as macos_seatbelt._mark_dir finds it (inside a jail, where getpwuid raises KeyError,
 # $HOME, else "/var/empty").
 def _mark_dir() -> str:
-    import pwd
-
     try:
+        import pwd  # not on Windows, where this module is only imported
+
         home = pwd.getpwuid(os.getuid()).pw_dir
-    except KeyError:
+    except (ImportError, KeyError):
         home = os.environ.get("HOME") or ""
         if not os.path.isabs(home):
             home = "/var/empty"

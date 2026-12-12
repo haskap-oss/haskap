@@ -126,12 +126,12 @@ def world(tmp_path, monkeypatch):
     ad = co / "adapters" / "echo_agent_adapter"
     ad.mkdir(parents=True)
     shutil.copytree(harness_root() / "adapters" / "_shared", co / "adapters" / "_shared")
-    (co / "adapters" / "index.yaml").write_text(yaml.safe_dump({"entries": ["echo-agent"]}))
-    (ad / "manifest.yaml").write_text(yaml.safe_dump(_m()))
-    (ad / "runner.py").write_text(RUNNER)
+    (co / "adapters" / "index.yaml").write_text(yaml.safe_dump({"entries": ["echo-agent"]}), encoding="utf-8")
+    (ad / "manifest.yaml").write_text(yaml.safe_dump(_m()), encoding="utf-8")
+    (ad / "runner.py").write_text(RUNNER, encoding="utf-8")
     src = co / "catalog_upstream" / "echo-agent"
     src.mkdir(parents=True)
-    (src / "echo_agent.py").write_text(ECHO)
+    (src / "echo_agent.py").write_text(ECHO, encoding="utf-8")
     upstream.write_record(src, repo="https://github.com/e/e", commit=COMMIT, tag="v1",
                           licence="MIT", imported="2026-11-13")
     inst = tmp_path / "inst"
@@ -141,7 +141,7 @@ def world(tmp_path, monkeypatch):
     (run_dir / "ws").mkdir(parents=True)
     task = run_dir / "inputs" / "task.md"
     task.parent.mkdir()
-    task.write_text("Say hello.")
+    task.write_text("Say hello.", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxt-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir],
                       base=co).start()
@@ -171,7 +171,7 @@ def test_an_entry_runs_jailed_through_the_proxy_relay_and_risk_service(world):
     events = []
     outcome = _run(world, on_event=events.append)
     assert outcome.status == "completed", outcome
-    report = (world["run"] / "out" / "report.md").read_text()
+    report = (world["run"] / "out" / "report.md").read_text(encoding="utf-8")
     assert "answer: hello from model" in report
     assert "rm: False" in report and "ls: True" in report
     assert "direct: blocked" in report
@@ -224,7 +224,7 @@ def _jail_states(pid_root_cmd: str) -> list[str]:
         try:
             with open(f"/proc/{name}/cmdline", "rb") as fh:
                 cmd = fh.read().replace(b"\0", b" ").decode()
-            with open(f"/proc/{name}/stat") as fh:
+            with open(f"/proc/{name}/stat", encoding="utf-8") as fh:
                 state = fh.read().rpartition(")")[2].split()[0]
         except OSError:
             continue
@@ -298,7 +298,7 @@ def test_a_process_limited_entry_runs_in_its_scope_under_the_exec_check(world, t
         pytest.skip(memory_limit.problem())
     ad = world["co"] / "adapters" / "echo_agent_adapter"
     (ad / "manifest.yaml").write_text(yaml.safe_dump(_m(compute={"memory_mb": 1024,
-                                                                 "max_tasks": 64})))
+                                                                 "max_tasks": 64})), encoding="utf-8")
     events: list[dict] = []
     outcome = _run(world, on_event=events.append,
                    checker=_RecordingChecker(world["run"]))
@@ -308,7 +308,7 @@ def test_a_process_limited_entry_runs_in_its_scope_under_the_exec_check(world, t
     [used] = [e for e in events if e.get("control") == "memory_used"]
     assert not used["exceeded"]
     record = world["run"] / "execve-audit.jsonl"
-    assert record.is_file() and "echo_agent.py" in record.read_text()
+    assert record.is_file() and "echo_agent.py" in record.read_text(encoding="utf-8")
 
 
 def test_on_a_mac_the_native_claude_codes_own_folder_may_be_read(world, tmp_path, monkeypatch):

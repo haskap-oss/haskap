@@ -61,13 +61,13 @@ def pdf(n: int = 2) -> bytes:
 # kept beside them; pdf.js's scripting sandbox is not there.
 def test_the_vendored_pdfjs_files_are_the_pinned_ones():
     vendor = pdf_view.FRAME / pdf_view.PDFJS
-    pins = json.loads((vendor / "PINS.json").read_text())
+    pins = json.loads((vendor / "PINS.json").read_text(encoding="utf-8"))
     assert (pins["package"], pins["version"], pins["licence"]) == ("pdfjs-dist", "6.4.299",
                                                                    "Apache-2.0")
     assert pins["tarball"] == "https://registry.npmjs.org/pdfjs-dist/-/pdfjs-dist-6.4.299.tgz"
     assert pins["integrity"].startswith("sha512-")
     assert pdf_view.altered() == []
-    assert "Apache License" in (vendor / "LICENSE").read_text()
+    assert "Apache License" in (vendor / "LICENSE").read_text(encoding="utf-8")
     on_disk = {p.relative_to(vendor).as_posix() for p in vendor.rglob("*") if p.is_file()}
     assert on_disk == set(pins["files"]) | {"PINS.json"}
     assert not any("sandbox" in name for name in on_disk)

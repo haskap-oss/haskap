@@ -20,6 +20,7 @@ import io
 import json
 import os
 import stat
+import sys
 import tarfile
 import threading
 import zipfile
@@ -82,8 +83,9 @@ def test_a_workspace_lives_beside_its_conversation_and_is_made_on_first_use(spac
     assert space.dir == home / "convs" / f"{CID}.workspace"
     assert not space.dir.exists() and space.listing()["rows"] == []
     space.write("notes/totals.md", "# Totals\n", about="totals by month")
-    assert space.dir.is_dir() and stat.S_IMODE(space.dir.stat().st_mode) == 0o700
-    assert (space.dir / "notes" / "totals.md").read_text() == "# Totals\n"
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert space.dir.is_dir() and stat.S_IMODE(space.dir.stat().st_mode) == 0o700
+    assert (space.dir / "notes" / "totals.md").read_text(encoding="utf-8") == "# Totals\n"
     with pytest.raises(ValueError):
         ws_mod.folder("../elsewhere", home / "convs")
     # Nothing outside it can be named, even through a link.
@@ -161,7 +163,7 @@ def test_a_zip_bomb_too_many_files_or_too_many_bytes_are_refused_with_nothing_ke
     (space.dir / "big.tar.gz").write_bytes(_tar("w:gz", {"big.bin": os.urandom(5000)}))
     with pytest.raises(ws_mod.WorkspaceError, match="unpacks to more than"):
         space.extract("big.tar.gz")
-    (space.dir / "plain.txt").write_text("not an archive")
+    (space.dir / "plain.txt").write_text("not an archive", encoding="utf-8")
     with pytest.raises(ws_mod.WorkspaceError, match="not an archive Haskap extracts"):
         space.extract("plain.txt")
     # Nothing of a refused archive is kept.
@@ -171,6 +173,7 @@ def test_a_zip_bomb_too_many_files_or_too_many_bytes_are_refused_with_nothing_ke
 
 # ----------------------------------------------------------------- running a command
 
+@pytest.mark.skipif(sys.platform == "win32", reason="no POSIX shell runs in Windows' sandbox: a workspace command is refused there (test_a_command_is_refused_on_windows)")
 def test_a_command_runs_confined_after_the_risky_command_check_with_no_network(space,
                                                                             monkeypatch):
     from harness.runtime import confined_driver, download_scope
@@ -189,7 +192,7 @@ def test_a_command_runs_confined_after_the_risky_command_check_with_no_network(s
     monkeypatch.setattr(download_scope, "check_command", check)
     monkeypatch.setattr(confined_driver, "request", request)
     space.ensure()
-    (space.dir.parent / "planted.txt").write_text("outside")
+    (space.dir.parent / "planted.txt").write_text("outside", encoding="utf-8")
     r = space.run("echo hello > made.txt; python3 -c \"import socket; "
                   "socket.create_connection(('1.1.1.1', 80), 3)\"; "
                   "head -c 5 ../planted.txt; touch ../escaped.txt; cat made.txt")
@@ -206,6 +209,7 @@ def test_a_command_runs_confined_after_the_risky_command_check_with_no_network(s
     assert not (space.dir / "never.txt").exists()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="no POSIX shell runs in Windows' sandbox: a workspace command is refused there (test_a_command_is_refused_on_windows)")
 def test_a_command_is_stopped_at_its_time_limit_and_a_long_output_is_kept_in_a_file(space):
     space.ensure()
     r = space.run("sleep 30", seconds=1)
@@ -213,6 +217,16 @@ def test_a_command_is_stopped_at_its_time_limit_and_a_long_output_is_kept_in_a_f
     r = space.run("python3 -c \"print('x' * 20000)\"")
     assert r["saved"] == "outputs/command-2.txt"
     assert (space.dir / r["saved"]).stat().st_size >= 20000
+
+
+# On Windows a workspace command is refused, said in words, and nothing runs: no POSIX shell
+# starts in its sandbox, and the risky-command check reads POSIX shell.
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows' refusal")
+def test_a_command_is_refused_on_windows(space):
+    space.ensure()
+    with pytest.raises(ws_mod.WorkspaceRefused, match="POSIX shell"):
+        space.run("touch never.txt")
+    assert not (space.dir / "never.txt").exists()
 
 
 # ----------------------------------------------------------------- the ledger
@@ -301,7 +315,7 @@ def test_haskap_copies_an_attachment_in_extracts_it_and_the_chat_shows_quiet_not
     assert (conv.files_place() / att / "budget.zip").read_bytes() == data
     # Every call is in the audit; the ledger says what is there.
     audit = [json.loads(x) for x in ws_mod.audit_path(view["id"], home / "convs")
-             .read_text().splitlines()]
+             .read_text(encoding="utf-8").splitlines()]
     assert [a["tool"] for a in audit][:4] == ["workspace_copy_in", "workspace_copy_in",
                                               "workspace_extract", "workspace_list"]
     assert audit[-1]["ok"] is False
@@ -322,9 +336,9 @@ def test_copying_a_library_item_in_never_changes_it(home):
     view = planner.start("Use the report", CLAUDE, root=home / "convs", opener=op)
     out = _results(made[0])
     assert not out[0][0] and not out[1][0]
-    assert original.read_text() == "# Report\n"
+    assert original.read_text(encoding="utf-8") == "# Report\n"
     space = ws_mod.Workspace(view["id"], home / "convs")
-    assert (space.dir / "report.md").read_text() == "# Changed\n"
+    assert (space.dir / "report.md").read_text(encoding="utf-8") == "# Changed\n"
     assert space.listing()["rows"][0]["origin"] == "copied from your Library"
 
 
@@ -347,7 +361,7 @@ def test_files_given_to_the_next_run_go_through_the_library_with_their_origin(ho
     copies = tmp_path / "copies"
     library_inputs.copy_for_run(items, copies)
     copy = copies / row["id"] / "sheet.csv"
-    assert copy.read_text() == "a,b\n1,2\n" and not os.access(copy, os.W_OK)
+    assert copy.read_text(encoding="utf-8") == "a,b\n1,2\n" and not os.access(copy, os.W_OK)
 
 
 # ----------------------------------------------------------------- storage

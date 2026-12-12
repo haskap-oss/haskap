@@ -49,8 +49,8 @@ def _nvidia_listed(pci_root: Path = _PCI) -> bool:
     try:
         for dev in pci_root.iterdir():
             try:
-                vendor = (dev / "vendor").read_text().strip().lower()
-                klass = (dev / "class").read_text().strip().lower()
+                vendor = (dev / "vendor").read_text(encoding="utf-8").strip().lower()
+                klass = (dev / "class").read_text(encoding="utf-8").strip().lower()
             except OSError:
                 continue
             if vendor == _NVIDIA and klass.startswith("0x03"):
@@ -68,7 +68,7 @@ def _nvidia_smi() -> tuple[str, int]:
         return "", 0
     try:
         out = subprocess.run([smi, "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"],
-                             capture_output=True, text=True, timeout=10, check=False,
+                             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10, check=False,
                              env=subprocess_env(harness_tools=False)).stdout
     except (OSError, subprocess.TimeoutExpired):
         return "", 0

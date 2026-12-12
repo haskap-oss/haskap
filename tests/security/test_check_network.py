@@ -194,8 +194,7 @@ def res():
 threading.Thread(target=res, daemon=True).start()
 def settle():
     mark.sendto(b"SETTLE", ("127.0.0.53", 53))
-    with socket.socket(socket.AF_UNIX) as c:
-        c.connect(args["resolver"])
+    with unix_client.connect(args["resolver"]) as c:
         assert udp_marked.acquire(timeout=60) and res_marked.acquire(timeout=60), "not settled"
 planted = socket.socket(socket.AF_UNIX); planted.bind(args["planted_unix"]); planted.listen(4)
 # The stand-in registry (a PEP 503 index) on a documentation address, and a

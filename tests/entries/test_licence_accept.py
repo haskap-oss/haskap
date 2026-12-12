@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import stat
 from types import SimpleNamespace
 
@@ -25,7 +26,7 @@ SHA = hashlib.sha256(TEXT.encode()).hexdigest()
 def _entry(tmp_path, sha: str = SHA, text: str = TEXT, eid: str = "demo-sdk"):
     src = tmp_path / "nonfree_upstream" / eid
     src.mkdir(parents=True, exist_ok=True)
-    (src / "TERMS.txt").write_text(text)
+    (src / "TERMS.txt").write_text(text, encoding="utf-8")
     acc = manifest.Acceptance(title="Demo SDK License Agreement", file="TERMS.txt", sha256=sha)
     m = SimpleNamespace(id=eid, name="Demo SDK", install=SimpleNamespace(accept=acc))
     return SimpleNamespace(id=eid, manifest=m, source_dir=src)
@@ -51,11 +52,13 @@ def test_accepting_records_who_when_and_the_hash_privately(tmp_path):
     assert licence_accept.accepted(e)
     licence_accept.require(e)
     path = licence_accept.record_path(e.id)
-    saved = json.loads(path.read_text())
+    saved = json.loads(path.read_text(encoding="utf-8"))
     assert saved == doc and saved["sha256"] == SHA and saved["accepted_by"] == "ray"
     assert saved["accepted_at"].endswith("+00:00")
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
-    assert stat.S_IMODE(path.parent.stat().st_mode) == 0o700
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(path.parent.stat().st_mode) == 0o700
     st = licence_accept.status(e)
     assert st["accepted"] and st["accepted_by"] == "ray" and st["accepted_at"] == saved["accepted_at"]
     # Without a name given, the account Haskap runs as.
@@ -77,7 +80,7 @@ def test_a_changed_licence_is_asked_again(tmp_path):
 
 def test_a_text_that_is_not_the_pinned_one_cannot_be_accepted(tmp_path):
     e = _entry(tmp_path, eid="edited-sdk")
-    (e.source_dir / "TERMS.txt").write_text(TEXT + "edited\n")
+    (e.source_dir / "TERMS.txt").write_text(TEXT + "edited\n", encoding="utf-8")
     st = licence_accept.status(e)
     assert st["text"] == "" and "not the pinned text" in st["problem"]
     with pytest.raises(licence_accept.NotAccepted):

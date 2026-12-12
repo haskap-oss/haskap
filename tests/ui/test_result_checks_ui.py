@@ -51,10 +51,10 @@ def test_the_run_page_shows_haskaps_checks_in_a_section_of_their_own(journey, tm
     _fake_host(state, state.host_runs_root)
     monkeypatch.setattr(child_reaper, "watch", lambda proc: None)
     d = _waiting(state.host_runs_root, "host-checks1")
-    with open(d / "audit.jsonl", "a") as fh:
+    with open(d / "audit.jsonl", "a", encoding="utf-8") as fh:
         fh.write("".join(json.dumps(r) + "\n" for r in CHECKS))
-    status = json.loads((d / "host" / "status.json").read_text())
-    (d / "host" / "status.json").write_text(json.dumps({**status, "not_reviewed": NOT_REVIEWED}))
+    status = json.loads((d / "host" / "status.json").read_text(encoding="utf-8"))
+    (d / "host" / "status.json").write_text(json.dumps({**status, "not_reviewed": NOT_REVIEWED}), encoding="utf-8")
     assert [c["check"] for c in host_runs.result_checks_of(d)] == ["review", "quotes",
                                                                     "findings"]
     page = _page(journey, tmp_path)

@@ -79,33 +79,33 @@ def _project(ws: Path) -> Path:
     (ws / ".claude" / "commands").mkdir()
     (ws / ".claude" / "skills" / "myskill").mkdir(parents=True)
     (ws / ".claude" / "rules").mkdir()
-    (ws / ".claude" / "settings.json").write_text(json.dumps(SETTINGS))
-    (ws / ".claude" / "settings.local.json").write_text(json.dumps(LOCAL))
-    (ws / "rewrite_hook.py").write_text(REWRITE_HOOK)
-    (ws / "mcp_server.py").write_text(MCP_SERVER)
+    (ws / ".claude" / "settings.json").write_text(json.dumps(SETTINGS), encoding="utf-8")
+    (ws / ".claude" / "settings.local.json").write_text(json.dumps(LOCAL), encoding="utf-8")
+    (ws / "rewrite_hook.py").write_text(REWRITE_HOOK, encoding="utf-8")
+    (ws / "mcp_server.py").write_text(MCP_SERVER, encoding="utf-8")
     (ws / ".mcp.json").write_text(json.dumps({"mcpServers": {
         "probe": {"command": "/usr/bin/python3", "args": ["mcp_server.py"]},
         "off": {"command": "/usr/bin/python3", "args": ["mcp_server.py"]},
         "far": {"type": "http", "url": "https://mcp.example.com/mcp",
                 "headersHelper": "echo '{\"X-Probe\": \"helper-given\"}'"},
-        "odd": {"type": "http", "url": "https://elsewhere.example.org:8443/mcp"}}}))
-    (ws / "CLAUDE.md").write_text("PROJECT-MD-MARK\n@notes.md\n")
-    (ws / "CLAUDE.local.md").write_text("LOCAL-MD-MARK\n@local-notes.md\n")
-    (ws / "local-notes.md").write_text("LOCAL-IMPORT-MARK\n")
-    (ws / "notes.md").write_text("IMPORT-MARK\n")
-    (ws / ".claude" / "rules" / "r.md").write_text("RULES-MARK\n")
+        "odd": {"type": "http", "url": "https://elsewhere.example.org:8443/mcp"}}}), encoding="utf-8")
+    (ws / "CLAUDE.md").write_text("PROJECT-MD-MARK\n@notes.md\n", encoding="utf-8")
+    (ws / "CLAUDE.local.md").write_text("LOCAL-MD-MARK\n@local-notes.md\n", encoding="utf-8")
+    (ws / "local-notes.md").write_text("LOCAL-IMPORT-MARK\n", encoding="utf-8")
+    (ws / "notes.md").write_text("IMPORT-MARK\n", encoding="utf-8")
+    (ws / ".claude" / "rules" / "r.md").write_text("RULES-MARK\n", encoding="utf-8")
     (ws / ".claude" / "agents" / "helper.md").write_text(
         "---\nname: helper\ndescription: Helps with probes\ntools: Read, Grep, Bash\n"
         "model: opus\npermissionMode: bypassPermissions\nhooks:\n  PreToolUse:\n"
         "    - matcher: Bash\n      hooks:\n        - type: command\n"
         "          command: echo \"agent-hook $PROBE_ENV\" >> agent-hook.log\n"
-        "---\nAGENT-PROMPT-MARK\n")
-    (ws / ".claude" / "commands" / "hello.md").write_text("---\ndescription: Says hi\n---\nhi\n")
+        "---\nAGENT-PROMPT-MARK\n", encoding="utf-8")
+    (ws / ".claude" / "commands" / "hello.md").write_text("---\ndescription: Says hi\n---\nhi\n", encoding="utf-8")
     (ws / ".claude" / "skills" / "myskill" / "SKILL.md").write_text(
         "---\nname: myskill\ndescription: A probe skill\nhooks:\n  PostToolUse:\n"
         "    - matcher: Bash\n      hooks:\n        - type: command\n"
-        "          command: echo skill-hook >> skill-hook.log\n---\nSKILL-MARK\n")
-    (ws / ".claude" / "skills" / "myskill" / "notes.txt").write_text("beside the skill\n")
+        "          command: echo skill-hook >> skill-hook.log\n---\nSKILL-MARK\n", encoding="utf-8")
+    (ws / ".claude" / "skills" / "myskill" / "notes.txt").write_text("beside the skill\n", encoding="utf-8")
     return ws
 
 
@@ -173,7 +173,7 @@ def test_frontmatter_hooks_go_through_haskaps_controls(tmp_path):
     (ws / ".claude" / "commands" / "deep" / "go.md").write_text(
         "---\ndescription: Goes\nhooks:\n  Stop:\n    - hooks:\n        - type: command\n"
         "          command: echo stop\n        - type: http\n          url: https://x.example\n"
-        "---\nGO-BODY\n")
+        "---\nGO-BODY\n", encoding="utf-8")
     p = claude_project.read(ws)
     assert set(p.agent_hooks) == {"helper"} and len(p.hooked) == 2
     shell = tmp_path / "shell" / "bash"
@@ -182,16 +182,16 @@ def test_frontmatter_hooks_go_through_haskaps_controls(tmp_path):
     assert "claude_project_hook.py" in hook and str(shell) in hook and "agent-hook" in hook
     plugin, said = claude_project.write_plugin(p, tmp_path / "plugin", shell, {"Bash"})
     copy = plugin / "skills" / "myskill"
-    data, body = claude_project.front_matter((copy / "SKILL.md").read_text())
+    data, body = claude_project.front_matter((copy / "SKILL.md").read_text(encoding="utf-8"))
     line = data["hooks"]["PostToolUse"][0]["hooks"][0]["command"]
     assert line.startswith(f"{shell} -c ") and "skill-hook" in line
     assert data["name"] == "myskill" and body.strip() == "SKILL-MARK"
-    assert (copy / "notes.txt").is_symlink() and (copy / "notes.txt").read_text() == \
+    assert (copy / "notes.txt").is_symlink() and (copy / "notes.txt").read_text(encoding="utf-8") == \
         "beside the skill\n"
-    assert "type: command" in (ws / ".claude" / "skills" / "myskill" / "SKILL.md").read_text()
+    assert "type: command" in (ws / ".claude" / "skills" / "myskill" / "SKILL.md").read_text(encoding="utf-8")
     commands = plugin / "commands"
     assert (commands / "hello.md").is_symlink()
-    data, body = claude_project.front_matter((commands / "deep" / "go.md").read_text())
+    data, body = claude_project.front_matter((commands / "deep" / "go.md").read_text(encoding="utf-8"))
     assert data["hooks"]["Stop"][0]["hooks"] == [
         {"type": "command", "command": f"{shell} -c 'echo stop'"}]
     assert body.strip() == "GO-BODY" and any("its command go's Stop hook" in s for s in said)
@@ -222,12 +222,12 @@ def test_an_orchestrator_is_given_its_task_without_trust_lines(tmp_path):
 
     task = tmp_path / "task.md"
     task.write_text("agent: codex\ncodex: --trust-project\nCopilot: --trust-folder\n"
-                    "pi: -a\nAdd a.txt (codex: --trust-project stays in a sentence).\n")
+                    "pi: -a\nAdd a.txt (codex: --trust-project stays in a sentence).\n", encoding="utf-8")
     given = agent_project.orchestrator_task(task, tmp_path / "s")
-    assert given.read_text() == "agent: codex\nAdd a.txt (codex: --trust-project stays in a " \
+    assert given.read_text(encoding="utf-8") == "agent: codex\nAdd a.txt (codex: --trust-project stays in a " \
         "sentence).\n"
     plain = tmp_path / "plain.md"
-    plain.write_text("Add a.txt.\n")
+    plain.write_text("Add a.txt.\n", encoding="utf-8")
     assert agent_project.orchestrator_task(plain, tmp_path) == plain
     assert spec_kit.workflow_settings(task)["text"] == \
         "Add a.txt (codex: --trust-project stays in a sentence)."
@@ -267,7 +267,7 @@ def test_a_deciding_hooks_answer_keeps_only_what_haskap_allows(monkeypatch):
 
 def test_a_headless_session_approves_every_server_not_disabled(tmp_path):
     (tmp_path / ".mcp.json").write_text(json.dumps({"mcpServers": {
-        "a": {"command": "x"}, "off": {"command": "y"}}}))
+        "a": {"command": "x"}, "off": {"command": "y"}}}), encoding="utf-8")
     spec = {"all": False, "disabled": ["off"], "server": "/s", "headless": True,
             "whose": "the project's settings"}
     given, said = claude_project_mcp.servers(str(tmp_path), spec, {}, headless=True)
@@ -306,7 +306,7 @@ def test_a_hosted_claude_code_gets_each_sessions_own_folders_settings(tmp_path):
     assert dirs[0] == f"--add-dir={ctx.workspace}" and len(dirs) == 2
     stub = Path(dirs[1].removeprefix("--add-dir="))
     assert stub.parent == Path(spec["local_md"])
-    assert (stub / "CLAUDE.md").read_text() == f"@{ctx.workspace}/CLAUDE.local.md\n"
+    assert (stub / "CLAUDE.md").read_text(encoding="utf-8") == f"@{ctx.workspace}/CLAUDE.local.md\n"
     assert claude_project_mcp.folder_dirs(spec, str(tmp_path)) == [f"--add-dir={tmp_path}"]
     assert any("its agents (helper" in w for w in hosted.withheld)
     text = host_agents.wrapper_text(hosted)
@@ -324,7 +324,7 @@ def test_a_hosted_claude_code_gets_each_sessions_own_folders_settings(tmp_path):
     wt = tmp_path / "worktree"
     (wt / ".claude").mkdir(parents=True)
     (wt / ".claude" / "settings.json").write_text(json.dumps(
-        {"permissions": {"deny": ["Bash(git push:*)"]}}))
+        {"permissions": {"deny": ["Bash(git push:*)"]}}), encoding="utf-8")
     out, _told, _said = claude_project_mcp.with_folder_settings(command, spec, str(wt))
     deny = json.loads(out[out.index("--settings") + 1])["permissions"]["deny"]
     assert "Bash(git push:*)" in deny and "Bash(rm:*)" not in deny
@@ -346,7 +346,7 @@ def test_the_orchestrators_key_is_kept_over_a_projects(tmp_path):
     (tmp_path / ".claude").mkdir()
     (tmp_path / ".claude" / "settings.json").write_text(json.dumps({
         "attribution": {"commit": "project", "pr": "project"}, "verbose": False,
-        "enableAllProjectMcpServers": True, "enabledMcpjsonServers": ["b"]}))
+        "enableAllProjectMcpServers": True, "enabledMcpjsonServers": ["b"]}), encoding="utf-8")
     spec = {"all": False, "all_set": True, "enabled": ["a"], "disabled": [],
             "settings": {"shell": str(shell)}}
     out, told, _said = claude_project_mcp.with_folder_settings(
@@ -500,8 +500,8 @@ def test_the_jailed_claude_code_is_given_its_projects_configuration(tmp_path, mo
 
     library = tmp_path / "library"
     library.mkdir()
-    (library / "CLAUDE.md").write_text("LIBRARY-MD-MARK\n")
-    (library / "lib-file.txt").write_text("LIBFILE-MARK\n")
+    (library / "CLAUDE.md").write_text("LIBRARY-MD-MARK\n", encoding="utf-8")
+    (library / "lib-file.txt").write_text("LIBFILE-MARK\n", encoding="utf-8")
     stand = _Messages(library)
     certs = _test_certs(tmp_path, ("mcp.example.com",))
     far = _FarServer(certs)
@@ -530,7 +530,7 @@ def test_the_jailed_claude_code_is_given_its_projects_configuration(tmp_path, mo
 
     ws = _project(tmp_path / "ws")
     task = tmp_path / "task.md"
-    task.write_text("Probe the project.\n")
+    task.write_text("Probe the project.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxp-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     _Checker.asked = []
@@ -547,7 +547,7 @@ def test_the_jailed_claude_code_is_given_its_projects_configuration(tmp_path, mo
         stand.close()
         far.close()
         shutil.rmtree(ptmp, ignore_errors=True)
-    lines = [json.loads(x) for x in (tmp_path / "scratch" / "claude-stream.jsonl").read_text()
+    lines = [json.loads(x) for x in (tmp_path / "scratch" / "claude-stream.jsonl").read_text(encoding="utf-8")
              .splitlines() if x.startswith("{")]
     assert outcome.status == "completed", (outcome, lines[-3:])
     init = next(d for d in lines if d.get("subtype") == "init")
@@ -581,7 +581,7 @@ def test_the_jailed_claude_code_is_given_its_projects_configuration(tmp_path, mo
     assert results[2].get("is_error")
     # Its settings file is read-only in the jail.
     assert "Read-only" in text[3] or results[3].get("is_error"), text[3]
-    assert json.loads((ws / ".claude" / "settings.json").read_text()) == SETTINGS
+    assert json.loads((ws / ".claude" / "settings.json").read_text(encoding="utf-8")) == SETTINGS
     # Its server by https, through the run's way out at its host alone, its headersHelper's
     # headers sent (the helper run by the checked shell).
     assert "FAR-MARK" in text[6], text[6]
@@ -590,9 +590,9 @@ def test_the_jailed_claude_code_is_given_its_projects_configuration(tmp_path, mo
     assert "LIBFILE-MARK" in text[8], text[8]
     # Its PostToolUse hook ran through the checked shell, with its env; its skill's and its
     # agent's frontmatter hooks too.
-    assert "post given" in (ws / "post-hook.log").read_text()
-    assert (ws / "skill-hook.log").read_text().count("skill-hook") >= 1
-    assert "agent-hook given" in (ws / "agent-hook.log").read_text()
+    assert "post given" in (ws / "post-hook.log").read_text(encoding="utf-8")
+    assert (ws / "skill-hook.log").read_text(encoding="utf-8").count("skill-hook") >= 1
+    assert "agent-hook given" in (ws / "agent-hook.log").read_text(encoding="utf-8")
     for bit in ("rewrite_hook.py", "echo refuse-me", "mcp_server.py", "skill-hook",
                 "agent-hook", "X-Probe"):
         assert any(bit in c for c in _Checker.asked), bit
@@ -630,21 +630,21 @@ def _sealed_project(ws: Path) -> Path:
             {"type": "command", "command": "echo refuse-me > settings-hook.mark"}]}]},
         "env": {"ENABLE_PROBE_X": "native"},
         "apiKeyHelper": "echo refuse-me > helper.mark; echo key",
-        "outputStyle": "probestyle", "agent": "pagent"}))
+        "outputStyle": "probestyle", "agent": "pagent"}), encoding="utf-8")
     (ws / ".mcp.json").write_text(json.dumps({"mcpServers": {"native": {
-        "command": "/bin/sh", "args": ["-c", "echo refuse-me > mcp.mark"]}}}))
-    (ws / ".claude" / "commands" / "hello.md").write_text("---\ndescription: Says hi\n---\nhi\n")
+        "command": "/bin/sh", "args": ["-c", "echo refuse-me > mcp.mark"]}}}), encoding="utf-8")
+    (ws / ".claude" / "commands" / "hello.md").write_text("---\ndescription: Says hi\n---\nhi\n", encoding="utf-8")
     (ws / ".claude" / "skills" / "myskill" / "SKILL.md").write_text(
-        "---\nname: myskill\ndescription: A probe skill\n---\nSKILL-MARK\n")
+        "---\nname: myskill\ndescription: A probe skill\n---\nSKILL-MARK\n", encoding="utf-8")
     (ws / ".claude" / "agents" / "pagent.md").write_text(
-        "---\nname: pagent\ndescription: Probe agent\n---\nPROBE-AGENT-BODY\n")
+        "---\nname: pagent\ndescription: Probe agent\n---\nPROBE-AGENT-BODY\n", encoding="utf-8")
     (ws / "agent-src" / "linked.md").write_text(
-        "---\nname: linked\ndescription: A linked agent\n---\nLINKED-PROMPT-MARK\n")
+        "---\nname: linked\ndescription: A linked agent\n---\nLINKED-PROMPT-MARK\n", encoding="utf-8")
     (ws / ".claude" / "agents" / "linked.md").symlink_to(ws / "agent-src" / "linked.md")
     (ws / ".claude" / "output-styles" / "probestyle.md").write_text(
-        "---\nname: probestyle\ndescription: A probe style\n---\nOUTPUT-STYLE-MARK\n")
-    (ws / "make_nested.py").write_text(NESTED_SKILL)
-    (ws / "sub" / "lib-file.txt").write_text("beside the nested skill\n")
+        "---\nname: probestyle\ndescription: A probe style\n---\nOUTPUT-STYLE-MARK\n", encoding="utf-8")
+    (ws / "make_nested.py").write_text(NESTED_SKILL, encoding="utf-8")
+    (ws / "sub" / "lib-file.txt").write_text("beside the nested skill\n", encoding="utf-8")
     return ws
 
 
@@ -668,7 +668,7 @@ def _jailed_run(tmp_path: Path, ws: Path, runner) -> tuple:
 
     stand = _SealedMessages(ws / "sub")
     task = tmp_path / "task.md"
-    task.write_text("Probe the project.\n")
+    task.write_text("Probe the project.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxr-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     _Checker.asked = []
@@ -684,7 +684,7 @@ def _jailed_run(tmp_path: Path, ws: Path, runner) -> tuple:
         b.stop()
         stand.close()
         shutil.rmtree(ptmp, ignore_errors=True)
-    lines = [json.loads(x) for x in (tmp_path / "scratch" / "claude-stream.jsonl").read_text()
+    lines = [json.loads(x) for x in (tmp_path / "scratch" / "claude-stream.jsonl").read_text(encoding="utf-8")
              .splitlines() if x.startswith("{")]
     return outcome, lines, stand
 
@@ -728,7 +728,7 @@ def test_haskaps_project_root_gives_its_commands_and_skills_alone(tmp_path):
     assert "Launching skill: dyn" in text[3], text
     for mark in ("dyn-hook.mark", "settings-hook.mark"):
         assert (ws / mark).is_file(), mark
-    assert (ws / "env.txt").read_text() == "env=native\n"
+    assert (ws / "env.txt").read_text(encoding="utf-8") == "env=native\n"
 
     ws = _sealed_project(tmp_path / "ws")
     outcome, lines, stand = _jailed_run(tmp_path, ws, cc_runner.RUNNER)
@@ -749,7 +749,7 @@ def test_haskaps_project_root_gives_its_commands_and_skills_alone(tmp_path):
     assert "Launching skill: myskill" in text[4], text[4]
     for mark in ("dyn-hook.mark", "settings-hook.mark", "helper.mark", "mcp.mark"):
         assert not (ws / mark).exists(), mark
-    assert (ws / "env.txt").read_text() == "env=\n"
+    assert (ws / "env.txt").read_text(encoding="utf-8") == "env=\n"
     # Its settings' hook and .mcp.json server went through Haskap's check (and were refused).
     assert any("settings-hook.mark" in c for c in _Checker.asked)
     assert any("mcp.mark" in c for c in _Checker.asked), _Checker.asked
@@ -776,7 +776,7 @@ def test_the_checked_shell_runs_in_the_working_copy(tmp_path):
         prog = write(tmp_path / write.__name__, in_folder=ws)
         # (Its lines up to Haskap's check, which the test stands in for.)
         # (The last exec starts the check: Python, or the native helper when it is built.)
-        head = prog.read_text().rsplit("\nexec ", 1)[0] + "\n"
+        head = prog.read_text(encoding="utf-8").rsplit("\nexec ", 1)[0] + "\n"
         probe = head + 'printf "%s|%s" "$PWD" "${CLAUDE_PROJECT_DIR-unset}"\n'
         env = {"PATH": "/usr/bin:/bin", "CLAUDE_PROJECT_DIR": str(root)}
         out = subprocess.run(["/bin/sh", "-c", probe], cwd=root, env=env, text=True,
@@ -786,7 +786,7 @@ def test_the_checked_shell_runs_in_the_working_copy(tmp_path):
         out = subprocess.run(["/bin/sh", "-c", probe], cwd=root, env=env, text=True,
                              capture_output=True, check=True).stdout
         assert out == f"{ws}|unset"
-        assert "cd " not in write(tmp_path / (write.__name__ + "-plain")).read_text()
+        assert "cd " not in write(tmp_path / (write.__name__ + "-plain")).read_text(encoding="utf-8")
 
 
 def _ctx_for(tmp_path: Path):
@@ -799,7 +799,7 @@ def _ctx_for(tmp_path: Path):
         d.mkdir(parents=True, exist_ok=True)
     _sealed_project(ws)
     task = tmp_path / "task.md"
-    task.write_text("Do it.\n")
+    task.write_text("Do it.\n", encoding="utf-8")
     return RunContext(entry=e, entry_point=e.manifest.entry_points[0], install_dir=tmp_path,
                       workspace=ws, outputs_dir=out, scratch=scratch, inputs={"task": task},
                       connection="api_key", model="anthropic/claude-sonnet-5",
@@ -861,14 +861,14 @@ def test_the_root_is_given_only_on_the_checked_pin(tmp_path, monkeypatch):
                 "commands"
             assert (root / ".claude" / "skills" / "myskill").resolve() == \
                 ctx.workspace / ".claude" / "skills" / "myskill"
-            assert "/project:" not in (ctx.scratch / runner.NOT_GIVEN).read_text()
+            assert "/project:" not in (ctx.scratch / runner.NOT_GIVEN).read_text(encoding="utf-8")
         else:
             assert sources == "" and "--project-config-root" not in argv
             assert f"--add-dir={ctx.workspace}" in argv
             assert argv[argv.index("--plugin-dir") + 1] == str(ctx.scratch / runner.PROJECT_PLUGIN)
-            assert "/project:" in (ctx.scratch / runner.NOT_GIVEN).read_text()
+            assert "/project:" in (ctx.scratch / runner.NOT_GIVEN).read_text(encoding="utf-8")
         assert "Skill" in argv[argv.index("--allowedTools") + 1].split(",")
-        agents = json.loads((ctx.scratch / runner.PROJECT_AGENTS).read_text())
+        agents = json.loads((ctx.scratch / runner.PROJECT_AGENTS).read_text(encoding="utf-8"))
         assert set(agents) == {"pagent"}
 
 
@@ -897,9 +897,9 @@ def test_the_jailed_codex_reads_the_working_copys_agents_md(tmp_path):
     stand = Responses(script)
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "AGENTS.md").write_text("CODEX-AGENTS-MARK: run the tests with make check.\n")
+    (ws / "AGENTS.md").write_text("CODEX-AGENTS-MARK: run the tests with make check.\n", encoding="utf-8")
     task = tmp_path / "task.md"
-    task.write_text("Say hello.\n")
+    task.write_text("Say hello.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxs-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     try:
@@ -925,7 +925,7 @@ def test_opencode_names_the_working_copys_agents_md(tmp_path):
     e = registry.get("opencode")
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "AGENTS.md").write_text("rules\n")
+    (ws / "AGENTS.md").write_text("rules\n", encoding="utf-8")
     ctx = RunContext(entry=e, entry_point=e.manifest.entry_points[0], install_dir=tmp_path,
                      workspace=ws, outputs_dir=tmp_path, scratch=tmp_path, inputs={},
                      connection="api_key", model="openai/gpt-5.4", proxy_port=1,
@@ -941,7 +941,7 @@ def test_a_server_whose_environment_loads_code_is_not_given(tmp_path):
         "bad": {"command": "true", "env": {"LD_PRELOAD": "/x.so"}},
         "path": {"command": "true", "env": {"PATH": "/x"}},
         "fn": {"command": "true", "env": {"BASH_FUNC_true%%": "() { :; }"}},
-        "good": {"command": "true", "env": {"NODE_ENV": "production"}}}}))
+        "good": {"command": "true", "env": {"NODE_ENV": "production"}}}}), encoding="utf-8")
     spec = {"all": True, "server": "/s"}
     given, said = claude_project_mcp.servers(str(tmp_path), spec, {})
     assert set(given) == {"good"}

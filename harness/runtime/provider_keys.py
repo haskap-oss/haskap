@@ -21,7 +21,6 @@
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import hashlib
 import json
 import os
@@ -35,6 +34,7 @@ from pathlib import Path
 
 from harness import providers as _registry
 from harness.paths import guard_write, provider_keys_path, provider_status_path
+from harness.runtime import file_lock
 
 
 # A route whose credential is a saved key: its variable (env), the scheme and host of its model
@@ -155,12 +155,12 @@ def _write_private(path: Path, data: dict) -> None:
     os.chmod(path.parent, 0o700)
     fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=path.parent)
     try:
-        os.fchmod(fd, 0o600)
+        file_lock.fchmod(fd, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(data, fh, indent=1, sort_keys=True)
             fh.flush()
             os.fsync(fh.fileno())
-        os.replace(tmp, path)
+        file_lock.replace(tmp, path)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
@@ -188,13 +188,13 @@ def _locked(path: Path | None = None):
     lock = (path or provider_keys_path()).with_suffix(".lock")
     guard_write(lock)
     lock.parent.mkdir(parents=True, exist_ok=True)
-    with open(lock, "a") as fh:
+    with open(lock, "a", encoding="utf-8") as fh:
         os.chmod(lock, 0o600)
-        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+        file_lock.flock(fh.fileno(), file_lock.LOCK_EX)
         try:
             yield
         finally:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            file_lock.flock(fh.fileno(), file_lock.LOCK_UN)
 
 
 # Returns: {env: key} for every key saved, read from the file now (one read for all of them).

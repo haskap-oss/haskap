@@ -11,6 +11,12 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
+# Mac or Linux only: Windows has none of it.
+pytestmark = pytest.mark.skipif(sys.platform == "win32",
+                                reason="the native Mac app's chat (desktop/native-macos), whose stand-in CLIs are shell scripts")
+
 ROOT = Path(__file__).resolve().parents[2]
 RUNTIME = ROOT / "desktop/native-macos/runtime"
 spec = importlib.util.spec_from_file_location("native_chat_test_target", RUNTIME / "chat.py")
@@ -74,7 +80,7 @@ class NativeChatTests(unittest.TestCase):
         file = folder / "provider-fixture"
         # Kernel shebang parsing splits at spaces (the installed venv lives
         # in Application Support). The resolved interpreter is unambiguous.
-        file.write_text("#!" + str(Path(sys.executable).resolve()) + "\n" + program)
+        file.write_text("#!" + str(Path(sys.executable).resolve()) + "\n" + program, encoding="utf-8")
         file.chmod(0o700)
         return file
 
@@ -92,7 +98,7 @@ print(json.dumps({'result':'Hello from a tools-disabled fixture','is_error':Fals
             reply = chat.run_text("claude-code", text, [{"role": "assistant", "text": "Earlier reply"}],
                                   executable_path=fake, environment={"OBSERVED": str(observed)})
             self.assertEqual(reply, "Hello from a tools-disabled fixture")
-            view = json.loads(observed.read_text())
+            view = json.loads(observed.read_text(encoding="utf-8"))
             self.assertNotIn(text, view["args"])
             self.assertEqual(view["cwd_entries"], [])
             self.assertEqual(view["mode"], 0o700)

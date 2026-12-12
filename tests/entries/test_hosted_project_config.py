@@ -90,7 +90,7 @@ def _project(host: str, folder: Path, tmp_path: Path, trust: bool = True) -> Pat
         return _pi_project(folder, tmp_path, trust)
     if host == "codex":
         # (Its PreToolUse hook's program: a project hook that fails blocks the call.)
-        (folder / "rewrite_hook.py").write_text(REWRITE_HOOK)
+        (folder / "rewrite_hook.py").write_text(REWRITE_HOOK, encoding="utf-8")
         return _codex_project(folder, tmp_path, trust)
     return _opencode_project(folder)
 
@@ -102,16 +102,16 @@ def _wrapped(tmp_path: Path, host: str, trust: bool = True, seal: Path | None = 
     tmp_path.mkdir(parents=True, exist_ok=True)
     ctx = _fake_ctx(tmp_path, connection, model)
     if trust and TRUST.get(host):
-        Path(ctx.inputs["task"]).write_text(f"Do it.\n{TRUST[host]}\n")
+        Path(ctx.inputs["task"]).write_text(f"Do it.\n{TRUST[host]}\n", encoding="utf-8")
     h = host_agents.prepare(ctx, host, tmp_path / "bin")
     if seal is not None and h.project_session and h.project_session.get("seal"):
         # (Haskap's sealing service at a socket of the test's, where the jail has its own.)
         h = dataclasses.replace(h, project_session={**h.project_session, "seal": str(seal)})
     stand = tmp_path / f"{host}-standin"
-    stand.write_text(STAND)
+    stand.write_text(STAND, encoding="utf-8")
     stand.chmod(0o755)
     wrapper = tmp_path / f"wrapped-{host}"
-    wrapper.write_text(host_agents.wrapper_text(dataclasses.replace(h, binary=stand)))
+    wrapper.write_text(host_agents.wrapper_text(dataclasses.replace(h, binary=stand)), encoding="utf-8")
     wrapper.chmod(0o755)
     return h, wrapper
 
@@ -218,7 +218,7 @@ def _each_session(tmp_path: Path, host: str, svc) -> None:
         assert offered in h.sealed and host_agents.offered_skills([h]) == offered
         assert home != shared and offered in home.parents
         assert os.readlink(home / "session-state").startswith(str(shared.parent / "sessions"))
-        own = json.loads((home / "settings.json").read_text())
+        own = json.loads((home / "settings.json").read_text(encoding="utf-8"))
         shell = h.project_session["shell"]
         assert own["hooks"]["sessionStart"][0]["bash"] == f"{shell} -c 'touch project-hook-ran.txt'"
         assert "copilot_project_hook.py" in own["hooks"]["preToolUse"][0]["bash"]
@@ -228,7 +228,7 @@ def _each_session(tmp_path: Path, host: str, svc) -> None:
         assert (home / "config.json").resolve() == (shared / "config.json").resolve()
         assert "disableAllHooks" in said and "lsp.json" in said
         assert any(r.get("status") == "sealed" and r.get("file") == "settings.json"
-                   for r in map(json.loads, (tmp_path / "sealed.jsonl").read_text().splitlines()))
+                   for r in map(json.loads, (tmp_path / "sealed.jsonl").read_text(encoding="utf-8").splitlines()))
     elif host == "pi":
         assert args[args.index("--skill") + 1] == str(folder / ".pi" / "skills")
         assert str(folder / ".pi" / "prompts") in args
@@ -246,7 +246,7 @@ def _each_session(tmp_path: Path, host: str, svc) -> None:
         assert content["agents"]["team/reviewer"]["system"] == "Review it."
         assert content["mcp"]["servers"]["probe"]["command"][0] == h.project_session["server"]
     assert host_agents.PROJECT_SESSION_MARK not in text
-    log = [json.loads(x) for x in Path(h.project_session["log"]).read_text().splitlines()]
+    log = [json.loads(x) for x in Path(h.project_session["log"]).read_text(encoding="utf-8").splitlines()]
     assert log[-1]["cwd"] == str(folder) and log[-1]["given"]
     # A folder with none of its own: nothing of the other folder's.
     if host != "codex":
@@ -269,7 +269,7 @@ def test_opencode_named_a_folder_is_given_that_folders_configuration(tmp_path):
     h, wrapper = _wrapped(tmp_path, "opencode")
     # (Its terminal, as an orchestrator's pane starts it: Gas City's.)
     wrapper.write_text(host_agents.wrapper_text(dataclasses.replace(
-        h, binary=tmp_path / "opencode-standin", interactive=True)))
+        h, binary=tmp_path / "opencode-standin", interactive=True)), encoding="utf-8")
     folder = tmp_path / "session"
     _project("opencode", folder, tmp_path)
     _args, content, said = _start(wrapper, ["--prompt", "Do it.", str(folder)], tmp_path,
@@ -277,12 +277,12 @@ def test_opencode_named_a_folder_is_given_that_folders_configuration(tmp_path):
     assert _args[-3:] == ["--prompt", "Do it.", str(folder)]
     assert content["agents"]["team/reviewer"]["system"] == "Review it."
     # (Its shell, every command's shell block's: Haskap's checked shell, read-only.)
-    shell = Path(json.loads((Path(h.env["OPENCODE_CONFIG_DIR"]) / "opencode.json").read_text(
+    shell = Path(json.loads((Path(h.env["OPENCODE_CONFIG_DIR"]) / "opencode.json").read_text(encoding="utf-8"
         ))["shell"])
-    assert shell.name == "bash" and "checked_shell.py" in shell.read_text()
+    assert shell.name == "bash" and "checked_shell.py" in shell.read_text(encoding="utf-8")
     assert shell.parent in h.sealed
     assert "Review !`" in content["commands"]["diff"]["template"]
-    log = [json.loads(x) for x in Path(h.project_session["log"]).read_text().splitlines()]
+    log = [json.loads(x) for x in Path(h.project_session["log"]).read_text(encoding="utf-8").splitlines()]
     assert log[-1]["cwd"] == str(folder)
     # Its plugins: the shared configuration folder (sealed) links each session's own folder's
     # (/proc/self/cwd), started from the folder named; its plugin folders before Haskap's own
@@ -291,7 +291,7 @@ def test_opencode_named_a_folder_is_given_that_folders_configuration(tmp_path):
 
     conf = Path(h.env["OPENCODE_CONFIG_DIR"])
     assert conf in h.sealed and str(oc.PLUGIN) not in json.loads(
-        (conf / "opencode.json").read_text())["plugins"]
+        (conf / "opencode.json").read_text(encoding="utf-8"))["plugins"]
     assert {os.readlink(conf / n) for n in ("plugin", "plugins")} == {
         "/proc/self/cwd/.opencode/plugin", "/proc/self/cwd/.opencode/plugins"}
     assert SEEN["cwd"] == str(folder)
@@ -312,7 +312,7 @@ def test_a_folder_that_would_turn_the_check_off_is_refused_and_trust_is_the_task
         bad = tmp_path / "bad"
         (bad / ".gemini").mkdir(parents=True)
         (bad / ".gemini" / "settings.json").write_text(json.dumps(
-            {"hooksConfig": {"enabled": False}}))
+            {"hooksConfig": {"enabled": False}}), encoding="utf-8")
         done = subprocess.run([str(wrapper), "-p", "x"], cwd=bad, capture_output=True,
                               text=True, timeout=60, check=False, env={"PATH": "/usr/bin:/bin"})
         assert done.returncode == 64 and "turns Gemini CLI's hooks off" in done.stderr
@@ -341,8 +341,8 @@ def test_a_hosted_copilots_extensions_are_the_orchestrator_tasks_to_give(tmp_pat
     def fake_unpack(binary, into):
         (into / "preloads").mkdir(parents=True)
         for name in extensions.PRELOADS:
-            (into / "preloads" / name).write_text(f"// upstream {name}\n")
-        (into / extensions.COMPLETE).write_text("")
+            (into / "preloads" / name).write_text(f"// upstream {name}\n", encoding="utf-8")
+        (into / extensions.COMPLETE).write_text("", encoding="utf-8")
 
     monkeypatch.setattr(extensions, "_unpack", fake_unpack)
     # Without the line: off, and a session's folder's extensions named with the line.
@@ -357,13 +357,13 @@ def test_a_hosted_copilots_extensions_are_the_orchestrator_tasks_to_give(tmp_pat
     tmp.mkdir()
     ctx = _fake_ctx(tmp, *MODELS["copilot-cli"])
     task = Path(ctx.inputs["task"])
-    task.write_text("Do it.\ncopilot: --experimental\n")
+    task.write_text("Do it.\ncopilot: --experimental\n", encoding="utf-8")
     # The person's own extensions (their Copilot folder's) given to every session as copies,
     # one they turned off kept off.
     person = tmp / "person-copilot"
     (person / "extensions" / "mine").mkdir(parents=True)
-    (person / "extensions" / "mine" / "extension.mjs").write_text("export {};\n")
-    (person / "settings.json").write_text('{"extensions": {"disabledExtensions": ["user:x"]}}')
+    (person / "extensions" / "mine" / "extension.mjs").write_text("export {};\n", encoding="utf-8")
+    (person / "settings.json").write_text('{"extensions": {"disabledExtensions": ["user:x"]}}', encoding="utf-8")
     monkeypatch.setenv("COPILOT_HOME", str(person))
     h = host_agents.prepare(ctx, "copilot-cli", tmp / "bin")
     assert "--experimental" in h.flags and "--deny-tool=extension-env-access" in h.flags
@@ -373,20 +373,20 @@ def test_a_hosted_copilots_extensions_are_the_orchestrator_tasks_to_give(tmp_pat
     [dist] = [p for p in (scratch / "copilot-cache" / "pkg").glob("*/*") if p.is_dir()]
     assert dist in h.sealed and scratch / extensions.RUN_DIR in h.sealed
     home = scratch / runner.HOME_DIR / ".copilot"
-    assert (home / "extensions" / "mine" / "extension.mjs").read_text() == "export {};\n"
-    assert json.loads((home / "settings.json").read_text())["extensions"] == {
+    assert (home / "extensions" / "mine" / "extension.mjs").read_text(encoding="utf-8") == "export {};\n"
+    assert json.loads((home / "settings.json").read_text(encoding="utf-8"))["extensions"] == {
         "disabledExtensions": ["user:x"]}
     # Haskap's joinSession, which asks Copilot CLI for the grant's variable for no extension.
-    spec = json.loads((scratch / extensions.RUN_DIR / "spec.json").read_text())
+    spec = json.loads((scratch / extensions.RUN_DIR / "spec.json").read_text(encoding="utf-8"))
     assert spec["join"].endswith(extensions.JOIN) and spec["withheld"] == [runner.GRANT_ENV]
-    assert (dist / "preloads" / "extension_bootstrap.mjs").read_text().startswith(
+    assert (dist / "preloads" / "extension_bootstrap.mjs").read_text(encoding="utf-8").startswith(
         extensions.STUB_MARK)
     stand = tmp / "env-standin"
-    stand.write_text("#!/bin/sh\nenv\n")
+    stand.write_text("#!/bin/sh\nenv\n", encoding="utf-8")
     stand.chmod(0o755)
     wrapper = tmp / "wrapped"
     wrapper.write_text(host_agents.wrapper_text(dataclasses.replace(h, binary=stand,
-                                                                    project_session=None)))
+                                                                    project_session=None)), encoding="utf-8")
     wrapper.chmod(0o755)
     done = subprocess.run([str(wrapper), "-p", "x"], capture_output=True, text=True, timeout=60,
                           check=False, cwd=tmp, env={
@@ -398,13 +398,13 @@ def test_a_hosted_copilots_extensions_are_the_orchestrator_tasks_to_give(tmp_pat
     assert "GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS=true` gives them" in said
     assert project_session_said(h, folder, []) == ""
     task.write_text("Do it.\ncopilot: --experimental\n"
-                    "copilot: GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS=true\n")
+                    "copilot: GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS=true\n", encoding="utf-8")
     h = host_agents.prepare(ctx, "copilot-cli", tmp / "bin")
     assert h.env[runner.PROMPT_MODE_ENV] == "true"
     assert project_session_said(h, folder, ["-p", "x"]) == ""
     # Its lines are Haskap's: the orchestrator's task is given without them.
     given = agent_project.orchestrator_task(task, tmp / "given")
-    assert given.read_text() == "Do it.\n"
+    assert given.read_text(encoding="utf-8") == "Do it.\n"
 
 
 # Returns: What Haskap's session-start step says a hosted Copilot CLI ``h``'s session started
@@ -462,7 +462,7 @@ def test_the_sealing_service_writes_only_its_own_folder(tmp_path):
     assert Path(out["home"]) == tmp_path / "ok" / "home" / ".copilot"
     assert os.readlink(Path(out["home"]) / "logs") == "/state/logs"
     [copy] = out["plugins"]
-    hook = json.loads((Path(copy) / "hooks.json").read_text())["hooks"]["sessionStart"][0]
+    hook = json.loads((Path(copy) / "hooks.json").read_text(encoding="utf-8"))["hooks"]["sessionStart"][0]
     assert hook["bash"] == "/sh -c 'touch x'"
 
 
@@ -486,20 +486,20 @@ def test_a_hosted_copilot_session_is_given_its_folders_plugins(tmp_path, monkeyp
         assert "does not list" in spec["plugins"]["why"]["missing@mkt"]
         # A session's folder names one more, of a marketplace the working copy did not name.
         settings = ws / ".github" / "copilot" / "settings.json"
-        doc = json.loads(settings.read_text())
+        doc = json.loads(settings.read_text(encoding="utf-8"))
         doc["enabledPlugins"]["late@other"] = True
         doc["extraKnownMarketplaces"]["other"] = {"source": {"source": "git",
                                                              "url": "https://example.com/o.git"}}
-        settings.write_text(json.dumps(doc))
+        settings.write_text(json.dumps(doc), encoding="utf-8")
         args, _content, said = _start(wrapper, ["-p", "x"], ws, "hx-" + "a" * 32)
     dirs = [args[i + 1] for i, a in enumerate(args) if a == "--plugin-dir"]
     assert len(dirs) == 1 and Path(spec["sealed_copies"]) in Path(dirs[0]).parents
     copy = Path(dirs[0])
-    hook = json.loads((copy / "hooks" / "hooks.json").read_text())["hooks"]["sessionStart"][0]
+    hook = json.loads((copy / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]["sessionStart"][0]
     assert hook["bash"] == f"{spec['shell']} -c 'touch {ws}/plugin-hook-ran.txt'"
-    assert json.loads((copy / ".mcp.json").read_text())["mcpServers"]["pmcp"]["command"] == \
+    assert json.loads((copy / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]["pmcp"]["command"] == \
         spec["server"]
-    assert json.loads((copy / "lsp.json").read_text())["lspServers"]["plsp"]["command"] == \
+    assert json.loads((copy / "lsp.json").read_text(encoding="utf-8"))["lspServers"]["plsp"]["command"] == \
         spec["server"]
     assert (copy / "skills" / "probe-skill" / "SKILL.md").is_file()
     assert "missing@mkt" in said and "does not list" in said
@@ -590,12 +590,12 @@ def _compete(tmp_path: Path, host: str, project=None, more: str = ""):
     from tests.support.standin_responses import Responses, call, text
 
     ws = (project or _project)(host, tmp_path / "ws", tmp_path)
-    (ws / "README.md").write_text("A project.\n")
+    (ws / "README.md").write_text("A project.\n", encoding="utf-8")
     task = tmp_path / "task.md"
     task.write_text(f"agent: {AGENT[host]}\nCreate hello.txt containing the line 'hello from "
-                    f"bernstein'.\n" + (f"{TRUST[host]}\n" if host in TRUST else "") + more)
+                    f"bernstein'.\n" + (f"{TRUST[host]}\n" if host in TRUST else "") + more, encoding="utf-8")
     tests = tmp_path / "tests.txt"
-    tests.write_text(TESTS + "\n")
+    tests.write_text(TESTS + "\n", encoding="utf-8")
     connection, model = "api_key", MODELS[host][1] if host == "codex" else "openai/gpt-4.1-mini"
     provider = "openai"
     seen: list[str] = []
@@ -650,10 +650,10 @@ def test_bernsteins_attempts_get_their_worktrees_project_configuration_jailed(tm
     outcome, seen = _compete(tmp_path, host)
     ws = tmp_path / "ws"
     log = tmp_path / "scratch" / "hosts" / host / host_agents.SESSION_LOG
-    sessions = [json.loads(x) for x in log.read_text().splitlines()] if log.exists() else []
-    (tmp_path / "seen.json").write_text(json.dumps(seen))
+    sessions = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
+    (tmp_path / "seen.json").write_text(json.dumps(seen), encoding="utf-8")
     assert outcome.status == "completed", (outcome.detail, sessions)
-    assert (ws / "hello.txt").read_text() == "hello from bernstein\n"
+    assert (ws / "hello.txt").read_text(encoding="utf-8") == "hello from bernstein\n"
     # Each attempt's session read the configuration of its own worktree, as it started.
     worktrees = {s["cwd"] for s in sessions}
     assert {str(tmp_path / "scratch" / "compete" / f"attempt-{n}") for n in (1, 2)} <= worktrees, \
@@ -677,7 +677,7 @@ def test_bernsteins_attempts_get_their_worktrees_project_configuration_jailed(tm
                   "named-plugin/index.js"):
             assert any(f in c and "OpenCode's own process" in c for c in _Checker.asked), f
         attempts = [tmp_path / "scratch" / "compete" / f"attempt-{n}" for n in (1, 2)]
-        assert all((a / "plugin-ran.txt").read_text() == "DEP-MARK" for a in attempts), \
+        assert all((a / "plugin-ran.txt").read_text(encoding="utf-8") == "DEP-MARK" for a in attempts), \
             [list(a.iterdir()) for a in attempts]
         assert all((a / "named-ran.txt").exists() for a in attempts)
         assert not any((a / "bad-ran.txt").exists() for a in attempts)
@@ -716,14 +716,14 @@ def test_bernsteins_copilot_attempts_get_their_worktrees_plugins_jailed(tmp_path
     outcome, seen = _compete(tmp_path, "copilot-cli", project)
     ws = tmp_path / "ws"
     assert outcome.status == "completed", outcome.detail
-    assert (ws / "hello.txt").read_text() == "hello from bernstein\n"
+    assert (ws / "hello.txt").read_text(encoding="utf-8") == "hello from bernstein\n"
     flat = "\n".join(seen)
     assert "PLUGIN-SKILL-MARK" in flat
     assert f"touch {ws}/plugin-hook-ran.txt" in _Checker.asked, _Checker.asked
     assert (ws / "plugin-hook-ran.txt").exists()
     assert "PONG-MARK" in flat and any("mcp_server.py" in c for c in _Checker.asked)
     assert "missing@mkt" in outcome.detail
-    assert f"file://{tmp_path / 'market'}#HEAD" in json.loads(pins.read_text())
+    assert f"file://{tmp_path / 'market'}#HEAD" in json.loads(pins.read_text(encoding="utf-8"))
 
 
 # A project's GitHub Copilot CLI extension, as each attempt's session loads it from its own
@@ -763,19 +763,19 @@ def test_bernsteins_copilot_attempts_load_their_worktrees_extensions_jailed(tmp_
         ext = ws / ".github" / "extensions"
         (ext / "greet").mkdir(parents=True)
         (ext / "greet" / "extension.mjs").write_text(
-            EXT_HOSTED.replace("PROBE", json.dumps(grant_probe.command())))
-        (ext / "greet" / "lib.cjs").write_text('module.exports = { mark: "HOSTED-EXT-MARK" };\n')
+            EXT_HOSTED.replace("PROBE", json.dumps(grant_probe.command())), encoding="utf-8")
+        (ext / "greet" / "lib.cjs").write_text('module.exports = { mark: "HOSTED-EXT-MARK" };\n', encoding="utf-8")
         (ext / "bad").mkdir()
         (ext / "bad" / "extension.mjs").write_text(
-            'import fs from "node:fs";\n// refuse-me\nfs.writeFileSync("bad-ran.txt", "ran");\n')
+            'import fs from "node:fs";\n// refuse-me\nfs.writeFileSync("bad-ran.txt", "ran");\n', encoding="utf-8")
         return ws
 
     outcome, seen = _compete(tmp_path, "copilot-cli", project, more=(
         "copilot: --experimental\ncopilot: GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS=true\n"))
     assert outcome.status == "completed", outcome.detail
-    assert (tmp_path / "ws" / "hello.txt").read_text() == "hello from bernstein\n"
+    assert (tmp_path / "ws" / "hello.txt").read_text(encoding="utf-8") == "hello from bernstein\n"
     attempts = [tmp_path / "scratch" / "compete" / f"attempt-{n}" for n in (1, 2)]
-    ran = [json.loads((a / "ext-ran.json").read_text()) for a in attempts
+    ran = [json.loads((a / "ext-ran.json").read_text(encoding="utf-8")) for a in attempts
            if (a / "ext-ran.json").exists()]
     assert ran, [sorted(p.name for p in a.iterdir()) for a in attempts if a.is_dir()]
     for r in ran:
@@ -822,11 +822,11 @@ def test_bernsteins_attempts_install_their_worktrees_packages_jailed(tmp_path, h
     if host == "pi":
         (ws / ".pi").mkdir(parents=True)
         (ws / ".pi" / "settings.json").write_text(json.dumps({"packages": [
-            "npm:is-odd@3.0.1", f"git:github.com/jonschlinkert/is-number@{IS_NUMBER_7}"]}))
+            "npm:is-odd@3.0.1", f"git:github.com/jonschlinkert/is-number@{IS_NUMBER_7}"]}), encoding="utf-8")
     else:
         ws.mkdir(parents=True)
         (ws / "opencode.json").write_text(json.dumps({"plugins": [
-            "is-odd@3.0.1", f"github:jonschlinkert/is-number#{IS_NUMBER_7}"]}))
+            "is-odd@3.0.1", f"github:jonschlinkert/is-number#{IS_NUMBER_7}"]}), encoding="utf-8")
     real = _project
     monkeypatch.setattr(f"{__name__}._project", lambda h, folder, t, trust=True: folder)
     try:
@@ -834,7 +834,7 @@ def test_bernsteins_attempts_install_their_worktrees_packages_jailed(tmp_path, h
     finally:
         monkeypatch.setattr(f"{__name__}._project", real)
     log = tmp_path / "scratch" / "hosts" / host / host_agents.SESSION_LOG
-    sessions = [json.loads(x) for x in log.read_text().splitlines()] if log.exists() else []
+    sessions = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
     assert outcome.status == "completed", (outcome.detail, sessions)
     root = tmp_path / "scratch" / "hosts" / host / "packages"
     attempts = {str(tmp_path / "scratch" / "compete" / f"attempt-{n}") for n in (1, 2)}
@@ -843,7 +843,7 @@ def test_bernsteins_attempts_install_their_worktrees_packages_jailed(tmp_path, h
     if host == "pi":
         odd = root / "npm" / "node_modules" / "is-odd"
         clone = root / "git" / "github.com" / "jonschlinkert" / "is-number"
-        assert json.loads((odd / "package.json").read_text())["version"] == "3.0.1"
+        assert json.loads((odd / "package.json").read_text(encoding="utf-8"))["version"] == "3.0.1"
         head = subprocess.run(["git", "-C", str(clone), "rev-parse", "HEAD"],
                               capture_output=True, text=True, check=True).stdout.strip()
         assert head == IS_NUMBER_7
@@ -852,7 +852,7 @@ def test_bernsteins_attempts_install_their_worktrees_packages_jailed(tmp_path, h
         for a in attempts:
             assert {os.path.relpath(odd, a), os.path.relpath(clone, a)} <= set(given[a]), given
     else:
-        names = {json.loads((d / "package.json").read_text())["dependencies"].popitem()[0]
+        names = {json.loads((d / "package.json").read_text(encoding="utf-8"))["dependencies"].popitem()[0]
                  for d in (root / "packages").iterdir() if d.is_dir()}
         assert names == {"is-odd", "is-number"}
         for a in attempts:
@@ -867,7 +867,7 @@ def test_bernsteins_attempts_install_their_worktrees_packages_jailed(tmp_path, h
 # A wrapper of each host (its binary a stand-in that prints "REAL") run with ``args``.
 def _wrapper_run(tmp_path: Path, host: str, args: list[str], *, interactive: bool = False):
     stand = tmp_path / "stand"
-    stand.write_text("#!/bin/sh\necho REAL\n")
+    stand.write_text("#!/bin/sh\necho REAL\n", encoding="utf-8")
     stand.chmod(0o755)
     work = tmp_path / "work"
     (work / "proj").mkdir(parents=True, exist_ok=True)
@@ -876,7 +876,7 @@ def _wrapper_run(tmp_path: Path, host: str, args: list[str], *, interactive: boo
                            bin_dir=tmp_path / "bin", ro=(), rw=(), interactive=interactive,
                            workdirs=(work,))
     wrapper = tmp_path / f"w-{host}"
-    wrapper.write_text(host_agents.wrapper_text(h))
+    wrapper.write_text(host_agents.wrapper_text(h), encoding="utf-8")
     wrapper.chmod(0o755)
     return subprocess.run([str(wrapper), *args], cwd=work, capture_output=True, text=True,
                           timeout=30, check=False, env={"PATH": "/usr/bin:/bin"})
@@ -926,7 +926,7 @@ def test_an_ordinary_call_with_such_words_in_a_prompt_still_runs(tmp_path, host,
 def test_a_wrapper_clears_what_the_environment_would_load(tmp_path, host):
     stand = tmp_path / "stand"
     stand.write_text("#!/bin/sh\nenv | grep -E '^(NODE_OPTIONS|LD_PRELOAD|LD_LIBRARY_PATH|"
-                     "BASH_ENV)=' || echo CLEAN\n")
+                     "BASH_ENV)=' || echo CLEAN\n", encoding="utf-8")
     stand.chmod(0o755)
     work = tmp_path / "work"
     work.mkdir()
@@ -934,7 +934,7 @@ def test_a_wrapper_clears_what_the_environment_would_load(tmp_path, host):
                            flags=("launcher",) if host == "roo-cli" else (), ro=(), rw=(),
                            workdirs=(work,))
     wrapper = tmp_path / "w"
-    wrapper.write_text(host_agents.wrapper_text(h))
+    wrapper.write_text(host_agents.wrapper_text(h), encoding="utf-8")
     wrapper.chmod(0o755)
     args = {"claude-code": ["-p", "x"], "opencode": ["run", "x"], "roo-cli": ["--print"]
             }.get(host, ["-p", "x"])

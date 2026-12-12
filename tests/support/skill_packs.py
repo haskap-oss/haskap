@@ -32,7 +32,7 @@ def install_packs(monkeypatch, tmp_path: Path, installed: dict[str, dict[str, st
         assert e is not None and e.manifest.kind == "skill-pack", eid
         root = Path(tmp_path) / "installed-packs" / eid
         root.mkdir(parents=True, exist_ok=True)
-        (root / "README.md").write_text(f"{e.manifest.name}\n")
+        (root / "README.md").write_text(f"{e.manifest.name}\n", encoding="utf-8")
         for s in e.manifest.pack.skills:
             if s.name in skills:
                 f = root / s.path / "SKILL.md"

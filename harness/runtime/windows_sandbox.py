@@ -17,8 +17,8 @@
 # and every failure is a WindowsSandboxError naming the call and Windows' own message.
 #
 # What the probe proves is what the design rests on, and it refuses with the first control
-# that fails, never approximating: see ``CONTROLS``. Untested on a real Windows machine so far
-# (only on Wine, which has no AppContainer and refuses at the first step).
+# that fails, never approximating: see ``CONTROLS``. Every control passes on a real Windows 11
+# PC (build 26300, x64); not yet run on Windows 10 or on Arm.
 
 from __future__ import annotations
 
@@ -67,20 +67,26 @@ FILE_GENERIC_EXECUTE = 0x001200A0
 FILE_GENERIC_WRITE = 0x00120116
 FILE_DELETE_CHILD = 0x00000040
 DELETE = 0x00010000
-FILE_ALL_ACCESS = 0x001F01FF
-# FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_WRITE_EA | FILE_DELETE_CHILD | FILE_WRITE_ATTRIBUTES
-# | DELETE: what a sealed place denies.
-SEAL_DENIED = 0x00000002 | 0x00000004 | 0x00000010 | 0x00000040 | 0x00000100 | 0x00010000
-GRANT_ACCESS, DENY_ACCESS = 1, 3
+GRANT_ACCESS = 1
 NO_INHERITANCE = 0
 SUB_CONTAINERS_AND_OBJECTS_INHERIT = 0x3     # OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE
 ACCESS_ALLOWED_ACE_TYPE, ACCESS_DENIED_ACE_TYPE = 0, 1
+INHERIT_ONLY_ACE = 0x8
 INHERITED_ACE = 0x10
+ACL_REVISION = 2
+SDDL_REVISION_1 = 1
+# Accesses that take access away rather than give it. Windows does not apply a deny entry that
+# names an AppContainer's SID (seen on a real Windows 11 PC: such an entry on a folder, or on
+# the file itself, left both readable), so these are made of allow entries only: the path's
+# access list is protected from inheritance, without the container's entries, and with only
+# what the access leaves it (``protected_aces``); the list it had is restored on revoke.
+PROTECTING = ("deny", "seal", "pin")
 SE_FILE_OBJECT = 1
 DACL_SECURITY_INFORMATION = 0x4
 PROTECTED_DACL_SECURITY_INFORMATION = 0x80000000
 UNPROTECTED_DACL_SECURITY_INFORMATION = 0x20000000
 SE_DACL_PROTECTED = 0x1000
+SE_DACL_AUTO_INHERITED = 0x0400
 TRUSTEE_IS_SID = 0
 ACL_SIZE_INFORMATION_CLASS = 2
 
@@ -121,11 +127,13 @@ PROCESS_TERMINATE = 0x0001
 PROCESS_SUSPEND_RESUME = 0x0800
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 SYNCHRONIZE = 0x00100000
+FILE_READ_ATTRIBUTES = 0x0080
 DUPLICATE_SAME_ACCESS = 0x2
 HANDLE_FLAG_INHERIT = 0x1
 STD_HANDLES = (-10, -11, -12)                # STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR
 INFINITE = 0xFFFFFFFF
 WAIT_OBJECT_0, WAIT_TIMEOUT = 0x0, 0x102
+WAIT_ABANDONED = 0x80
 STILL_ACTIVE = 259
 ERROR_ACCESS_DENIED = 5
 ERROR_INVALID_PARAMETER = 87
@@ -251,6 +259,8 @@ _BINDINGS = [
     ("kernel32", "ResumeThread", DWORD, [HANDLE], None),
     ("kernel32", "TerminateProcess", BOOL, [HANDLE, UINT], None),
     ("kernel32", "WaitForSingleObject", DWORD, [HANDLE, DWORD], None),
+    ("kernel32", "CreateMutexW", HANDLE, [LPVOID, BOOL, LPCWSTR], "handle"),
+    ("kernel32", "ReleaseMutex", BOOL, [HANDLE], "bool"),
     ("kernel32", "GetExitCodeProcess", BOOL, [HANDLE, ctypes.POINTER(DWORD)], "bool"),
     ("kernel32", "OpenProcess", HANDLE, [DWORD, BOOL, DWORD], None),
     ("kernel32", "GetCurrentProcess", HANDLE, [], None),
@@ -268,6 +278,10 @@ _BINDINGS = [
      [LPCWSTR, ctypes.c_int, DWORD, PSID, PSID, PACL, PACL], "status"),
     ("advapi32", "SetEntriesInAclW", DWORD,
      [ctypes.c_uint32, ctypes.POINTER(EXPLICIT_ACCESS_W), PACL, ctypes.POINTER(PACL)], "status"),
+    ("advapi32", "SetFileSecurityW", BOOL, [LPCWSTR, DWORD, LPVOID], "bool"),
+    ("advapi32", "InitializeSecurityDescriptor", BOOL, [LPVOID, DWORD], "bool"),
+    ("advapi32", "SetSecurityDescriptorDacl", BOOL, [LPVOID, BOOL, PACL, BOOL], "bool"),
+    ("advapi32", "SetSecurityDescriptorControl", BOOL, [LPVOID, WORD, WORD], "bool"),
     ("advapi32", "GetSecurityDescriptorControl", BOOL,
      [LPVOID, ctypes.POINTER(WORD), ctypes.POINTER(DWORD)], "bool"),
     ("advapi32", "GetAclInformation", BOOL, [PACL, LPVOID, DWORD, ctypes.c_int], "bool"),
@@ -275,6 +289,17 @@ _BINDINGS = [
     ("advapi32", "EqualSid", BOOL, [PSID, PSID], None),
     ("advapi32", "InitializeAcl", BOOL, [LPVOID, DWORD, DWORD], "bool"),
     ("advapi32", "AddAce", BOOL, [PACL, DWORD, DWORD, LPVOID, DWORD], "bool"),
+    ("advapi32", "AddAccessAllowedAceEx", BOOL, [PACL, DWORD, DWORD, DWORD, PSID], "bool"),
+    ("advapi32", "OpenProcessToken", BOOL, [HANDLE, DWORD, ctypes.POINTER(HANDLE)], "bool"),
+    ("advapi32", "GetTokenInformation", BOOL,
+     [HANDLE, ctypes.c_int, LPVOID, DWORD, ctypes.POINTER(DWORD)], None),
+    ("advapi32", "GetLengthSid", DWORD, [PSID], None),
+    ("advapi32", "ConvertSecurityDescriptorToStringSecurityDescriptorW", BOOL,
+     [LPVOID, DWORD, DWORD, ctypes.POINTER(LPVOID), ctypes.POINTER(DWORD)], "bool"),
+    ("advapi32", "ConvertStringSecurityDescriptorToSecurityDescriptorW", BOOL,
+     [LPCWSTR, DWORD, ctypes.POINTER(LPVOID), ctypes.POINTER(DWORD)], "bool"),
+    ("advapi32", "GetSecurityDescriptorDacl", BOOL,
+     [LPVOID, ctypes.POINTER(BOOL), ctypes.POINTER(PACL), ctypes.POINTER(BOOL)], "bool"),
     ("advapi32", "FreeSid", LPVOID, [PSID], None),
     ("userenv", "CreateAppContainerProfile", HRESULT,
      [LPCWSTR, LPCWSTR, LPCWSTR, LPVOID, DWORD, ctypes.POINTER(PSID)], None),
@@ -459,15 +484,16 @@ def sweep(prefix: str = PROFILE_PREFIX) -> int:
 # ---- Access lists ----
 @dataclass(frozen=True)
 class AcePlan:
-    mode: int           # GRANT_ACCESS or DENY_ACCESS
-    ace_type: int       # ACCESS_ALLOWED_ACE_TYPE or ACCESS_DENIED_ACE_TYPE
+    mode: int           # GRANT_ACCESS
+    ace_type: int       # ACCESS_ALLOWED_ACE_TYPE
     mask: int
     inheritance: int
 
 
-# Returns: The ACE ``grant`` adds for ``access`` ("read", "write" or "deny") on a folder
+# Returns: The ACE ``grant`` adds for ``access`` ("read", "write" or "use") on a folder
 #   (``folder``: inherited by everything in it) or a file. Specific file rights, never GENERIC_*
-#   (NTFS keeps generic bits unmapped in an explicit ACE). "deny" takes every file right away.
+#   (NTFS keeps generic bits unmapped in an explicit ACE). The accesses that take access away
+#   (PROTECTING) are not single entries: see ``protected_aces``.
 # Errors: ValueError for any other ``access``.
 def ace_plan(access: str, folder: bool) -> AcePlan:
     inherit = SUB_CONTAINERS_AND_OBJECTS_INHERIT if folder else NO_INHERITANCE
@@ -480,22 +506,50 @@ def ace_plan(access: str, folder: bool) -> AcePlan:
         # Each file is deletable through its own inherited DELETE instead.
         return AcePlan(GRANT_ACCESS, ACCESS_ALLOWED_ACE_TYPE,
                        read | FILE_GENERIC_WRITE | DELETE, inherit)
+    if access == "attrs":
+        # A folder on the way to one given (its ancestors): its attributes and times may be
+        # read (a stat, as Landlock and Seatbelt allow everywhere: git, pytest and Node look
+        # at every folder above where they run), never what is in it. This folder alone.
+        return AcePlan(GRANT_ACCESS, ACCESS_ALLOWED_ACE_TYPE, FILE_READ_ATTRIBUTES | SYNCHRONIZE,
+                       NO_INHERITANCE)
     if access == "use":
         # A single file used in place (the way out's socket): read and write it, never delete
         # or rename it, so it cannot be swapped for another.
         return AcePlan(GRANT_ACCESS, ACCESS_ALLOWED_ACE_TYPE, read | FILE_GENERIC_WRITE,
                        NO_INHERITANCE)
+    raise ValueError(f"unknown access {access!r} (read, write, use, attrs, deny, seal or pin)")
+
+
+# Returns: The allow entries, as (mask, ACE flags), the container keeps on a path given
+#   ``access`` (one of PROTECTING) once its access list no longer inherits, from the allow
+#   entries ``held`` (mask, ACE flags) that named the container there before:
+#   - "deny": none (hidden: covered empty, as on Linux);
+#   - "seal": only their reading (bound again read-only inside a writable place, Linux's
+#     --ro-bind inside --bind: no write, attribute change or delete here or below);
+#   - "pin": a folder on the way from a writable place to a sealed one: this folder keeps what
+#     it held but DELETE (and FILE_DELETE_CHILD), so it cannot be renamed and the sealed place
+#     moved away and replaced; what is inside it keeps all of it (inherit-only).
+#   The inherited flag is cleared (the entries are the path's own once it does not inherit).
+# Errors: ValueError for any other ``access``.
+def protected_aces(access: str, held: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    own = [(mask, flags & ~INHERITED_ACE) for mask, flags in held]
     if access == "deny":
-        return AcePlan(DENY_ACCESS, ACCESS_DENIED_ACE_TYPE, FILE_ALL_ACCESS, inherit)
+        return []
     if access == "seal":
-        # Bound again read-only inside a writable place (Linux's --ro-bind inside --bind): every
-        # write, attribute change and delete denied here and below; reading stays as inherited.
-        return AcePlan(DENY_ACCESS, ACCESS_DENIED_ACE_TYPE, SEAL_DENIED, inherit)
+        read = FILE_GENERIC_READ | FILE_GENERIC_EXECUTE
+        return [(mask & read, flags) for mask, flags in own if mask & read]
     if access == "pin":
-        # A folder on the way from a writable place to a sealed one: it cannot be deleted or
-        # renamed (and so the sealed place cannot be moved away and replaced); this folder only.
-        return AcePlan(DENY_ACCESS, ACCESS_DENIED_ACE_TYPE, DELETE, NO_INHERITANCE)
-    raise ValueError(f"unknown access {access!r} (read, write, use, deny, seal or pin)")
+        here = 0
+        for mask, flags in own:
+            if not flags & INHERIT_ONLY_ACE:
+                here |= mask
+        out = []
+        if here & ~(DELETE | FILE_DELETE_CHILD):
+            out.append((here & ~(DELETE | FILE_DELETE_CHILD), NO_INHERITANCE))
+        out += [(mask, flags | INHERIT_ONLY_ACE) for mask, flags in own
+                if flags & SUB_CONTAINERS_AND_OBJECTS_INHERIT]
+        return out
+    raise ValueError(f"{access!r} does not take access away ({', '.join(PROTECTING)})")
 
 
 @contextlib.contextmanager
@@ -519,7 +573,10 @@ def _dacl(path: str):
         api.LocalFree(sd)
 
 
-def _set_dacl(path: str, dacl, keep: int) -> None:
+def _set_dacl(path: str, dacl, keep: int, *, here: bool = False) -> None:
+    if here:
+        _set_dacl_here(path, dacl, keep)
+        return
     try:
         _api().SetNamedSecurityInfoW(path, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION | keep,
                                      None, None, dacl, None)
@@ -528,19 +585,107 @@ def _set_dacl(path: str, dacl, keep: int) -> None:
         raise
 
 
+# Sets ``path``'s access list to ``dacl`` on that path alone (SetFileSecurityW: nothing is
+#   propagated to what is inside, as SetNamedSecurityInfoW does, walking every file below), its
+#   protection as ``keep`` says. For an entry that is inherited by nothing ("attrs").
+def _set_dacl_here(path: str, dacl, keep: int) -> None:
+    api = _api()
+    sd = ctypes.create_string_buffer(64)        # SECURITY_DESCRIPTOR (absolute): 40 bytes
+    api.InitializeSecurityDescriptor(sd, 1)
+    api.SetSecurityDescriptorDacl(sd, True, dacl, False)
+    protected = SE_DACL_PROTECTED if keep == PROTECTED_DACL_SECURITY_INFORMATION else 0
+    api.SetSecurityDescriptorControl(sd, SE_DACL_PROTECTED | SE_DACL_AUTO_INHERITED,
+                                     protected | SE_DACL_AUTO_INHERITED)
+    try:
+        api.SetFileSecurityW(path, DACL_SECURITY_INFORMATION, sd)
+    except WindowsSandboxError as exc:
+        exc.filename = path
+        raise
+
+
+# Returns: ``path``'s access list as SDDL ("D:..."; "D:P..." when it does not inherit).
+# Errors: WindowsSandboxError when it cannot be read.
+def dacl_sddl(path: str) -> str:
+    api = _api()
+    dacl, sd, out = PACL(), LPVOID(), LPVOID()
+    try:
+        api.GetNamedSecurityInfoW(path, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, None, None,
+                                  ctypes.byref(dacl), None, ctypes.byref(sd))
+    except WindowsSandboxError as exc:
+        exc.filename = path
+        raise
+    try:
+        api.ConvertSecurityDescriptorToStringSecurityDescriptorW(
+            sd, SDDL_REVISION_1, DACL_SECURITY_INFORMATION, ctypes.byref(out), None)
+        try:
+            return ctypes.wstring_at(out.value)
+        finally:
+            api.LocalFree(out)
+    finally:
+        api.LocalFree(sd)
+
+
+# The named mutex every Haskap process of this sign-in takes to change an access list.
+ACL_MUTEX = "Local\\haskap-access-lists"
+
+
+# Holds ACL_MUTEX while a path's access list is read, changed and written back (grant,
+#   revoke): two such changes at once (two jails starting or ending together, given the same
+#   folder, such as Haskap's own or the interpreter's) would each write back the list it read,
+#   dropping the other's entry. Re-entrant in one thread; a holder that died leaves it free.
+# Errors: WindowsSandboxError when the mutex cannot be made or waited on.
+@contextlib.contextmanager
+def one_change():
+    api = _api()
+    handle = api.CreateMutexW(None, False, ACL_MUTEX)
+    try:
+        got = api.WaitForSingleObject(handle, INFINITE)
+        if got not in (WAIT_OBJECT_0, WAIT_ABANDONED):
+            raise _error("WaitForSingleObject", ctypes.get_last_error())
+        try:
+            yield
+        finally:
+            api.ReleaseMutex(handle)
+    finally:
+        api.CloseHandle(handle)
+
+
+# Returns: What revoking ``access`` on ``path`` needs to put back, to be recorded (the
+#   launcher's ledger) before the grant is made: the access list a PROTECTING access replaces
+#   (dacl_sddl), or "" for an access that only adds an entry, or a path that is not there.
+def restore_point(path: str, access: str) -> str:
+    path = os.path.abspath(path)
+    if access not in PROTECTING or not os.path.lexists(path):
+        return ""
+    return dacl_sddl(path)
+
+
 @dataclass
 class Grant:
     path: str
     sid: str
     access: str
+    # The access list a PROTECTING access replaced (restore_point), put back on revoke.
+    before: str = ""
 
-    # Takes off every explicit ACE naming this SID on this path (SIDs are per launch, so those
-    #   are exactly the ones Haskap added; works for a Grant rebuilt from a ledger). Windows then
-    #   takes the inherited copies off everything inside. Nothing happens when there is none or
-    #   the path is gone.
-    # Errors: WindowsSandboxError when the access list cannot be read or written.
+    # Takes the grant off: for an access that adds an entry, every explicit ACE naming this
+    #   SID on this path (SIDs are per launch, so those are exactly the ones Haskap added; works
+    #   for a Grant rebuilt from a ledger), and Windows then takes the inherited copies off
+    #   everything inside; for a PROTECTING one, the access list it replaced (``before``), so
+    #   the path inherits again as it did. Nothing happens when the path is gone.
+    # Errors: WindowsSandboxError when the access list cannot be read or written; ValueError
+    #   for a PROTECTING grant with nothing to restore.
     def revoke(self) -> None:
+        with one_change():
+            self._revoke()
+
+    def _revoke(self) -> None:
         if not os.path.lexists(self.path):
+            return
+        if self.access in PROTECTING:
+            if not self.before:
+                raise ValueError(f"nothing recorded to restore {self.path}'s access list from")
+            _restore(self.path, self.before)
             return
         api = _api()
         with _sid(self.sid) as psid, _dacl(self.path) as (dacl, keep):
@@ -568,20 +713,212 @@ class Grant:
             api.InitializeAcl(new, size, revision)
             for ace, n in kept:
                 api.AddAce(new, revision, 0xFFFFFFFF, ace, n)
-            _set_dacl(self.path, ctypes.addressof(new), keep)
+            _set_dacl(self.path, ctypes.addressof(new), keep, here=self.access == "attrs")
 
 
-# Returns: The Grant of ``access`` ("read", "write", "deny") on ``path`` to the container
-#   ``sid``, after its ACE is on ``path`` (a folder: inherited by everything inside it, which
-#   Windows writes to every file below: slow on a very large folder). A path whose access list
-#   is empty of meaning (a NULL DACL, open to everyone) is refused rather than narrowed.
+# Puts ``sddl`` (dacl_sddl) back as ``path``'s access list: inheriting again unless it was
+#   protected, in which case Windows recomputes the inherited entries from the parent.
+def _restore(path: str, sddl: str) -> None:
+    api = _api()
+    sd = LPVOID()
+    api.ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, SDDL_REVISION_1,
+                                                             ctypes.byref(sd), None)
+    try:
+        present, dacl, defaulted = BOOL(), PACL(), BOOL()
+        api.GetSecurityDescriptorDacl(sd, ctypes.byref(present), ctypes.byref(dacl),
+                                      ctypes.byref(defaulted))
+        if not present.value or not dacl.value:
+            raise WindowsSandboxError(0, "the recorded access list is empty", path)
+        control, revision = WORD(), DWORD()
+        api.GetSecurityDescriptorControl(sd, ctypes.byref(control), ctypes.byref(revision))
+        keep = (PROTECTED_DACL_SECURITY_INFORMATION if control.value & SE_DACL_PROTECTED
+                else UNPROTECTED_DACL_SECURITY_INFORMATION)
+        _set_dacl(path, dacl.value, keep)
+    finally:
+        api.LocalFree(sd)
+
+
+# Returns: This process's user's SID ("S-1-5-21-...").
+# Errors: WindowsSandboxError when the token cannot be read.
+def user_sid() -> str:
+    api = _api()
+    token = HANDLE()
+    api.OpenProcessToken(api.GetCurrentProcess(), 0x0008, ctypes.byref(token))   # TOKEN_QUERY
+    try:
+        need = DWORD()
+        api.GetTokenInformation(token, 1, None, 0, ctypes.byref(need))          # TokenUser
+        buf = ctypes.create_string_buffer(need.value)
+        if not api.GetTokenInformation(token, 1, buf, need, ctypes.byref(need)):
+            raise _error("GetTokenInformation", ctypes.get_last_error())
+        return _sid_string(ctypes.c_void_p.from_buffer(buf).value)
+    finally:
+        api.CloseHandle(token)
+
+
+# Gives the folder ``path`` an access list of its own, inherited by everything in it, that lets
+#   in only this user, SYSTEM and the Administrators (what a Windows profile folder lets in), and
+#   nothing it would inherit from where it is: Windows' form of mode 0700 for a folder anywhere
+#   (on a drive's root, every signed-in user may otherwise read and change what is made there).
+#   What is inside gets that list in place of what it inherited; entries of its own (a jail's
+#   grants) are kept.
+# Errors: WindowsSandboxError when the list cannot be set.
+def make_owner_only(path: str) -> None:
+    sddl = f"D:P(A;OICI;FA;;;{user_sid()})(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
+    api = _api()
+    sd = LPVOID()
+    api.ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, SDDL_REVISION_1,
+                                                             ctypes.byref(sd), None)
+    try:
+        present, dacl, defaulted = BOOL(), PACL(), BOOL()
+        api.GetSecurityDescriptorDacl(sd, ctypes.byref(present), ctypes.byref(dacl),
+                                      ctypes.byref(defaulted))
+        _set_dacl(os.path.abspath(path), dacl.value, PROTECTED_DACL_SECURITY_INFORMATION)
+    finally:
+        api.LocalFree(sd)
+
+
+# Every AppContainer's SID (ALL APPLICATION PACKAGES), which Windows' own folders (Windows,
+# Program Files) let read and run what they hold.
+ALL_APP_PACKAGES = "S-1-15-2-1"
+
+
+# Returns: Whether ``path``'s access list already lets every AppContainer read and run what it
+#   holds (an allow entry for ALL_APP_PACKAGES with FILE_GENERIC_READ | FILE_GENERIC_EXECUTE),
+#   as it does in Program Files, where only an administrator may add a container's own entry.
+#   False when it cannot be read.
+def readable_by_every_container(path: str, need: int = FILE_GENERIC_READ | FILE_GENERIC_EXECUTE
+                                 ) -> bool:
+    api = _api()
+    try:
+        with _sid(ALL_APP_PACKAGES) as psid, _dacl(os.path.abspath(path)) as (dacl, _keep):
+            if not dacl:
+                return False
+            info = ACL_SIZE_INFORMATION()
+            api.GetAclInformation(dacl, ctypes.byref(info), ctypes.sizeof(info),
+                                  ACL_SIZE_INFORMATION_CLASS)
+            for i in range(info.AceCount):
+                ace = LPVOID()
+                api.GetAce(dacl, i, ctypes.byref(ace))
+                head = ACE_HEADER.from_address(ace.value)
+                if (head.AceType == ACCESS_ALLOWED_ACE_TYPE
+                        and not head.AceFlags & INHERIT_ONLY_ACE
+                        and api.EqualSid(ace.value + 8, psid)
+                        and DWORD.from_address(ace.value + 4).value & need == need):
+                    return True
+    except OSError:
+        return False
+    return False
+
+
+# The command an administrator runs once so that every AppContainer may look at the folder
+#   ``path`` itself (its attributes: ALL_APP_PACKAGES's RA, on that folder alone), for a folder
+#   above Haskap's places that this user may not change (C:\Users).
+def look_command(path: str) -> str:
+    return f'icacls "{path}" /grant *{ALL_APP_PACKAGES}:(RA)'
+
+
+# Returns: The folders above ``path`` (the drive's root left out, which git and Python never
+#   look at) that a program in a jail cannot look at: neither does every container already
+#   have their attributes, nor may this user change its access list, as a launch does to let
+#   its container look at it ("attrs": windows_jail). Folders not made yet are left out. Git
+#   checks each of them before it writes anything, and stops at the first it cannot see.
+def unlookable_above(path: str) -> list[str]:
+    out = []
+    up = os.path.dirname(os.path.abspath(path))
+    while up and os.path.dirname(up) != up:
+        if (os.path.isdir(up) and not readable_by_every_container(up, FILE_READ_ATTRIBUTES)
+                and not _may_change(up)):
+            out.append(up)
+        up = os.path.dirname(up)
+    return out
+
+
+# Returns: Whether this user may change folder ``path``'s access list (it opens for WRITE_DAC).
+def _may_change(path: str) -> bool:
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateFileW.restype = HANDLE
+    k32.CreateFileW.argtypes = [LPCWSTR, DWORD, DWORD, LPVOID, DWORD, DWORD, HANDLE]
+    h = k32.CreateFileW(path, 0x00040000, 7, None, 3, 0x02000000, None)  # WRITE_DAC, OPEN_EXISTING,
+    if not h or h == HANDLE(-1).value:                                    # BACKUP_SEMANTICS
+        return False
+    k32.CloseHandle(h)
+    return True
+
+
+# Lets every AppContainer read and run what the folder ``path`` holds, for good (an inheritable
+#   ALL_APP_PACKAGES entry, as Program Files has), when it does not already: for an interpreter's
+#   own folder (public, read-only code) that every jail must read. Granted per launch instead,
+#   Windows would write the container's entry into every file below it and take it off again,
+#   seconds for each launch on Python's thousands of files. Never for a folder holding anything
+#   private or writable.
+# Errors: WindowsSandboxError when the list cannot be changed.
+def share_with_containers(path: str) -> None:
+    if readable_by_every_container(path):
+        return
+    grant(path, ALL_APP_PACKAGES, "read")
+
+
+# Makes ``path``'s access list (``dacl``) protected from inheritance: every entry it has now,
+# in the same order (the inherited ones as its own), without the entries naming the container
+# (``psid``), and with only the allow entries ``access`` leaves it (protected_aces).
+def _protect(path: str, psid: int, access: str, dacl: int) -> None:
+    api = _api()
+    info = ACL_SIZE_INFORMATION()
+    api.GetAclInformation(dacl, ctypes.byref(info), ctypes.sizeof(info),
+                          ACL_SIZE_INFORMATION_CLASS)
+    kept, held = [], []
+    for i in range(info.AceCount):
+        ace = LPVOID()
+        api.GetAce(dacl, i, ctypes.byref(ace))
+        head = ACE_HEADER.from_address(ace.value)
+        if (head.AceType in (ACCESS_ALLOWED_ACE_TYPE, ACCESS_DENIED_ACE_TYPE)
+                and api.EqualSid(ace.value + 8, psid)):
+            if head.AceType == ACCESS_ALLOWED_ACE_TYPE:
+                held.append((DWORD.from_address(ace.value + 4).value, head.AceFlags))
+            continue
+        kept.append((ace.value, head.AceSize))
+    adds = protected_aces(access, held)
+    revision = max(ctypes.c_uint8.from_address(dacl).value, ACL_REVISION)
+    size = (8 + sum(n for _, n in kept) + len(adds) * (8 + api.GetLengthSid(psid)) + 3) & ~3
+    new = ctypes.create_string_buffer(size)
+    api.InitializeAcl(new, size, revision)
+    for ace, n in kept:
+        api.AddAce(new, revision, 0xFFFFFFFF, ace, n)
+    for i in range(len(kept)):
+        ace = LPVOID()
+        api.GetAce(new, i, ctypes.byref(ace))
+        ACE_HEADER.from_address(ace.value).AceFlags &= ~INHERITED_ACE
+    for mask, flags in adds:
+        api.AddAccessAllowedAceEx(new, revision, flags, mask, psid)
+    _set_dacl(path, ctypes.addressof(new), PROTECTED_DACL_SECURITY_INFORMATION)
+
+
+# Returns: The Grant of ``access`` on ``path`` to the container ``sid``. "read", "write" and
+#   "use" add one ACE (a folder's: inherited by everything inside it, which Windows writes to
+#   every file below: slow on a very large folder). A PROTECTING access replaces the path's
+#   access list (_protect), after taking ``before`` (restore_point; read here when not given),
+#   which revoke puts back. A path whose access list is empty of meaning (a NULL DACL, open to
+#   everyone) is refused rather than narrowed.
 # Errors: WindowsSandboxError (ERROR_ACCESS_DENIED when this user may not change the path's
 #   access list, as in C:\Program Files); FileNotFoundError when the path is missing;
 #   ValueError for an unknown ``access``.
-def grant(path: str, sid: str, access: str) -> Grant:
+def grant(path: str, sid: str, access: str, *, before: str = "") -> Grant:
     path = os.path.abspath(path)
     if not os.path.lexists(path):
         raise FileNotFoundError(2, "no such file or folder to give the sandbox", path)
+    with one_change():
+        return _grant(path, sid, access, before)
+
+
+def _grant(path: str, sid: str, access: str, before: str) -> Grant:
+    if access in PROTECTING:
+        before = before or dacl_sddl(path)
+        with _sid(sid) as psid, _dacl(path) as (dacl, _keep):
+            if not dacl:
+                raise WindowsSandboxError(0, "the path has no access list (open to everyone), "
+                                          "so it cannot be kept from the sandbox", path)
+            _protect(path, psid, access, dacl)
+        return Grant(path=path, sid=sid, access=access, before=before)
     plan = ace_plan(access, os.path.isdir(path))
     api = _api()
     with _sid(sid) as psid, _dacl(path) as (dacl, keep):
@@ -593,7 +930,7 @@ def grant(path: str, sid: str, access: str) -> Grant:
         new = PACL()
         api.SetEntriesInAclW(1, ctypes.byref(entry), dacl, ctypes.byref(new))
         try:
-            _set_dacl(path, new, keep)
+            _set_dacl(path, new, keep, here=access == "attrs")
         finally:
             api.LocalFree(new)
     return Grant(path=path, sid=sid, access=access)
@@ -842,12 +1179,16 @@ def _inheritable_copy(handle) -> int | None:
 #   job from its first instruction (PROC_THREAD_ATTRIBUTE_JOB_LIST), and inherits only its
 #   three standard handles (``stdin``/``stdout``/``stderr``: OS handles, None = this process's
 #   own) and the handles in ``inherit`` (made inheritable here; the child sees the same values).
+#   ``env`` must name LOCALAPPDATA: Windows refuses to start an AppContainer program without it
+#   (ERROR_ENVVAR_NOT_FOUND) and gives the program <LOCALAPPDATA>\Packages\<container>\AC.
 # Errors: WindowsSandboxError (nothing is left running); ValueError for a bad argv or env.
 def start(argv: list[str], *, container: Container, cwd: str, env: dict[str, str],
           limits: Limits, job_name: str, stdin=None, stdout=None, stderr=None,
           inherit: tuple[int, ...] = ()) -> Started:
     if not job_name:
         raise ValueError("a job name is needed")
+    if not any(k.upper() == "LOCALAPPDATA" for k in env):
+        raise ValueError("a program in an AppContainer needs LOCALAPPDATA in its environment")
     line = ctypes.create_unicode_buffer(command_line(argv))
     block = ctypes.create_unicode_buffer(env_block(env))
     api = _api()
@@ -922,6 +1263,8 @@ CONTROLS = (
     ("read_only", "a folder given read-only could not be read, or could be written"),
     ("read_write", "a folder given read-write could not be written"),
     ("hidden", "a hidden folder inside a given one could still be read"),
+    ("sealed", ("a read-only folder inside a writable one could be written or moved away, or "
+     "the writable folder around it could not be written")),
     ("internet", "a sandboxed program could open a connection to the internet"),
     ("host_loopback", "a sandboxed program could reach a program of yours on 127.0.0.1"),
     ("own_loopback", ("a sandboxed program could not connect to itself on 127.0.0.1 (the "
@@ -963,6 +1306,26 @@ def available() -> tuple[bool, str]:
         return False, f"the Windows sandbox check could not run: {exc}"
     except Exception as exc:  # noqa: BLE001 - a readiness probe refuses, it never raises
         return False, f"the Windows sandbox check could not run: {exc}"
+
+
+# Returns: Every control's result, in CONTROLS order, as (key, passed, detail), from one run of
+#   the real probe (for `harness sandbox-check`); [("probe", False, why)] when it could not
+#   run. Never raises.
+def control_results() -> list[tuple[str, bool, str]]:
+    try:
+        why = problem()
+        if why:
+            return [("probe", False, why)]
+        results = _probe()
+    except Exception as exc:  # noqa: BLE001 - a report, never an exception
+        return [("probe", False, f"the Windows sandbox check could not run: {exc}")]
+    out = []
+    for key, _meaning in CONTROLS:
+        got = results.get(key)
+        ok = isinstance(got, dict) and got.get("ok") is True
+        detail = str(got.get("detail") or "") if isinstance(got, dict) else "not reported"
+        out.append((key, ok, detail))
+    return out
 
 
 PROBE_SCRIPT = r'''
@@ -1015,6 +1378,16 @@ def read_write():
     p = os.path.join(cfg["rw_dir"], "w.txt")
     write(p, b"haskap-rw")
     return read(p) == b"haskap-rw", "written"
+
+def sealed():
+    if read(cfg["sealed_file"]) != b"haskap-sealed":
+        return False, "could not read the sealed file"
+    write(os.path.join(cfg["pinned_dir"], "w.txt"))
+    checks = [denied(lambda: write(cfg["sealed_file"])),
+              denied(lambda: write(os.path.join(cfg["sealed_dir"], "new.txt"))),
+              denied(lambda: os.rename(cfg["sealed_dir"], cfg["sealed_dir"] + "-moved")),
+              denied(lambda: os.rename(cfg["pinned_dir"], cfg["pinned_dir"] + "-moved"))]
+    return all(c[0] for c in checks), "; ".join(c[1] for c in checks)
 
 def own_loopback():
     srv = socket.socket()
@@ -1085,6 +1458,7 @@ run("read_only", read_only)
 run("read_write", read_write)
 run("hidden", lambda: both(denied(lambda: read(cfg["hidden_file"])),
                            denied(lambda: os.listdir(cfg["hidden_dir"]))))
+run("sealed", sealed)
 run("internet", lambda: no_tcp(("1.1.1.1", 443)))
 run("host_loopback", lambda: no_tcp(("127.0.0.1", cfg["tcp_port"])))
 run("own_loopback", own_loopback)
@@ -1159,9 +1533,15 @@ def _probe() -> dict:
             os.mkdir(p)
         hidden = os.path.join(paths["ro"], "hidden")
         os.mkdir(hidden)
+        # A read-only place inside a writable one, and the folder on the way to it, as a jail
+        # makes them (windows_jail: "seal" and "pin").
+        pinned = os.path.join(paths["rw"], "pinned")
+        sealed = os.path.join(pinned, "sealed")
+        os.makedirs(sealed)
         files = {os.path.join(base, "secret.txt"): b"haskap-secret",
                  os.path.join(paths["ro"], "file.txt"): b"haskap-ro",
                  os.path.join(hidden, "secret.txt"): b"haskap-hidden",
+                 os.path.join(sealed, "file.txt"): b"haskap-sealed",
                  os.path.join(paths["script"], "probe.py"): PROBE_SCRIPT.encode("utf-8")}
         for p, data in files.items():
             with open(p, "wb") as f:
@@ -1176,9 +1556,12 @@ def _probe() -> dict:
 
         exe = getattr(sys, "_base_executable", None) or sys.executable
         try:
-            give(os.path.dirname(exe), "read")
-            if sys.base_prefix != os.path.dirname(exe):
-                give(sys.base_prefix, "read")
+            for d in dict.fromkeys([os.path.dirname(exe), sys.base_prefix]):
+                # The interpreter's folder every container may read, set once
+                # (share_with_containers), as the launcher does for a jail.
+                share_with_containers(d)
+                if not readable_by_every_container(d):
+                    give(d, "read")
         except WindowsSandboxError as exc:
             if getattr(exc, "winerror", None) != ERROR_ACCESS_DENIED:
                 raise
@@ -1187,6 +1570,8 @@ def _probe() -> dict:
         give(paths["ro"], "read")
         give(hidden, "deny")
         give(paths["rw"], "write")
+        give(pinned, "pin")
+        give(sealed, "seal")
 
         host = socket.socket()
         stack.callback(host.close)
@@ -1203,10 +1588,13 @@ def _probe() -> dict:
                "ro_dir": paths["ro"], "ro_file": os.path.join(paths["ro"], "file.txt"),
                "rw_dir": paths["rw"], "hidden_dir": hidden,
                "hidden_file": os.path.join(hidden, "secret.txt"),
+               "pinned_dir": pinned, "sealed_dir": sealed,
+               "sealed_file": os.path.join(sealed, "file.txt"),
                "tcp_port": host.getsockname()[1], "unix_path": sock_path}
         env = {k: v for k, v in os.environ.items()
                if k.upper() in ("SYSTEMROOT", "WINDIR", "PATH", "PATHEXT", "COMSPEC")}
-        env.update(TEMP=paths["rw"], TMP=paths["rw"])
+        # LOCALAPPDATA is the probe's own folder, never this person's (start needs one).
+        env.update(TEMP=paths["rw"], TMP=paths["rw"], LOCALAPPDATA=paths["rw"])
         out_r, out_w = os.pipe()
         in_r, in_w = os.pipe()
         stack.callback(_quiet, os.close, out_r)

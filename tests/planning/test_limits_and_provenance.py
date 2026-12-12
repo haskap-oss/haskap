@@ -125,10 +125,10 @@ MINE = {"route": "claude-code", "model": "anthropic/claude-opus-5-5"}
 # hand edit leaves them.
 # Side effects: Creates or updates the agent-profile file.
 def _raw_write(profiles: dict) -> None:
-    data = json.loads(ap._path().read_text()) if ap._path().exists() else {"profiles": {}}
+    data = json.loads(ap._path().read_text(encoding="utf-8")) if ap._path().exists() else {"profiles": {}}
     data.setdefault("profiles", {}).update(profiles)
     ap._path().parent.mkdir(parents=True, exist_ok=True)
-    ap._path().write_text(json.dumps(data))
+    ap._path().write_text(json.dumps(data), encoding="utf-8")
 
 
 # Returns: Each profile's standing, action and action words from the current setup proposal.

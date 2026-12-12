@@ -78,7 +78,7 @@ import threading
 import time
 from pathlib import Path
 
-from harness.runtime import language
+from harness.runtime import file_lock, language
 from harness.ui.words import said_error_text, saying, saying_text, tr, tr_known, tr_n
 
 # A host run id this page accepts: never a dot first (no "." or ".." folder).
@@ -605,7 +605,7 @@ def _spawn_new(state, run_id: str, argv: list[str], kind: str) -> subprocess.Pop
     # 0600 and never through a link, beside it, as UIState.spawn_run keeps a run's.
     _write(_ui_dir(state, run_id) / "action.json", {"kind": kind, "at": time.time()})
     out = _ui_dir(state, run_id) / "output.log"
-    fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_CLOEXEC,
+    fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_APPEND | file_lock.NOFOLLOW | file_lock.CLOEXEC,
                  0o600)
     spawn = getattr(state, "host_spawn", None) or state.popen
     try:
@@ -1972,6 +1972,11 @@ def _drives(pid: int, run_id: str) -> bool:
             from harness.runtime import macos_process
 
             argv = macos_process.args_environment(int(pid))[0]
+        elif sys.platform == "win32":
+            # No /proc on Windows: its command line, split as Windows' programs split it.
+            from harness.runtime import windows_process
+
+            argv = [a.replace("\\", "/").encode() for a in windows_process.argv(int(pid))]
         else:
             argv = Path(f"/proc/{int(pid)}/cmdline").read_bytes().split(b"\0")
     except (OSError, ValueError):

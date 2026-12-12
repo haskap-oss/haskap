@@ -26,6 +26,11 @@ from harness.runtime.confine_check import ConfinementRefused
 ROOT = Path(__file__).resolve().parents[2]
 CONFINE_DIR = str(Path(confine.CONFINE_PY).parent)
 needs_landlock = pytest.mark.skipif(confine.abi() < 6, reason="Landlock ABI below 6 here")
+# Linux's jail itself (bubblewrap, its namespaces, the host's view, seccomp's socket filter):
+# Windows keeps the same things out with an AppContainer and job instead, whose readiness
+# controls tests/native_runtime/test_windows_sandbox.py checks.
+_LINUX_JAIL = pytest.mark.skipif(sys.platform == "win32", reason="Linux's bubblewrap jail; "
+                                 "Windows' AppContainer is checked by its own tests")
 
 
 # ------------------------------------------------------------------ confine.py's own check
@@ -169,6 +174,7 @@ def _no_landlock(monkeypatch):
 
 # Boundary: a check with no network where the architecture has no seccomp
 # network filter is refused.
+@_LINUX_JAIL
 def test_a_check_without_network_refuses_where_there_is_no_socket_filter(monkeypatch, tmp_path):
     from harness.runtime import untrusted
 
@@ -252,6 +258,7 @@ def test_a_runtime_sandbox_that_is_not_one_is_refused(argv, why):
 
 # Codex's and Kimi Code's jails (and Claude Code's where installed) go through
 # that check: given a whole-root view, each is refused.
+@_LINUX_JAIL
 def test_each_provider_runtimes_sandbox_is_checked(monkeypatch, tmp_path):
     from harness.subscription import claude_code, codex_runtime, kimi_server
 
@@ -268,6 +275,7 @@ def test_each_provider_runtimes_sandbox_is_checked(monkeypatch, tmp_path):
 
 # Without bubblewrap the sandbox is unavailable, the Codex runtime refuses to start, and
 # sandbox-check's jail probe says no jail can be made (so it is not contained).
+@_LINUX_JAIL
 def test_without_bubblewrap_nothing_sandboxed_starts(monkeypatch, tmp_path):
     import shutil
 
@@ -285,11 +293,12 @@ def test_without_bubblewrap_nothing_sandboxed_starts(monkeypatch, tmp_path):
 
 
 # A bubblewrap that fails to create a namespace is no sandbox, with the reason.
+@_LINUX_JAIL
 def test_a_failing_bubblewrap_is_no_sandbox(monkeypatch, tmp_path):
     fake = tmp_path / "bin"
     fake.mkdir()
     (fake / "bwrap").write_text("#!/bin/sh\necho 'bwrap: setting up uid map: Permission denied' >&2"
-                                "\nexit 1\n")
+                                "\nexit 1\n", encoding="utf-8")
     (fake / "bwrap").chmod(0o755)
     monkeypatch.setenv("PATH", f"{fake}{os.pathsep}{os.environ['PATH']}")
     ok, why = sandbox.available()
@@ -301,10 +310,11 @@ def test_a_failing_bubblewrap_is_no_sandbox(monkeypatch, tmp_path):
 # Boundary: the host's view. A basic tool outside the system places (a git
 # first on PATH elsewhere, as on a Nix host) makes the sandbox unavailable with
 # how to declare it; once declared, the whole root is shown and said.
+@_LINUX_JAIL
 def test_a_host_needing_the_whole_root_is_refused_unless_it_was_declared(monkeypatch, tmp_path):
     fake = tmp_path / "nix" / "bin"
     fake.mkdir(parents=True)
-    (fake / "git").write_text("#!/bin/sh\nexit 0\n")
+    (fake / "git").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     (fake / "git").chmod(0o755)
     monkeypatch.setattr(os, "defpath", "")
     monkeypatch.setenv("PATH", f"{fake}{os.pathsep}/usr/bin:/bin")
@@ -351,7 +361,7 @@ def test_a_readable_place_removed_before_its_rule_still_confines(tmp_path):
                           capture_output=True, text=True, timeout=60, cwd=ROOT, check=False,
                           env={**os.environ, "PYTHONPATH": str(ROOT)})
     assert proc.returncode == 0, proc.stderr
-    assert proc.stdout.strip() == "confined" and (work / "ok").read_text() == "1"
+    assert proc.stdout.strip() == "confined" and (work / "ok").read_text(encoding="utf-8") == "1"
 
 
 SWAPPED = r"""
@@ -395,7 +405,7 @@ def test_a_place_turned_into_a_link_to_a_hidden_folder_gets_no_rule(tmp_path):
         pytest.skip("this kernel offers no Landlock")
     hidden = tmp_path / "hidden"
     hidden.mkdir()
-    (hidden / "secret").write_text("SECRET")
+    (hidden / "secret").write_text("SECRET", encoding="utf-8")
     place = tmp_path / "place"
     place.mkdir()
     (tmp_path / "zlink").symlink_to(place)

@@ -44,6 +44,7 @@ from pathlib import Path
 
 from adapters._shared import model_env, offline, search_env
 from harness.entries.contract import LaunchPlan, Outcome
+from harness.runtime import file_lock
 
 HERE = Path(__file__).resolve().parent
 # The paper types it indexes and reads without extras (its IndexSettings.files_filter and
@@ -434,7 +435,7 @@ def zotero_cache(storage: Path, cache: Path) -> None:
             os.link(src, tmp)
         except OSError:
             shutil.copy2(src, tmp)
-        os.replace(tmp, dest)
+        file_lock.replace(tmp, dest)
 
 
 # The person's Semantic Scholar API key, which its metadata lookups send as x-api-key when it is

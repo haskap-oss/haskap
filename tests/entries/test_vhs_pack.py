@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import tempfile
@@ -55,7 +56,7 @@ def test_it_is_a_sound_pack_of_the_pinned_release():
         "8a217c968aba172e0dbf3f34447218dc015bc4d5e59bf51db2f2cd12b7be4f55"
     # The FFmpeg tarball Motion Canvas's lockfile pins by its integrity hash.
     lock = json.loads((registry.get("motion-canvas").adapter_dir
-                       / "package-lock.json").read_text())
+                       / "package-lock.json").read_text(encoding="utf-8"))
     ffmpeg = lock["packages"]["node_modules/@ffmpeg-installer/linux-x64"]
     assert Path(ffmpeg["resolved"]).name == "linux-x64-4.1.0.tgz" in hashes
 
@@ -88,7 +89,7 @@ def test_linux_arm64_has_its_own_builds_laid_out_as_on_x86_64():
     ffmpeg = m.install.extra["linux-arm64"][2]
     assert ffmpeg.only == ("package/ffmpeg", "package/package.json")
     lock = json.loads((registry.get("motion-canvas").adapter_dir
-                       / "package-lock.json").read_text())
+                       / "package-lock.json").read_text(encoding="utf-8"))
     assert lock["packages"]["node_modules/@ffmpeg-installer/linux-arm64"]["resolved"] == ffmpeg.url
     # A Mac is left out: ttyd publishes no macOS build.
     assert not any(p.startswith("darwin") for p in m.platforms)
@@ -98,7 +99,7 @@ def test_go_rod_looks_for_chrome_first():
     # VHS finds its browser with go-rod's launcher.LookPath, whose Linux list starts with
     # `chrome`: the pack's tool, first on the host's PATH, so a computer's own Chrome
     # (/usr/bin/google-chrome, next in the list) is never the one recording.
-    vhs = (_entry().source_dir / "vhs.go").read_text()
+    vhs = (_entry().source_dir / "vhs.go").read_text(encoding="utf-8")
     assert "launcher.LookPath()" in vhs and 'os.Getenv("VHS_NO_SANDBOX")' in vhs
     assert "chrome" in _entry().manifest.pack.tools
 
@@ -106,7 +107,7 @@ def test_go_rod_looks_for_chrome_first():
 def test_its_brief_says_how_to_record_offline():
     e = _entry()
     text = packs.brief(e, Path("/out")) if install.installed(e) else \
-        (e.adapter_dir / "brief.md").read_text()
+        (e.adapter_dir / "brief.md").read_text(encoding="utf-8")
     assert "API key" in text and "vhs publish" in text and "no network" in text
     assert "vhs validate" in text and "Screenshot" in text
     if install.installed(e):
@@ -142,8 +143,10 @@ def test_its_hosts_run_it_with_every_program_checked_at_the_kernel(tmp_path):
 def test_its_helpers_are_executable_and_its_data_is_not():
     root = install.installed(_entry())
     for rel in _entry().manifest.pack.tools.values():
-        assert (root / rel).stat().st_mode & 0o111, rel
-    assert not (root / "ffmpeg" / "package.json").stat().st_mode & 0o111
+        if os.name != "nt":  # Windows has no permission bits: its access lists decide
+            assert (root / rel).stat().st_mode & 0o111, rel
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert not (root / "ffmpeg" / "package.json").stat().st_mode & 0o111
 
 
 # Returns: The brief's fenced blocks of ``lang``, in order.
@@ -188,7 +191,7 @@ def test_codex_records_a_demo_in_the_jail_as_the_brief_says(tmp_path):
              text("Done: a short hello demo.")]
     stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
     task = tmp_path / "task.md"
-    task.write_text("Record a short terminal demo that says hello.\n")
+    task.write_text("Record a short terminal demo that says hello.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxe-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     Asked.asked = []

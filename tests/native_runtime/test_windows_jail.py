@@ -11,13 +11,12 @@ from __future__ import annotations
 
 import json
 import os
-import socket
 import types
 from pathlib import Path
 
 import pytest
 
-from harness.runtime import jail, windows_jail
+from harness.runtime import jail, windows_jail, winsock_unix
 
 
 @pytest.fixture
@@ -91,6 +90,31 @@ def test_a_hidden_folder_and_a_covered_program_are_denied(place):
         made.close()
 
 
+# Each folder above a place it is given may only be looked at ("attrs": its attributes, never
+# what is in it, as a stat everywhere on Linux and macOS); the drive's root is left alone, a
+# place given keeps what it was given, and a hidden folder the jail could not read anyway is
+# not changed at all.
+@pytest.mark.skipif(os.name != "nt", reason="Windows' access lists")
+def test_the_folders_above_a_given_place_may_only_be_looked_at(place):
+    deep = place.work / "a" / "b"
+    deep.mkdir(parents=True)
+    outside = place.tmp / "elsewhere"
+    outside.mkdir()
+    layout = jail.JailSpec(chdir=deep, mounts=(jail.rw(deep), jail.tmpfs(outside),
+                                               ("--remount-ro", str(outside))))
+    made = build(place, layout)
+    try:
+        g = grants(made)
+        assert g[os.path.realpath(deep)] == "write"
+        for up in (place.work / "a", place.work, place.tmp):
+            assert g[os.path.realpath(up)] == "attrs", up
+        drive = os.path.splitdrive(os.path.realpath(place.tmp))[0] + os.sep
+        assert drive not in g
+        assert os.path.realpath(outside) not in g
+    finally:
+        made.close()
+
+
 def test_places_shown_under_run_and_tmp_are_rewritten_to_where_they_are(place):
     data = place.tmp / "data"
     data.mkdir()
@@ -111,7 +135,7 @@ def test_places_shown_under_run_and_tmp_are_rewritten_to_where_they_are(place):
 
 def test_a_file_shown_at_a_place_no_jail_makes_is_refused(place):
     passwd = place.tmp / "passwd"
-    passwd.write_text("x")
+    passwd.write_text("x", encoding="utf-8")
     layout = jail.JailSpec(chdir=place.work, mounts=(
         jail.rw(place.work), ("--ro-bind", str(passwd), "/etc/passwd")))
     with pytest.raises(windows_jail.Unsupported, match="/etc/passwd"):
@@ -152,8 +176,7 @@ def test_a_batch_file_is_never_the_jails_program(place, program):
 
 def test_the_way_out_is_the_granted_socket_on_a_port_of_the_launchs_own(place):
     sock = place.tmp / "p.sock"
-    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    srv.bind(str(sock))
+    srv = winsock_unix.unix_listen(str(sock))      # AF_UNIX on Windows too
     try:
         fwd = jail.Forward(socket=sock, forwarder=Path("f.py"), port=18080, python="py")
         layout = jail.JailSpec(chdir=place.work, mounts=(jail.rw(place.work),), forward=fwd)
@@ -214,10 +237,11 @@ def test_the_plan_is_written_with_the_environment_handle(place):
     made = build(place, jail.JailSpec(chdir=place.work, mounts=(jail.rw(place.work),)))
     try:
         path = made.write_plan(1234)
-        plan = json.loads(path.read_text())
+        plan = json.loads(path.read_text(encoding="utf-8"))
         assert plan["env_handle"] == 1234
         assert plan["argv"] == ["prog.exe"]
-        assert oct(path.stat().st_mode & 0o777) == "0o600"
+        if os.name != "nt":  # Windows has no permission bits: its access lists decide
+            assert oct(path.stat().st_mode & 0o777) == "0o600"
     finally:
         made.close()
 
@@ -251,6 +275,7 @@ def test_jobs_are_found_by_the_launchers_pid():
     assert windows_jail.job_of(4242) is None
 
 
+@pytest.mark.skipif(os.name == "nt", reason="this is the check off Windows")
 def test_off_windows_there_is_no_windows_sandbox():
     assert windows_jail.problem() == "the Windows sandbox is only on Windows"
     assert windows_jail.sweep() == 0

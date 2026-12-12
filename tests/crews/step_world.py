@@ -59,7 +59,7 @@ def finished_run(runs, root: Path, off: dict, change: dict, *, outcome="complete
         runs_mod._git_base(work)
         for rel, text in change.items():
             (work / rel).parent.mkdir(parents=True, exist_ok=True)
-            (work / rel).write_text(text)
+            (work / rel).write_text(text, encoding="utf-8")
         subprocess.run([*GIT, "-C", str(work), "add", "-A"], check=True)
         subprocess.run([*GIT, "-C", str(work), "commit", "-qm", "step"], check=True)
     commit = subprocess.run(["git", "-C", str(work), "rev-parse", "HEAD"], check=True,
@@ -67,23 +67,23 @@ def finished_run(runs, root: Path, off: dict, change: dict, *, outcome="complete
     run_id = "host-20261203-120000-" + off["step"][:6]
     run_dir = root / run_id
     (run_dir / "host").mkdir(parents=True)
-    (run_dir / "host" / "workflow.json").write_text("{}")
+    (run_dir / "host" / "workflow.json").write_text("{}", encoding="utf-8")
     # (The member's run's model: another family than the host run's, as a teammate's own
     # connection often is; the host's reviewers are then of a family other than this one.)
     from tests.host.host_world import REVIEWER
 
-    (run_dir / "host" / "run.json").write_text(json.dumps({"model": REVIEWER}))
+    (run_dir / "host" / "run.json").write_text(json.dumps({"model": REVIEWER}), encoding="utf-8")
     status = ({"status": "paused", "reason": "budget", "detail": "the allowance is used up"}
               if budget else {"status": "ended", "outcome": outcome, "detail": "done there"})
-    (run_dir / "host" / "status.json").write_text(json.dumps(status))
+    (run_dir / "host" / "status.json").write_text(json.dumps(status), encoding="utf-8")
     if commit:
         (run_dir / "host" / "applied.json").write_text(json.dumps({"ok": True,
-                                                                   "commit": commit}))
+                                                                   "commit": commit}), encoding="utf-8")
     notes = run_dir / "host" / "nodes" / "run-1" / "outputs" / "notes.md"
     notes.parent.mkdir(parents=True)
-    notes.write_text("# What I did\nFixed greet.\n")
+    notes.write_text("# What I did\nFixed greet.\n", encoding="utf-8")
     (run_dir / "host" / "loop").mkdir()
-    with open(run_dir / "host" / "loop" / "journal.jsonl", "w") as f:
+    with open(run_dir / "host" / "loop" / "journal.jsonl", "w", encoding="utf-8") as f:
         f.write(json.dumps({"event": "started", "op_id": "o1", "node": "run"}) + "\n")
         f.write(json.dumps({"event": "finished", "op_id": "o1", "result": {"outputs": [
             {"name": "notes", "kind": "document",
@@ -125,7 +125,7 @@ class Step:
 
     @property
     def step(self) -> str:
-        return json.loads((self.folder / crew_step.REQUEST).read_text())["step"]
+        return json.loads((self.folder / crew_step.REQUEST).read_text(encoding="utf-8"))["step"]
 
     def done(self, *nodes, seconds=60.0) -> dict:
         def go():
@@ -152,6 +152,6 @@ def member_runs(h, tmp_path, monkeypatch, change, **kw):
 # Returns: The state the owner's Haskap last said of ``run``'s step ("" before any).
 def step_state(run) -> str:
     try:
-        return json.loads((run.folder / "status.json").read_text())["state"]
+        return json.loads((run.folder / "status.json").read_text(encoding="utf-8"))["state"]
     except (OSError, ValueError):
         return ""

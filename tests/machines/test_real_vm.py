@@ -50,6 +50,8 @@ import pytest
 
 from harness.entries import remote
 
+SIGKILL = getattr(signal, "SIGKILL", signal.SIGTERM)   # Windows has none: its SIGTERM ends a process at once
+
 IMAGE = {
     "name": "debian-13-genericcloud-amd64-20261123-2671.qcow2",
     "url": ("https://cloud.debian.org/images/cloud/trixie/20261123-2671/"
@@ -127,7 +129,7 @@ def _image() -> Path:
 def _die_with_parent() -> None:
     import ctypes
 
-    ctypes.CDLL("libc.so.6", use_errno=True).prctl(1, signal.SIGKILL)   # PR_SET_PDEATHSIG
+    ctypes.CDLL("libc.so.6", use_errno=True).prctl(1, SIGKILL)   # PR_SET_PDEATHSIG
 
 
 # The machine's transport over ssh to the VM (harness.entries.remote's interface: run one
@@ -203,16 +205,16 @@ def vm():
         for name in ("client", "host"):
             subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", f"hx-{name}",
                             "-f", str(work / name)], check=True)
-        host_pub = (work / "host.pub").read_text().strip()
-        (work / "known_hosts").write_text(f"haskap-test-vm {host_pub}\n")
+        host_pub = (work / "host.pub").read_text(encoding="utf-8").strip()
+        (work / "known_hosts").write_text(f"haskap-test-vm {host_pub}\n", encoding="utf-8")
         seed = work / "seed"
         seed.mkdir()
-        (seed / "meta-data").write_text("instance-id: hx-test-vm\nlocal-hostname: hx-vm\n")
-        indent = "\n".join("      " + ln for ln in (work / "host").read_text().splitlines())
+        (seed / "meta-data").write_text("instance-id: hx-test-vm\nlocal-hostname: hx-vm\n", encoding="utf-8")
+        indent = "\n".join("      " + ln for ln in (work / "host").read_text(encoding="utf-8").splitlines())
         (seed / "user-data").write_text(
             "#cloud-config\n"
             f"users:\n  - name: {USER}\n    shell: /bin/bash\n    lock_passwd: true\n"
-            f"    ssh_authorized_keys: [\"{(work / 'client.pub').read_text().strip()}\"]\n"
+            f"    ssh_authorized_keys: [\"{(work / 'client.pub').read_text(encoding="utf-8").strip()}\"]\n"
             "ssh_pwauth: false\ndisable_root: true\n"
             f"ssh_keys:\n  ed25519_private: |\n{indent}\n  ed25519_public: {host_pub}\n"
             "ssh_deletekeys: true\nssh_genkeytypes: []\n"
@@ -226,7 +228,7 @@ def vm():
             f"runcmd:\n  - [loginctl, enable-linger, {USER}]\n"
             f"  - [sh, -c, {json.dumps(DB_SETUP)}]\n"
             "  - [touch, /var/lib/hx-ready]\n"
-            "power_state: {mode: poweroff, delay: '+60', condition: true}\n")
+            "power_state: {mode: poweroff, delay: '+60', condition: true}\n", encoding="utf-8")
         subprocess.run(["genisoimage", "-quiet", "-output", str(work / "seed.iso"), "-volid",
                         "cidata", "-joliet", "-rock", str(seed / "user-data"),
                         str(seed / "meta-data")], check=True)
@@ -263,7 +265,7 @@ def vm():
             time.sleep(3)
         else:
             raise AssertionError("the VM did not come up: "
-                                 + (work / "console.log").read_text(errors="replace")[-2000:])
+                                 + (work / "console.log").read_text(errors="replace", encoding="utf-8")[-2000:])
         t.sent.clear()
         yield t
     finally:
@@ -307,7 +309,7 @@ def test_an_entry_that_needs_the_container_engine_runs_on_the_vm(vm, tmp_path, m
     root = str(w["root"])
     try:
         outcome = tre._run(w)
-        said = json.loads((w["run"] / "out" / "engine.txt").read_text())
+        said = json.loads((w["run"] / "out" / "engine.txt").read_text(encoding="utf-8"))
         kept = vm.out(f"ls {shlex.quote(root)}/container-images/echo-agent").split()
         left = vm.out(f"ls {shlex.quote(root)}/runs").split()
     finally:
@@ -345,7 +347,7 @@ def test_the_daemons_published_ports_reach_the_jail_on_the_vm(vm, tmp_path, monk
     root = str(w["root"])
     try:
         outcome = tre._run(w)
-        said = (w["run"] / "out" / "ports.txt").read_text()
+        said = (w["run"] / "out" / "ports.txt").read_text(encoding="utf-8")
     finally:
         close()
         with contextlib.suppress(Exception):
@@ -374,7 +376,7 @@ def test_another_machines_programs_run_through_a_shipped_emulator_on_the_vm(vm, 
     try:
         assert remote.Machine(vm, root=f"/home/{USER}/.cache/haskap-remote").probe()["binfmt"]
         outcome = tre._run(w)
-        said = (w["run"] / "out" / "emulated.txt").read_text()
+        said = (w["run"] / "out" / "emulated.txt").read_text(encoding="utf-8")
     finally:
         close()
         with contextlib.suppress(Exception):
@@ -401,7 +403,7 @@ def test_account_keys_are_put_in_here_for_the_vm(vm, tmp_path, monkeypatch, kind
                               accounts=["rowan", "definite"],
                               network={"models": "proxy-only", "search": "none",
                                        "hosts": [tre.SVC]})
-        (w["co"] / "adapters" / "echo_agent_adapter" / "runner.py").write_text(tre.KEY_RUNNER)
+        (w["co"] / "adapters" / "echo_agent_adapter" / "runner.py").write_text(tre.KEY_RUNNER, encoding="utf-8")
     else:
         w, close = tre._world(tmp_path, monkeypatch, transport=vm)
         tre._add_key_pack(w)
@@ -416,7 +418,7 @@ def test_account_keys_are_put_in_here_for_the_vm(vm, tmp_path, monkeypatch, kind
                 "base": w["co"], "machine": "m1", "on_event": events.append}
         outcome = (entry_run.run_entry("echo-agent", "run", **args) if kind == "own"
                    else entry_run.run_entry("key-pack", "use", **args))
-        said = json.loads((w["run"] / "out" / "keys.json").read_text())
+        said = json.loads((w["run"] / "out" / "keys.json").read_text(encoding="utf-8"))
         # Nothing on the VM's disk holds either key (its whole Haskap folder, and /tmp).
         found = vm.out(f"grep -rlaF -e {shlex.quote(tre.KEY)} -e {shlex.quote(tre.OTHER_KEY)} "
                        f"{shlex.quote(root)} /tmp /home/{USER} 2>/dev/null; true")
@@ -520,14 +522,14 @@ def test_database_passwords_are_given_to_the_servers_here(vm, tmp_path, monkeypa
                           accounts=["postgres", "mysql"],
                           network={"models": "proxy-only", "search": "none",
                                    "account_ports": {"PGHOST": [5432], "MYSQL_HOST": [3306]}})
-    (w["co"] / "adapters" / "echo_agent_adapter" / "runner.py").write_text(tre.KEY_RUNNER)
+    (w["co"] / "adapters" / "echo_agent_adapter" / "runner.py").write_text(tre.KEY_RUNNER, encoding="utf-8")
     root = str(w["root"])
     try:
         events = []
         outcome = tre._run(w, on_event=events.append)
         assert outcome.status == "completed", (outcome.detail, [e for e in events
                                                          if e.get("event") != "adapter_signal"])
-        said = json.loads((w["run"] / "out" / "keys.json").read_text())
+        said = json.loads((w["run"] / "out" / "keys.json").read_text(encoding="utf-8"))
         found = vm.out(f"grep -rlaF -e {shlex.quote(pg_pw)} -e {shlex.quote(MY_PW)} "
                        f"{shlex.quote(root)} /tmp /home/{USER} 2>/dev/null; true")
     finally:
@@ -600,7 +602,7 @@ def test_the_engines_containers_on_the_vm_trust_the_runs_authority(vm, tmp_path,
     root = str(w["root"])
     try:
         outcome = tre._run(w)
-        said = json.loads((w["run"] / "out" / "engine.txt").read_text())
+        said = json.loads((w["run"] / "out" / "engine.txt").read_text(encoding="utf-8"))
     finally:
         close()
         svc.close()

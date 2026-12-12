@@ -71,7 +71,7 @@ def test_it_is_the_pdf_math_translate_entrys_pin_environment_and_files():
     assert m.upstream.licence == "AGPL-3.0-only"
     assert (e.adapter_dir / "requirements.lock").read_bytes() == (
         own.adapter_dir / "requirements.lock").read_bytes()
-    assert "\nmcp==1.30.0 \\" in (e.adapter_dir / "requirements.lock").read_text()
+    assert "\nmcp==1.30.0 \\" in (e.adapter_dir / "requirements.lock").read_text(encoding="utf-8")
     # Its layout model and fonts: the entry's pins, by the same sha256.
     mine = {d.to: (d.url, d.sha256) for d in m.install.data}
     theirs = {d.to: (d.url, d.sha256) for d in o.install.data}
@@ -107,11 +107,11 @@ def test_its_tool_is_exactly_the_one_upstream_registers():
     assert srv.command == "venv/bin/python"
     assert srv.args == ("-I", "{adapter}/shim/haskap_pdf2zh_mcp.py", "{source}", "{install}")
     assert srv.tools == TOOLS and srv.code_tools == {}
-    code = (e.source_dir / "pdf2zh" / "mcp_server.py").read_text()
+    code = (e.source_dir / "pdf2zh" / "mcp_server.py").read_text(encoding="utf-8")
     assert tuple(re.findall(r"@mcp\.tool\(\)\s+async def (\w+)\(", code)) == TOOLS
     # Its one translator.
     assert 'service="google"' in code
-    shim = (e.adapter_dir / "shim" / "haskap_pdf2zh_mcp.py").read_text()
+    shim = (e.adapter_dir / "shim" / "haskap_pdf2zh_mcp.py").read_text(encoding="utf-8")
     assert '["pdf2zh", "--mcp", "--onnx"' in shim
 
 
@@ -283,7 +283,7 @@ def test_the_jail_translates_a_pdf_with_its_tool_through_the_way_out(tmp_path, m
     ws.mkdir(parents=True)
     (ws / "notes.pdf").write_bytes(tiny_pdf())
     (ws / "ca.pem").write_bytes(ca)
-    (ws / "client.py").write_text(CLIENT)
+    (ws / "client.py").write_text(CLIENT, encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxm-", dir="/tmp"))
     gates = []
     real_gate = way_out.HostsGate

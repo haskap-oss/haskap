@@ -36,7 +36,7 @@ STEPS = [call("exec_command", {"cmd": "printf 'hello from codex\\n' > hello.txt"
 def scenario(run_dir: Path):
     stand = Responses(lambda body, n: STEPS[min(n, len(STEPS) - 1)])
     task = run_dir / "task.md"
-    task.write_text("Create hello.txt containing 'hello from codex'.\n")
+    task.write_text("Create hello.txt containing 'hello from codex'.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxc-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir]).start()
     try:
@@ -102,7 +102,7 @@ def test_it_runs_jailed_and_its_hook_blocks_what_haskap_refuses(tmp_path):
     (tmp_path / "ws").mkdir()
     outcome, stand, results = scenario(tmp_path)
     assert outcome.status == "completed", outcome
-    assert (tmp_path / "ws" / "hello.txt").read_text() == "hello from codex\n"
+    assert (tmp_path / "ws" / "hello.txt").read_text(encoding="utf-8") == "hello from codex\n"
     assert not (tmp_path / "ws" / "blocked.txt").exists()
     assert "Haskap's safety check did not allow" in str(results[-1].get("output"))
     assert all(r["authorized"] for r in stand.responses())

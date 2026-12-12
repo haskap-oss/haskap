@@ -23,6 +23,10 @@ from harness.entries import broker, install, registry
 from harness.entries.contract import RunContext
 from harness.subscription import native_codex
 
+# Mac or Linux only: Windows has none of it.
+pytestmark = pytest.mark.skipif(sys.platform == "win32",
+                                reason="Codex as the native Mac app's host agent (on Linux and macOS; no Windows build is pinned)")
+
 TOKEN = "hx-" + "a" * 32
 
 
@@ -52,7 +56,7 @@ def _ctx(tmp_path: Path, install_dir: Path, asks: bool = True) -> RunContext:
     for d in (ws, out, scratch):
         d.mkdir(parents=True, exist_ok=True)
     task = tmp_path / "task.md"
-    task.write_text("Add a README.")
+    task.write_text("Add a README.", encoding="utf-8")
     e = registry.get("codex")
     return RunContext(entry=e, entry_point=e.manifest.entry_points[0], install_dir=install_dir,
                       workspace=ws, outputs_dir=out, scratch=scratch, inputs={"task": task},
@@ -66,7 +70,7 @@ def no_source(monkeypatch, tmp_path):
     # The pinned source's catalogue and bundled skills (fetched at install) are not what is
     # checked here.
     cat = tmp_path / "codex-models.json"
-    cat.write_text('{"models": []}')
+    cat.write_text('{"models": []}', encoding="utf-8")
     monkeypatch.setattr(runner, "models_catalogue", lambda *a: (cat, ()))
     monkeypatch.setattr(runner.system_skills, "install", lambda source, skills: skills)
 
@@ -135,7 +139,7 @@ def test_the_run_and_the_broker_give_the_plain_reason(tmp_path):
         with pytest.raises(broker.Refused, match="verified native Codex"):
             b._launch({"entry": "codex", "plan": {"argv": ["/x"]}})
         task = tmp_path / "t.md"
-        task.write_text("x")
+        task.write_text("x", encoding="utf-8")
         with pytest.raises(entry_run.EntryRefused, match="verified native Codex"):
             entry_run.run_entry(
                 "codex", "change", proxy_state=None, proxy_port=1, provider="openai",

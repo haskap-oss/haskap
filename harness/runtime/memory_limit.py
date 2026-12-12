@@ -73,7 +73,7 @@ def problem() -> str:
                 "a slice of it)")
     try:
         r = subprocess.run([*argv(64, unit_name("probe")), "/bin/true"], capture_output=True,
-                           text=True, timeout=30, check=False, env={**subprocess_env(harness_tools=False), **bus_env()})
+                           text=True, encoding="utf-8", errors="replace", timeout=30, check=False, env={**subprocess_env(harness_tools=False), **bus_env()})
     except (OSError, subprocess.TimeoutExpired) as exc:
         return f"a memory limit could not be set here ({exc})"
     if r.returncode != 0:
@@ -88,12 +88,13 @@ BUS_VARS = ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS")
 
 
 # Returns: Those variables as this process has them (the runtime folder found by uid when
-#   it has none).
+#   it has none; Windows has neither uids nor systemd, so there only what it has).
 def bus_env() -> dict[str, str]:
     import os
 
     out = {k: os.environ[k] for k in BUS_VARS if os.environ.get(k)}
-    out.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+    if hasattr(os, "getuid"):
+        out.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
     return out
 
 
@@ -110,7 +111,7 @@ def unit_name(entry_id: str) -> str:
 def literal() -> tuple[str, ...]:
     try:
         said = subprocess.run([shutil.which("systemd-run") or "systemd-run", "--help"],
-                              capture_output=True, text=True, timeout=30, check=False,
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, check=False,
                               env=subprocess_env(harness_tools=False)).stdout
     except (OSError, subprocess.TimeoutExpired):
         return ()
@@ -146,7 +147,7 @@ def _show(unit: str, prop: str) -> str:
     try:
         r = subprocess.run([shutil.which("systemctl") or "systemctl", "--user", "show",
                             f"{unit}.scope", "-p", prop, "--value"],
-                           capture_output=True, text=True, timeout=15, check=False,
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15, check=False,
                            env={**subprocess_env(harness_tools=False), **bus_env()})
     except (OSError, subprocess.TimeoutExpired):
         return ""
@@ -170,10 +171,10 @@ class Watch:
             if self._dir is None:
                 return
         with contextlib.suppress(OSError, ValueError):
-            peak = int((self._dir / "memory.peak").read_text().strip())
+            peak = int((self._dir / "memory.peak").read_text(encoding="utf-8").strip())
             self.peak_mb = max(self.peak_mb, peak // (1024 * 1024))
         with contextlib.suppress(OSError, ValueError):
-            for line in (self._dir / "memory.events").read_text().splitlines():
+            for line in (self._dir / "memory.events").read_text(encoding="utf-8").splitlines():
                 k, _, v = line.partition(" ")
                 if k == "oom_kill":
                     self.oom_kills = max(self.oom_kills, int(v))

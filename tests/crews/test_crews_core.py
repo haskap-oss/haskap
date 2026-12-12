@@ -38,7 +38,8 @@ def test_defaults_saved_and_read_back(tmp_path):
     assert got["rules"]["max_auto"] == "full_auto"
     assert got["rules"]["pause_all"] == "lead"
     mode = stat.S_IMODE(os.stat(tmp_path / rules.NAME).st_mode)
-    assert mode == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert mode == 0o600
 
 
 @pytest.mark.parametrize("change", [{"nope": "x"}, {"plan_change": "nobody"}, {}, None,
@@ -50,11 +51,11 @@ def test_a_change_that_is_not_a_rule_saves_nothing(tmp_path, change):
 
 
 def test_damaged_and_unknown_saved_values_fall_back_and_are_said(tmp_path):
-    (tmp_path / rules.NAME).write_text("{not json")
+    (tmp_path / rules.NAME).write_text("{not json", encoding="utf-8")
     d = rules.defaults(tmp_path)
     assert d["rules"] == rules.factory() and "could not be read" in d["problem"]
     (tmp_path / rules.NAME).write_text(json.dumps(
-        {"rules": {"plan_change": "everyone", "max_auto": "turbo", "bogus": 1}}))
+        {"rules": {"plan_change": "everyone", "max_auto": "turbo", "bogus": 1}}), encoding="utf-8")
     d = rules.defaults(tmp_path)
     assert d["rules"]["plan_change"] == "everyone"
     assert d["rules"]["max_auto"] == "auto_checks"
@@ -86,7 +87,8 @@ def test_turning_on_makes_a_private_key_once(tmp_path):
     assert me["on"] is True and me["name"] == "Sam Rivera"
     assert store.ID.match(me["id"])
     key = tmp_path / "crews" / "key"
-    assert stat.S_IMODE(os.stat(key).st_mode) == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(os.stat(key).st_mode) == 0o600
     raw = key.read_bytes()
     p.turn_off()
     p.turn_on("Sam")
@@ -127,7 +129,7 @@ def test_a_hand_edited_people_file_cannot_smuggle_in_bad_ids(tmp_path):
     p = store.Place(tmp_path)
     (tmp_path / "people.json").write_text(json.dumps({"people": [
         {"id": A, "name": "ok"}, {"id": "zz", "name": "bad"}, "junk", {"id": A, "name": "dup"},
-        {"id": B, "name": 7}]}))
+        {"id": B, "name": 7}]}), encoding="utf-8")
     assert [x["id"] for x in p.people()] == [A, B]
     assert p.person(B)["name"] == B[:8]
 

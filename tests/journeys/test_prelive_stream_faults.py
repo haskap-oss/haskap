@@ -51,7 +51,7 @@ def _through_proxy(tmp_path, upstream: str, path: str, body: dict, monkeypatch):
             resp.read()
     finally:
         p.stop()
-    [row] = [json.loads(x) for x in (tmp_path / "proxy.jsonl").read_text().splitlines()]
+    [row] = [json.loads(x) for x in (tmp_path / "proxy.jsonl").read_text(encoding="utf-8").splitlines()]
     return row, led
 
 

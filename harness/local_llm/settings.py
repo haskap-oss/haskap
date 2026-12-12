@@ -28,7 +28,7 @@ def path():
 # Returns: The saved choices ({} when none or unreadable), each key only when it is sound.
 def load() -> dict:
     try:
-        raw = json.loads(path().read_text())
+        raw = json.loads(path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
     if not isinstance(raw, dict):

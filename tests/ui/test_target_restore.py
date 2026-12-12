@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import stat
 import subprocess
@@ -41,7 +42,7 @@ def make_repo(root: Path, files: dict[str, str]) -> Path:
     git("init", "-q", "-b", "main")
     for rel, text in files.items():
         (repo / rel).parent.mkdir(parents=True, exist_ok=True)
-        (repo / rel).write_text(text)
+        (repo / rel).write_text(text, encoding="utf-8")
     git("add", "-A")
     git("commit", "-q", "-m", "base")
     return repo
@@ -106,9 +107,10 @@ def test_the_repository_chosen_last_is_chosen_again_at_the_next_start(tmp_path):
         assert found["ok"], found
     finally:
         _stop(srv)
-    kept = json.loads(_kept().read_text())
+    kept = json.loads(_kept().read_text(encoding="utf-8"))
     assert (kept["path"], kept["test_command"]) == (str(repo.resolve()), "make check")
-    assert stat.S_IMODE(_kept().stat().st_mode) == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(_kept().stat().st_mode) == 0o600
     assert set(kept) <= {"path", "test_command", "github", "chosen_at"}, kept
 
     srv, base = _serve(tmp_path)
@@ -148,7 +150,7 @@ def test_a_repository_chosen_from_github_needs_a_kept_token_to_be_chosen_again(t
         assert meta["repo_chosen"] is True and meta["repo_path"] == str(repo.resolve())
     finally:
         _stop(srv)
-    assert "ghp_" not in _kept().read_text()
+    assert "ghp_" not in _kept().read_text(encoding="utf-8")
 
 
 SIZES = {"desktop": (1440, 900), "phone": (390, 844)}

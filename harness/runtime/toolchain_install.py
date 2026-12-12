@@ -47,7 +47,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from harness.runtime import mirror, toolchains
+from harness.runtime import file_lock, mirror, toolchains
 from harness.runtime.run_env import subprocess_env
 
 # The record, in an installed toolchain's folder, of where its download came from:
@@ -97,7 +97,7 @@ def _original_or_mirror(url: str, sha256: str, attempt) -> str:
 
 # Writes FETCHED_FROM into the new toolchain folder ``folder``.
 def _note_fetched(folder: Path, url: str, source: str) -> None:
-    (folder / FETCHED_FROM).write_text(json.dumps({"url": url, "source": source}) + "\n")
+    (folder / FETCHED_FROM).write_text(json.dumps({"url": url, "source": source}) + "\n", encoding="utf-8")
 
 
 # Refuses a declaration that cannot be installed on this machine (toolchains.unavailable: on
@@ -109,6 +109,29 @@ def _require_pin(name: str, decl: dict) -> None:
     if why:
         _refuse(f"refused: {name} cannot be installed on this {toolchains.platform_tag()} "
                 f"computer: {why}; nothing was downloaded")
+
+
+# Unpacks the zip archive ``archive`` (already checked against its pin) into ``into`` as the data
+# filter unpacks a tarball: every member a plain file or folder inside ``into``; one whose name is
+# absolute, has a drive, climbs out with "..", or is a link is refused before anything is written.
+# Errors: InstallError naming the member; zipfile and OSError errors propagate.
+def _unzip(archive: Path, into: Path) -> None:
+    import stat as _stat
+    import zipfile
+
+    root = into.resolve()
+    with zipfile.ZipFile(archive) as z:
+        members = z.infolist()
+        for m in members:
+            name = m.filename.replace("\\", "/")
+            parts = [p for p in name.split("/") if p not in ("", ".")]
+            mode = m.external_attr >> 16
+            if (name.startswith("/") or ":" in name or ".." in parts
+                    or _stat.S_ISLNK(mode)
+                    or not (root / Path(*parts)).resolve().is_relative_to(root)):
+                _refuse(f"refused: {archive.name} holds {m.filename!r}, which would land outside "
+                        "its folder or is a link; nothing was installed")
+        z.extractall(root)
 
 
 # Installs the pinned Node from its declared URL unless node() already reports it installed.
@@ -139,15 +162,18 @@ def install_node() -> str:
                                  f"{node_decl['sha256']}")
 
         came = _original_or_mirror(node_decl["url"], node_decl["sha256"], attempt)
-        with tarfile.open(archive) as tar:
-            tar.extractall(tmp, filter="data")
+        if archive.suffix == ".zip":
+            _unzip(archive, Path(tmp))          # Node's Windows archive
+        else:
+            with tarfile.open(archive) as tar:
+                tar.extractall(tmp, filter="data")
         unpacked = Path(tmp) / dest.name
         if not unpacked.is_dir():
             _refuse(f"refused: {archive.name} does not unpack to {dest.name}; nothing was "
                     "installed")
-        (unpacked / toolchains.MARKER).write_text(node_decl["sha256"] + "\n")
+        (unpacked / toolchains.MARKER).write_text(node_decl["sha256"] + "\n", encoding="utf-8")
         _note_fetched(unpacked, node_decl["url"], came)
-        shutil.rmtree(dest, ignore_errors=True)
+        file_lock.rmtree(dest, ignore_errors=True)
         unpacked.rename(dest)
     return f"Node {node_decl['version']} installed at {dest} (sha256 checked)"
 
@@ -182,13 +208,17 @@ def install_uv() -> str:
 
         came = _original_or_mirror(decl["url"], decl["sha256"], attempt)
         unpacked = Path(tmp) / "unpacked"
-        with tarfile.open(archive) as tar:
-            tar.extractall(unpacked, filter="data")
+        if archive.suffix == ".zip":
+            unpacked.mkdir()
+            _unzip(archive, unpacked)        # uv's Windows archive
+        else:
+            with tarfile.open(archive) as tar:
+                tar.extractall(unpacked, filter="data")
         if not (unpacked / decl["binary"]).is_file():
             _refuse(f"refused: {archive.name} does not hold {decl['binary']}; nothing was installed")
-        (unpacked / toolchains.MARKER).write_text(decl["sha256"] + "\n")
+        (unpacked / toolchains.MARKER).write_text(decl["sha256"] + "\n", encoding="utf-8")
         _note_fetched(unpacked, decl["url"], came)
-        shutil.rmtree(dest, ignore_errors=True)
+        file_lock.rmtree(dest, ignore_errors=True)
         unpacked.rename(dest)
     return f"uv {decl['version']} installed at {dest} (sha256 checked)"
 
@@ -227,14 +257,18 @@ def install_entry_python(version: str) -> Path:
 
         came = _original_or_mirror(decl["url"], decl["sha256"], attempt)
         unpacked = Path(tmp) / "unpacked"
-        with tarfile.open(archive) as tar:
-            tar.extractall(unpacked, filter="data")
+        if archive.suffix == ".zip":
+            unpacked.mkdir()
+            _unzip(archive, unpacked)        # uv's Windows archive
+        else:
+            with tarfile.open(archive) as tar:
+                tar.extractall(unpacked, filter="data")
         if not (unpacked / decl["binary"]).is_file():
             _refuse(f"refused: Python {decl['version']}'s archive does not hold "
                     f"{decl['binary']}; nothing was installed")
-        (unpacked / toolchains.MARKER).write_text(decl["sha256"] + "\n")
+        (unpacked / toolchains.MARKER).write_text(decl["sha256"] + "\n", encoding="utf-8")
         _note_fetched(unpacked, decl["url"], came)
-        shutil.rmtree(dest, ignore_errors=True)
+        file_lock.rmtree(dest, ignore_errors=True)
         unpacked.rename(dest)
     return dest / decl["binary"]
 
@@ -310,9 +344,9 @@ def install_pinned_tool(name: str) -> Path:
         if not (unpacked / decl["binary"]).is_file():
             _refuse(f"refused: {name}'s archive does not hold {decl['binary']}; nothing was "
                     "installed")
-        (unpacked / toolchains.MARKER).write_text(decl["sha256"] + "\n")
+        (unpacked / toolchains.MARKER).write_text(decl["sha256"] + "\n", encoding="utf-8")
         _note_fetched(unpacked, decl["url"], came)
-        shutil.rmtree(dest, ignore_errors=True)
+        file_lock.rmtree(dest, ignore_errors=True)
         unpacked.rename(dest)
     return dest / decl["binary"]
 
@@ -469,8 +503,12 @@ def _install_package(decl: dict, dest: Path) -> str:
         came = _original_or_mirror(decl["url"], decl.get("sha256", ""), attempt)
         sha256 = digests[0]
         unpacked = Path(tmp) / "unpacked"
-        with tarfile.open(archive) as tar:
-            tar.extractall(unpacked, filter="data")
+        if archive.suffix == ".zip":
+            unpacked.mkdir()
+            _unzip(archive, unpacked)        # uv's Windows archive
+        else:
+            with tarfile.open(archive) as tar:
+                tar.extractall(unpacked, filter="data")
         binary = unpacked / decl["binary"]
         if decl.get("binary_sha256"):
             # The executable itself, as its publisher lists it (Claude Code:
@@ -487,9 +525,9 @@ def _install_package(decl: dict, dest: Path) -> str:
             (unpacked / "bin" / decl["command"]).symlink_to(
                 os.path.relpath(binary, unpacked / "bin"))
         # Every pinned digest matched above, so this marker is the pin itself.
-        (unpacked / toolchains.MARKER).write_text(toolchains.package_marker(decl) + "\n")
+        (unpacked / toolchains.MARKER).write_text(toolchains.package_marker(decl) + "\n", encoding="utf-8")
         _note_fetched(unpacked, decl["url"], came)
-        shutil.rmtree(dest, ignore_errors=True)
+        file_lock.rmtree(dest, ignore_errors=True)
         unpacked.rename(dest)
     return sha256
 
@@ -508,6 +546,19 @@ def _package_digests(archive: Path) -> tuple[str, str, str]:
 REGISTRY = "https://registry.npmjs.org/"
 
 
+# Returns: The PATH and home an npm run with the Node in ``node_bin`` is given, its home being
+#   ``scratch``: Node's folder and the system's (/usr/bin and /bin; on Windows System32, with
+#   SystemRoot, which Windows programs need, and USERPROFILE and APPDATA, where npm looks for
+#   its home there).
+def _npm_home(node_bin: Path, scratch: Path) -> dict[str, str]:
+    if sys.platform == "win32":
+        root = os.environ.get("SystemRoot", r"C:\Windows")
+        return {"PATH": os.pathsep.join([str(node_bin), os.path.join(root, "System32"), root]),
+                "SystemRoot": root, "HOME": str(scratch), "USERPROFILE": str(scratch),
+                "APPDATA": str(scratch / "AppData"), "LOCALAPPDATA": str(scratch / "AppData")}
+    return {"PATH": f"{node_bin}:/usr/bin:/bin", "HOME": str(scratch)}
+
+
 # Runs ``npm ci --ignore-scripts --omit=optional`` in ``work`` (which holds package.json
 # and package-lock.json) against REGISTRY with the Node in ``node_bin``: HOME and the npm
 # cache in ``scratch``, empty user and global npmrc files, PATH limited to Node's bin and
@@ -520,9 +571,9 @@ def npm_ci(work: Path, node_bin: Path, scratch: Path, *, timeout: float = 900,
            optional: bool = False, legacy_peer_deps: bool = False
            ) -> subprocess.CompletedProcess:
     empty, empty_global = scratch / "npmrc", scratch / "npmrc-global"
-    empty.write_text("")
-    empty_global.write_text("")
-    env = {"PATH": f"{node_bin}:/usr/bin:/bin", "HOME": str(scratch),
+    empty.write_text("", encoding="utf-8")
+    empty_global.write_text("", encoding="utf-8")
+    env = {**_npm_home(node_bin, scratch),
            "npm_config_cache": str(scratch / "cache"), "npm_config_userconfig": str(empty),
            "npm_config_globalconfig": str(empty_global), "npm_config_update_notifier": "false",
            "LANG": os.environ.get("LANG", "C.UTF-8")}
@@ -533,12 +584,12 @@ def npm_ci(work: Path, node_bin: Path, scratch: Path, *, timeout: float = 900,
     # Optional packages are left out unless asked for (``optional``: a lock whose native
     # builds are this platform's optional packages, as some bundlers' are); npm takes
     # only those for this platform, each checked against the lock like any other.
-    return subprocess.run([str(node_bin / "npm"), "ci", "--ignore-scripts",
+    return subprocess.run([*toolchains.npm_argv(node_bin), "ci", "--ignore-scripts",
                            *([] if optional else ["--omit=optional"]),
                            *(["--legacy-peer-deps"] if legacy_peer_deps else []),
                            "--no-audit", "--no-fund", f"--registry={REGISTRY}"],
                           cwd=work, env=subprocess_env(env, harness_tools=False),
-                          capture_output=True, text=True, timeout=timeout, check=False)
+                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, check=False)
 
 
 # Runs one of a project's own `npm run <script>` build steps in ``work`` on the pinned Node,
@@ -551,9 +602,9 @@ def npm_ci(work: Path, node_bin: Path, scratch: Path, *, timeout: float = 900,
 def npm_run(work: Path, node_bin: Path, scratch: Path, script: str, *,
             timeout: float = 1800) -> subprocess.CompletedProcess:
     empty, empty_global = scratch / "npmrc", scratch / "npmrc-global"
-    empty.write_text("")
-    empty_global.write_text("")
-    env = {"PATH": f"{node_bin}:/usr/bin:/bin", "HOME": str(scratch),
+    empty.write_text("", encoding="utf-8")
+    empty_global.write_text("", encoding="utf-8")
+    env = {**_npm_home(node_bin, scratch),
            "npm_config_cache": str(scratch / "cache"), "npm_config_userconfig": str(empty),
            "npm_config_globalconfig": str(empty_global), "npm_config_update_notifier": "false",
            # The build reaches no network: npm stays offline and the project's build tools
@@ -561,10 +612,10 @@ def npm_run(work: Path, node_bin: Path, scratch: Path, script: str, *,
            "npm_config_offline": "true", "DO_NOT_TRACK": "1", "TURBO_TELEMETRY_DISABLED": "1",
            "NO_UPDATE_NOTIFIER": "1", "HUSKY": "0", "CI": "1",
            "LANG": os.environ.get("LANG", "C.UTF-8")}
-    return subprocess.run([str(node_bin / "npm"), "run", script, "--offline", "--no-audit",
+    return subprocess.run([*toolchains.npm_argv(node_bin), "run", script, "--offline", "--no-audit",
                            "--no-fund"],
                           cwd=work, env=subprocess_env(env, harness_tools=False),
-                          capture_output=True, text=True, timeout=timeout, check=False)
+                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, check=False)
 
 
 # Installs the pinned Kimi Code CLI with the pinned Node's npm ci, unless kimi_code() reports it.
@@ -613,11 +664,11 @@ def install_kimi_code() -> str:
         if proc.returncode != 0:
             _refuse("refused: npm ci did not install the pinned Kimi Code CLI: "
                              + (proc.stderr.strip().splitlines() or ["no detail"])[-1])
-        installed = json.loads((work / "node_modules" / decl["package"] / "package.json").read_text())
+        installed = json.loads((work / "node_modules" / decl["package"] / "package.json").read_text(encoding="utf-8"))
         if installed.get("version") != decl["version"] or not (work / decl["entry"]).is_file():
             _refuse("refused: npm ci installed another version of the Kimi Code CLI")
-        (work / toolchains.MARKER).write_text(decl["lockfile_sha256"] + "\n")
-        shutil.rmtree(dest, ignore_errors=True)
+        (work / toolchains.MARKER).write_text(decl["lockfile_sha256"] + "\n", encoding="utf-8")
+        file_lock.rmtree(dest, ignore_errors=True)
         work.rename(dest)
     return (f"Kimi Code CLI {decl['version']} installed at {dest} (every package checked "
             "against the lockfile's sha512)")
@@ -644,7 +695,7 @@ def chrome_app() -> Path | None:
     decl = toolchains.declared().get("browser") or {}
     home = toolchains.install_root() / f"chrome-{toolchains.platform_tag()}"
     try:
-        marker = (home / toolchains.MARKER).read_text().strip()
+        marker = (home / toolchains.MARKER).read_text(encoding="utf-8").strip()
     except OSError:
         return None
     app = home / str(decl.get("app") or "Google Chrome.app")
@@ -744,7 +795,7 @@ def _chrome_marker(decl: dict) -> str:
 
 # Runs a macOS tool, returning (exit status, stdout + stderr).
 def _mac_tool(argv: list[str], timeout: int = 600) -> tuple[int, str]:
-    done = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False)
+    done = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, check=False)
     return done.returncode, (done.stdout or "") + (done.stderr or "")
 
 
@@ -822,8 +873,8 @@ def _install_chrome_mac() -> str:
         code, version = _mac_tool([str(executable), "--version"], timeout=60)
         if code != 0:
             _refuse(f"refused: the copied Chrome does not run: {version.strip()[:300]}")
-        (staged / toolchains.MARKER).write_text(_chrome_marker(decl) + "\n")
-        shutil.rmtree(dest, ignore_errors=True)
+        (staged / toolchains.MARKER).write_text(_chrome_marker(decl) + "\n", encoding="utf-8")
+        file_lock.rmtree(dest, ignore_errors=True)
         staged.rename(dest)
     return (f"{version.strip()} installed at {dest} (Google's Developer ID signature, team "
             f"{decl['team_id']}, and notarization checked)")
@@ -957,14 +1008,14 @@ def download_chrome(dest_dir: Path) -> tuple[Path, str]:
     inrelease.write_bytes(_fetch(f"{repo}/dists/stable/InRelease", limit=1_000_000))
     release = dest_dir / "Release"
     check = subprocess.run([gpgv, "--status-fd", "1", "--keyring", str(keyring), "--output",
-                            str(release), str(inrelease)], capture_output=True, text=True,
+                            str(release), str(inrelease)], capture_output=True, text=True, encoding="utf-8", errors="replace",
                            timeout=60, check=False, env=subprocess_env())
     # VALIDSIG <signing subkey> ... <primary key>: the primary is the pinned one.
     signers = [line.split()[-1] for line in check.stdout.splitlines()
                if line.startswith("[GNUPG:] VALIDSIG ")]
     if check.returncode != 0 or want.replace(" ", "") not in signers:
         _refuse("refused: Google's repository index is not signed by the pinned key")
-    listed = _sha256_section(release.read_text())
+    listed = _sha256_section(release.read_text(encoding="utf-8"))
     arch = _DEB_ARCH.get(toolchains.machine(), "amd64")
     path = f"main/binary-{arch}/Packages.gz"
     if path not in listed:
@@ -1128,9 +1179,9 @@ def install_ffmpeg() -> str:
             _refuse(f"refused: the pinned FFmpeg build's ffmpeg has sha256 {got}, not the "
                     f"pinned {decl.get('ffmpeg_sha256')}; nothing was installed")
         (unpacked / "ffmpeg").chmod(0o755)
-        (unpacked / toolchains.MARKER).write_text(decl["sha256"] + "\n")
+        (unpacked / toolchains.MARKER).write_text(decl["sha256"] + "\n", encoding="utf-8")
         _note_fetched(unpacked, decl["url"], came)
-        shutil.rmtree(dest, ignore_errors=True)
+        file_lock.rmtree(dest, ignore_errors=True)
         unpacked.rename(dest)
     return (f"FFmpeg {decl['version']} installed at {dest} (the wheel's size and sha256, and "
             "its ffmpeg's sha256, checked)")

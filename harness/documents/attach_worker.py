@@ -17,7 +17,6 @@
 from __future__ import annotations
 
 import json
-import resource
 import shutil
 import subprocess
 import sys
@@ -27,8 +26,36 @@ from pathlib import Path
 
 # Sets this process's address-space limit (RLIMIT_AS) to `mb` megabytes.
 def _limit_memory(mb: int) -> None:
+    if sys.platform == "win32":
+        # Windows has no rlimits: a jail's job object holds its memory and processes
+        # (windows_sandbox.Limits); CPU time and file size are not limited there.
+        return
+    import resource
+
     cap = mb * 1024 * 1024
     resource.setrlimit(resource.RLIMIT_AS, (cap, cap))
+
+
+# Returns: A context manager giving a new folder in ``parent``, removed afterwards: tempfile's,
+#   except on Windows, where CPython (3.12.4 on) makes it with a protected access list of its
+#   own, which a program in an AppContainer may not make (tempfile then tries name after name);
+#   there a folder of a fresh name that inherits ``parent``'s list, this jail's own.
+def _scratch(parent: Path):
+    if sys.platform != "win32":
+        return tempfile.TemporaryDirectory(dir=parent)
+    import contextlib
+    import os
+    import secrets
+
+    @contextlib.contextmanager
+    def made():
+        work = Path(parent) / f".work-{secrets.token_hex(8)}"
+        os.mkdir(work)
+        try:
+            yield str(work)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+    return made()
 
 
 # Returns: The confined environment with credentials stripped (harness.runtime.run_env) and
@@ -50,7 +77,7 @@ def _ocr_page(pdf: Path, n: int, work: Path) -> tuple[str, str]:
     png = stem.with_suffix(".png")
     if r.returncode != 0 or not png.exists():
         return "", "no text extracted: the page could not be rendered for OCR"
-    t = subprocess.run(["tesseract", str(png), "stdout"], capture_output=True, text=True,
+    t = subprocess.run(["tesseract", str(png), "stdout"], capture_output=True, text=True, encoding="utf-8", errors="replace",
                        timeout=180, check=False, env=subprocess_env_for_ocr())
     png.unlink(missing_ok=True)
     if t.returncode != 0:
@@ -79,7 +106,7 @@ def read_pdf(path: Path, max_pages: int, ocr: bool) -> dict:
                 "page_count": count}
     can_ocr = ocr and bool(shutil.which("pdftoppm")) and bool(shutil.which("tesseract"))
     pages = []
-    with tempfile.TemporaryDirectory(dir=path.parent) as work:
+    with _scratch(path.parent) as work:
         for i, page in enumerate(reader.pages, start=1):
             try:
                 text = page.extract_text() or ""

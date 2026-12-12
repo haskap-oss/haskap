@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import json
+import os
 import secrets
 import time
 
@@ -85,14 +86,14 @@ def _conversation(request="Build Pantry Pal"):
            "request": request, "usage": {"turns": 0, "input_tokens": 0, "output_tokens": 0}}
     root = conversation.store()
     root.mkdir(parents=True, exist_ok=True)
-    (root / f"{cid}.json").write_text(json.dumps(doc))
+    (root / f"{cid}.json").write_text(json.dumps(doc), encoding="utf-8")
     return cid
 
 
 def _conv(cid):
     from harness.haskap_agents import conversation
 
-    return json.loads((conversation.store() / f"{cid}.json").read_text())
+    return json.loads((conversation.store() / f"{cid}.json").read_text(encoding="utf-8"))
 
 
 @pytest.fixture
@@ -143,7 +144,8 @@ def test_turning_crews_on_needs_the_password_and_the_emailed_code(auth):
     assert done["running"] is True and len(done["me"]["id"]) == 64
     # The key stays on this computer, readable by its owner only.
     key = node_mod.current().place.root / "key"
-    assert key.exists() and key.stat().st_mode & 0o077 == 0
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert key.exists() and key.stat().st_mode & 0o077 == 0
     # Ask before joining a crew: off until turned on; no invites wait.
     assert done["invites"] == []
     st, out = _post(w, sid, "/api/crews/ask-first", {"on": True})
@@ -407,7 +409,7 @@ def _offer(tmp_path, host, to, crew_id, entry="codex", label="Write the API"):
 
     src = tmp_path / f"copy-{secrets.token_hex(3)}"
     src.mkdir()
-    (src / "api.py").write_text("def api():\n    pass\n")
+    (src / "api.py").write_text("def api():\n    pass\n", encoding="utf-8")
     copies.pack(src, src.with_suffix(".tar"))
     step = secrets.token_hex(8)
     out = host.node.send(to, {"t": "step.offer", "crew": crew_id, "step": step, "node": "api",

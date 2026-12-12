@@ -97,7 +97,9 @@ def _loopback_address(family, address) -> bool:
     import ipaddress
     import socket
 
-    if family == socket.AF_UNIX:
+    # Python on Windows names no AF_UNIX, though Winsock has it (1, as harness.runtime.
+    # winsock_unix's sockets report it).
+    if family == getattr(socket, "AF_UNIX", 1):
         return True
     host = address[0] if isinstance(address, tuple) and address else address
     try:

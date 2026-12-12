@@ -154,7 +154,7 @@ def test_a_call_listing_several_queries_takes_them_all_or_none():
 # wording.
 @pytest.mark.parametrize("path", ["docs/guides/research.md"])
 def test_the_docs_say_the_backend_searches_are_not_capped(path):
-    text = " ".join((Path(__file__).resolve().parents[2] / path).read_text().split())
+    text = " ".join((Path(__file__).resolve().parents[2] / path).read_text(encoding="utf-8").split())
     assert "backend searches are not capped" in text
     assert "`max_uses` 8" in text
     assert "Claude did not report its backend searches (up to 8 each)" in text

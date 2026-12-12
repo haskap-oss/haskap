@@ -30,17 +30,15 @@
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import json
 import os
-import shutil
 import subprocess
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from harness.paths import claude_code_home, glm_coding_home, local_only
-from harness.runtime import toolchains
+from harness.runtime import file_lock, toolchains
 from harness.runtime.run_env import subprocess_env
 
 PROVIDER = "claude-code"
@@ -236,7 +234,7 @@ def prepare(profile: Profile = CLAUDE) -> None:
     for d in (work_dir(profile), jail_home(profile)):
         for child in d.iterdir():
             if child.is_dir() and not child.is_symlink():
-                shutil.rmtree(child, ignore_errors=True)
+                file_lock.rmtree(child, ignore_errors=True)
             else:
                 child.unlink(missing_ok=True)
 
@@ -290,10 +288,15 @@ def env(profile: Profile = CLAUDE, net: dict | None = None, **extra: str) -> dic
 # bridge, the forwarder).
 # Errors: Unavailable when there is none.
 def system_python() -> str:
+    import sys
+
     from harness.subscription import native_claude
     if native_claude.enabled():
-        import sys
         return str(Path(sys.executable).resolve())
+    if sys.platform == "win32":
+        # Haskap's own interpreter: the Windows jail grants its folder (and a virtual
+        # environment's pyvenv.cfg and base interpreter) read to the container.
+        return sys.executable
     for c in ("/usr/bin/python3", "/usr/local/bin/python3"):
         if os.access(c, os.X_OK):
             return c
@@ -470,14 +473,14 @@ class SignInHold:
         path = home(profile) / SIGNIN_LOCK
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
-            fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+            fd = os.open(path, os.O_RDWR | os.O_CREAT | file_lock.BINARY, 0o600)
         except OSError:
             return
         fh = os.fdopen(fd, "r+b")
         began = time.monotonic()
         while True:
             try:
-                fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                file_lock.flock(fh.fileno(), file_lock.LOCK_EX | file_lock.LOCK_NB)
                 break
             except BlockingIOError:
                 if time.monotonic() - began > wait:
@@ -507,7 +510,7 @@ class SignInHold:
         fh, self._fh = self._fh, None
         if fh is not None:
             with contextlib.suppress(OSError):
-                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+                file_lock.flock(fh.fileno(), file_lock.LOCK_UN)
             fh.close()
 
     def __enter__(self):
@@ -600,7 +603,7 @@ def run(args: list[str], *, timeout: float = 60, input: str | None = None
     with SignInHold():
         return subprocess.run(argv, env=subprocess_env(env(), harness_tools=False),
                               cwd=str(work_dir()), **given,
-                              capture_output=True, text=True, timeout=timeout, check=False)
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, check=False)
 
 
 # What ``claude auth status`` reports as ``authMethod`` (the values Haskap

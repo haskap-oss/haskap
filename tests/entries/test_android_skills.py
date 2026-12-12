@@ -48,16 +48,16 @@ def test_it_is_google_s_android_skills_unmodified_and_apache_licensed():
         "https://github.com/android/skills", "v1.0.24",
         "7f7b21730a605d112ca9f79b6e40105ce7b670ee")
     assert m.upstream.licence == "Apache-2.0" and e.source_refusal() == ""
-    assert "Apache License" in (e.source_dir / "LICENSE.txt").read_text()
+    assert "Apache License" in (e.source_dir / "LICENSE.txt").read_text(encoding="utf-8")
     assert m.pack.hosts == ("claude-code", "codex", "opencode") and packs.problems(e) == []
     for host in m.pack.hosts:
         assert m.controls == registry.get(host).manifest.controls
     # Every skill its plugin manifest lists, but android-cli.
-    listed = json.loads((e.source_dir / ".claude-plugin/plugin.json").read_text())["skills"]
+    listed = json.loads((e.source_dir / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))["skills"]
     offered = {s.path for s in m.pack.skills}
     assert {p.removeprefix("./") for p in listed} - offered == {"devtools/android-cli"}
     assert len(m.pack.skills) == 41
-    assert "android-cli" in (e.adapter_dir / "manifest.yaml").read_text()
+    assert "android-cli" in (e.adapter_dir / "manifest.yaml").read_text(encoding="utf-8")
 
 
 def test_it_needs_the_sdk_whose_pin_and_folder_are_the_earlier_entry_s():

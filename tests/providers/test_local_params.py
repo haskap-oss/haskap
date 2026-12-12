@@ -113,7 +113,7 @@ def test_settings_are_saved_per_model_and_read_back(server):
     assert local_models.params_for("local/gpt-oss-20b") == {"top_p": 0.9}
     assert local_models.params_for("other") == {}
     # The file holds no secret.
-    assert set(json.loads(local_models._params_path().read_text())) == {"qwen3-coder:30b", "gpt-oss-20b"}
+    assert set(json.loads(local_models._params_path().read_text(encoding="utf-8"))) == {"qwen3-coder:30b", "gpt-oss-20b"}
     # An empty set clears one model only.
     local_models.save_params("gpt-oss-20b", {})
     assert local_models.params_for("gpt-oss-20b") == {}

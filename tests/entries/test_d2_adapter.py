@@ -16,7 +16,6 @@ import importlib.util
 import json
 import os
 import shutil
-import socket
 import tempfile
 from pathlib import Path
 
@@ -28,6 +27,7 @@ from harness.entries import kinds as artifacts
 from harness.entries import run as entry_run
 from harness.entries.contract import RunContext
 from harness.entries.manifest import CONNECTIONS
+from harness.runtime import winsock_unix
 from tests.entries.test_run_entry import _bwrap_works
 
 GOOD = ("vars: {d2-config: {layout-engine: elk}}\n"
@@ -89,8 +89,7 @@ def render(workspace: Path, run_dir: Path, inputs: dict[str, Path] | None = None
     # Without a gate (``make_gate(ptmp)``, a way_out.HostsGate) its one way out is a socket
     # nothing answers: it reaches nothing.
     gate = make_gate(ptmp) if make_gate else None
-    dead = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    dead.bind(str(ptmp / "relay.sock"))
+    dead = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
     way = "/tmp/" + (gate.path.relative_to(ptmp).as_posix() if gate else "relay.sock")
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir]).start()
     try:
@@ -120,7 +119,7 @@ def _tree(root: Path) -> dict[str, str]:
 
 
 def _summary(out: Path) -> dict:
-    return json.loads((out / "render.json").read_text())
+    return json.loads((out / "render.json").read_text(encoding="utf-8"))
 
 
 # ------------------------------------------------------------------ manifest and source
@@ -166,18 +165,18 @@ def test_it_draws_the_sources_folder_else_the_workspace_else_the_task(tmp_path):
     ws.mkdir()
     src.mkdir()
     (ws / ".git").mkdir()
-    (ws / ".git" / "hidden.d2").write_text(GOOD)
+    (ws / ".git" / "hidden.d2").write_text(GOOD, encoding="utf-8")
     task = tmp_path / "task.md"
-    task.write_text("Draw it.\n\n```d2\na -> b\n```\n")
+    task.write_text("Draw it.\n\n```d2\na -> b\n```\n", encoding="utf-8")
     runner = entry_run.load_runner(registry.entries()["d2"])
     # Nothing in the workspace but a hidden folder: the task's block.
     plan = runner.prepare(_ctx(ws, tmp_path / "r1", {"task": task}))
     assert plan.argv[plan.argv.index("--task") + 1] == str(task)
     assert str(task) in map(str, plan.ro)
-    (ws / "a.d2").write_text(GOOD)
+    (ws / "a.d2").write_text(GOOD, encoding="utf-8")
     plan = runner.prepare(_ctx(ws, tmp_path / "r2", {"task": task}))
     assert plan.argv[plan.argv.index("--sources") + 1] == str(ws)
-    (src / "b.d2").write_text(GOOD)
+    (src / "b.d2").write_text(GOOD, encoding="utf-8")
     plan = runner.prepare(_ctx(ws, tmp_path / "r3", {"task": task, "sources": src}))
     assert plan.argv[plan.argv.index("--sources") + 1] == str(src)
     # Nothing that could hold a key reaches it: its own folders only.
@@ -190,7 +189,7 @@ def test_with_nothing_to_draw_it_does_not_start(tmp_path):
     ws = tmp_path / "ws"
     ws.mkdir()
     task = tmp_path / "task.md"
-    task.write_text("Draw me a diagram of the system.\n\n```python\nprint(1)\n```\n")
+    task.write_text("Draw me a diagram of the system.\n\n```python\nprint(1)\n```\n", encoding="utf-8")
     runner = entry_run.load_runner(registry.entries()["d2"])
     with pytest.raises(ValueError, match="nothing to draw"):
         runner.prepare(_ctx(ws, tmp_path / "r", {"task": task}))
@@ -220,8 +219,8 @@ def test_the_shim_finds_d2_blocks_by_the_runners_rule():
 def test_it_draws_every_source_as_svg_and_png_and_each_board_of_a_layered_one(tmp_path):
     ws = tmp_path / "ws"
     (ws / "sub").mkdir(parents=True)
-    (ws / "system.d2").write_text(GOOD)
-    (ws / "sub" / "layered.d2").write_text(LAYERED)
+    (ws / "system.d2").write_text(GOOD, encoding="utf-8")
+    (ws / "sub" / "layered.d2").write_text(LAYERED, encoding="utf-8")
     before = _tree(ws)
     outcome, out, _ = render(ws, tmp_path)
     assert outcome.status == "completed", outcome
@@ -231,7 +230,7 @@ def test_it_draws_every_source_as_svg_and_png_and_each_board_of_a_layered_one(tm
     assert names == ["diagrams/sub/layered/index.png", "diagrams/sub/layered/index.svg",
                      "diagrams/sub/layered/zoomed.png", "diagrams/sub/layered/zoomed.svg",
                      "diagrams/system.png", "diagrams/system.svg", "render.json"]
-    svg = (out / "diagrams" / "system.svg").read_text()
+    svg = (out / "diagrams" / "system.svg").read_text(encoding="utf-8")
     assert svg.lstrip().startswith("<?xml") and "<svg" in svg and 'data-d2-version="v0.9.0"' in svg
     assert (out / "diagrams" / "system.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
     kinds = sorted({(o.name, o.kind) for o in outcome.outputs})
@@ -250,12 +249,12 @@ def test_it_draws_the_tasks_d2_blocks_when_given_no_file(tmp_path):
     ws = tmp_path / "ws"
     ws.mkdir()
     task = tmp_path / "task.md"
-    task.write_text("Two views.\n\n```d2\nweb -> api\n```\n\nand\n\n```d2\napi -> db\n```\n")
+    task.write_text("Two views.\n\n```d2\nweb -> api\n```\n\nand\n\n```d2\napi -> db\n```\n", encoding="utf-8")
     outcome, out, _ = render(ws, tmp_path, {"task": task})
     assert outcome.status == "completed", outcome
     assert sorted(p.name for p in (out / "diagrams").iterdir()) == [
         "diagram-1.png", "diagram-1.svg", "diagram-2.png", "diagram-2.svg"]
-    assert "api" in (out / "diagrams" / "diagram-2.svg").read_text()
+    assert "api" in (out / "diagrams" / "diagram-2.svg").read_text(encoding="utf-8")
     assert list(ws.iterdir()) == []
 
 
@@ -263,9 +262,9 @@ def test_it_draws_the_tasks_d2_blocks_when_given_no_file(tmp_path):
 def test_a_source_it_cannot_draw_is_named_and_leaves_no_picture(tmp_path):
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "good.d2").write_text(GOOD)
-    (ws / "broken.d2").write_text(BAD)
-    (ws / "remote.d2").write_text(REMOTE)
+    (ws / "good.d2").write_text(GOOD, encoding="utf-8")
+    (ws / "broken.d2").write_text(BAD, encoding="utf-8")
+    (ws / "remote.d2").write_text(REMOTE, encoding="utf-8")
     outcome, out, _ = render(ws, tmp_path)
     assert outcome.status == "completed", outcome
     assert "drew 1 of 3" in outcome.detail
@@ -282,7 +281,7 @@ def test_a_source_it_cannot_draw_is_named_and_leaves_no_picture(tmp_path):
 def test_when_nothing_can_be_drawn_it_fails_and_says_why(tmp_path):
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "broken.d2").write_text(BAD)
+    (ws / "broken.d2").write_text(BAD, encoding="utf-8")
     outcome, out, _ = render(ws, tmp_path)
     assert outcome.status == "failed"
     assert "could not draw any" in outcome.detail
@@ -299,8 +298,8 @@ def test_it_draws_an_icon_from_its_library_through_exactly_its_host(tmp_path):
     ws = tmp_path / "ws"
     ws.mkdir()
     # An icon its library serves (the one REMOTE names is no longer there: 403).
-    (ws / "remote.d2").write_text("x -> y\ny: {icon: https://icons.terrastruct.com/dev/go.svg}\n")
-    (ws / "elsewhere.d2").write_text("a: {icon: https://example.com/x.svg}\n")
+    (ws / "remote.d2").write_text("x -> y\ny: {icon: https://icons.terrastruct.com/dev/go.svg}\n", encoding="utf-8")
+    (ws / "elsewhere.d2").write_text("a: {icon: https://example.com/x.svg}\n", encoding="utf-8")
     gates = []
 
     def make_gate(ptmp):
@@ -310,7 +309,7 @@ def test_it_draws_an_icon_from_its_library_through_exactly_its_host(tmp_path):
     outcome, out, _ = render(ws, tmp_path, make_gate=make_gate)
     assert outcome.status == "completed", outcome
     assert sorted(p.name for p in (out / "diagrams").iterdir()) == ["remote.png", "remote.svg"]
-    assert "<image" in (out / "diagrams" / "remote.svg").read_text()
+    assert "<image" in (out / "diagrams" / "remote.svg").read_text(encoding="utf-8")
     assert "elsewhere.d2: not drawn" in "\n".join(outcome.problems)
     assert gates[0].reached() == ["icons.terrastruct.com:443"]
     assert "example.com:443" in gates[0].refused()
@@ -325,14 +324,14 @@ def test_its_formats_and_options_come_from_the_task(tmp_path):
     from tests.entries.test_sbom_config_doc_entries import _ctx
 
     ctx = _ctx("d2", tmp_path, task="formats: svg, pdf, pptx, txt\nd2: --layout elk --sketch\n")
-    (ctx.workspace / "a.d2").write_text("x -> y\n")
+    (ctx.workspace / "a.d2").write_text("x -> y\n", encoding="utf-8")
     argv = list(runner.RUNNER.prepare(ctx).argv)
     assert argv[argv.index("--formats") + 1] == "svg,pdf,pptx,txt"
     assert "--opt=--layout" in argv and "--opt=elk" in argv and "--opt=--sketch" in argv
-    (tmp_path / "task.md").write_text("formats: bmp\n")
+    (tmp_path / "task.md").write_text("formats: bmp\n", encoding="utf-8")
     with pytest.raises(ValueError, match="draws"):
         runner.RUNNER.prepare(ctx)
-    (tmp_path / "task.md").write_text("d2: --watch\n")
+    (tmp_path / "task.md").write_text("d2: --watch\n", encoding="utf-8")
     with pytest.raises(ValueError, match="Haskap sets"):
         runner.RUNNER.prepare(dataclasses.replace(ctx))
 
@@ -341,13 +340,13 @@ def test_its_formats_and_options_come_from_the_task(tmp_path):
 def test_it_draws_a_pdf_and_ascii_art_when_the_task_asks(tmp_path):
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "flow.d2").write_text("web -> api\n")
+    (ws / "flow.d2").write_text("web -> api\n", encoding="utf-8")
     task = tmp_path / "task.md"
-    task.write_text("formats: pdf, txt\n")
+    task.write_text("formats: pdf, txt\n", encoding="utf-8")
     outcome, out, _ = render(ws, tmp_path, {"task": task})
     assert outcome.status == "completed", outcome
     assert (out / "diagrams" / "flow.pdf").read_bytes()[:5] == b"%PDF-"
-    art = (out / "diagrams" / "flow.txt").read_text()
+    art = (out / "diagrams" / "flow.txt").read_text(encoding="utf-8")
     assert "web" in art and "api" in art
 
 
@@ -357,9 +356,9 @@ def test_it_draws_a_pdf_and_ascii_art_when_the_task_asks(tmp_path):
 def test_it_formats_the_working_copy_and_validates_each_source(tmp_path):
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "a.d2").write_text("x->y\n  z   :   {shape: circle}\n")
+    (ws / "a.d2").write_text("x->y\n  z   :   {shape: circle}\n", encoding="utf-8")
     (ws / "sub").mkdir()
-    (ws / "sub" / "b.d2").write_text("p   ->   q\n")
+    (ws / "sub" / "b.d2").write_text("p   ->   q\n", encoding="utf-8")
 
     def run(point):
         shutil.rmtree(tmp_path / "out", ignore_errors=True)
@@ -367,12 +366,12 @@ def test_it_formats_the_working_copy_and_validates_each_source(tmp_path):
 
     outcome, _out, _ = run("fmt")
     assert outcome.status == "completed", outcome
-    assert (ws / "a.d2").read_text() == "x -> y\nz: {shape: circle}\n"
-    assert (ws / "sub" / "b.d2").read_text() == "p -> q\n"
-    (ws / "broken.d2").write_text("a -> {\n")
+    assert (ws / "a.d2").read_text(encoding="utf-8") == "x -> y\nz: {shape: circle}\n"
+    assert (ws / "sub" / "b.d2").read_text(encoding="utf-8") == "p -> q\n"
+    (ws / "broken.d2").write_text("a -> {\n", encoding="utf-8")
     outcome, out, _ = run("validate")
     assert outcome.status == "failed"
-    record = json.loads((out / "validate.json").read_text())
+    record = json.loads((out / "validate.json").read_text(encoding="utf-8"))
     assert (record["sources"], record["valid"]) == (3, 2)
     assert [p.split(":")[0] for p in outcome.problems] == ["broken.d2"]
     (ws / "broken.d2").unlink()

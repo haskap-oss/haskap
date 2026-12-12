@@ -53,8 +53,8 @@ def test_an_attached_path_outside_the_attached_files_is_refused(tmp_path):
 
     folder = tmp_path / "view"
     (folder / "att-0000000000000001").mkdir(parents=True)
-    (folder / "att-0000000000000001" / "a.csv").write_text("x\n1\n")
-    (tmp_path / "secret.txt").write_text("no")
+    (folder / "att-0000000000000001" / "a.csv").write_text("x\n1\n", encoding="utf-8")
+    (tmp_path / "secret.txt").write_text("no", encoding="utf-8")
     ok = tool_paths.attached_file("@attachments/att-0000000000000001/a.csv", str(folder))
     assert ok == (folder / "att-0000000000000001" / "a.csv").resolve()
     for raw in ("@attachments/../secret.txt", "@attachments/att-0000000000000001/../../secret.txt",

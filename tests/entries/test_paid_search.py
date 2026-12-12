@@ -719,13 +719,13 @@ def test_a_local_models_entry_searches_on_the_key_recorded_and_the_key_is_nowher
     assert row["cost_usd"] == pytest.approx(ledger.spent(), abs=1e-6) and row["cost_usd"] > 0
     total = search_service.paid_total(rows)
     assert total["searches"] == 1 and total["usd"] == pytest.approx(row["cost_usd"], abs=1e-4)
-    calls = [json.loads(x) for x in (world.dir / "proxy.jsonl").read_text().splitlines()]
+    calls = [json.loads(x) for x in (world.dir / "proxy.jsonl").read_text(encoding="utf-8").splitlines()]
     billed = [c for c in calls if c.get("calculated_usd")]
     assert len(billed) == 1 and billed[0]["provider"] == conn and billed[0]["searches"] == 1
     asked = next(c for c in calls if c["route"] == search_service.PATH)
     assert asked["grant_id"] == gid and asked["billing"] == "api" and not asked["calculated_usd"]
     # The query is on the search's own record only, and no key is on any record or in any answer.
-    everything = {f.name: f.read_text() for f in world.dir.rglob("*") if f.is_file()}
+    everything = {f.name: f.read_text(encoding="utf-8") for f in world.dir.rglob("*") if f.is_file()}
     for c in VENDORS:
         assert all(sv.KEYS[c] not in t for t in everything.values())
         assert sv.KEYS[c] not in json.dumps(doc)

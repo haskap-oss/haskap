@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import sys
 import threading
 import time
 
@@ -25,7 +26,7 @@ def test_a_runtime_installs_checked_and_marked_last(world):  # noqa: F811
     said = install.install_runtime(r, progress=seen.append)
     home = catalogue.runtime_home(r)
     assert catalogue.runtime_installed(r) and (home / r.binary).is_file()
-    assert (home / toolchains.MARKER).read_text().strip() == catalogue.runtime_digest(r)
+    assert (home / toolchains.MARKER).read_text(encoding="utf-8").strip() == catalogue.runtime_digest(r)
     assert "self-check said: version: 1.0.0-dev (build 12359)" in said
     assert seen and seen[-1] == r.download_bytes
     # Installing again does nothing.
@@ -86,6 +87,8 @@ def test_a_model_needs_its_runtime_installed_first(world):  # noqa: F811
         install.install_model(r, r.model("small"))
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in registry serves each "
+                    "blob from a file named sha256:<digest>, a name Windows does not allow")
 def test_an_ollama_model_comes_from_its_pinned_manifest_by_digest(world):  # noqa: F811
     r = _runtime("ollama")
     install.install_runtime(r)

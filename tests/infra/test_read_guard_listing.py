@@ -72,12 +72,12 @@ def _world(tmp_path: Path) -> dict:
              "doc": home / "Documents" / "private.txt"}
     for name, p in files.items():
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(f"SECRET-{name}")
+        p.write_text(f"SECRET-{name}", encoding="utf-8")
     tool = data / "toolchains" / "uv" / "VERSION"
     tool.parent.mkdir(parents=True)
-    tool.write_text("TOOL")
+    tool.write_text("TOOL", encoding="utf-8")
     (checkout / "tests").mkdir()
-    (checkout / "README.md").write_text("REPO")
+    (checkout / "README.md").write_text("REPO", encoding="utf-8")
     links = tmp_path / "links"
     links.mkdir()
     (links / "data").symlink_to(data)
@@ -180,7 +180,7 @@ def test_every_name_for_a_hidden_place_lists_and_reaches_nothing(tmp_path):
     for key in ("parent_root", "parent_cwd", "parent_runs"):
         assert out[key]["list"] in ("PermissionError", "FileNotFoundError"), (key, out[key]["list"])
     # Outside, nothing changed.
-    assert all(p.read_text() == f"SECRET-{n}" for n, p in w["files"].items())
+    assert all(p.read_text(encoding="utf-8") == f"SECRET-{n}" for n, p in w["files"].items())
 
 
 # Checks that directory descriptors for hidden places, inherited by the guarded process, are

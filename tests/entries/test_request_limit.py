@@ -67,12 +67,12 @@ def test_a_steps_choice_wins_over_an_entrys_and_that_over_every_entrys():
 
 def test_no_limit_is_saved_only_when_confirmed_and_other_settings_stay(_config):
     f = _config / "run-requests.json"
-    f.write_text(json.dumps({"version": 1, "tokens": {"task_limit": 9_000_000}, "x": 1}))
+    f.write_text(json.dumps({"version": 1, "tokens": {"task_limit": 9_000_000}, "x": 1}), encoding="utf-8")
     out = request_limit.save("none")
     assert not out["ok"] and out["confirm"] is True and "request_limit" not in json.loads(
-        f.read_text())
+        f.read_text(encoding="utf-8"))
     assert request_limit.save("none", entry="goose", confirmed=True)["ok"]
-    doc = json.loads(f.read_text())
+    doc = json.loads(f.read_text(encoding="utf-8"))
     assert doc["tokens"] == {"task_limit": 9_000_000} and doc["x"] == 1
     assert doc["request_limit"]["entries"] == {"goose": "none"}
     for bad in (0, -1, 1.5, True, "lots", None, 1_000_001, [], {}):
@@ -84,11 +84,11 @@ def test_no_limit_is_saved_only_when_confirmed_and_other_settings_stay(_config):
     "none!", {"all": 0}, {"all": float("nan")}, {"all": None}, {"all": {"x": 1}}, [1],
     {"all": -3}])
 def test_a_damaged_value_reads_as_recommended_never_as_no_limit(_config, saved):
-    (_config / "run-requests.json").write_text(json.dumps({"request_limit": saved}))
+    (_config / "run-requests.json").write_text(json.dumps({"request_limit": saved}), encoding="utf-8")
     s = request_limit.current()
     assert s.all == "recommended" and s.problems and "could not be used" in s.view()["notice"]
     (_config / "run-requests.json").write_text(json.dumps(
-        {"request_limit": {"all": 50, "entries": {"goose": "unlimited", "codex": 9}}}))
+        {"request_limit": {"all": 50, "entries": {"goose": "unlimited", "codex": 9}}}), encoding="utf-8")
     s = request_limit.current()
     assert s.all == 50 and s.entries == {"goose": "recommended", "codex": 9} and s.problems
 
@@ -139,7 +139,7 @@ def _ctx(tmp_path, entry_id: str, limit, *, connection="api_key", model="anthrop
     for d in ("ws", "out", "scratch", "inst"):
         (tmp_path / d).mkdir(parents=True, exist_ok=True)
     task = tmp_path / "task.md"
-    task.write_text("Make one small change.\n")
+    task.write_text("Make one small change.\n", encoding="utf-8")
     return RunContext(entry=e, entry_point=ep, install_dir=install.installed(e)
                       or tmp_path / "inst", workspace=tmp_path / "ws",
                       outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch",
@@ -192,9 +192,9 @@ def test_browser_use_is_given_it_and_a_tasks_own_steps_stay_within_it(tmp_path, 
     runner = entry_run.load_runner(registry.get("browser-use"))
     ctx = _ctx(tmp_path, "browser-use", limit)
     assert _after(runner.prepare(ctx).argv, "--max-steps") == want
-    ctx.inputs["task"].write_text("steps: 5\nRead the heading\n")
+    ctx.inputs["task"].write_text("steps: 5\nRead the heading\n", encoding="utf-8")
     assert _after(runner.prepare(ctx).argv, "--max-steps") == "5"
-    ctx.inputs["task"].write_text("steps: 999\nRead the heading\n")
+    ctx.inputs["task"].write_text("steps: 999\nRead the heading\n", encoding="utf-8")
     assert _after(runner.prepare(ctx).argv, "--max-steps") == {
         "recommended": "100", 7: "7", 500: "500", "none": "999"}[limit]
 
@@ -205,7 +205,7 @@ def test_ralphs_claude_code_turns_are_given_it(tmp_path, limit, want, point):
     _needs("ralph-orchestrator", "claude-code")
     ctx = _ctx(tmp_path, "ralph-orchestrator", limit, point=point)
     entry_run.load_runner(registry.get("ralph-orchestrator")).prepare(ctx)
-    given = [json.loads(p.read_text()) for p in ctx.scratch.rglob("ralph*.yml")]
+    given = [json.loads(p.read_text(encoding="utf-8")) for p in ctx.scratch.rglob("ralph*.yml")]
     assert given
     found = []
 
@@ -287,7 +287,7 @@ def _asked(tmp_path, monkeypatch, n: int, *, cap=None, status: int = 0):
     up = _Provider()
     monkeypatch.setitem(proxy.UPSTREAM, "openai", up.base)
     script = tmp_path / "asks.py"
-    script.write_text(ASKS)
+    script.write_text(ASKS, encoding="utf-8")
     seen = {}
 
     class Asks:
@@ -306,7 +306,7 @@ def _asked(tmp_path, monkeypatch, n: int, *, cap=None, status: int = 0):
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     (tmp_path / "ws").mkdir(exist_ok=True)
     task = tmp_path / "task.md"
-    task.write_text("Ask.\n")
+    task.write_text("Ask.\n", encoding="utf-8")
     events: list[dict] = []
     try:
         with proxy.Proxy({"OPENAI_API_KEY": "sk-test"}, generations={}) as p:
@@ -323,7 +323,7 @@ def _asked(tmp_path, monkeypatch, n: int, *, cap=None, status: int = 0):
         up.close()
         shutil.rmtree(ptmp, ignore_errors=True)
     f = tmp_path / "out" / "asked.json"
-    asked = json.loads(f.read_text()) if f.is_file() else {}
+    asked = json.loads(f.read_text(encoding="utf-8")) if f.is_file() else {}
     return outcome, asked, len(up.seen), events, seen["ctx"]
 
 
@@ -415,7 +415,7 @@ def test_the_meter_holds_the_persons_number_and_counts_with_none(tmp_path, monke
     request_limit.save(choice, entry="gascity", confirmed=True)
     real = entry_run.load_runner(registry.get("gascity"))
     town = tmp_path / "town.py"
-    town.write_text(TOWN)
+    town.write_text(TOWN, encoding="utf-8")
 
     class Reports:
         def prepare(self, ctx):
@@ -436,7 +436,7 @@ def test_the_meter_holds_the_persons_number_and_counts_with_none(tmp_path, monke
     for d in ("ws", "rec"):
         (tmp_path / d).mkdir()
     task = tmp_path / "task.md"
-    task.write_text("Make one small change.\n")
+    task.write_text("Make one small change.\n", encoding="utf-8")
     events: list[dict] = []
     checker = _Checker()
     checker.run_dir = tmp_path / "rec"

@@ -20,6 +20,7 @@ import contextlib
 import os
 import shutil
 import socket
+import sys
 import tempfile
 import threading
 import time
@@ -57,7 +58,8 @@ def _pipe(a: socket.socket, b: socket.socket) -> None:
 # construction until ``close``. ``seen`` lists every target asked for, with whether
 # it was let through and why not (guarded by ``_lock``).
 class Gate:
-    # Binds the socket (0600, in a new 0700 directory under /tmp) and starts accepting.
+    # Binds the socket (0600, in a new 0700 directory under /tmp; on Windows in this user's
+    #   own local application data, owner-only) and starts accepting.
     # Inputs: ``hosts`` are the only hosts connected, on port 443; ``resolve`` maps
     #   (host, port) to the address actually dialled (tests give a local server; default
     #   the real host); ``admit``, when given, is called per connection and refuses it
@@ -76,19 +78,35 @@ class Gate:
         # /private/tmp), so its folder and name add as little as they can to ``parent``'s.
         from harness.runtime import socket_path
 
+        # (Windows has no /tmp: this user's own local application data, as the connection
+        # switch's gate, harness.runtime.switchgate.)
+        if parent is None and sys.platform == "win32":
+            from harness.runtime import switchgate
+
+            parent = Path(switchgate._SHORT_DIR)
         socket_path.check_mac_in(parent or "/tmp", "hx-gate-", "gate.sock")
         self._dir = Path(tempfile.mkdtemp(prefix="hx-gate-", dir=str(parent or "/tmp")))
         os.chmod(self._dir, 0o700)
+        if sys.platform == "win32":
+            from harness.runtime import windows_sandbox
+
+            windows_sandbox.make_owner_only(str(self._dir))
         self.path = self._dir / "gate.sock"
         self.seen: list[dict] = []
         # Recorded targets dropped from ``seen`` once it passed ``SEEN_MAX``.
         self.dropped = 0
         self._lock = threading.Lock()
         self._stop = False
-        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.sock.bind(str(self.path))
-        os.chmod(self.path, 0o600)
-        self.sock.listen(32)
+        if sys.platform == "win32":
+            # Python names no AF_UNIX there; Winsock has it. The folder is this user's alone.
+            from harness.runtime import winsock_unix
+
+            self.sock = winsock_unix.unix_listen(str(self.path), 32)
+        else:
+            self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            self.sock.bind(str(self.path))
+            os.chmod(self.path, 0o600)
+            self.sock.listen(32)
         from harness.runtime import served
 
         self._conns = served.Connections()

@@ -36,9 +36,9 @@ def _fresh():
     yield
     f = private_json.config_dir() / "run-requests.json"
     if f.is_file():
-        doc = json.loads(f.read_text())
+        doc = json.loads(f.read_text(encoding="utf-8"))
         doc.pop(request_limit.KEY, None)
-        f.write_text(json.dumps(doc))
+        f.write_text(json.dumps(doc), encoding="utf-8")
 
 
 def _open_settings(page):

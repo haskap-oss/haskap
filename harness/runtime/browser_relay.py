@@ -83,7 +83,7 @@ from email.message import Message
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
-from harness.runtime import no_core
+from harness.runtime import file_lock, no_core
 
 RECORD = "browser.jsonl"
 # Where the entry's jail finds the relay: its socket, and the in-jail forwarder that makes
@@ -359,8 +359,8 @@ class Record:
                            "entry_id": self.entry_id, "launch": self.launch, **row},
                           ensure_ascii=False) + "\n"
         with self._lock, contextlib.suppress(OSError):
-            fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW
-                         | os.O_CLOEXEC, 0o644)
+            fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | file_lock.NOFOLLOW
+                         | file_lock.CLOEXEC, 0o644)
             try:
                 os.write(fd, line.encode("utf-8"))
             finally:
@@ -616,13 +616,13 @@ class BrowserService:
     def _hold_profile(self) -> None:
         if self.profile is None:
             return
-        import fcntl
+        from harness.runtime import file_lock
 
         self.profile.mkdir(mode=0o700, parents=True, exist_ok=True)
         fd = os.open(self.profile.parent / f".{self.profile.name}.lock",
-                     os.O_RDWR | os.O_CREAT, 0o600)
+                     os.O_RDWR | os.O_CREAT | file_lock.BINARY, 0o600)
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            file_lock.flock(fd, file_lock.LOCK_EX | file_lock.LOCK_NB)
         except OSError:
             os.close(fd)
             raise BrowserError(f"its browser profile {self.profile.name!r} is in use by "
@@ -813,9 +813,8 @@ class BrowserService:
             self._gate_relay.close()
         if self.gate is not None:
             self.gate.close()
-        import shutil
 
-        shutil.rmtree(self.dir, ignore_errors=True)
+        file_lock.rmtree(self.dir, ignore_errors=True)
         if self._profile_lock >= 0:
             with contextlib.suppress(OSError):
                 os.close(self._profile_lock)
@@ -1107,12 +1106,12 @@ class BrowserService:
                         if not folder.is_symlink():
                             tmp = folder / f".{aid}.png.tmp"
                             fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC
-                                         | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+                                         | file_lock.NOFOLLOW | file_lock.CLOEXEC, 0o600)
                             try:
                                 os.write(fd, base64.b64decode(data))
                             finally:
                                 os.close(fd)
-                            os.replace(tmp, folder / f"{aid}.png")
+                            file_lock.replace(tmp, folder / f"{aid}.png")
                 self._closed.wait(SCREEN_EVERY)
 
         threading.Thread(target=loop, name=f"browser-screen-{aid}", daemon=True).start()

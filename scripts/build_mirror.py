@@ -1004,7 +1004,7 @@ def mirror_pin(bare: Path, pin: Pin, items: list[Item], tagger: str) -> dict:
         if existing and existing != pin.commit:
             raise ValueError(f"tag {pin.tag} already names {existing[:12]}")
         if not existing:
-            with tempfile.NamedTemporaryFile("w", delete=False, suffix=".txt") as f:
+            with tempfile.NamedTemporaryFile("w", encoding="utf-8", delete=False, suffix=".txt") as f:
                 f.write(message)
             try:
                 _git_out(bare, "-c", f"user.name={name}", "-c", f"user.email={email}", "tag",

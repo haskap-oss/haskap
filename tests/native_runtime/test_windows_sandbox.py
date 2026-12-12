@@ -24,18 +24,24 @@ pytestmark = pytest.mark.skipif(ctypes.sizeof(ctypes.c_void_p) != 8,
 
 def test_imports_and_refuses_off_windows(monkeypatch):
     monkeypatch.setattr(sys, "platform", "linux")
-    monkeypatch.setattr(ws, "_API", None)
     importlib.reload(ws)
-    assert ws.problem() == "Windows sandboxing is only on Windows"
-    assert ws.available() == (False, "Windows sandboxing is only on Windows")
-    with pytest.raises(ws.WindowsSandboxError):
-        ws._api()
-    assert ws.process_alive(1) is False
-    assert ws.sweep() == 0
-    assert issubclass(ws.WindowsSandboxError, OSError)
+    try:
+        assert ws.problem() == "Windows sandboxing is only on Windows"
+        assert ws.available() == (False, "Windows sandboxing is only on Windows")
+        with pytest.raises(ws.WindowsSandboxError):
+            ws._api()
+        assert ws.process_alive(1) is False
+        assert ws.sweep() == 0
+        assert issubclass(ws.WindowsSandboxError, OSError)
+    finally:
+        # This platform's module again: its structures and the bindings made from them are
+        # one set (putting back only the old bindings would leave them expecting the
+        # structures from before the reload, and every later call on Windows would fail).
+        monkeypatch.undo()
+        importlib.reload(ws)
 
 
-def test_ace_plan_read_write_deny():
+def test_ace_plan_read_write_use():
     read = ws.ace_plan("read", True)
     assert read.mode == ws.GRANT_ACCESS and read.ace_type == ws.ACCESS_ALLOWED_ACE_TYPE
     assert read.mask == 0x1200A9                      # FILE_GENERIC_READ | FILE_GENERIC_EXECUTE
@@ -44,23 +50,55 @@ def test_ace_plan_read_write_deny():
     assert write.mask & read.mask == read.mask
     assert write.mask & ws.FILE_GENERIC_WRITE == ws.FILE_GENERIC_WRITE
     assert write.mask & ws.DELETE and not write.mask & ws.FILE_DELETE_CHILD
-    seal = ws.ace_plan("seal", True)
-    assert seal.mode == ws.DENY_ACCESS and seal.mask & ws.DELETE and seal.mask & 0x2
-    assert not seal.mask & 0x1                        # reading stays allowed
     use = ws.ace_plan("use", False)
     assert use.mode == ws.GRANT_ACCESS and use.inheritance == ws.NO_INHERITANCE
     assert use.mask & ws.FILE_GENERIC_WRITE == ws.FILE_GENERIC_WRITE
     assert not use.mask & (ws.DELETE | ws.FILE_DELETE_CHILD)
-    pin = ws.ace_plan("pin", True)
-    assert pin.mask == ws.DELETE and pin.inheritance == ws.NO_INHERITANCE
-    deny = ws.ace_plan("deny", True)
-    assert deny.mode == ws.DENY_ACCESS and deny.ace_type == ws.ACCESS_DENIED_ACE_TYPE
-    assert deny.mask == ws.FILE_ALL_ACCESS and deny.inheritance == 0x3
     assert ws.ace_plan("read", False).inheritance == ws.NO_INHERITANCE
-    for plan in (read, write, deny):                  # never unmapped GENERIC_* bits
+    for plan in (read, write, use):                   # never unmapped GENERIC_* bits
         assert plan.mask & 0xF0000000 == 0
+    # Taking access away is never a deny entry: Windows does not apply one naming an
+    # AppContainer (seen on a real Windows 11 PC), so those accesses have no single ACE.
+    for access in ("execute", *ws.PROTECTING):
+        with pytest.raises(ValueError):
+            ws.ace_plan(access, True)
+
+
+# What the container held on a folder inside a writable grant: the write ACE, inherited.
+WRITE_HELD = [(ws.ace_plan("write", True).mask, 0x3 | ws.INHERITED_ACE)]
+READ = ws.FILE_GENERIC_READ | ws.FILE_GENERIC_EXECUTE
+
+
+def test_protected_aces_hide_seal_and_pin():
+    assert ws.protected_aces("deny", WRITE_HELD) == []
+    # Sealed: reading only, still inherited below, as its own entry.
+    assert ws.protected_aces("seal", WRITE_HELD) == [(READ, 0x3)]
+    # Pinned: this folder keeps writing but not DELETE; what is inside keeps all of it.
+    here, inside = ws.protected_aces("pin", WRITE_HELD)
+    assert here[1] == ws.NO_INHERITANCE
+    assert not here[0] & (ws.DELETE | ws.FILE_DELETE_CHILD)
+    assert here[0] & ws.FILE_GENERIC_WRITE == ws.FILE_GENERIC_WRITE
+    assert inside == (WRITE_HELD[0][0], 0x3 | ws.INHERIT_ONLY_ACE)
+    # Nothing held, nothing given; an inherit-only entry does not reach the folder itself.
+    for access in ws.PROTECTING:
+        assert ws.protected_aces(access, []) == []
+    only_below = [(WRITE_HELD[0][0], 0x3 | ws.INHERIT_ONLY_ACE)]
+    assert ws.protected_aces("pin", only_below) == only_below
     with pytest.raises(ValueError):
-        ws.ace_plan("execute", True)
+        ws.protected_aces("read", WRITE_HELD)
+    for access in ws.PROTECTING:                       # only ever allow entries, all mapped
+        for mask, flags in ws.protected_aces(access, WRITE_HELD):
+            assert mask & 0xF0000000 == 0 and not flags & ws.INHERITED_ACE
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows' access lists")
+def test_a_protecting_grant_needs_what_it_restores(tmp_path):
+    g = ws.Grant(path=str(tmp_path), sid="S-1-15-2-1", access="seal")
+    with pytest.raises(ValueError, match="restore"):
+        g.revoke()
+    ws.Grant(path=str(tmp_path / "gone"), sid="S-1-15-2-1", access="deny").revoke()
+    assert ws.restore_point(str(tmp_path), "read") == ""
+    assert ws.restore_point(str(tmp_path / "gone"), "deny") == ""
 
 
 def test_a_batch_file_is_never_started():
@@ -132,13 +170,23 @@ def test_env_block():
             ws.env_block(bad)
 
 
+def test_start_needs_localappdata():
+    # Windows refuses an AppContainer start without it (ERROR_ENVVAR_NOT_FOUND, seen on a real
+    # Windows 11 PC); start says so before it touches Windows, on any platform.
+    c = ws.Container(name="haskap.jail.00", sid="S-1-15-2-1")
+    for env in ({}, {"SystemRoot": r"C:\Windows", "TEMP": r"C:\t"}):
+        with pytest.raises(ValueError, match="LOCALAPPDATA"):
+            ws.start(["python.exe"], container=c, cwd=r"C:\t", env=env, limits=ws.Limits(),
+                     job_name="Local\\haskap.jail.00")
+
+
 def _all_pass():
     return {key: {"ok": True, "detail": ""} for key, _ in ws.CONTROLS}
 
 
 def test_verdict_names_the_first_failure():
     assert ws.verdict(_all_pass()) == (True, "")
-    assert len(ws.CONTROLS) == 10
+    assert len(ws.CONTROLS) == 11
     results = _all_pass()
     results["internet"] = {"ok": False, "detail": "connected to 1.1.1.1:443"}
     results["unix_socket"] = {"ok": False, "detail": "connect failed"}
@@ -191,9 +239,74 @@ def test_probe_script_compiles_and_reports_every_control():
         assert f'run("{key}"' in ws.PROBE_SCRIPT
 
 
+def test_ledger_undo_restores_what_a_protecting_grant_replaced(tmp_path, monkeypatch):
+    # A launcher killed mid-run leaves its ledger; undoing it must put back the access list a
+    # "deny", "seal" or "pin" replaced, which the ledger recorded before the change was made.
+    from harness.runtime import windows_launch
+    ledger = windows_launch.Ledger(tmp_path / "ledger.json")
+    ledger.container("haskap.jail.00")
+    ledger.grant(r"C:\work", "S-1-15-2-1", "write")
+    ledger.grant(r"C:\work\hooks", "S-1-15-2-1", "seal", "D:AI(A;OICIID;FA;;;SY)")
+    undone = []
+    monkeypatch.setattr(ws.Grant, "revoke", lambda self: undone.append(self))
+    monkeypatch.setattr(ws.Container, "delete", lambda self: None)
+    assert windows_launch.undo_ledger(tmp_path / "ledger.json")
+    assert [(g.path, g.access, g.before) for g in undone] == [
+        (r"C:\work\hooks", "seal", "D:AI(A;OICIID;FA;;;SY)"), (r"C:\work", "write", "")]
+    assert not (tmp_path / "ledger.json").exists()
+
+
 def test_rebuilt_records_need_only_their_fields():
     # The launcher's ledger rebuilds these from plain values (windows_launch.undo_ledger).
     g = ws.Grant(path=r"C:\x", sid="S-1-15-2-1", access="read")
     c = ws.Container(name="haskap.jail.00", sid="")
     assert (g.path, c.name) == (r"C:\x", "haskap.jail.00")
     assert ws.job_name_for(c) == "Local\\haskap.jail.00"
+
+
+# A folder above a place is one a jail cannot look at only when every container may not read its
+# attributes already and this user may not let one (its access list is not theirs to change);
+# folders not made yet and the drive's root are left out. The command names that folder alone.
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows' access lists")
+def test_only_the_folders_a_jail_cannot_be_let_look_at_are_named(tmp_path, monkeypatch):
+    from harness.runtime import windows_sandbox
+
+    deep = tmp_path / "a" / "b"
+    deep.mkdir(parents=True)
+    foreign = str(tmp_path)
+    monkeypatch.setattr(windows_sandbox, "_may_change", lambda p: p != foreign)
+    monkeypatch.setattr(windows_sandbox, "readable_by_every_container", lambda p, need=0: False)
+    assert windows_sandbox.unlookable_above(str(deep / "not-made" / "x")) == [foreign]
+    assert windows_sandbox.look_command(r"C:\Users") == r'icacls "C:\Users" /grant *S-1-15-2-1:(RA)'
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows' access lists")
+def test_grants_and_revokes_at_once_on_one_folder_keep_every_entry(tmp_path):
+    import threading
+
+    # Jails starting and ending together are given the same folders (Haskap's own, the
+    # interpreter's): each change reads the folder's list and writes it back, so without one
+    # change at a time an entry written meanwhile was lost (seen as a jail's "Permission
+    # denied" on Haskap's own forwarder while other jails ran).
+    sids = [f"S-1-15-2-1-2-3-4-5-6-{n}" for n in range(8)]
+    gate = threading.Barrier(len(sids))
+    made: list = []
+
+    def give(sid):
+        gate.wait()
+        made.append(ws.grant(str(tmp_path), sid, "read"))
+
+    def take(g):
+        gate.wait()
+        g.revoke()
+
+    for work, items in ((give, sids), (take, None)):
+        threads = [threading.Thread(target=work, args=(x,)) for x in (items or list(made))]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        listed = ws.dacl_sddl(str(tmp_path))
+        assert [s for s in sids if s in listed] == (sids if work is give else [])
+    with ws.one_change(), ws.one_change():
+        pass

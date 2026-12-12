@@ -53,6 +53,7 @@ from pathlib import Path
 import yaml
 
 from harness.host import workflow as hw
+from harness.runtime import file_lock
 
 RUN_FILE = "run.json"
 # What a host run records as its in-run behaviours (run_start's features): its own marker.
@@ -279,7 +280,7 @@ def working_copy(repo: Path, dest: Path) -> list[str]:
 
         subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "clone", "--quiet",
                         "--no-hardlinks", "--", str(repo), str(dest)],
-                       check=True, capture_output=True, text=True,
+                       check=True, capture_output=True, text=True, encoding="utf-8", errors="replace",
                        env=subprocess_env(harness_tools=False))
         return []
     from harness import paths
@@ -432,7 +433,11 @@ def services(run_dir: Path, run_id: str, root: Path, max_usd: float, max_searche
     prior = graph.read_json(run_dir / graph.HOST_DIR / "ledger.json")
     if isinstance(prior, dict):
         ledger.carry(prior)
-    sock_dir = Path(tempfile.mkdtemp(prefix="hxh-", dir="/tmp"))
+    from harness.runtime import switchgate
+
+    # (A short folder, for the sockets' path limit: /tmp, or on Windows, which has none, the
+    # user's local application data.)
+    sock_dir = Path(tempfile.mkdtemp(prefix="hxh-", dir=switchgate._SHORT_DIR))
     # The run's folder: each entry's folders are under host/, and the kernel-level exec
     # check's record (harness.runtime.execve_guard) is beside the run's risk-check record.
     writable = [run_dir]
@@ -479,7 +484,7 @@ def services(run_dir: Path, run_id: str, root: Path, max_usd: float, max_searche
                 os.environ.pop(broker.SOCKET_ENV, None)
             else:
                 os.environ[broker.SOCKET_ENV] = old
-            shutil.rmtree(sock_dir, ignore_errors=True)
+            file_lock.rmtree(sock_dir, ignore_errors=True)
 
 
 # Returns: The Host of a run folder's saved settings (host/run.json) with proxy and the

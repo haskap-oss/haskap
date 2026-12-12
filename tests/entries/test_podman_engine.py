@@ -19,7 +19,8 @@ from pathlib import Path
 
 import pytest
 
-from harness.runtime import podman_engine, toolchains
+from adapters._shared.injail import unix_client
+from harness.runtime import podman_engine, toolchains, winsock_unix
 
 
 def test_its_configuration_has_no_cgroups_no_firewall_and_the_way_out_as_proxy(tmp_path):
@@ -136,11 +137,11 @@ def test_a_kind_node_gets_the_runc_step_and_owner_changes_answered(tmp_path):
 
     root = tmp_path / "bundle" / "rootfs"
     (root / "kind").mkdir(parents=True)
-    (root / "kind" / "version").write_text("v1.37.0\n")
+    (root / "kind" / "version").write_text("v1.37.0\n", encoding="utf-8")
     (root / "usr" / "local" / "sbin").mkdir(parents=True)
     (root / "usr" / "local" / "sbin" / "runc").write_bytes(b"\x7fELF")
     step = tmp_path / "kind_runc.sh"
-    step.write_text("#!/bin/sh\n")
+    step.write_text("#!/bin/sh\n", encoding="utf-8")
     step.chmod(0o600)
     node = {"root": {"path": "rootfs"}, "mounts": [{"destination": "/proc", "type": "proc"}],
             "linux": {}}
@@ -153,7 +154,8 @@ def test_a_kind_node_gets_the_runc_step_and_owner_changes_answered(tmp_path):
          "options": ["rbind", "ro", "rprivate"]}]
     assert got["linux"]["seccomp"] == {"defaultAction": "SCMP_ACT_ALLOW", "syscalls": [
         {"names": list(podman_one_id.CHOWN), "action": "SCMP_ACT_ERRNO", "errnoRet": 0}]}
-    assert step.stat().st_mode & 0o777 == 0o755
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert step.stat().st_mode & 0o777 == 0o755
     # Once only.
     assert len(podman_one_id.kind_node(got, str(tmp_path / "bundle"), str(step))["mounts"]) == 3
     # A node with a filter keeps it (one_id's, its owner changes already answered).
@@ -176,7 +178,7 @@ def test_the_kind_runc_step_drops_the_tty_group_and_runs_as_the_one_id(tmp_path)
     import json
 
     real = tmp_path / "runc"
-    real.write_text('#!/bin/sh\nfor a do printf "%s\\n" "$a"; done\n')
+    real.write_text('#!/bin/sh\nfor a do printf "%s\\n" "$a"; done\n', encoding="utf-8")
     real.chmod(0o755)
     bundle = tmp_path / "b"
     bundle.mkdir()
@@ -191,14 +193,14 @@ def test_the_kind_runc_step_drops_the_tty_group_and_runs_as_the_one_id(tmp_path)
                        {"destination": "/dev/pts2", "type": "devpts", "source": "devpts",
                         "options": ["gid=5", "newinstance"]}],
             "annotations": {"user": "gid=5"}}
-    (bundle / "config.json").write_text(json.dumps(spec, separators=(",", ":")))
+    (bundle / "config.json").write_text(json.dumps(spec, separators=(",", ":")), encoding="utf-8")
     env = {"PATH": "/usr/bin:/bin", "HASKAP_KIND_REAL_RUNC": str(real)}
     args = ["--root", "/run/containerd/runc/k8s.io", "--systemd-cgroup", "create", "--bundle",
             str(bundle), "--pid-file", "p", "abc"]
     done = subprocess.run([str(podman_engine.KIND_RUNC_STEP), *args], env=env,
                           capture_output=True, text=True, timeout=30, check=True)
     assert done.stdout.splitlines() == args
-    got = json.loads((bundle / "config.json").read_text())
+    got = json.loads((bundle / "config.json").read_text(encoding="utf-8"))
     assert got["mounts"][0]["options"] == ["nosuid", "noexec", "newinstance", "ptmxmode=0666",
                                            "mode=0620"]
     assert got["mounts"][1] == spec["mounts"][1] and got["annotations"] == spec["annotations"]
@@ -206,10 +208,10 @@ def test_the_kind_runc_step_drops_the_tty_group_and_runs_as_the_one_id(tmp_path)
     assert got["process"] == {**spec["process"], "user": {"uid": 0, "gid": 0,
                                                           "additionalGids": [0]}}
     proc = tmp_path / "process.json"
-    proc.write_text('{"terminal":true,"user":{"uid":1000,"gid":1000},"args":["sh"]}')
+    proc.write_text('{"terminal":true,"user":{"uid":1000,"gid":1000},"args":["sh"]}', encoding="utf-8")
     subprocess.run([str(podman_engine.KIND_RUNC_STEP), "exec", "--process", str(proc), "abc"],
                    env=env, capture_output=True, text=True, timeout=30, check=True)
-    assert json.loads(proc.read_text())["user"] == {"uid": 0, "gid": 0}
+    assert json.loads(proc.read_text(encoding="utf-8"))["user"] == {"uid": 0, "gid": 0}
     # Any other command: passed as it is, no file touched.
     other = subprocess.run([str(podman_engine.KIND_RUNC_STEP), "state", "abc"], env=env,
                            capture_output=True, text=True, timeout=30, check=True)
@@ -237,9 +239,7 @@ def test_the_sandbox_serves_its_loopback_ports_on_a_socket(tmp_path):
     podman_sandbox._serve_ports(path)
 
     def ask(head: bytes) -> bytes:
-        c = socket.socket(socket.AF_UNIX)
-        c.settimeout(10)
-        c.connect(path)
+        c = unix_client.connect(path, 10)
         c.sendall(head)
         got = b""
         while (d := c.recv(100)):
@@ -269,9 +269,7 @@ def _docker(engine, *args: str, timeout: int = 300) -> subprocess.CompletedProce
 class _WayOut:
     def __init__(self, path: Path):
         self.asked: list[str] = []
-        self.srv = socket.socket(socket.AF_UNIX)
-        self.srv.bind(str(path))
-        self.srv.listen(32)
+        self.srv = winsock_unix.unix_listen(str(path), 32)
         threading.Thread(target=self._accept, daemon=True).start()
 
     def _accept(self):
@@ -334,7 +332,7 @@ def test_the_daemon_builds_and_runs_a_tiny_image_offline(tmp_path):
     ctx.mkdir()
     shutil.copy2(podman_engine.podman_home() / "lib" / "podman" / "catatonit", ctx / "catatonit")
     (ctx / "Dockerfile").write_text("FROM scratch\nCOPY catatonit /catatonit\n"
-                                    'ENTRYPOINT ["/catatonit", "--version"]\n')
+                                    'ENTRYPOINT ["/catatonit", "--version"]\n', encoding="utf-8")
     eng = podman_engine.PodmanEngine(tmp_path / "work", tmp_path / "store", way_out=None,
                                      writable=[tmp_path], socket_dir=Path("/tmp"))
     try:
@@ -467,10 +465,9 @@ def test_the_jail_builds_and_runs_a_tiny_image_on_the_daemon(tmp_path):
     ws.mkdir(parents=True)
     shutil.copy2(podman_engine.podman_home() / "lib" / "podman" / "catatonit", ws / "catatonit")
     (ws / "Dockerfile").write_text("FROM scratch\nCOPY catatonit /catatonit\n"
-                                   'ENTRYPOINT ["/catatonit", "--version"]\n')
+                                   'ENTRYPOINT ["/catatonit", "--version"]\n', encoding="utf-8")
     (ptmp := tmp_path / "ptmp").mkdir()
-    relay = socket.socket(socket.AF_UNIX)
-    relay.bind(str(ptmp / "relay.sock"))
+    relay = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
     try:
         proc = _tob_jailed(tmp_path, (
             "set -e; echo DOCKER_HOST=$DOCKER_HOST; docker version --format '{{.Server.Version}}'; "
@@ -536,15 +533,13 @@ def test_a_container_gets_the_runs_read_only_places_and_its_sockets(tmp_path):
     ctx.mkdir()
     shutil.copy2("/usr/bin/busybox", ctx / "busybox")
     (ctx / "Dockerfile").write_text("FROM scratch\nCOPY busybox /bin/busybox\n"
-                                    'ENTRYPOINT ["/bin/busybox"]\n')
+                                    'ENTRYPOINT ["/bin/busybox"]\n', encoding="utf-8")
     w, ro = tmp_path / "w", tmp_path / "ro"
     w.mkdir()
     ro.mkdir()
-    (ro / "f").write_text("pinned\n")
+    (ro / "f").write_text("pinned\n", encoding="utf-8")
     sock = tmp_path / "s.sock"
-    srv = socket.socket(socket.AF_UNIX)
-    srv.bind(str(sock))
-    srv.listen(1)
+    srv = winsock_unix.unix_listen(str(sock), 1)
     inside = "/run/haskap-risk.sock"
     eng = podman_engine.PodmanEngine(tmp_path / "work", tmp_path / "store", way_out=None,
                                      writable=[w, ctx], readable=[ro],
@@ -562,7 +557,7 @@ def test_a_container_gets_the_runs_read_only_places_and_its_sockets(tmp_path):
                     "haskap/bb:1", "sh", "-c", script)
         assert r.returncode == 0, (r.stdout, r.stderr, eng.tail())
         assert r.stdout.split() == ["pinned", "ro-refused", "socket-there"], r.stdout
-        assert (w / "out").read_text() == "hi\n" and (w / "out").stat().st_uid == os.getuid()
+        assert (w / "out").read_text(encoding="utf-8") == "hi\n" and (w / "out").stat().st_uid == os.getuid()
     finally:
         eng.close()
         srv.close()
@@ -588,10 +583,10 @@ def test_the_daemons_sandbox_takes_the_gpus_devices_and_cdi_specs(tmp_path):
 def _busybox_image(eng, ctx: Path, *, page: str = "") -> None:
     ctx.mkdir(exist_ok=True)
     shutil.copy2("/usr/bin/busybox", ctx / "busybox")
-    (ctx / "index.html").write_text(page or "hi\n")
+    (ctx / "index.html").write_text(page or "hi\n", encoding="utf-8")
     (ctx / "Dockerfile").write_text("FROM scratch\nCOPY busybox /bin/busybox\n"
                                     "COPY index.html /www/index.html\n"
-                                    'ENTRYPOINT ["/bin/busybox"]\n')
+                                    'ENTRYPOINT ["/bin/busybox"]\n', encoding="utf-8")
     b = _docker(eng, "build", "-q", "-t", "haskap/bb:1", str(ctx))
     assert b.returncode == 0, (b.stdout[-2000:], b.stderr[-2000:], eng.tail())
 

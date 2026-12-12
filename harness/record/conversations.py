@@ -33,7 +33,6 @@
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import json
 import os
 import re
@@ -42,7 +41,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from harness import paths as _paths
-from harness.runtime import private_json
+from harness.runtime import file_lock, private_json
 
 STORE_NAME = "conversations.json"
 _LOCK_NAME = ".conversations.lock"
@@ -84,13 +83,13 @@ def locked(tickets_root: Path | str):
     lock = Path(tickets_root) / _LOCK_NAME
     _paths.guard_write(lock)
     lock.parent.mkdir(parents=True, exist_ok=True)
-    with open(lock, "a") as fh:
+    with open(lock, "a", encoding="utf-8") as fh:
         os.chmod(lock, 0o600)
-        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+        file_lock.flock(fh.fileno(), file_lock.LOCK_EX)
         try:
             yield
         finally:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            file_lock.flock(fh.fileno(), file_lock.LOCK_UN)
 
 
 # Returns: An empty document.
@@ -157,7 +156,7 @@ def _project(pid: str, raw: object) -> dict:
 def _load(tickets_root: Path | str) -> dict:
     path = store_path(tickets_root)
     try:
-        text = path.read_text(encoding="utf-8")
+        text = file_lock.read_text(path, encoding="utf-8")
     except FileNotFoundError:
         return _blank()
     except OSError as exc:
@@ -215,7 +214,7 @@ def _change(tickets_root: Path | str, fn):
         try:
             doc = _load(tickets_root)
         except ConversationError:
-            os.replace(path, path.with_name(f"{STORE_NAME}.damaged-{now().replace(':', '')}"))
+            file_lock.replace(path, path.with_name(f"{STORE_NAME}.damaged-{now().replace(':', '')}"))
             doc = _blank()
         out = fn(doc)
         _prune(doc)

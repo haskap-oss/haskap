@@ -545,7 +545,7 @@ class Policy:
         name = path.split(b"\0", 1)[0]
         where = name if name.startswith(b"/") else b"/proc/%d/cwd/%s" % (tid, name)
         try:
-            held = os.open(where, os.O_PATH | os.O_CLOEXEC)
+            held = os.open(where, os.O_PATH | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0))
         except OSError as exc:
             return exc.errno or errno.EACCES, b"", -1
         try:
@@ -696,7 +696,7 @@ def _unix_bind(fd: int, addr: bytes, tid: int) -> int:
         return errno.EINVAL
     if _libc.unshare(_CLONE_FS) != 0:
         return errno.EACCES
-    cwd = os.open(f"/proc/{tid}/cwd", os.O_PATH | os.O_DIRECTORY | os.O_CLOEXEC)
+    cwd = os.open(f"/proc/{tid}/cwd", os.O_PATH | os.O_DIRECTORY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0))
     try:
         os.fchdir(cwd)
     finally:

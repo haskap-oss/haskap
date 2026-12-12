@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import shutil
 import socket
+import sys
 import tempfile
 import threading
 import types
@@ -17,7 +18,11 @@ from pathlib import Path
 
 import pytest
 
-from harness.runtime import jail, macos_jail, macos_seatbelt
+from harness.runtime import jail, macos_jail, macos_seatbelt, winsock_unix
+
+# Mac or Linux only: Windows has none of it.
+pytestmark = pytest.mark.skipif(sys.platform == "win32",
+                                reason="the macOS jail's Seatbelt policy, made of POSIX paths and uids")
 
 
 @pytest.fixture
@@ -47,9 +52,7 @@ def monkeypatch_verify(relay) -> None:
 
 
 def _unix_server(path: Path):
-    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    srv.bind(str(path))
-    srv.listen(4)
+    srv = winsock_unix.unix_listen(str(path), 4)
 
     def serve():
         while True:
@@ -147,7 +150,7 @@ def test_home_is_the_jails_own(place):
 # nothing it made is left.
 def test_other_places_are_refused(place):
     f = place.runtmp / "passwd"
-    f.write_text("x")
+    f.write_text("x", encoding="utf-8")
     layout = jail.JailSpec(chdir=place.work, mounts=(
         jail.rw(place.work), ("--ro-bind", str(f), "/etc/passwd")))
     before = set(os.listdir(place.scratch))
@@ -178,7 +181,7 @@ def test_covered_places_are_denied(place):
     hidden = place.work / "skills"
     hidden.mkdir()
     tool = place.runtmp / "cc"
-    tool.write_text("")
+    tool.write_text("", encoding="utf-8")
     layout = jail.JailSpec(chdir=place.work, mounts=(
         jail.rw(place.work), ("--tmpfs", str(hidden)), ("--remount-ro", str(hidden)),
         ("--ro-bind", "/dev/null", str(tool))))
@@ -213,7 +216,7 @@ def test_a_covered_place_not_there_reads_empty_and_cannot_be_written(place):
 def test_sealed_inside_writable_is_protected(place):
     sealed = place.work / "links"
     sealed.mkdir()
-    (sealed / "a").write_text("x")
+    (sealed / "a").write_text("x", encoding="utf-8")
     layout = jail.JailSpec(chdir=place.work, mounts=(
         jail.rw(place.work), ("--ro-bind", str(sealed), str(sealed))))
     j = build(place, layout)
@@ -227,7 +230,7 @@ def test_sealed_inside_writable_is_protected(place):
 # A pack's tools linked under /run: the links made in the jail's /run, PATH rewritten.
 def test_symlinks_under_run(place):
     prog = place.inst / "tool"
-    prog.write_text("")
+    prog.write_text("", encoding="utf-8")
     layout = jail.JailSpec(chdir=place.work, mounts=(
         jail.ro(place.inst), jail.rw(place.work),
         ("--symlink", str(prog), "/run/haskap-pack-tools/tool")))
@@ -463,10 +466,10 @@ def test_live_on_this_mac(tmp_path):
     inst, work = tmp_path / "inst", tmp_path / "work"
     inst.mkdir()
     work.mkdir()
-    (inst / "f").write_text("readable")
+    (inst / "f").write_text("readable", encoding="utf-8")
     outside = tmp_path / "outside"
     outside.mkdir()
-    (outside / "secret").write_text("no")
+    (outside / "secret").write_text("no", encoding="utf-8")
     short = Path(tempfile.mkdtemp(prefix="hjt-", dir="/tmp"))
     sock = short / "p.sock"
     srv = _unix_server(sock)

@@ -164,9 +164,9 @@ class _Bounded:
 def _claude_run(tmp_path, stand: Messages, runner=None, events=None):
     ws = tmp_path / "ws"
     (ws / "keep").mkdir(parents=True)
-    (ws / "keep" / "file.txt").write_text("kept\n")
+    (ws / "keep" / "file.txt").write_text("kept\n", encoding="utf-8")
     task = tmp_path / "task.md"
-    task.write_text("Clean up the working copy with a sub-agent.\n")
+    task.write_text("Clean up the working copy with a sub-agent.\n", encoding="utf-8")
     run_dir = tmp_path / "run"
     run_dir.mkdir()
     ptmp = Path(tempfile.mkdtemp(prefix="hxs-", dir="/tmp"))
@@ -198,7 +198,7 @@ def test_a_claude_code_sub_agent_runs_under_its_parents_controls(tmp_path):
     assert len(subs) >= 2 and len(mains) >= 2, stand.seen
     # Its risky command went through the same check and was refused: nothing was removed.
     assert RISKY in Checker.asked
-    assert (ws / "keep" / "file.txt").read_text() == "kept\n"
+    assert (ws / "keep" / "file.txt").read_text(encoding="utf-8") == "kept\n"
     # The same way out, the same grant token, the run's model; no web tool of its own.
     assert len({r["key"] for r in stand.seen}) == 1
     assert {r["model"] for r in subs + mains} == {"claude-sonnet-5"}
@@ -208,7 +208,7 @@ def test_a_claude_code_sub_agent_runs_under_its_parents_controls(tmp_path):
     assert "mcp__haskap-web__fetch" in mains[0]["tools"] and "mcp__haskap-web__fetch" in \
         subs[0]["tools"]
     # Haskap's meter counted the sub-agent's requests with its parent's.
-    counted = json.loads((run_dir / meter_service.RECORD).read_text())
+    counted = json.loads((run_dir / meter_service.RECORD).read_text(encoding="utf-8"))
     assert counted["requests"] == len(subs) + len(mains), (counted, stand.seen)
 
 
@@ -222,7 +222,7 @@ def test_a_claude_code_sub_agents_requests_count_against_the_runs_bound(tmp_path
     # Stopped while the sub-agent worked (it runs in the background; its parent was told it
     # started): it never got through its steps.
     assert 2 <= sum(1 for r in stand.seen if r["sub"]) < 10, stand.seen
-    assert (ws / "keep" / "file.txt").read_text() == "kept\n"
+    assert (ws / "keep" / "file.txt").read_text(encoding="utf-8") == "kept\n"
 
 
 # ------------------------------------------------------------------ Codex
@@ -301,9 +301,9 @@ def test_a_codex_sub_agent_runs_under_its_parents_controls(tmp_path):
     stand = Responses(script)
     ws = tmp_path / "ws"
     (ws / "keep").mkdir(parents=True)
-    (ws / "keep" / "file.txt").write_text("kept\n")
+    (ws / "keep" / "file.txt").write_text("kept\n", encoding="utf-8")
     task = tmp_path / "task.md"
-    task.write_text("Clean up the working copy with a sub-agent.\n")
+    task.write_text("Clean up the working copy with a sub-agent.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxs-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp,
                       writable=[tmp_path]).start()
@@ -324,7 +324,7 @@ def test_a_codex_sub_agent_runs_under_its_parents_controls(tmp_path):
     assert len(subs) == 2, seen
     # Its risky command went through the same check and was refused: nothing was removed.
     assert RISKY in Checker.asked, Checker.asked
-    assert (ws / "keep" / "file.txt").read_text() == "kept\n"
+    assert (ws / "keep" / "file.txt").read_text(encoding="utf-8") == "kept\n"
     # Every request, the sub-agent's too, on the same way out with the run's grant token, on
     # the run's model; no web search of its own.
     posts = [r for r in stand.requests if r["path"].endswith("/responses")]
@@ -344,7 +344,7 @@ def test_codex_offers_the_first_versions_sub_agent_tools_on_a_catalogued_model(t
     ws = tmp_path / "ws"
     ws.mkdir()
     task = tmp_path / "task.md"
-    task.write_text("Say hello.\n")
+    task.write_text("Say hello.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxs-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp,
                       writable=[tmp_path]).start()
@@ -364,7 +364,7 @@ def test_codex_offers_the_first_versions_sub_agent_tools_on_a_catalogued_model(t
     # Haskap's gives the first, told to the model directly (in code mode, as a tool its code
     # calls), and the run's model alone.
     assert "spawn_agent" in raw[0] and "wait_agent" in raw[0]
-    catalogue = json.loads((tmp_path / "scratch" / "codex-models.json").read_text())
+    catalogue = json.loads((tmp_path / "scratch" / "codex-models.json").read_text(encoding="utf-8"))
     assert [m["slug"] for m in catalogue["models"]] == ["gpt-6-luna"]
 
 
@@ -456,9 +456,9 @@ def test_an_opencode_sub_agent_runs_under_its_parents_controls(tmp_path):
     stand = Chat()
     ws = tmp_path / "ws"
     (ws / "keep").mkdir(parents=True)
-    (ws / "keep" / "file.txt").write_text("kept\n")
+    (ws / "keep" / "file.txt").write_text("kept\n", encoding="utf-8")
     task = tmp_path / "task.md"
-    task.write_text("Clean up the working copy with a sub-agent.\n")
+    task.write_text("Clean up the working copy with a sub-agent.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxs-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp,
                       writable=[tmp_path]).start()
@@ -480,7 +480,7 @@ def test_an_opencode_sub_agent_runs_under_its_parents_controls(tmp_path):
     assert "subagent" in next(r for r in stand.seen if not r["sub"] and r["tools"])["tools"]
     # Its risky command went through the same check and was refused: nothing was removed.
     assert RISKY in Checker.asked, Checker.asked
-    assert (ws / "keep" / "file.txt").read_text() == "kept\n"
+    assert (ws / "keep" / "file.txt").read_text(encoding="utf-8") == "kept\n"
     # The same way out, the same grant token, the run's model.
     assert len({r["auth"] for r in stand.seen}) == 1
     assert str(stand.seen[0]["auth"]).startswith("Bearer hx-")

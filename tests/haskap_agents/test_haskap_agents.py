@@ -17,11 +17,11 @@
 from __future__ import annotations
 
 import json
-import socket
 from pathlib import Path
 
 import pytest
 
+from adapters._shared.injail import unix_client
 from harness.haskap_agents import conversation, groupchat, hosting, planner
 
 CLAUDE = "claude-code/claude-haiku-5-5"
@@ -90,8 +90,7 @@ class FakeSession:
         self.closed = False
 
     def mcp(self, method: str, params: dict | None = None) -> dict:
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as c:
-            c.connect(str(self.kw["tools_socket"]))
+        with unix_client.connect(str(self.kw["tools_socket"])) as c:
             f = c.makefile("rwb")
             f.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": method,
                                 "params": params or {}}).encode() + b"\n")
@@ -635,7 +634,7 @@ def test_the_explainer_runs_the_catalogs_explain_simply_skill(tmp_path):
     assert all(g.entry and (g.skill or k == "researcher") for k, g in groupchat.GUESTS.items())
     skills = Path(groupchat.__file__).parent / "skills"
     assert not (skills / "placeholder_explainer.md").exists()
-    assert not [f.name for f in skills.iterdir() if "PLACEHOLDER" in f.read_text()]
+    assert not [f.name for f in skills.iterdir() if "PLACEHOLDER" in f.read_text(encoding="utf-8")]
 
 
 def test_a_mention_brings_a_guest_in_before_and_after_there_is_a_task(tmp_path, monkeypatch,

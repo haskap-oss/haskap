@@ -12,13 +12,13 @@
 from __future__ import annotations
 
 import json
-import socket
 import threading
 import time
 from pathlib import Path
 
 import pytest
 
+from harness.runtime import winsock_unix
 from harness.subscription import (
     broker,
     classify,
@@ -39,9 +39,7 @@ class Tools:
     def __init__(self, where: Path):
         self.path = where / "haskap-tools-cop12345.sock"
         self.calls: list[dict] = []
-        self.sock = socket.socket(socket.AF_UNIX)
-        self.sock.bind(str(self.path))
-        self.sock.listen(4)
+        self.sock = winsock_unix.unix_listen(str(self.path), 4)
         threading.Thread(target=self._serve, daemon=True).start()
 
     def _serve(self):

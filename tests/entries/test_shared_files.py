@@ -48,16 +48,16 @@ def two(tmp_path, monkeypatch):
     adapters = co / "adapters"
     adapters.mkdir(parents=True)
     ids = ["echo-agent", "talk-agent"]
-    (adapters / "index.yaml").write_text(yaml.safe_dump({"entries": ids}))
+    (adapters / "index.yaml").write_text(yaml.safe_dump({"entries": ids}), encoding="utf-8")
     for i in ids:
         a = adapters / (i.replace("-", "_") + "_adapter")
         a.mkdir()
         (a / "manifest.yaml").write_text(yaml.safe_dump(
-            _m(id=i, name=i.capitalize(), source={"path": f"catalog_upstream/{i}"})))
-        (a / "requirements.lock").write_text(f"{i}==1.0 --hash=sha256:" + "0" * 64 + "\n")
+            _m(id=i, name=i.capitalize(), source={"path": f"catalog_upstream/{i}"})), encoding="utf-8")
+        (a / "requirements.lock").write_text(f"{i}==1.0 --hash=sha256:" + "0" * 64 + "\n", encoding="utf-8")
         src = co / "catalog_upstream" / i
         src.mkdir(parents=True)
-        (src / "main.py").write_text("print('hi')\n")
+        (src / "main.py").write_text("print('hi')\n", encoding="utf-8")
         upstream.write_record(src, repo=f"https://github.com/example/{i}", commit=COMMIT,
                               tag="v1", licence="MIT", imported="2026-11-13")
     found = registry.entries(co)
@@ -69,8 +69,8 @@ def two(tmp_path, monkeypatch):
         (site / "torch" / "_C.so").write_bytes(TORCH)
         (site / "torch" / "_C.so").chmod(0o755)
         (site / "numpy.py").write_bytes(NUMPY)
-        (site / "own.py").write_text(f"NAME = {i!r}\n")
-        (site / "_haskap_layer_x.pth").write_text("../envs/x\n")
+        (site / "own.py").write_text(f"NAME = {i!r}\n", encoding="utf-8")
+        (site / "_haskap_layer_x.pth").write_text("../envs/x\n", encoding="utf-8")
         install._write_marker(found[i], dest, {})
         dests[i] = dest
     assert all(install.installed(found[i]) is not None for i in ids)
@@ -101,7 +101,8 @@ def test_a_file_two_installations_hold_is_kept_once(two):
     assert second.linked == 2 and second.saved >= len(TORCH)
     # Its mode is kept as it was (nothing made read-only): a program that copies its own files
     # gets the copies it always got.
-    assert stat.S_IMODE(os.lstat(b / "torch" / "_C.so").st_mode) == 0o755
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(os.lstat(b / "torch" / "_C.so").st_mode) == 0o755
     # What differs stays its own; so do the files Haskap writes itself (markers, .pth files).
     assert _ino(a / "own.py") != _ino(b / "own.py")
     assert _ino(a / "_haskap_layer_x.pth") != _ino(b / "_haskap_layer_x.pth")
@@ -263,7 +264,7 @@ def test_a_marker_in_a_folder_a_process_may_write_does_not_make_an_installation(
     for p in planted:
         (p / "sub").mkdir(parents=True)
         (p / "sub" / "numpy.py").write_bytes(NUMPY)
-        (p / install.MARKER).write_text("{}")
+        (p / install.MARKER).write_text("{}", encoding="utf-8")
         assert shared_files.writable_refusal(p) == ""
         assert shared_files.place_of(p / "sub" / "numpy.py") is None
         assert shared_files.share(p).left == {"not an installation": 1}
@@ -308,7 +309,8 @@ def test_a_clone_is_a_file_of_its_own_with_its_own_mode_and_times(two, monkeypat
     a = _site(two["echo"]) / "numpy.py"
     assert _ino(a) != _ino(b) and b.read_bytes() == NUMPY
     assert os.lstat(b).st_mtime_ns == 2_000_000_000
-    assert stat.S_IMODE(os.lstat(_site(two["talk"]) / "torch" / "_C.so").st_mode) == 0o755
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(os.lstat(_site(two["talk"]) / "torch" / "_C.so").st_mode) == 0o755
 
 
 def _copy_clone(src, dst):
@@ -353,7 +355,8 @@ def test_a_store_file_whose_mode_changed_is_dropped(two):
     torch = next(objects.glob("*/*-755"))
     # A chmod through an installation's name (Landlock does not refuse one).
     (_site(two["echo"]) / "torch" / "_C.so").chmod(0o644)
-    assert stat.S_IMODE(torch.lstat().st_mode) == 0o644
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(torch.lstat().st_mode) == 0o644
     assert shared_files.prune() == 1
     assert not torch.exists() and len(list(objects.glob("*/*"))) == 3
 
@@ -373,7 +376,7 @@ def test_a_pinned_toolchain_s_files_are_shared_with_an_installation(two):
     home = toolchains.node_home(decl)
     (home / "lib").mkdir(parents=True)
     (home / "lib" / "numpy.py").write_bytes(NUMPY)
-    (home / toolchains.MARKER).write_text(decl["sha256"] + "\n")
+    (home / toolchains.MARKER).write_text(decl["sha256"] + "\n", encoding="utf-8")
     assert home in shared_files.toolchain_homes() and tc in home.parents
     shared_files.share_all()
     assert _ino(home / "lib" / "numpy.py") == _ino(_site(two["echo"]) / "numpy.py") == \
@@ -599,7 +602,8 @@ def test_the_store_is_kept_beside_the_installations(two):
     shared_files.share_all()
     store = two["toolchains"] / shared_files.FOLDER
     assert (store / shared_files.PLACES).is_file()
-    assert stat.S_IMODE(store.stat().st_mode) == 0o700
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(store.stat().st_mode) == 0o700
     # And it is not taken for an entry left behind (harness.entries.leftovers).
     from harness.entries import leftovers
 
@@ -644,7 +648,8 @@ def test_the_kernel_refuses_a_write_through_a_read_only_bind_of_a_linked_file(tw
     out = subprocess.run(["unshare", "-rm", "sh", "-c", script], capture_output=True,
                          text=True, timeout=30, check=False)
     assert out.returncode == 0 and "WROTE" not in out.stdout, out
-    assert theirs.read_bytes() == NUMPY and stat.S_IMODE(os.lstat(theirs).st_mode) == 0o644
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert theirs.read_bytes() == NUMPY and stat.S_IMODE(os.lstat(theirs).st_mode) == 0o644
 
 
 def test_the_pinned_node_is_copied_into_a_run_s_scratch_never_linked(tmp_path, monkeypatch):
@@ -654,7 +659,7 @@ def test_the_pinned_node_is_copied_into_a_run_s_scratch_never_linked(tmp_path, m
     (home / "bin").mkdir(parents=True)
     (home / "bin" / "node").write_bytes(TORCH)
     (home / "lib" / "node_modules" / "npm" / "bin").mkdir(parents=True)
-    (home / "lib" / "node_modules" / "npm" / "bin" / "npm-cli.js").write_text("//\n")
+    (home / "lib" / "node_modules" / "npm" / "bin" / "npm-cli.js").write_text("//\n", encoding="utf-8")
     monkeypatch.setattr(toolchains, "node", lambda: {"home": str(home)})
     node, _cli = package_install.npm_tool(tmp_path / "scratch" / "npm-tool")
     # The run writes its scratch: a link there would make the pinned Node (and every

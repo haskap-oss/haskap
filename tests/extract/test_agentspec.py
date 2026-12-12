@@ -138,7 +138,7 @@ def test_code_facts(tmp_path):
     f = tmp_path / "m.py"
     f.write_text('import os\nTOOL = {"name": "bash", "n": [1, 2]}\nX = os.getcwd()\n'
                  "class C:\n    a: int = 3\n    b: str = os.getenv('B', 'x')\n    c: int\n"
-                 "    def f(self):\n        raise ValueError(f'bad {self.a} value')\n")
+                 "    def f(self):\n        raise ValueError(f'bad {self.a} value')\n", encoding="utf-8")
     assert pycode.module_constant(f, "TOOL") == {"name": "bash", "n": [1, 2]}
     with pytest.raises(pycode.CodeFactError, match="not a literal"):
         pycode.module_constant(f, "X")

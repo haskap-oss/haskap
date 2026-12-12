@@ -74,7 +74,7 @@ def _copy(tmp_path: Path) -> Path:
     repo = tmp_path / "copy"
     repo.mkdir(parents=True)
     _git(repo, "init", "-q")
-    (repo / "a.txt").write_text("blob bytes\n")
+    (repo / "a.txt").write_text("blob bytes\n", encoding="utf-8")
     _git(repo, "add", "a.txt")
     _git(repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "c")
     return repo
@@ -90,9 +90,9 @@ def test_exporting_a_commit_from_the_working_copy_runs_none_of_its_filters(tmp_p
     mark = tmp_path / "MARK"
     _git(repo, "config", "filter.x.smudge", f"touch {mark}; cat")
     _git(repo, "config", "core.attributesFile", str(tmp_path / "attrs"))
-    (tmp_path / "attrs").write_text("* filter=x\n")
+    (tmp_path / "attrs").write_text("* filter=x\n", encoding="utf-8")
     (repo / ".git" / "info").mkdir(exist_ok=True)
-    (repo / ".git" / "info" / "attributes").write_text("* filter=x\n")
+    (repo / ".git" / "info" / "attributes").write_text("* filter=x\n", encoding="utf-8")
     sha = _git(repo, "rev-parse", "HEAD").strip()
     out = git_ops.export_tree(repo / ".git", sha, tmp_path / "out")
     assert (out / "a.txt").read_bytes() == b"blob bytes\n"

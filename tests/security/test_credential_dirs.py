@@ -26,7 +26,7 @@ CAN, WHY = sandbox.available()
 pytestmark = pytest.mark.skipif(not CAN or confine.abi() < 6,
                                 reason=f"no sandbox here: {WHY or 'Landlock ABI below 6'}")
 
-UID = os.getuid()
+UID = os.getuid() if hasattr(os, "getuid") else 0     # Windows: skipped above (no sandbox)
 PLANTED = {"/run": {"secrets/db-password": "SECRET-run-secret",
                     f"user/{UID}/keyring/control": "SECRET-keyring",
                     "credentials/app.service/token": "SECRET-credential",

@@ -148,7 +148,7 @@ def _post(base, token, path, doc):
 
 
 def _records(tmp_path):
-    return [json.loads(x) for x in (tmp_path / "proxy.jsonl").read_text().splitlines()]
+    return [json.loads(x) for x in (tmp_path / "proxy.jsonl").read_text(encoding="utf-8").splitlines()]
 
 
 def test_images_api_on_an_openrouter_key(tmp_path, monkeypatch):

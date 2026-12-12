@@ -21,7 +21,7 @@ def _foreign_pid() -> int | None:
         if not d.name.isdigit():
             continue
         try:
-            uid = next(int(line.split()[1]) for line in (d / "status").read_text().splitlines()
+            uid = next(int(line.split()[1]) for line in (d / "status").read_text(encoding="utf-8").splitlines()
                        if line.startswith("Uid:"))
         except (OSError, StopIteration, ValueError):
             continue

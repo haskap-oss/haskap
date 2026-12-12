@@ -80,8 +80,9 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from adapters._shared.injail import unix_client
 from harness.entries.remote_agent import SKIP, tree_digest
-from harness.runtime import no_core
+from harness.runtime import file_lock, no_core
 
 AGENT = Path(__file__).resolve().with_name("remote_agent.py")
 # The machine's Python the agent runs with (the in-jail forwarder needs /usr/bin/python3).
@@ -94,6 +95,7 @@ _KIT = (("harness/runtime/host_view.py", "harness/runtime/host_view.py"),
         ("harness/runtime/execve_guard.py", "harness/runtime/execve_guard.py"),
         ("harness/runtime/risk_checker.py", "harness/runtime/risk_checker.py"),
         ("adapters/_shared/injail/risk_client.py", "adapters/_shared/injail/risk_client.py"),
+        ("adapters/_shared/injail/unix_client.py", "adapters/_shared/injail/unix_client.py"),
         # A transparent way out's network (harness.runtime.netjail), made there before the jail.
         ("harness/runtime/netjail.py", "harness/runtime/netjail.py"),
         # Another machine's programs' emulators (install.emulators), registered there in the
@@ -113,7 +115,8 @@ _KIT = (("harness/runtime/host_view.py", "harness/runtime/host_view.py"),
                            "harness/runtime/container_engine.py",
                            # (An image assembled from a lock: MLT's arm64 image.)
                            "harness/runtime/deb_image.py",
-                           "harness/runtime/credentials.py", "harness/runtime/jail.py",
+                           "harness/runtime/credentials.py", "harness/runtime/file_lock.py",
+                           "harness/runtime/jail.py",
                            "harness/runtime/legacy_names.py", "harness/runtime/memory_limit.py",
                            "harness/runtime/run_env.py", "harness/runtime/served.py",
                            "harness/runtime/service_stack.py", "harness/runtime/stack_holder.py",
@@ -217,8 +220,7 @@ class _Relay:
         while True:
             try:
                 conn, _ = self._srv.accept()
-                up = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-                up.connect(self.here)
+                up = unix_client.connect(self.here)
             except OSError:
                 return
             threading.Thread(target=_pipe, args=(conn, up), daemon=True).start()
@@ -547,7 +549,7 @@ def build_kit(into: Path) -> Path:
     kit = Path(into) / "kit"
     for pkg in _KIT_PACKAGES:
         (kit / pkg).mkdir(parents=True, exist_ok=True)
-        (kit / pkg / "__init__.py").write_text("")
+        (kit / pkg / "__init__.py").write_text("", encoding="utf-8")
     for src, dest in _KIT:
         shutil.copyfile(harness_root() / src, kit / dest)
     return kit
@@ -689,7 +691,7 @@ def _same(a: Path, b: Path) -> bool:
 
 def _remove(p: Path) -> None:
     if os.path.isdir(p) and not os.path.islink(p):
-        shutil.rmtree(p)
+        file_lock.rmtree(p)
     else:
         os.unlink(p)
 
@@ -883,7 +885,7 @@ def _without_keys(src: Path, keys):
                 os.chmod(f, mode)
         yield copy
     finally:
-        shutil.rmtree(d, ignore_errors=True)
+        file_lock.rmtree(d, ignore_errors=True)
 
 
 # The pinned trees found to hold no key of a set of keys: {(tree digest, keys' digest)}.

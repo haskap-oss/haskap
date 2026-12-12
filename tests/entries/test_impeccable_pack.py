@@ -57,11 +57,11 @@ def _scripts() -> Path:
 def _standin_install(inst: Path, chrome: bool = False) -> Path:
     (inst / "bin").mkdir(parents=True, exist_ok=True)
     engine = inst / "bin" / "impeccable"
-    engine.write_text(STANDIN_ENGINE)
+    engine.write_text(STANDIN_ENGINE, encoding="utf-8")
     engine.chmod(0o755)
     if chrome:
         (inst / "browser").mkdir(exist_ok=True)
-        (inst / "browser" / "chrome-headless-shell").write_text("#!/bin/sh\n")
+        (inst / "browser" / "chrome-headless-shell").write_text("#!/bin/sh\n", encoding="utf-8")
     return engine
 
 
@@ -93,9 +93,9 @@ def test_it_is_a_sound_pack_of_one_skill_with_its_engine():
 
 def test_each_platforms_engine_is_the_release_its_launcher_would_verify():
     m = _entry().manifest
-    version = (_scripts() / "VERSION").read_text().split()[0]
+    version = (_scripts() / "VERSION").read_text(encoding="utf-8").split()[0]
     pinned = {}
-    for line in (_scripts() / "engine-checksums.txt").read_text().splitlines():
+    for line in (_scripts() / "engine-checksums.txt").read_text(encoding="utf-8").splitlines():
         parts = line.split()
         if len(parts) == 3 and not line.startswith("#") and parts[0] == version:
             pinned[parts[1]] = parts[2]
@@ -251,9 +251,9 @@ def test_codex_jailed_reads_the_skill_runs_the_engine_and_edits_only_the_working
                         lambda e: inst if e.id == "impeccable" else real_installed(e))
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "index.html").write_text("<button>Pay</button>\n")
+    (ws / "index.html").write_text("<button>Pay</button>\n", encoding="utf-8")
     task = tmp_path / "task.md"
-    task.write_text("Polish the checkout button.\n")
+    task.write_text("Polish the checkout button.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxi-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     try:
@@ -276,5 +276,5 @@ def test_codex_jailed_reads_the_skill_runs_the_engine_and_edits_only_the_working
     assert any("name: impeccable" in o for o in outputs)
     assert any("stand-in engine: detect index.html" in o for o in outputs), outputs
     assert any("Read-only file system" in o or "rc=1" in o for o in outputs)
-    assert 'class="pay"' in (ws / "index.html").read_text()
+    assert 'class="pay"' in (ws / "index.html").read_text(encoding="utf-8")
     assert _entry().source_refusal() == ""

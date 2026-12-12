@@ -189,7 +189,7 @@ def test_an_unusable_connection_switch_is_off_where_requests_are_decided(bad):
 def test_turning_one_connection_on_leaves_a_damaged_switch_off():
     _put("providers.json", {"version": 1, "permitted": {"anthropic": "yes", "openai": False}})
     accounts.set_permitted("openai", True)
-    doc = json.loads((paths.config_dir() / "providers.json").read_text())
+    doc = json.loads((paths.config_dir() / "providers.json").read_text(encoding="utf-8"))
     assert doc["permitted"] == {"anthropic": "yes", "openai": True}
     assert accounts.gate_state("anthropic") == "off" and accounts.gate_state("openai") == "on"
 
@@ -293,7 +293,7 @@ def test_damaged_agent_profiles_read_as_unsaved_and_are_kept_aside(bad):
         ap.save("builder", mine, [])
     assert ap.get("builder").primary == mine
     kept = list(path.parent.glob("agent-profiles.json.damaged-*"))
-    assert kept and json.loads(kept[0].read_text())["profiles"] == bad
+    assert kept and json.loads(kept[0].read_text(encoding="utf-8"))["profiles"] == bad
 
 
 # The recommended setup's state file with every key of the wrong type, damaged stamps, events
@@ -312,7 +312,7 @@ def test_a_damaged_recommended_setup_state_breaks_nothing_and_keeps_the_saved_ch
     bdir = paths.config_dir() / pd.BACKUP_DIR
     bdir.mkdir(parents=True, exist_ok=True)
     (bdir / "agent-profiles-20260101-000000.json").write_text(json.dumps(
-        {"taken_at": "noon", "profiles": {}, "changes": 4}))
+        {"taken_at": "noon", "profiles": {}, "changes": 4}), encoding="utf-8")
     out = pd.summary(rts)
     assert out["backups"][0]["changed"] == 0 and out["backups"][0]["taken_at"] > 0
     builder = next(a for a in out["proposal"]["agents"] if a["profile"] == "builder")

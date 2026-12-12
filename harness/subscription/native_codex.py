@@ -32,6 +32,8 @@ import re
 import sys
 from pathlib import Path
 
+from harness.runtime import file_lock
+
 VERSION = "0.160.1"
 # Verified 2026-10-29 against the official platform npm package. Download the
 # tarball, verify SHA512 before reading any member, then hash this exact member:
@@ -208,7 +210,6 @@ def install() -> str:
     """
     import base64
     import hashlib
-    import shutil
     import tarfile
     import tempfile
     import urllib.request
@@ -279,10 +280,10 @@ def install() -> str:
                                        "was installed")
                 out.chmod(0o755)
         staged.chmod(0o755)
-        shutil.rmtree(dest.parent, ignore_errors=True)
+        file_lock.rmtree(dest.parent, ignore_errors=True)
         staged.rename(dest.parent)
     if find() is None:
-        shutil.rmtree(dest.parent, ignore_errors=True)
+        file_lock.rmtree(dest.parent, ignore_errors=True)
         raise InstallError("refused: the installed Codex did not pass its checks; it was removed")
     return (f"Codex {VERSION} installed at {dest} (npm package SHA-512 and the codex "
             f"executable's sha256 {BINARY_SHA256} checked)")
@@ -489,7 +490,6 @@ def tls_reason(result: dict | None, host: str = TLS_CONTROL_HOST) -> str:
 # Runs TLS_CONTROL_CODE under the app-server's policy (sandbox-exec, as ``command``).
 # Returns: its JSON object, or None when it printed none or did not finish.
 def _run_tls_control(host: str, port: int) -> dict | None:
-    import shutil
     import subprocess
     import tempfile
 
@@ -511,7 +511,7 @@ def _run_tls_control(host: str, port: int) -> dict | None:
                                               "LANG": "C"}), harness_tools=False)
         try:
             proc = subprocess.run(argv, cwd=workdir, env=env, stdin=subprocess.DEVNULL,
-                                  capture_output=True, text=True, timeout=TLS_CONTROL_SECONDS,
+                                  capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=TLS_CONTROL_SECONDS,
                                   check=False)
         except (OSError, subprocess.SubprocessError):
             return None
@@ -523,7 +523,7 @@ def _run_tls_control(host: str, port: int) -> dict | None:
             return out if isinstance(out, dict) else None
         return None
     finally:
-        shutil.rmtree(place, ignore_errors=True)
+        file_lock.rmtree(place, ignore_errors=True)
 
 
 # Returns: "" when a TLS handshake to TLS_CONTROL_HOST verifies inside the app-server's
@@ -677,7 +677,7 @@ def chat_catalog(binary: Path, directory: Path, env: dict[str, str]) -> Path:
     import subprocess
 
     proc = subprocess.run([str(binary), "debug", "models", "--bundled"], cwd=directory, env=env,
-                          stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                          stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace",
                           timeout=30, check=False, shell=False)
     catalog = json.loads(proc.stdout) if proc.returncode == 0 else None
     models = catalog.get("models") if isinstance(catalog, dict) else None
@@ -693,7 +693,7 @@ def chat_catalog(binary: Path, directory: Path, env: dict[str, str]) -> Path:
                       "token_budget"):
                 messages.pop(k, None)
     out = Path(directory) / "models.json"
-    out.write_text(json.dumps(catalog))
+    out.write_text(json.dumps(catalog), encoding="utf-8")
     return out
 
 

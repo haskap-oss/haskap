@@ -19,6 +19,7 @@ import stat
 from pathlib import Path
 
 from harness.entries import install, registry, vendor_signins
+from harness.runtime import file_lock
 
 _ID = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
 
@@ -77,10 +78,8 @@ def _bytes(folder: Path) -> int:
         except OSError:
             continue
         # One stat: a second is_symlink() call doubled the lookups on a large install.
-        blocks = info.st_blocks
-        if stat.S_ISLNK(info.st_mode) or not blocks:
-            continue
-        total += blocks * 512
+        if not stat.S_ISLNK(info.st_mode):
+            total += file_lock.disk_bytes(info)
     return total
 
 

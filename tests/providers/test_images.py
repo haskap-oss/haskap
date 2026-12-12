@@ -161,7 +161,7 @@ def _post(base, token, path, body: bytes, kind="application/json"):
 
 
 def _records(tmp_path):
-    return [json.loads(x) for x in (tmp_path / "proxy.jsonl").read_text().splitlines()]
+    return [json.loads(x) for x in (tmp_path / "proxy.jsonl").read_text(encoding="utf-8").splitlines()]
 
 
 def test_an_entrys_images_are_paid_by_the_openai_key_and_metered(tmp_path, monkeypatch):

@@ -25,7 +25,7 @@ from pathlib import Path
 import pytest
 
 from harness.entries import broker, rendered_skills
-from harness.runtime import podman_engine, toolchains
+from harness.runtime import podman_engine, toolchains, winsock_unix
 
 ROOT = Path(__file__).resolve().parents[2]
 ADAPTER = ROOT / "adapters" / "ai_scientist_v3_adapter"
@@ -45,11 +45,11 @@ def _wrapper():
 
 
 def test_its_containerfile_is_pinned():
-    text = (ADAPTER / "container" / "Containerfile").read_text()
+    text = (ADAPTER / "container" / "Containerfile").read_text(encoding="utf-8")
     assert f"FROM {BASE}" in text
     assert "snapshot.debian.org/archive/debian/$SNAPSHOT" in text and "ARG SNAPSHOT=2026" in text
     assert "sha256sum -c" in text and "--require-hashes" in text
-    lock = (ADAPTER / "container" / "image-requirements.lock").read_text()
+    lock = (ADAPTER / "container" / "image-requirements.lock").read_text(encoding="utf-8")
     assert "scholarly==" in lock and "--hash=sha256:" in lock
     # Named by its content: a change to what it is built from is a new image.
     from adapters.ai_scientist_v3_adapter import runner
@@ -128,7 +128,7 @@ def test_skills_are_sent_from_a_container_and_checked_the_same(tmp_path):
     sent = {"edit-program": {"SKILL.md": base64.b64encode(GOOD.encode()).decode()}}
     got = svc.decide(json.dumps({"cwd": "/workspace", "folder": ".claude/skills",
                                  "skills": sent}).encode())
-    assert (Path(got["plugin"]) / "skills" / "edit-program" / "SKILL.md").read_text() == GOOD
+    assert (Path(got["plugin"]) / "skills" / "edit-program" / "SKILL.md").read_text(encoding="utf-8") == GOOD
     bad = {"x": {"SKILL.md": base64.b64encode(b"---\nname: x\nhooks: {}\n---\n").decode()}}
     assert "hooks" in svc.decide(json.dumps({"cwd": "/workspace", "skills": bad}).encode())[
         "refused"]
@@ -139,9 +139,7 @@ def test_skills_are_sent_from_a_container_and_checked_the_same(tmp_path):
 class _Model:
     def __init__(self, path: Path):
         self.asked: list[str] = []
-        self.srv = socket.socket(socket.AF_UNIX)
-        self.srv.bind(str(path))
-        self.srv.listen(32)
+        self.srv = winsock_unix.unix_listen(str(path), 32)
         threading.Thread(target=self._accept, daemon=True).start()
 
     def _accept(self):
@@ -244,9 +242,9 @@ def test_an_agent_session_container_runs_haskaps_agent_with_its_controls(tmp_pat
     for d in (bin_dir, offered, home, call):
         d.mkdir()
     (call / ".claude" / "skills" / "edit-program").mkdir(parents=True)
-    (call / ".claude" / "skills" / "edit-program" / "SKILL.md").write_text(GOOD)
-    (bin_dir / "claude").write_text(AGENT)
-    (bin_dir / "headless").write_text('#!/bin/sh\nshift_agent=$1; shift\nexec "$CLAUDE_CODE_BIN" "$@"\n')
+    (call / ".claude" / "skills" / "edit-program" / "SKILL.md").write_text(GOOD, encoding="utf-8")
+    (bin_dir / "claude").write_text(AGENT, encoding="utf-8")
+    (bin_dir / "headless").write_text('#!/bin/sh\nshift_agent=$1; shift\nexec "$CLAUDE_CODE_BIN" "$@"\n', encoding="utf-8")
     for f in ("claude", "headless"):
         (bin_dir / f).chmod(0o755)
     skills_sock = tmp_path / "skills.sock"
@@ -273,7 +271,7 @@ def test_an_agent_session_container_runs_haskaps_agent_with_its_controls(tmp_pat
         "pass": ["HASKAP_HOST_GRANT"], "grant": "HASKAP_HOST_GRANT",
         "python": "/usr/local/bin/python3", "relay": str(INJAIL / "way_out_relay.py"),
         "port": broker.PROXY_PORT, "way_out": [podman_engine.WAY_OUT_ADDRESS,
-                                                podman_engine.PROXY_PORT]}))
+                                                podman_engine.PROXY_PORT]}), encoding="utf-8")
     docker = [str(Path(os.sys.executable)), "-I", str(ADAPTER / "shim" / "haskap_docker.py")]
 
     def run(*args, timeout=600):
@@ -297,7 +295,7 @@ def test_an_agent_session_container_runs_haskaps_agent_with_its_controls(tmp_pat
                 "/usr/local/bin/headless", "claude", "--model", "m", "--prompt", "hi",
                 timeout=300)
         assert e.returncode == 0, (e.stdout, e.stderr, eng.tail())
-        got = json.loads((call / "agent.json").read_text())
+        got = json.loads((call / "agent.json").read_text(encoding="utf-8"))
         assert got["grant"] == "the-grant" and got["args"] == ["--model", "m", "--prompt", "hi"]
         assert got["answer"] == '{"answer": "from the model"}', got
         assert len(model.asked) > model_asked and "/v1/messages" in model.asked[-1]

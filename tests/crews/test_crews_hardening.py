@@ -309,7 +309,7 @@ def test_a_step_of_someone_taken_out_moves_at_once(haskaps, monkeypatch, tmp_pat
     run = Step(tmp_path, monkeypatch, ray, cid, crew_id, sam, check=False)
     _offered(run, ray, sam, crew_id)
     ray.node.remove_from_crew(crew_id, sam.id)
-    sent = json.loads((run.folder / "sent.json").read_text())
+    sent = json.loads((run.folder / "sent.json").read_text(encoding="utf-8"))
     assert sent["to"] == ana.id and sent["tried"] == [sam.id]
     assert ("Sam is no longer in the crew, so the step “Fix greet” can't be theirs: it moves "
             "to Ana's Haskap." in notices(ray, cid))
@@ -328,15 +328,15 @@ def test_a_started_step_goes_on_when_its_owner_cannot_be_reached(haskaps, monkey
     ray.node.peers[_ana.id]["can"] = []
     run = Step(tmp_path, monkeypatch, ray, cid, crew_id, sam, check=False)
     _offered(run, ray, sam, crew_id)
-    (run.folder / "status.json").write_text(json.dumps({"state": "running", "owner": sam.id}))
+    (run.folder / "status.json").write_text(json.dumps({"state": "running", "owner": sam.id}), encoding="utf-8")
     # Reachable and still running it: nothing happens.
     host_round(ray, crew_id)
-    assert json.loads((run.folder / "check.json").read_text()).get("down_since") is None
+    assert json.loads((run.folder / "check.json").read_text(encoding="utf-8")).get("down_since") is None
     assert not (run.folder / crew_step.LOCAL).exists()
     sam.node.stop()
     later(ray, runs_mod.CHECK_SECONDS + 1)
     host_round(ray, crew_id)
-    assert json.loads((run.folder / "check.json").read_text())["down_since"]
+    assert json.loads((run.folder / "check.json").read_text(encoding="utf-8"))["down_since"]
     assert not (run.folder / crew_step.LOCAL).exists()
     later(ray, 3600 + 2 * runs_mod.CHECK_SECONDS)
     reachable_again(ray)
@@ -357,7 +357,7 @@ def test_a_started_step_its_owners_haskap_no_longer_has_goes_on(haskaps, monkeyp
     can(ray, "coder")
     run = Step(tmp_path, monkeypatch, ray, cid, crew_id, sam, check=False)
     _offered(run, ray, sam, crew_id)
-    (run.folder / "status.json").write_text(json.dumps({"state": "running", "owner": sam.id}))
+    (run.folder / "status.json").write_text(json.dumps({"state": "running", "owner": sam.id}), encoding="utf-8")
     shutil.rmtree(sam.place.root / "offers")          # Sam's Haskap lost it
     host_round(ray, crew_id)
     assert (run.folder / crew_step.LOCAL).exists()
@@ -374,7 +374,7 @@ def test_ending_the_crew_takes_its_steps_back(haskaps, monkeypatch, tmp_path):
     run = Step(tmp_path, monkeypatch, ray, cid, crew_id, sam, check=False)
     _offered(run, ray, sam, crew_id)
     ray.node.end_crew(crew_id)
-    got = json.loads((run.folder / "result" / "result.json").read_text())
+    got = json.loads((run.folder / "result" / "result.json").read_text(encoding="utf-8"))
     assert got["status"] == "failed" and "the crew ended" in got["detail"]
     until(lambda: sam.node.runs.offers(crew_id)[0]["state"] == "cancelled")
     status = run.done(ray.node)
@@ -521,7 +521,7 @@ def test_a_damaged_crew_record_is_listed_and_its_conversation_not_made_a_new_cre
     from harness.crews import store
 
     ray, _sam, cid, crew_id = _crew_of_two(haskaps)
-    ray.place.crew_path(crew_id).write_text("{not json")
+    ray.place.crew_path(crew_id).write_text("{not json", encoding="utf-8")
     views = ray.node.crews()
     assert next(v for v in views if v["id"] == crew_id)["damaged"] is True
     with pytest.raises(store.CrewsError, match="could not be read"):
@@ -602,9 +602,9 @@ def test_a_damaged_wait_starts_again_rather_than_never_ending(haskaps, monkeypat
     can(ray)
     run = Step(tmp_path, monkeypatch, ray, cid, crew_id, sam, check=False)
     _offered(run, ray, sam, crew_id)
-    (run.folder / "wait.json").write_text("{damaged")
+    (run.folder / "wait.json").write_text("{damaged", encoding="utf-8")
     host_round(ray, crew_id)
-    wait = json.loads((run.folder / "wait.json").read_text())
+    wait = json.loads((run.folder / "wait.json").read_text(encoding="utf-8"))
     assert wait["owner"] == sam.id and wait["since"] > 0
 
 

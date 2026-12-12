@@ -30,9 +30,9 @@ API = "anthropic/claude-haiku-5-5"
 def _write(path: Path, rows) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     if isinstance(rows, list):
-        path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+        path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
     else:
-        path.write_text(json.dumps(rows))
+        path.write_text(json.dumps(rows), encoding="utf-8")
 
 
 # Makes a past host run under root: one step of entry/point on model making ``requests``
@@ -223,7 +223,7 @@ def test_a_limit_a_failed_step_and_a_finished_run(tmp_path):
     assert needs_you.card(_run(tmp_path / "c", {"status": "ended",
                                                 "outcome": "completed"})) is None
     live = _run(tmp_path / "d", {"status": "waiting"})
-    (live / "host" / "live.json").write_text("{}")
+    (live / "host" / "live.json").write_text("{}", encoding="utf-8")
     assert needs_you.card(live) is None
 
 

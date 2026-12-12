@@ -136,7 +136,7 @@ def test_refresh_renews_the_sign_in_for_the_plan_and_sends_no_model_request(chat
     assert v["limitation"]["url"] == "https://chatgpt.com/settings/usage"
     # Never a token in what is kept or shown.
     rec = store.load("openai") or {}
-    text = quota._path("chatgpt").read_text()
+    text = quota._path("chatgpt").read_text(encoding="utf-8")
     assert rec["access_token"] not in text and rec["refresh_token"] not in text
 
 

@@ -14,7 +14,6 @@
 # then the argument ``--``, then ``COMMAND [ARGS...]``.
 
 import os
-import resource
 import socket
 import sys
 import threading
@@ -71,6 +70,8 @@ def _serve(port: int, path: str, ready: int) -> None:
 def main() -> None:
     # No core dump from the forwarder or the command it becomes (it would hold the jail's
     # memory, tokens included); soft and hard, so neither can raise it again.
+    import resource
+
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     args = sys.argv[1:]
     # The command's environment from a descriptor (harness.runtime.env_exec), read only once

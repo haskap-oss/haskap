@@ -24,18 +24,18 @@ from __future__ import annotations
 import contextlib
 import ctypes
 import errno
-import fcntl
 import json
 import os
 import re
 import socket
+import sys
 import time
 import uuid
 from collections.abc import Callable
 from pathlib import Path
 
 from harness import paths
-from harness.runtime import storage
+from harness.runtime import file_lock, storage
 
 MARKER = ".haskap-root.json"
 POINTER = ".haskap-moved.json"
@@ -55,14 +55,9 @@ def _sandboxed() -> bool:
     return os.environ.get(SANDBOX_MARKER) == "1"
 
 
-# Fsyncs a directory so a rename in it is durable.
-# Errors: OSError through os.open or os.fsync.
+# Fsyncs a directory so a rename in it is durable (file_lock.fsync_dir).
 def _fsync_dir(path: Path) -> None:
-    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        os.fsync(fd)
-    finally:
-        os.close(fd)
+    file_lock.fsync_dir(path)
 
 
 # Replaces path with data atomically and durably.
@@ -77,13 +72,13 @@ def _fsync_dir(path: Path) -> None:
 # and its count is not checked.
 def _write_durable(path: Path, data: bytes, mode: int = 0o600) -> None:
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, mode)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | file_lock.NOFOLLOW, mode)
     try:
         os.write(fd, data)
         os.fsync(fd)
     finally:
         os.close(fd)
-    os.replace(tmp, path)
+    file_lock.replace(tmp, path)
     _fsync_dir(path.parent)
 
 
@@ -163,9 +158,9 @@ def holds_data(home: Path) -> bool:
 # Side effects: Creates the lock file (0600 less the umask) if missing; blocks until free.
 @contextlib.contextmanager
 def _locked(home: Path):
-    fd = os.open(home / LOCK, os.O_RDWR | os.O_CREAT, 0o600)
+    fd = os.open(home / LOCK, os.O_RDWR | os.O_CREAT | file_lock.BINARY, 0o600)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        file_lock.flock(fd, file_lock.LOCK_EX)
         yield
     finally:
         os.close(fd)
@@ -184,6 +179,12 @@ def ensure_home() -> Path | None:
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
     with contextlib.suppress(OSError):
         os.chmod(home, 0o700)
+    if sys.platform == "win32":
+        # Windows has no 0700: the folder is given an access list that lets in only this user
+        # (and SYSTEM and the Administrators), whatever it would inherit where it is.
+        from harness.runtime import windows_sandbox
+
+        windows_sandbox.make_owner_only(str(home))
     for d in (paths.config_dir(), paths.state_dir()):
         d.mkdir(mode=0o700, parents=True, exist_ok=True)
         with contextlib.suppress(OSError):
@@ -328,7 +329,7 @@ def _git_check(root: Path, olds: list[str]) -> tuple[list[str], dict]:
         with contextlib.suppress(OSError):
             problems += [f"{repo}: remote {u} is in the earlier place"
                          for u in (m.group(1).strip().strip('"')
-                                   for m in _URL_LINE.finditer(cfg.read_text(errors="replace")))
+                                   for m in _URL_LINE.finditer(cfg.read_text(errors="replace", encoding="utf-8")))
                          if _names_old(u, olds)]
     return problems, summary
 

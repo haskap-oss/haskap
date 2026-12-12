@@ -35,12 +35,14 @@ import queue
 import re
 import signal
 import subprocess
+import sys
 import threading
 import time
 import uuid
 from pathlib import Path
 
 from harness.catalog import capabilities
+from harness.runtime import run_control
 from harness.runtime.run_env import subprocess_env
 from harness.subscription import classify
 from harness.subscription import claude_code as cc
@@ -491,8 +493,8 @@ class ClaudeRuntime:
         except cc.Unavailable as exc:
             raise RuntimeUnavailable(str(exc)) from exc
         bridge = cc.home(self.profile) / "mcp_bridge.py"
-        if not bridge.is_file() or bridge.read_text() != BRIDGE.read_text():
-            bridge.write_text(BRIDGE.read_text())
+        if not bridge.is_file() or bridge.read_text(encoding="utf-8") != BRIDGE.read_text(encoding="utf-8"):
+            bridge.write_text(BRIDGE.read_text(encoding="utf-8"), encoding="utf-8")
         self._bridge = bridge
         if self.mac_glm:
             from harness.subscription import glm_macos
@@ -604,7 +606,13 @@ class ClaudeRuntime:
             # Claude Code gives an MCP server it starts its own whole environment,
             # which here holds the Z.ai key (``ANTHROPIC_AUTH_TOKEN``). The bridge
             # only copies bytes and needs none of it, so it is started with an
-            # empty environment: the key is in Claude Code's process alone.
+            # empty environment: the key is in Claude Code's process alone. Windows
+            # has no ``env -i``: the bridge replaces its environment itself at start.
+            if sys.platform == "win32":
+                from harness.subscription import mcp_bridge
+
+                return {MCP_SERVER: {"type": "stdio", "command": cc.system_python(),
+                                     "args": [*args[:2], mcp_bridge.FORGET, *args[2:]]}}
             return {MCP_SERVER: {"type": "stdio", "command": "/usr/bin/env",
                                  "args": ["-i", cc.system_python(), *args]}}
         return {MCP_SERVER: {"type": "stdio", "command": cc.system_python(), "args": args}}
@@ -633,7 +641,7 @@ class ClaudeRuntime:
             p.wait(timeout=grace)
         except subprocess.TimeoutExpired:
             with contextlib.suppress(ProcessLookupError):
-                os.killpg(p.pid, signal.SIGKILL)
+                run_control.signal_popen_group(p, run_control.KILL)
             p.wait(timeout=5)
 
     # ---- sessions
@@ -793,11 +801,11 @@ class ClaudeRuntime:
                 if waited > STOP_GRACE_SECONDS and not state.sigint:
                     state.sigint = True
                     with contextlib.suppress(ProcessLookupError):
-                        os.killpg(proc.pid, signal.SIGINT)
+                        run_control.signal_popen_group(proc, signal.SIGINT)
                 if waited > 2 * STOP_GRACE_SECONDS:
                     state.killed = True
                     with contextlib.suppress(ProcessLookupError):
-                        os.killpg(proc.pid, signal.SIGKILL)
+                        run_control.signal_popen_group(proc, run_control.KILL)
                     break
             if hold.due():
                 hold.release()

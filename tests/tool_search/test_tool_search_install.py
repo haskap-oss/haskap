@@ -57,7 +57,7 @@ def test_tool_search_is_pinned_and_installable():
 # Every requirement of the runtime's lock is pinned with a sha256: torch from PyTorch's CPU
 # index for both Linux machines, the rest by exact version.
 def test_the_runtime_lock_pins_every_wheel_by_hash():
-    text = (harness_root() / runtime.declared()["requirements"]).read_text()
+    text = (harness_root() / runtime.declared()["requirements"]).read_text(encoding="utf-8")
     reqs: list[str] = []
     for line in text.splitlines():
         if line.startswith("    "):
@@ -90,16 +90,16 @@ def test_earlier_tool_search_folders_are_removed_once_the_declared_one_is_instal
     monkeypatch.setenv("HASKAP_TOOLCHAINS", str(tmp_path))
     old = tmp_path / (runtime.PREFIX + "0" * 12)
     (old / runtime.ENGINE).mkdir(parents=True)
-    (old / toolchains.MARKER).write_text("0" * 64 + "\n")
+    (old / toolchains.MARKER).write_text("0" * 64 + "\n", encoding="utf-8")
     unmarked = tmp_path / (runtime.PREFIX + "1" * 12)
     unmarked.mkdir()
     named = tmp_path / (runtime.PREFIX + "backup")
     named.mkdir()
-    (named / toolchains.MARKER).write_text("x\n")
+    (named / toolchains.MARKER).write_text("x\n", encoding="utf-8")
     assert runtime.superseded() == [] and install._pruned() == "" and old.is_dir()
     now = runtime.home_dir()
     (now / runtime.ENGINE).mkdir(parents=True)
-    (now / toolchains.MARKER).write_text(runtime.digest() + "\n")
+    (now / toolchains.MARKER).write_text(runtime.digest() + "\n", encoding="utf-8")
     assert runtime.superseded() == [old]
     with monkeypatch.context() as m:
         m.setattr(toolchains, "running_from", lambda home: [7])
@@ -156,7 +156,7 @@ def test_the_licence_check_keeps_to_the_free_list(monkeypatch, tmp_path):
 # The installer's self-check reference is the reference implementation's output for the pinned
 # model: unit vectors of the model's width, the query nearer the first document.
 def test_the_self_check_reference_is_complete():
-    check = json.loads((harness_root() / runtime.declared()["check"]).read_text())
+    check = json.loads((harness_root() / runtime.declared()["check"]).read_text(encoding="utf-8"))
     assert len(check["query_vector"]) == 1024 and len(check["document_vectors"]) == 2
     norm = sum(x * x for x in check["query_vector"]) ** 0.5
     assert abs(norm - 1) < 0.01 and 0.9 <= check["min_cosine"] < 1
@@ -182,8 +182,8 @@ def test_the_installed_model_runs_confined():
     decl = runtime.declared()
     for rel, _url, size, _sha in install.wanted(decl):
         assert (INSTALLED.model / rel).stat().st_size == size
-    assert (INSTALLED.model / "LICENSE").read_text().lstrip().startswith("Apache License")
-    check = json.loads((harness_root() / decl["check"]).read_text())
+    assert (INSTALLED.model / "LICENSE").read_text(encoding="utf-8").lstrip().startswith("Apache License")
+    check = json.loads((harness_root() / decl["check"]).read_text(encoding="utf-8"))
     try:
         got = install.self_check(INSTALLED, check)
     finally:

@@ -115,8 +115,8 @@ def _layout(monkeypatch, tmp_path: Path, **extra) -> None:
 def _kimi(root: Path, decl: dict) -> None:
     d = root / f"kimi-code-{decl['kimi_code']['version']}"
     (d / "node_modules" / "k").mkdir(parents=True)
-    (d / "node_modules" / "k" / "cli.js").write_text("// cli\n")
-    (d / toolchains.MARKER).write_text(decl["kimi_code"]["lockfile_sha256"] + "\n")
+    (d / "node_modules" / "k" / "cli.js").write_text("// cli\n", encoding="utf-8")
+    (d / toolchains.MARKER).write_text(decl["kimi_code"]["lockfile_sha256"] + "\n", encoding="utf-8")
 
 
 # Checks that installed Node, Codex and Claude Code (and the planted Kimi Code)
@@ -171,7 +171,7 @@ def test_a_runtime_that_does_not_match_its_pin_is_not_found(pins, monkeypatch, t
     _layout(monkeypatch, tmp_path)
     assert install.install_component("codex")[0]
     home = toolchains.codex()["home"]
-    (home / toolchains.MARKER).write_text("0" * 64 + "\n")
+    (home / toolchains.MARKER).write_text("0" * 64 + "\n", encoding="utf-8")
     assert toolchains.codex() is None
     assert {c.id: c.state for c in install.components()}["codex"] == "missing"
     # Nor one a $HASKAP_TOOLCHAINS elsewhere does not hold: no fallback past it.
@@ -183,6 +183,6 @@ def test_a_runtime_that_does_not_match_its_pin_is_not_found(pins, monkeypatch, t
 # Checks that setup.sh's install digest line includes the checkout path, so a
 # moved or copied checkout installs its editable packages again.
 def test_the_install_digest_names_the_checkout(tmp_path):
-    text = (Path(__file__).resolve().parents[2] / "setup.sh").read_text()
+    text = (Path(__file__).resolve().parents[2] / "setup.sh").read_text(encoding="utf-8")
     line = next(x for x in text.splitlines() if x.startswith("want="))
     assert '"$ROOT"' in line

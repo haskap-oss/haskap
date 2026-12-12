@@ -15,6 +15,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -23,7 +24,7 @@ import yaml
 from harness.runtime import toolchain_install, toolchains
 
 ROOT = Path(__file__).resolve().parents[2]
-RAW = yaml.safe_load((ROOT / "config/toolchains.yaml").read_text())
+RAW = yaml.safe_load((ROOT / "config/toolchains.yaml").read_text(encoding="utf-8"))
 ARM_SECTIONS = sorted(k for k, v in RAW.items() if isinstance(v, dict) and "aarch64" in v)
 MAC_TAGS = ("darwin-arm64", "darwin-x64")
 MAC_SECTIONS = sorted(k for k, v in RAW.items() if isinstance(v, dict) and set(MAC_TAGS) & set(v))
@@ -34,9 +35,12 @@ MACHINES = [("Linux", "x86_64"), ("Linux", "aarch64"), ("Darwin", "arm64"), ("Da
 
 # Makes this process report `name` as its machine and `system` as its kernel's name.
 def _as(monkeypatch, name: str, system: str = "Linux") -> None:
-    real = os.uname()
-    fake = os.uname_result((system, real.nodename, real.release, real.version, name))
-    monkeypatch.setattr(os, "uname", lambda: fake)
+    # (Windows has no os.uname: one is given for the test, which toolchains then reads.)
+    import types
+
+    fake = types.SimpleNamespace(sysname=system, nodename="test", release="", version="",
+                                 machine=name)
+    monkeypatch.setattr(os, "uname", lambda: fake, raising=False)
 
 
 # Returns declared() as it reads on the machine `name` of `system`.
@@ -62,11 +66,13 @@ def test_machine_names_are_normalised(monkeypatch, system, raw, name, tag):
 
 
 # Checks the PLATFORMS table the directory names are built from, and the block each reads.
-def test_platforms_cover_linux_and_macos():
+def test_platforms_cover_linux_macos_and_windows():
     assert toolchains.PLATFORMS == {("Linux", "x86_64"): "linux-x64",
                                     ("Linux", "aarch64"): "linux-arm64",
                                     ("Darwin", "aarch64"): "darwin-arm64",
-                                    ("Darwin", "x86_64"): "darwin-x64"}
+                                    ("Darwin", "x86_64"): "darwin-x64",
+                                    ("Windows", "x86_64"): "win32-x64",
+                                    ("Windows", "aarch64"): "win32-arm64"}
     assert toolchains.BLOCKS == {"linux-arm64": "aarch64", "darwin-arm64": "darwin-arm64",
                                  "darwin-x64": "darwin-x64", "win32-x64": "win32-x64",
                                  "win32-arm64": "win32-arm64"}
@@ -261,7 +267,7 @@ def test_running_claude_code_without_proc(monkeypatch, tmp_path):
 
 # Returns what setup.sh's pin function prints for `section key` with MACHINE set to `machine`.
 def _pin(machine: str, section: str, key: str) -> str:
-    text = (ROOT / "setup.sh").read_text()
+    text = (ROOT / "setup.sh").read_text(encoding="utf-8")
     start = text.index("pin() {")
     end = text.index("\n}\n", start) + 3
     script = f'MACHINE={machine}\n{text[start:end]}\npin {section} {key}\n'
@@ -271,6 +277,7 @@ def _pin(machine: str, section: str, key: str) -> str:
 
 # Checks that setup.sh's pin function answers as declared() does on Linux: the machine's own
 #   block first, the section's own key otherwise; the darwin blocks never leak into it.
+@pytest.mark.skipif(sys.platform == "win32", reason="setup.sh's pin block, in bash")
 @pytest.mark.skipif(shutil.which("bash") is None, reason="bash is needed")
 @pytest.mark.parametrize("machine", ["x86_64", "aarch64"])
 def test_setup_pin_matches_declared(monkeypatch, machine):
@@ -283,6 +290,7 @@ def test_setup_pin_matches_declared(monkeypatch, machine):
 
 
 # Checks that pin prints nothing for a key a section lacks, and that a quoted value loses its quotes.
+@pytest.mark.skipif(sys.platform == "win32", reason="setup.sh's pin block, in bash")
 @pytest.mark.skipif(shutil.which("bash") is None, reason="bash is needed")
 def test_setup_pin_handles_missing_and_quoted_values():
     assert _pin("aarch64", "uv", "no_such_key") == ""

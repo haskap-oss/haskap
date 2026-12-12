@@ -148,5 +148,5 @@ def test_a_change_haskap_proposes_applies_from_its_card(journey, tmp_path, monke
     assert "Run “tests” on PC 2" in card and "Apply" in card and "Not now" in card, card
     assert "Applied." in after["card"], after
     assert "✓ You moved “tests” to PC 2 · the Workflow shows it there" in after["notes"], after
-    wf = json.loads((run / "host" / "workflow.json").read_text())
+    wf = json.loads((run / "host" / "workflow.json").read_text(encoding="utf-8"))
     assert next(n for n in wf["nodes"] if n["id"] == "s2-gitleaks")["machine"] == "pc2"

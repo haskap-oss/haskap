@@ -146,7 +146,7 @@ def _post(base, token, path, doc):
 
 
 def _records(tmp_path):
-    return [json.loads(x) for x in (tmp_path / "proxy.jsonl").read_text().splitlines()]
+    return [json.loads(x) for x in (tmp_path / "proxy.jsonl").read_text(encoding="utf-8").splitlines()]
 
 
 ASK = {"contents": [{"role": "user", "parts": [{"text": "Tell me about haskap"}]}],

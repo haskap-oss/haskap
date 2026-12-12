@@ -17,13 +17,13 @@ import base64
 import json
 import re
 import shutil
-import socket
 import subprocess
 
 import pytest
 
 from harness.entries import broker, install, packs, registry
 from harness.paths import harness_root
+from harness.runtime import winsock_unix
 
 PINNED_TGZ = ("https://registry.npmjs.org/modern-web-guidance/-/"
               "modern-web-guidance-1.0.2.tgz")
@@ -222,8 +222,7 @@ def _jailed(tmp_path, script: str, timeout: int = 120) -> subprocess.CompletedPr
     ws.mkdir(parents=True, exist_ok=True)
     (run / "home").mkdir(exist_ok=True)
     ptmp.mkdir()
-    relay = socket.socket(socket.AF_UNIX)
-    relay.bind(str(ptmp / "relay.sock"))
+    relay = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
     b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
     req = {"entry": "claude-code", "pack": "modern-web-guidance",
            "proxy_socket": "/tmp/relay.sock",

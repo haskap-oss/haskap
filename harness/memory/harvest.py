@@ -26,6 +26,7 @@ import re
 from pathlib import Path
 
 from harness.memory.store import Fact, MemoryStore
+from harness.runtime import file_lock
 
 # Build files Haskap recognises, and what they say about how the project builds.
 BUILD_FILES = ("pyproject.toml", "setup.py", "setup.cfg", "package.json", "Cargo.toml",
@@ -76,7 +77,7 @@ def record_decision(path: Path, decision: str, note: str) -> None:
     ts = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_CLOEXEC,
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | file_lock.NOFOLLOW | file_lock.CLOEXEC,
                      0o600)
         with os.fdopen(fd, "a", encoding="utf-8") as fh:
             fh.write(json.dumps({"ts": ts, "decision": decision, "note": note, "node": ""})

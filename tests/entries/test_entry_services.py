@@ -216,7 +216,7 @@ def test_scheduled_jobs_have_their_own_limit_skips_are_said_and_jobs_turn_off(he
     (h / "cron" / "jobs.json").write_text(json.dumps({"jobs": [
         {"id": "j1", "name": "Morning summary", "schedule": {"display": "every day at 08:00"},
          "next_run_at": "2026-01-01T08:00:00+00:00", "enabled": True,
-         "origin": {"platform": "telegram"}}]}))
+         "origin": {"platform": "telegram"}}]}), encoding="utf-8")
     now = 1_800_000_000.0
     monkeypatch.setattr(schedules, "_model_for", lambda state, i: "")
     schedules.tick(_State(), now)
@@ -235,7 +235,7 @@ def test_scheduled_jobs_have_their_own_limit_skips_are_said_and_jobs_turn_off(he
     assert view["limit"]["max_usd"] == 5.0
     # Turned off in its own jobs file: not due any more; on again: due.
     assert schedules.turn_job(e, "j1", False) == "Morning summary"
-    saved = json.loads((h / "cron" / "jobs.json").read_text())["jobs"][0]
+    saved = json.loads((h / "cron" / "jobs.json").read_text(encoding="utf-8"))["jobs"][0]
     assert saved["enabled"] is False and saved["state"] == "paused"
     assert saved["next_run_at"] == "2026-01-01T08:00:00+00:00"
     assert schedules.due(now) == []
@@ -265,14 +265,14 @@ def test_a_second_scheduled_run_never_starts_while_one_still_runs_on_the_same_li
     (h / "cron").mkdir()
     job = {"id": "j1", "name": "A", "schedule": {"display": "hourly"}, "enabled": True,
            "next_run_at": "2026-01-01T08:00:00+00:00"}
-    (h / "cron" / "jobs.json").write_text(json.dumps({"jobs": [job]}))
+    (h / "cron" / "jobs.json").write_text(json.dumps({"jobs": [job]}), encoding="utf-8")
     now = 1_800_000_000.0
     schedules.tick(_State(), now)
     assert len(runs.started) == 1
     # Its first run is still going (its job not advanced yet) when another time falls due:
     # two runs would each be given the whole of what is left of one limit.
     job["next_run_at"] = "2026-01-01T09:00:00+00:00"
-    (h / "cron" / "jobs.json").write_text(json.dumps({"jobs": [job]}))
+    (h / "cron" / "jobs.json").write_text(json.dumps({"jobs": [job]}), encoding="utf-8")
     schedules.tick(_State(), now + 3600)
     assert len(runs.started) == 1
     runs.runs["run-1"]["state"] = "completed"

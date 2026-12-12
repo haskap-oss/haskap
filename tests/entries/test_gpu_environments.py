@@ -80,7 +80,7 @@ def test_the_installation_itself_never_builds_its_gpu_environments(kokoro, fake_
     install._environments_into(kokoro, install.toolchains.uv(), work, tmp_path)
     made = sorted(p.name for p in (work / install.ENVS).iterdir())
     assert made == ["he"]
-    assert "cuda.lock" not in fake_uv.read_text()
+    assert "cuda.lock" not in fake_uv.read_text(encoding="utf-8")
     # Nor does the main environment find a GPU layer's packages.
     assert not list((work / "venv").rglob("_haskap_layer_cuda.pth"))
 
@@ -96,17 +96,17 @@ def test_it_is_installed_whole_and_marked_into_the_installation(kokoro, fake_uv,
     assert install.gpu_environment(kokoro, inst, "cuda", install_missing=False) is None
     got = install.gpu_environment(kokoro, inst, "cuda")
     assert got == inst / "envs" / "cuda" and not (inst / "envs" / ".cuda.partial").exists()
-    assert (got / install.GPU_MARK).read_text() == install._gpu_pin(kokoro, "cuda")
-    log = fake_uv.read_text()
+    assert (got / install.GPU_MARK).read_text(encoding="utf-8") == install._gpu_pin(kokoro, "cuda")
+    log = fake_uv.read_text(encoding="utf-8")
     assert "--require-hashes" in log and str(kokoro.adapter_dir / "envs" / "cuda.lock") in log
     # A layer's path to the main environment, written at the partial folder, holds here.
     pth = got / "lib" / "python3.12" / "site-packages" / "_haskap_main_environment.pth"
-    assert (pth.parent / pth.read_text().strip()).resolve() == \
+    assert (pth.parent / pth.read_text(encoding="utf-8").strip()).resolve() == \
         (inst / "venv" / "lib" / "python3.12" / "site-packages").resolve()
     # Once there it is kept, never built again.
     size = len(log)
     assert install.gpu_environment(kokoro, inst, "cuda") == got
-    assert len(fake_uv.read_text()) == size
+    assert len(fake_uv.read_text(encoding="utf-8")) == size
 
 
 def test_one_of_another_pin_or_unmarked_is_not_used(kokoro, tmp_path, monkeypatch):
@@ -115,7 +115,7 @@ def test_one_of_another_pin_or_unmarked_is_not_used(kokoro, tmp_path, monkeypatc
     where.mkdir(parents=True)
     assert install.gpu_environment(kokoro, tmp_path / "inst", "cuda",
                                    install_missing=False) is None
-    (where / install.GPU_MARK).write_text(json.dumps({"other": 1}))
+    (where / install.GPU_MARK).write_text(json.dumps({"other": 1}), encoding="utf-8")
     assert install.gpu_environment_ready(kokoro, tmp_path / "inst", "cuda") is None
     (where / install.GPU_MARK).unlink()
     os.symlink(tmp_path / "elsewhere", where / install.GPU_MARK)
@@ -153,7 +153,7 @@ def test_an_installed_gpu_layer_is_measured_apart(kokoro, tmp_path, monkeypatch)
     layer = inst / "envs" / "cuda"
     layer.mkdir(parents=True)
     (layer / "lib.so").write_bytes(b"y" * 50000)
-    (layer / install.GPU_MARK).write_text(install._gpu_pin(kokoro, "cuda"))
+    (layer / install.GPU_MARK).write_text(install._gpu_pin(kokoro, "cuda"), encoding="utf-8")
     (inst / "envs" / "he").mkdir()
     monkeypatch.setattr(install, "own_installed", lambda e: inst)
     p = sizes.parts(kokoro)

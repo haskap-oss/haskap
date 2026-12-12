@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import contextlib
+import sys
 
 import pytest
 
@@ -261,6 +262,15 @@ def _environment_restored():
     os.environ.update(before)
 
 
+# Per test on Windows: tmp_path named t0, t1, ... rather than after the test (pytest's 30
+#   characters). Windows' temp folder is a long path, and a Unix socket's path there may have
+#   107 bytes at most, which a test's socket in its tmp_path would pass.
+if sys.platform == "win32":
+    @pytest.fixture
+    def tmp_path(tmp_path_factory):
+        return tmp_path_factory.mktemp("t")
+
+
 # Autouse, per test: points XDG_STATE_HOME (publication records) and XDG_CONFIG_HOME (the
 #   GitHub token) at fresh temporary directories.
 @pytest.fixture(autouse=True)
@@ -473,7 +483,6 @@ def _live_conversations_closed():
     before = procs.codex_runtimes()
     yield
     import contextlib
-    import signal
     import sys
     import time
 
@@ -488,7 +497,7 @@ def _live_conversations_closed():
     if not left:
         return
     for pid, (start, _argv) in left.items():
-        testroot.signal_verified(pid, start, signal.SIGKILL, group=True)
+        testroot.signal_verified(pid, start, testroot.KILL, group=True)
     # Each is killed through a pidfd; its sandbox's own process ends with its parent's death
     # signal, which the kernel delivers after the kill: waited for, as switchgate.kill_tree does.
     deadline = time.monotonic() + 10
@@ -533,7 +542,7 @@ def config(tmp_path) -> PipelineConfig:
 def ticket(tmp_path) -> Ticket:
     paginate = tmp_path / "src" / "paginate.py"
     paginate.parent.mkdir(parents=True, exist_ok=True)
-    paginate.write_text("def page(n):\n    end = n - 1\n    return end\n")
+    paginate.write_text("def page(n):\n    end = n - 1\n    return end\n", encoding="utf-8")
     return Ticket(
         id="T-1",
         problem="Fix the off-by-one in the paginator.",

@@ -138,7 +138,7 @@ def _proc_address(field: str) -> tuple[ipaddress.IPv4Address | ipaddress.IPv6Add
 def _accepted_inode(server_port: int, client_port: int) -> int:
     for name in ("tcp", "tcp6"):
         try:
-            lines = Path(f"/proc/net/{name}").read_text().splitlines()[1:]
+            lines = Path(f"/proc/net/{name}").read_text(encoding="utf-8").splitlines()[1:]
         except OSError:
             continue
         for line in lines:

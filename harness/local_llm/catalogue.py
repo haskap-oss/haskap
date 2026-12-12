@@ -265,7 +265,7 @@ def model_home(m: Model) -> Path:
 # Returns: Whether folder home's marker equals digest.
 def _marked(home: Path, digest: str) -> bool:
     try:
-        return (home / toolchains.MARKER).read_text().strip() == digest
+        return (home / toolchains.MARKER).read_text(encoding="utf-8").strip() == digest
     except OSError:
         return False
 

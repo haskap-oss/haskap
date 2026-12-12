@@ -142,7 +142,7 @@ def test_its_openrouter_transcription_goes_through_the_proxy_in_its_jail(tmp_pat
                     "lavfi", "-i", "sine=frequency=440:duration=3", "-ar", "16000", "-ac", "1",
                     str(ws / "haskap.wav")], check=True)
     task = tmp_path / "task.md"
-    task.write_text("only: transcribe\nsource: en\nrecognition: mai\nmai: openrouter\n")
+    task.write_text("only: transcribe\nsource: en\nrecognition: mai\nmai: openrouter\n", encoding="utf-8")
     _OpenRouter.seen = []
     up = ThreadingHTTPServer(("127.0.0.1", 0), _OpenRouter)
     threading.Thread(target=up.serve_forever, daemon=True).start()
@@ -169,7 +169,7 @@ def test_its_openrouter_transcription_goes_through_the_proxy_in_its_jail(tmp_pat
         up.shutdown()
         shutil.rmtree(ptmp, ignore_errors=True)
     assert outcome.status == "completed", outcome.detail
-    src = (tmp_path / "out" / "src.srt").read_text().lower()
+    src = (tmp_path / "out" / "src.srt").read_text(encoding="utf-8").lower()
     assert "haskap" in src and "blue" in src, src
     # Its own request, as it sends it, reached the stand-in with the person's key, never a grant.
     assert len(_OpenRouter.seen) == 1, _OpenRouter.seen
@@ -183,7 +183,7 @@ def test_its_openrouter_transcription_goes_through_the_proxy_in_its_jail(tmp_pat
         "transcribeStyle": "clean"}
     assert "hx-" not in json.dumps(seen)
     # The jail held grant tokens only: its config's key is a grant, the person's keys nowhere.
-    cfg = yaml.safe_load((tmp_path / "scratch" / "videolingo" / "config.yaml").read_text())
+    cfg = yaml.safe_load((tmp_path / "scratch" / "videolingo" / "config.yaml").read_text(encoding="utf-8"))
     assert cfg["whisper"]["mai_provider"] == "openrouter"
     assert cfg["whisper"]["mai_openrouter_api_key"].startswith("hx-")
     for f in (tmp_path / "scratch").rglob("*"):
@@ -192,7 +192,7 @@ def test_its_openrouter_transcription_goes_through_the_proxy_in_its_jail(tmp_pat
             assert KEY.encode() not in data and OPENAI.encode() not in data, f
     # Measured, reserved at its worst case and charged what OpenRouter reported, on the run's
     # call.
-    rows = [json.loads(x) for x in (tmp_path / "proxy.jsonl").read_text().splitlines()]
+    rows = [json.loads(x) for x in (tmp_path / "proxy.jsonl").read_text(encoding="utf-8").splitlines()]
     rec = next(r for r in rows if r.get("route") == "/audio/transcriptions")
     # On the run's grant on OpenRouter (its intercepted openrouter.ai's), which may transcribe.
     grant = next(g for g in p.state._grants.values() if g.grant_id == rec["grant_id"])

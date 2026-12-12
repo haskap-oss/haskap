@@ -378,13 +378,20 @@ class Gate:
             if self._sock is None:
                 # A short directory of its own, under /tmp and never under TMPDIR (a test root's
                 # or a person's, any depth): a Unix socket's path is limited to 107 bytes.
-                self._dir = Path(tempfile.mkdtemp(prefix="haskap-switch-", dir="/tmp"))
+                # (Windows: in this user's local application data, which only they may read;
+                # Winsock's AF_UNIX, as harness.runtime.winsock_unix makes it.)
+                self._dir = Path(tempfile.mkdtemp(prefix="haskap-switch-", dir=_SHORT_DIR))
                 os.chmod(self._dir, 0o700)
                 path = self._dir / "gate.sock"
-                s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-                s.bind(str(path))
-                os.chmod(path, 0o600)
-                s.listen(16)
+                if sys.platform == "win32":
+                    from harness.runtime import winsock_unix
+
+                    s = winsock_unix.unix_listen(str(path), 16)
+                else:
+                    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                    s.bind(str(path))
+                    os.chmod(path, 0o600)
+                    s.listen(16)
                 self._sock = s
                 from harness.runtime import served
 
@@ -398,7 +405,7 @@ class Gate:
                 _own_dir(reg)
                 with contextlib.suppress(FileNotFoundError):
                     entry.unlink()
-                os.symlink(str(self._dir / "gate.sock"), entry)
+                _register(entry, str(self._dir / "gate.sock"))
                 self._entries.add(entry)
 
     # Accepts connections on the gate's socket, one daemon thread each, until the socket closes.
@@ -462,7 +469,9 @@ def _registry() -> Path:
     from harness.paths import config_dir
 
     tag = hashlib.sha256(str(config_dir()).encode()).hexdigest()[:16]
-    return Path(tempfile.gettempdir()) / f"haskap-{REGISTRY}-{os.getuid()}-{tag}"
+    # (Windows has no uid: its temporary folder is already this user's own.)
+    uid = os.getuid() if hasattr(os, "getuid") else "w"
+    return Path(tempfile.gettempdir()) / f"haskap-{REGISTRY}-{uid}-{tag}"
 
 
 # Makes sure the registry is this user's own directory, mode 0700, creating it when missing.
@@ -474,6 +483,14 @@ def _own_dir(reg: Path) -> None:
 
     reg.mkdir(mode=0o700, exist_ok=True)
     st = os.lstat(reg)
+    if sys.platform == "win32":
+        # No owner number or mode bits: a folder (never a link) in this user's own temporary
+        # folder, which Windows keeps to them.
+        if not stat.S_ISDIR(st.st_mode) or stat.S_ISLNK(st.st_mode) \
+                or getattr(st, "st_reparse_tag", 0):
+            raise RuntimeError(f"{reg} is not this user's own directory; the connection "
+                               "switches cannot be enforced here")
+        return
     if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
         raise RuntimeError(f"{reg} is not this user's own directory; the connection "
                            "switches cannot be enforced here")
@@ -542,14 +559,13 @@ def _broadcast(route: str) -> dict:
     # unconfirmed (thread body).
     def tell(entry: Path) -> None:
         try:
-            target = os.readlink(entry)
+            target = _target(entry)
         except OSError:
             return
-        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s = None
         try:
-            s.settimeout(APPLY_SECONDS + 5)
             try:
-                s.connect(target)
+                s = _connect(target, APPLY_SECONDS + 5)
             except (FileNotFoundError, ConnectionRefusedError):
                 # A process that has ended: nothing of it can send.
                 with contextlib.suppress(OSError):
@@ -565,7 +581,8 @@ def _broadcast(route: str) -> dict:
             with lock:
                 unconfirmed.append(entry.name)
         finally:
-            s.close()
+            if s is not None:
+                s.close()
 
     threads = [threading.Thread(target=tell, args=(e,), daemon=True) for e in entries]
     for t in threads:
@@ -735,6 +752,12 @@ def switches() -> dict[str, bool] | None:
 
 # Returns: Every readable process's pid listed under its parent pid (from /proc).
 def _children() -> dict[int, list[int]]:
+    if sys.platform == "win32":
+        from harness.runtime import windows_process
+        out: dict[int, list[int]] = {}
+        for pid, ppid in windows_process.parents().items():
+            out.setdefault(ppid, []).append(pid)
+        return out
     if sys.platform == "darwin":
         from harness.runtime import macos_process
         out: dict[int, list[int]] = {}
@@ -746,7 +769,7 @@ def _children() -> dict[int, list[int]]:
         if not d.isdigit():
             continue
         try:
-            stat = Path(f"/proc/{d}/stat").read_text()
+            stat = Path(f"/proc/{d}/stat").read_text(encoding="utf-8")
         except OSError:
             continue
         ppid = int(stat.rsplit(")", 1)[1].split()[1])
@@ -754,29 +777,109 @@ def _children() -> dict[int, list[int]]:
     return out
 
 
+# kill_tree on Windows, where a process is pinned by the handle its Popen holds (``_handle``,
+# kept until it is reaped): the root is that handle's process, never whatever holds its pid now
+# (a Popen-like object without one, or one reaped already, ends nothing). The tree (the root and
+# what descends from it, each by its creation time) is gathered into a job and the job ended, so
+# children started while it is killed end with it (windows_process.end_tree); then waits up to
+# ``wait`` seconds until none runs.
+# Returns: The pids of the tree found; empty when proc has ended or cannot be pinned.
+def _windows_kill_tree(proc, wait: float) -> list[int]:
+    from harness.runtime import windows_process
+
+    handle = getattr(proc, "_handle", None)
+    if handle is None or getattr(proc, "returncode", None) is not None:
+        return []
+    root = windows_process.handle_stat(int(handle))
+    if root is None or root["pid"] != proc.pid or root["state"] == "Z":
+        return []
+    found = windows_process.end_tree(int(handle), wait)
+    with contextlib.suppress(Exception):
+        proc.wait(timeout=max(wait, 0.5))
+    return found
+
 # Returns: pid's start time (clock ticks since boot, /proc/<pid>/stat field 22), or None when
 #   it cannot be read.
 def _start_time(pid: int) -> str | None:
+    if sys.platform == "win32":
+        from harness.runtime import windows_process
+        st = windows_process.stat(pid)
+        return st["start"] if st and st["state"] != "Z" else None
     if sys.platform == "darwin":
         from harness.runtime import macos_process
         st = macos_process.stat(pid)
         return st["start"] if st else None
     try:
-        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[19]
+        return Path(f"/proc/{pid}/stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()[19]
     except (OSError, IndexError):
         return None
 
 
-# Sends sig (SIGKILL unless given) to pid only while it is still the process that had start
+
+# Where a gate's socket folder is made: a short folder (a Unix socket's path is limited to 107
+# bytes), /tmp and never TMPDIR (a test root's or a person's, any depth); on Windows this user's
+# local application data, which only they may read.
+_SHORT_DIR = (os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()) if sys.platform == "win32" \
+    else "/tmp"
+
+
+# Records in the registry ``entry`` where this process's gate listens (``target``): a symlink to
+# it, or on Windows (where making a symlink needs an administrator or developer mode) a file
+# holding its path.
+def _register(entry: Path, target: str) -> None:
+    if sys.platform == "win32":
+        entry.write_text(target, encoding="utf-8")
+    else:
+        os.symlink(target, entry)
+
+
+# Returns: Where the gate registry ``entry`` says its gate listens (_register).
+# Errors: OSError when it cannot be read.
+def _target(entry: Path) -> str:
+    if sys.platform == "win32":
+        return entry.read_text(encoding="utf-8")
+    return os.readlink(entry)
+
+
+# Returns: A connection to the gate socket at ``target``, with ``timeout`` (Winsock's AF_UNIX on
+#   Windows, harness.runtime.winsock_unix).
+# Errors: OSError (FileNotFoundError, ConnectionRefusedError for a gate that has ended).
+def _connect(target: str, timeout: float) -> socket.socket:
+    if sys.platform == "win32":
+        from harness.runtime import winsock_unix
+
+        return winsock_unix.unix_connect(target, timeout)
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        s.settimeout(timeout)
+        s.connect(target)
+    except BaseException:
+        s.close()
+        raise
+    return s
+
+# The signal that ends a process at once. Windows has no SIGKILL: there os.kill with SIGTERM
+# is TerminateProcess, which is the same immediate end.
+KILL = getattr(signal, "SIGKILL", signal.SIGTERM)
+# A pause (Windows has no SIGSTOP: harness.runtime.windows_process suspends the process for it).
+STOP = getattr(signal, "SIGSTOP", 19)
+
+
+# Sends sig (KILL unless given) to pid only while it is still the process that had start
 # time start: the pid is pinned with a pidfd before the start time is compared, so a pid reused
 # since the scan is left alone. Without pidfd support the comparison is made just before os.kill.
 # Errors: None raised (ended processes and permission errors are ignored).
-def _kill_same(pid: int, start: str | None, sig: int = signal.SIGKILL) -> None:
+def _kill_same(pid: int, start: str | None, sig: int = KILL) -> None:
     if start is None:
         return
     if sys.platform == "darwin":
         from harness.runtime import macos_process
         macos_process.send(pid, start, sig)
+        return
+    if sys.platform == "win32":
+        # (os.kill there ends a process whatever the signal: a pause would end it.)
+        from harness.runtime import windows_process
+        windows_process.send(pid, start, sig)
         return
     try:
         fd = os.pidfd_open(pid)
@@ -797,6 +900,8 @@ def _kill_same(pid: int, start: str | None, sig: int = signal.SIGKILL) -> None:
 # Waits up to wait seconds until pid is stopped, ended or gone (/proc/<pid>/stat state T, t, Z
 # or X): a process stopped while it was starting a child has that child by then.
 def _held(pid: int, wait: float = 0.5) -> None:
+    if sys.platform == "win32":
+        return                  # a suspend there has taken hold once it returns
     if sys.platform == "darwin":
         from harness.runtime import macos_process
         deadline = time.monotonic() + wait
@@ -809,7 +914,7 @@ def _held(pid: int, wait: float = 0.5) -> None:
     deadline = time.monotonic() + wait
     while time.monotonic() < deadline:
         try:
-            state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
+            state = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()[0]
         except (OSError, IndexError):
             return
         if state in ("T", "t", "Z", "X"):
@@ -819,12 +924,16 @@ def _held(pid: int, wait: float = 0.5) -> None:
 
 # Returns: True when pid has no process or is a zombie (its sockets are closed already).
 def _gone(pid: int) -> bool:
+    if sys.platform == "win32":
+        from harness.runtime import windows_process
+        st = windows_process.stat(pid)
+        return st is None or st["state"] == "Z"
     if sys.platform == "darwin":
         from harness.runtime import macos_process
         st = macos_process.stat(pid)
         return st is None or st["state"] in ("Z", "X")
     try:
-        state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
+        state = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()[0]
     except OSError:
         return True
     return state in ("Z", "X")
@@ -844,6 +953,8 @@ def _gone(pid: int) -> bool:
 #   group's number may be another's by then, so nothing is signalled).
 # Errors: None raised for ended processes or permission errors (suppressed).
 def kill_tree(proc, wait: float = 5.0) -> list[int]:
+    if sys.platform == "win32":
+        return _windows_kill_tree(proc, wait)
     from harness.runtime import run_control
 
     pinned = run_control.pin_child(proc) if proc.returncode is None else None
@@ -852,7 +963,7 @@ def kill_tree(proc, wait: float = 5.0) -> list[int]:
         fd, root = pinned
         try:
             with contextlib.suppress(OSError):
-                run_control.signal_pin(fd, signal.SIGSTOP)
+                run_control.signal_pin(fd, STOP)
             _held(proc.pid)
             pids.append(proc.pid)
             starts = {proc.pid: root.start}
@@ -864,12 +975,12 @@ def kill_tree(proc, wait: float = 5.0) -> list[int]:
                 for k in new:
                     starts[k] = _start_time(k)
                     pids.append(k)
-                    _kill_same(k, starts[k], signal.SIGSTOP)
+                    _kill_same(k, starts[k], STOP)
                 for k in new:
                     _held(k)
             for p in reversed(pids):
                 _kill_same(p, starts[p])
-            run_control.signal_group(fd, proc.pid, signal.SIGKILL)
+            run_control.signal_group(fd, proc.pid, KILL)
         finally:
             os.close(fd)
     with contextlib.suppress(Exception):

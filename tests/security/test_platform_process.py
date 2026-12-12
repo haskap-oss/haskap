@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -34,17 +35,21 @@ import pytest
 from harness.runtime import confine, confine_check, host_git, sandbox
 from tests.support import testroot
 
+SIGKILL = getattr(signal, "SIGKILL", signal.SIGTERM)   # Windows has none: its SIGTERM ends a process at once
+
 ROOT = Path(__file__).resolve().parents[2]
 needs_landlock = pytest.mark.skipif(confine.abi() < 6, reason="Landlock ABI below 6 here")
 CAN_SANDBOX, WHY_NOT = sandbox.available()
 needs_sandbox = pytest.mark.skipif(not CAN_SANDBOX, reason=f"no sandbox here: {WHY_NOT}")
 _CLEAN = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+# The system's git (on Windows, Git for Windows wherever it is installed).
+_GIT = "/usr/bin/git" if os.path.exists("/usr/bin/git") else (shutil.which("git") or "git")
 
 
 # Runs /usr/bin/git in `repo` with no global or system config (and extra
 # environment `env`); returns the CompletedProcess without checking it.
 def _git(repo: Path, *args: str, **env: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["/usr/bin/git", "-C", str(repo), *args], capture_output=True,
+    return subprocess.run([_GIT, "-C", str(repo), *args], capture_output=True,
                           text=True, check=False, env={**os.environ, **_CLEAN, **env})
 
 
@@ -54,7 +59,7 @@ def _repo(path: Path) -> Path:
     for args in (("init", "-q"), ("config", "user.email", "t@t"), ("config", "user.name", "t")):
         _git(path, *args)
     for n in (1, 2):
-        (path / "f.txt").write_text(f"version {n}\n")
+        (path / "f.txt").write_text(f"version {n}\n", encoding="utf-8")
         _git(path, "add", "f.txt")
         _git(path, "commit", "-qm", f"c{n}")
     return path
@@ -67,9 +72,17 @@ def _repo(path: Path) -> Path:
 def _stand_in_git(tmp_path: Path, says: str) -> tuple[Path, Path]:
     bin_dir, log = tmp_path / "bin", tmp_path / "git-ran.log"
     bin_dir.mkdir()
+    if sys.platform == "win32":
+        # A program on PATH is found there by its extension (PATHEXT): git.cmd.
+        (bin_dir / "git.cmd").write_text(
+            "@echo off\r\n"
+            f'if "%~1"=="--version" (echo {says}& exit /b 0)\r\n'
+            f'echo %*>> "{log}"\r\n'
+            f'"{_GIT}" %*\r\n', encoding="utf-8")
+        return bin_dir, log
     git = bin_dir / "git"
     git.write_text(f'#!/bin/sh\nif [ "$1" = "--version" ]; then echo "{says}"; exit 0; fi\n'
-                   f'echo "$@" >> {log}\nexec /usr/bin/git "$@"\n')
+                   f'echo "$@" >> {log}\nexec /usr/bin/git "$@"\n', encoding="utf-8")
     git.chmod(0o755)
     return bin_dir, log
 
@@ -100,7 +113,7 @@ def test_a_git_older_than_any_protection_needs_is_never_run(tmp_path, monkeypatc
     for said in (str(plain.value), str(confined.value), "; ".join(refused)):
         assert f"git {version}" in said and lacks in said and need in said, said
     assert summary == "", "a run would have started with that git"
-    assert not log.exists(), f"git ran: {log.read_text()}"
+    assert not log.exists(), f"git ran: {log.read_text(encoding="utf-8")}"
 
 
 # A git whose --version does not say a git version is refused ("did not say
@@ -122,7 +135,7 @@ def test_a_git_with_every_protection_runs(tmp_path, monkeypatch, version):
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     assert host_git.run(repo, "rev-parse", "HEAD").returncode == 0
     assert confine_check.git_problems() == []
-    assert "rev-parse HEAD" in log.read_text()
+    assert "rev-parse HEAD" in log.read_text(encoding="utf-8")
 
 
 # ---------------------------------------- 2. nothing a working copy says runs
@@ -142,11 +155,11 @@ def _poisoned(tmp_path: Path) -> tuple[Path, Path]:
     marks.mkdir()
     for key in _COMMAND_KEYS:
         _git(repo, "config", key, f"touch {marks / key}; false")
-    (repo / ".gitattributes").write_text("* filter=p diff=p merge=p\n")
+    (repo / ".gitattributes").write_text("* filter=p diff=p merge=p\n", encoding="utf-8")
     hooks = repo / ".git" / "planted-hooks"
     hooks.mkdir()
     for h in ("post-checkout", "reference-transaction", "post-index-change", "pre-auto-gc"):
-        (hooks / h).write_text(f"#!/bin/sh\ntouch {marks / h}\n")
+        (hooks / h).write_text(f"#!/bin/sh\ntouch {marks / h}\n", encoding="utf-8")
         (hooks / h).chmod(0o755)
     _git(repo, "config", "core.hooksPath", str(hooks))
     # A partial clone whose promisor fetches a missing object with a command.
@@ -187,7 +200,11 @@ def test_no_read_of_an_agents_working_copy_runs_anything_it_names(tmp_path):
     if confine.abi() >= 6:
         host_git.run_confined(repo, "cat-file", "-e", _MISSING, writable=[repo, marks])
         assert not (marks / "lazy-fetch").exists()
-    # Control: the same reads with a plain git run what the copy names.
+    # Control: the same reads with a plain git run what the copy names. (Not on Windows: the
+    # copy's commands are POSIX shell lines with this PC's paths, which Git's shell reads with
+    # their backslashes as escapes, so they would mark nothing either way.)
+    if sys.platform == "win32":
+        return
     for args in _READS:
         _git(repo, *[a for a in args if a not in ("--no-ext-diff", "--no-textconv")])
     ran = {p.name for p in marks.iterdir()}
@@ -290,19 +307,19 @@ def _world(tmp_path: Path, kind: str, marker: str) -> tuple[Path, Path]:
     d = tmp_path / "d"
     d.mkdir()
     tree = d / "tree.py"
-    tree.write_text(_TREE)
+    tree.write_text(_TREE, encoding="utf-8")
     if kind == "git-filter":
         for args in (("init", "-q"), ("config", "filter.p.clean",
                                       f"{sys.executable} {tree} {marker} {d} ''"),
                      ("config", "filter.p.required", "false")):
             _git(d, *args)
-        (d / ".gitattributes").write_text("f.txt filter=p\n")
-        (d / "f.txt").write_text("x\n")
+        (d / ".gitattributes").write_text("f.txt filter=p\n", encoding="utf-8")
+        (d / "f.txt").write_text("x\n", encoding="utf-8")
     for sub in ("home", "bin"):
         (d / sub).mkdir()
-    (d / "home" / "tree.py").write_text(_TREE)
+    (d / "home" / "tree.py").write_text(_TREE, encoding="utf-8")
     host = tmp_path / "host.py"
-    host.write_text(_HEAD + textwrap.dedent(_HOSTS[kind]))
+    host.write_text(_HEAD + textwrap.dedent(_HOSTS[kind]), encoding="utf-8")
     return d, host
 
 
@@ -340,7 +357,7 @@ def test_nothing_a_process_starts_outlives_the_execution_that_started_it(tmp_pat
             time.sleep(1.5)
             assert len(_holders(marker)) == before, "the runtime ended with its thread"
         assert len(_holders(marker)) >= len(expected)
-        proc.send_signal(signal.SIGKILL)
+        proc.send_signal(SIGKILL)
         gone = _until(lambda: not _holders(marker), 20)
         assert gone, f"{kind}: still running after its parent ended: " + "; ".join(
             Path(f"/proc/{p}/cmdline").read_bytes().replace(b"\0", b" ").decode()[:160]
@@ -351,7 +368,7 @@ def test_nothing_a_process_starts_outlives_the_execution_that_started_it(tmp_pat
         for pid in _holders(marker):
             st = testroot._stat(pid)
             if st is not None and st["start"] >= born:
-                testroot.signal_verified(pid, st["start"], signal.SIGKILL,
+                testroot.signal_verified(pid, st["start"], SIGKILL,
                                          marks=[f"HASKAP_TEST_LIFETIME={marker}".encode()])
         with contextlib.suppress(Exception):
             proc.wait(5)

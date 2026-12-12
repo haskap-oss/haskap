@@ -44,7 +44,7 @@ def test_it_is_a_sound_pack_of_the_pinned_release_and_images():
     assert m.upstream.commit == "909a29cf50d180b7d4fbe4bd73746cb8604c68d8"
     assert m.upstream.tag == "2.19.2"
     assert m.upstream.licence == "MPL-2.0" and e.source_refusal() == ""
-    assert (e.source_dir / "LICENSE").read_text().startswith("Mozilla Public License")
+    assert (e.source_dir / "LICENSE").read_text(encoding="utf-8").startswith("Mozilla Public License")
     assert packs.problems(e) == [] and list(m.pack.hosts) == ["claude-code", "codex", "opencode"]
     assert (m.shelf, m.group) == ("content", "design-copy")
     assert m.install.method == "none" and m.sandbox.needs == ("service-stack",)
@@ -63,7 +63,7 @@ def test_it_is_a_sound_pack_of_the_pinned_release_and_images():
 # design) and Mailpit (mail it never sends here) are not started.
 def test_its_stack_is_its_composes_services():
     compose = yaml.safe_load((_entry().source_dir / "docker" / "images"
-                              / "docker-compose.yaml").read_text())
+                              / "docker-compose.yaml").read_text(encoding="utf-8"))
     images = {s["image"].split(":")[0].strip('"') for s in compose["services"].values()}
     assert {"penpotapp/frontend", "penpotapp/backend", "penpotapp/exporter", "penpotapp/mcp",
             "postgres", "valkey/valkey"} <= images
@@ -84,7 +84,7 @@ def test_its_stack_reaches_its_fonts_and_templates_alone():
     assert st.egress and m.network.hosts == ("fonts.googleapis.com", "fonts.gstatic.com",
                                              "raw.githubusercontent.com")
     locations = (_entry().source_dir / "docker/images/files/nginx-external-locations.conf")
-    assert set(re.findall(r"proxy_pass https://([a-z.]+)", locations.read_text())) == set(
+    assert set(re.findall(r"proxy_pass https://([a-z.]+)", locations.read_text(encoding="utf-8"))) == set(
         m.network.hosts)
     for name in ("backend", "exporter", "frontend"):
         flags = steps[name].env["PENPOT_FLAGS"].split()
@@ -99,7 +99,7 @@ def test_its_stack_reaches_its_fonts_and_templates_alone():
     assert steps["mcp"].argv == ("node", "index.js", "--multi-user")
     # Haskap's own steps reach only the stack's loopback.
     for f in (_entry().adapter_dir / "shim").glob("*.mjs"):
-        for url in re.findall(r"https?://[A-Za-z0-9][A-Za-z0-9.:-]*", f.read_text()):
+        for url in re.findall(r"https?://[A-Za-z0-9][A-Za-z0-9.:-]*", f.read_text(encoding="utf-8")):
             assert url in ("http://127.0.0.1:8080", "http://localhost:8080"), (f.name, url)
 
 
@@ -107,11 +107,11 @@ def test_its_stack_reaches_its_fonts_and_templates_alone():
 # filesystem and developer tools are never registered there).
 def test_it_offers_exactly_the_tools_of_penpots_server():
     src = _entry().source_dir / "mcp" / "packages" / "server" / "src"
-    server = (src / "PenpotMcpServer.ts").read_text()
+    server = (src / "PenpotMcpServer.ts").read_text(encoding="utf-8")
     always = re.search(r"const toolInstances: Tool<any>\[\] = \[(.*?)\];", server, re.DOTALL)
     classes = re.findall(r"new (\w+)\(", always.group(1))
     names = {re.search(r'getToolName\(\): string \{\s*return "(\w+)"',
-                       (src / "tools" / f"{c}.ts").read_text()).group(1) for c in classes}
+                       (src / "tools" / f"{c}.ts").read_text(encoding="utf-8")).group(1) for c in classes}
     mcp = _entry().manifest.sandbox.stack.mcp
     assert set(mcp.tools) == names == {"execute_code", "high_level_overview",
                                        "penpot_api_info", "export_shape"}
@@ -203,7 +203,7 @@ def test_codex_designs_in_its_own_penpot_and_penpot_exports_it(tmp_path, monkeyp
     stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
     (tmp_path / "ws").mkdir()
     task = tmp_path / "task.md"
-    task.write_text("Design a square launch post.\n")
+    task.write_text("Design a square launch post.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxp-", dir="/tmp"))
     rroot = Path(tempfile.mkdtemp(prefix="hxr-", dir="/tmp"))
     on = {}

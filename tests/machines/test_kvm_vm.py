@@ -79,10 +79,10 @@ def _pc(ram_gb: int, threads: int) -> dict:
 def _fake_keygen(path: Path, comment: str) -> None:
     if path.exists():
         return
-    path.write_text(f"PRIVATE {comment}\n")
+    path.write_text(f"PRIVATE {comment}\n", encoding="utf-8")
     os.chmod(path, 0o600)
     path.with_name(path.name + ".pub").write_text(
-        f"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5{comment.replace('-', '')} {comment}\n")
+        f"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5{comment.replace('-', '')} {comment}\n", encoding="utf-8")
 
 
 def _ready_here(monkeypatch) -> None:
@@ -132,7 +132,8 @@ def test_settings_are_kept_apart_from_the_macs_and_held_to_this_pcs_limits():
     facts = _pc(16, 8)
     got = kvm_vm.save_settings({"memory_mb": 6 * GB, "cpus": 5}, facts)
     assert got == {"memory_mb": 6 * GB, "cpus": 5, "custom": ["memory_mb", "cpus"]}
-    assert (kvm_vm.secrets_dir() / "settings.json").stat().st_mode & 0o777 == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert (kvm_vm.secrets_dir() / "settings.json").stat().st_mode & 0o777 == 0o600
     assert not (local_vm.secrets_dir() / "settings.json").exists()
     with pytest.raises(MachineError, match="from 1 GB to 8 GB on this PC"):
         kvm_vm.save_settings({"memory_mb": 12 * GB}, facts)
@@ -153,14 +154,14 @@ def test_reading_its_state_makes_no_folder(tmp_path):
 
 
 def test_its_image_is_pinned_for_x86_64_with_debians_digests():
-    doc = yaml.safe_load((ROOT / "config" / "toolchains.yaml").read_text())
+    doc = yaml.safe_load((ROOT / "config" / "toolchains.yaml").read_text(encoding="utf-8"))
     x64 = toolchains.resolve(doc["linux_vm_image"], "linux-x64")
     assert x64["url"].startswith("https://cloud.debian.org/images/cloud/trixie/")
     assert x64["url"].endswith("-amd64-20261123-2671.qcow2")
     assert len(x64["sha256"]) == 64 and len(x64["sha512"]) == 128 and x64["size"] > 10 ** 8
     assert x64.get("checked") and not x64.get("unavailable")
     # The real-VM tests boot the same image.
-    real = (ROOT / "tests/machines/test_real_vm.py").read_text()
+    real = (ROOT / "tests/machines/test_real_vm.py").read_text(encoding="utf-8")
     assert x64["sha256"] in real and x64["url"] in real.replace('"\n            "', "")
     assert f'"size": {x64["size"]}' in real
     assert toolchains.resolve(doc["linux_vm_image"], "linux-arm64").get("unavailable")
@@ -212,7 +213,7 @@ def test_qemu_must_be_the_distributions_and_new_enough(monkeypatch):
 
 def test_the_qemu_version_is_read_from_its_own_words(tmp_path):
     fake = tmp_path / "qemu-system-x86_64"
-    fake.write_text("#!/bin/sh\necho 'QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1)'\n")
+    fake.write_text("#!/bin/sh\necho 'QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1)'\n", encoding="utf-8")
     fake.chmod(0o755)
     assert kvm_vm._version_of(str(fake)) == (8, 2, 2)
     assert kvm_vm._version_of(str(tmp_path / "none")) == ()
@@ -226,7 +227,8 @@ def test_the_image_is_kept_only_with_its_pinned_size_sha256_and_sha512(tmp_path,
     _pin_bytes(monkeypatch, body)
     dest = tmp_path / "base.qcow2"
     kvm_vm.fetch_image(dest, opener=lambda url, timeout=0: _Resp(body))
-    assert dest.read_bytes() == body and dest.stat().st_mode & 0o777 == 0o400
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert dest.read_bytes() == body and dest.stat().st_mode & 0o777 == 0o400
     # The right size and sha256, another sha512: refused and deleted.
     _pin_bytes(monkeypatch, body, sha512="0" * 128)
     monkeypatch.setattr(kvm_vm, "_checked_image", None)
@@ -251,11 +253,11 @@ def test_the_image_is_kept_only_with_its_pinned_size_sha256_and_sha512(tmp_path,
 def test_its_keys_are_its_own_and_the_host_key_is_pinned_before_the_first_boot(monkeypatch):
     k = kvm_vm.keys(keygen=_fake_keygen)
     assert k["login"] == kvm_vm.secrets_dir() / "id_ed25519"
-    pinned = tunnel.known_hosts().read_text().splitlines()
+    pinned = tunnel.known_hosts().read_text(encoding="utf-8").splitlines()
     assert pinned == [f"{kvm_vm.HOST_ALIAS} {' '.join(k['host_pub'].split()[:2])}"]
     # Again: the same keys, pinned once.
     assert kvm_vm.keys(keygen=_fake_keygen) == k
-    assert len(tunnel.known_hosts().read_text().splitlines()) == 1
+    assert len(tunnel.known_hosts().read_text(encoding="utf-8").splitlines()) == 1
 
 
 def test_ssh_to_it_uses_its_own_key_and_pinned_host_key_alone(monkeypatch):
@@ -320,7 +322,8 @@ def test_the_seed_is_a_cidata_volume_kept_private(tmp_path, tool, head):
     assert seen["argv"][:len(head)] == head
     assert seen["argv"][seen["argv"].index("-volid") + 1] == "cidata"
     assert seen["modes"] == {"user-data": 0o600, "meta-data": 0o600}
-    assert iso.stat().st_mode & 0o777 == 0o600 and not (tmp_path / "seed").exists()
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert iso.stat().st_mode & 0o777 == 0o600 and not (tmp_path / "seed").exists()
     bad = lambda argv, **kw: subprocess.CompletedProcess(argv, 1, "", "no space")
     with pytest.raises(MachineError, match="no space"):
         kvm_vm.write_seed(iso, "a", "b", tool, call=bad)
@@ -393,12 +396,14 @@ def test_create_makes_an_overlay_on_the_checked_image_and_its_seed(monkeypatch):
     create = next(a for a in seen if a[1:2] == ["create"])
     assert create[:2] == [TOOLS["qemu_img"], "create"]
     assert create[create.index("-b") + 1] == str(p["base"]) and create[-1] == "48G"
-    assert p["disk"].stat().st_mode & 0o777 == 0o600
-    assert p["seed"].stat().st_mode & 0o777 == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert p["disk"].stat().st_mode & 0o777 == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert p["seed"].stat().st_mode & 0o777 == 0o600
     s = kvm_vm.state()
     assert s["created"] and s["booted"] is False and s["ready"] is False
     assert 0 < s["port"] < 65536
-    assert kvm_vm.HOST_ALIAS in tunnel.known_hosts().read_text()
+    assert kvm_vm.HOST_ALIAS in tunnel.known_hosts().read_text(encoding="utf-8")
 
 
 def test_start_refuses_one_never_made_and_use_one_not_set_up(monkeypatch):
@@ -437,7 +442,7 @@ def test_start_boots_it_once_with_its_seed_then_forgets_the_seed(monkeypatch):
     assert any("seed.iso" in a for a in argv) and started[1] == kvm_vm.FIRST_BOOT_WAIT
     assert kw["start_new_session"] and set(kw["env"]) == {"PATH", "HOME", "LANG"}
     assert "SSH_AUTH_SOCK" not in kw["env"]
-    assert got["pid"] == 4242 and kvm_vm._paths()["pid"].read_text() == "4242"
+    assert got["pid"] == 4242 and kvm_vm._paths()["pid"].read_text(encoding="utf-8") == "4242"
     assert not kvm_vm._paths()["seed"].exists() and kvm_vm.state()["booted"] is True
     got, started = _start(monkeypatch)
     assert not any("seed.iso" in a for a in started[0][0]) and started[1] == kvm_vm.BOOT_WAIT
@@ -501,7 +506,7 @@ def test_waiting_stops_at_once_on_a_host_key_that_is_not_the_pinned_one(monkeypa
 
 def test_pid_is_only_qemu_on_this_vms_disk(monkeypatch):
     kvm_vm.home()
-    kvm_vm._paths()["pid"].write_text(str(os.getpid()))
+    kvm_vm._paths()["pid"].write_text(str(os.getpid()), encoding="utf-8")
     assert kvm_vm.pid() == 0     # this test's own process is not QEMU
     assert kvm_vm.stop() is False and not kvm_vm._paths()["pid"].exists()
 
@@ -606,7 +611,7 @@ def test_its_check_starts_it_and_its_removal_takes_everything(monkeypatch):
     assert "was removed" in said and registry.load() == []
     assert not kvm_vm.home(make=False).exists()
     assert not (kvm_vm.secrets_dir() / "id_ed25519").exists()
-    assert kvm_vm.HOST_ALIAS not in tunnel.known_hosts().read_text()
+    assert kvm_vm.HOST_ALIAS not in tunnel.known_hosts().read_text(encoding="utf-8")
 
 
 def test_removal_waits_for_the_steps_using_it(monkeypatch):
@@ -698,6 +703,6 @@ def test_the_page_shows_its_card_and_its_actions_are_checked(monkeypatch):
 
     monkeypatch.setattr(capabilities, "here", lambda needs: {})
     assert routes.answer(None)["linux_vm"]["id"] == kvm_vm.ID
-    js = (ROOT / "harness/ui/page/machines.js").read_text()
+    js = (ROOT / "harness/ui/page/machines.js").read_text(encoding="utf-8")
     assert "machinePost(id, action, body)" in js and "vm.setup_about" in js
     assert "'mac-linux-vm'" in js     # (the Mac's card, when the server gives no id)

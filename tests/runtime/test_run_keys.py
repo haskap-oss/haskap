@@ -40,7 +40,8 @@ def test_keys_are_kept_privately_and_never_listed_with_their_value():
     assert rows["OPENAI_API_KEY"]["hosts"] == ["api.openai.com"] and rows["OPENAI_API_KEY"]["ai"]
     assert KEY not in json.dumps(rows) and AI not in json.dumps(rows)
     path = run_keys.store_path()
-    assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
     assert run_keys.values(["STRIPE_SECRET_KEY", "NOPE"]) == {"STRIPE_SECRET_KEY": KEY}
     assert run_keys.hosts(["OPENAI_API_KEY", "STRIPE_SECRET_KEY"]) == ["api.openai.com",
                                                                        "api.stripe.com"]
@@ -119,7 +120,8 @@ def test_a_run_gets_its_keys_in_env_out_of_git_and_they_go_when_it_ends(tmp_path
         env = (ws / ".env").read_text()
         assert f"STRIPE_SECRET_KEY={KEY}\n" in env
         assert 'ODD_KEY="has \\"quotes\\" and spaces"' in env
-        assert stat.S_IMODE(os.stat(ws / ".env").st_mode) == 0o600
+        if os.name != "nt":  # Windows has no permission bits: its access lists decide
+            assert stat.S_IMODE(os.stat(ws / ".env").st_mode) == 0o600
         assert "/.env" in (ws / ".git/info/exclude").read_text().splitlines()
         status = subprocess.run(["git", "-C", str(ws), "status", "--porcelain"],
                                 capture_output=True, text=True, check=True).stdout

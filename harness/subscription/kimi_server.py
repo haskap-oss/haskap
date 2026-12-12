@@ -32,12 +32,10 @@ from __future__ import annotations
 
 import atexit
 import contextlib
-import fcntl
 import hashlib
 import http.client
 import json
 import os
-import shutil
 import subprocess
 import sys
 import threading
@@ -51,7 +49,7 @@ from harness.paths import (
     kimi_code_runtime_path,
 )
 from harness.paths import local_only as _local_only
-from harness.runtime import run_control, toolchains
+from harness.runtime import file_lock, run_control, toolchains
 
 CONTRACT_FILE = "config/kimi-code/server-contract.json"
 PROVIDER = "managed:kimi-code"
@@ -215,12 +213,12 @@ def prepare_home(search: bool = False, compaction: dict | None = None) -> Path:
         for name in OWN_FILES_REMOVED:
             target = root / name
             if target.is_dir() and not target.is_symlink():
-                shutil.rmtree(target, ignore_errors=True)
+                file_lock.rmtree(target, ignore_errors=True)
             else:
                 target.unlink(missing_ok=True)
     cfg = cli / "config.toml"
     try:
-        text = cfg.read_text()
+        text = cfg.read_text(encoding="utf-8")
     except OSError:
         text = ""
     new = _config_text(text, search, compaction)
@@ -233,12 +231,12 @@ def prepare_home(search: bool = False, compaction: dict | None = None) -> Path:
                                             if k in LOOP_SETTINGS}:
         raise ServerError("start_failed", "Haskap could not set where the Kimi Code CLI compacts.")
     hook = kimi_code_home() / GATE_HOOK.name
-    if not hook.is_file() or hook.read_text() != GATE_HOOK.read_text():
-        hook.write_text(GATE_HOOK.read_text())
+    if not hook.is_file() or hook.read_text(encoding="utf-8") != GATE_HOOK.read_text(encoding="utf-8"):
+        hook.write_text(GATE_HOOK.read_text(encoding="utf-8"), encoding="utf-8")
     gate_root().mkdir(mode=0o700, exist_ok=True)
     if new != text:
         tmp = cfg.with_suffix(".tmp")
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | file_lock.BINARY, 0o600)
         with os.fdopen(fd, "w") as fh:
             fh.write(new)
         tmp.replace(cfg)
@@ -247,7 +245,7 @@ def prepare_home(search: bool = False, compaction: dict | None = None) -> Path:
 
 # The pinned version's server contract (``CONTRACT_FILE``).
 def contract() -> dict:
-    return json.loads((harness_root() / CONTRACT_FILE).read_text())
+    return json.loads((harness_root() / CONTRACT_FILE).read_text(encoding="utf-8"))
 
 
 # The Kimi Code CLI version pinned in ``config/toolchains.yaml``, or "".
@@ -376,13 +374,14 @@ def cli_argv(found: dict, *args: str) -> tuple[list[str], list[Path]]:
             [Path(found["node_home"]), Path(found["home"])])
 
 
-# A process's start time (/proc/<pid>/stat field 22; on macOS libproc's, through
-# run_control.proc_stat), so a reused pid is not taken for ours; "" when gone.
+# A process's start time (/proc/<pid>/stat field 22; on macOS libproc's and on Windows its
+# creation time, through run_control.proc_stat), so a reused pid is not taken for ours; ""
+# when gone.
 def _start_time(pid: int) -> str:
-    if sys.platform == "darwin":
+    if sys.platform in ("darwin", "win32"):
         return str((run_control.proc_stat(pid) or {}).get("start") or "")
     try:
-        raw = Path(f"/proc/{pid}/stat").read_text()
+        raw = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
     except OSError:
         return ""
     return raw.rsplit(")", 1)[-1].split()[19] if ")" in raw else ""
@@ -402,7 +401,7 @@ def _children() -> dict[int, list[int]]:
         if not d.isdigit():
             continue
         try:
-            raw = Path(f"/proc/{d}/stat").read_text()
+            raw = Path(f"/proc/{d}/stat").read_text(encoding="utf-8")
             ppid = int(raw.rsplit(")", 1)[-1].split()[1])
         except (OSError, ValueError, IndexError):
             continue
@@ -452,7 +451,7 @@ def listening_ports(pid: int) -> list[int]:
     ports = []
     for name in ("tcp", "tcp6"):
         try:
-            lines = Path(f"/proc/net/{name}").read_text().splitlines()[1:]
+            lines = Path(f"/proc/net/{name}").read_text(encoding="utf-8").splitlines()[1:]
         except OSError:
             continue
         for line in lines:
@@ -509,19 +508,19 @@ _owned: dict[str, subprocess.Popen] = {}
 def _locked():
     p = kimi_code_runtime_path().with_suffix(".lock")
     p.parent.mkdir(parents=True, exist_ok=True)
-    with _LOCK, open(p, "a") as fh:
+    with _LOCK, open(p, "a", encoding="utf-8") as fh:
         os.chmod(p, 0o600)
-        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+        file_lock.flock(fh.fileno(), file_lock.LOCK_EX)
         try:
             yield
         finally:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            file_lock.flock(fh.fileno(), file_lock.LOCK_UN)
 
 
 # The running server's record, or {} when none or unreadable.
 def _record() -> dict:
     try:
-        rec = json.loads(kimi_code_runtime_path().read_text())
+        rec = json.loads(kimi_code_runtime_path().read_text(encoding="utf-8"))
         return rec if isinstance(rec, dict) else {}
     except (OSError, ValueError):
         return {}
@@ -534,13 +533,13 @@ def _save_record(rec: dict) -> None:
     _write_private(kimi_code_runtime_path(), rec)
 
 
-# A process's state letter from ``/proc/<pid>/stat`` (on macOS run_control.proc_stat's),
+# A process's state letter from ``/proc/<pid>/stat`` (on macOS and Windows run_control.proc_stat's),
 # or "" when gone.
 def _state_of(pid: int) -> str:
-    if sys.platform == "darwin":
+    if sys.platform in ("darwin", "win32"):
         return str((run_control.proc_stat(pid) or {}).get("state") or "")
     try:
-        raw = Path(f"/proc/{pid}/stat").read_text()
+        raw = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
     except OSError:
         return ""
     return raw.rsplit(")", 1)[-1].split()[0] if ")" in raw else ""
@@ -565,7 +564,7 @@ def _alive(rec: dict) -> bool:
 # Errors: ServerError ``no_token`` when there is none.
 def token() -> str:
     try:
-        value = (cli_home() / "server.token").read_text().strip()
+        value = (cli_home() / "server.token").read_text(encoding="utf-8").strip()
     except OSError:
         value = ""
     if not value:
@@ -583,7 +582,7 @@ def _rotate(found: dict, home: Path, workdir: Path) -> None:
     # No network: it only writes the token file.
     proc = subprocess.run(jail_argv(argv, ro=ro, home=home, workdir=workdir, network=False),
                           env=subprocess_env(_env(home), harness_tools=False),
-                          capture_output=True, text=True, timeout=60, check=False,
+                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, check=False,
                           stdin=subprocess.DEVNULL, cwd=workdir)
     # The token is printed; it is not read from here, and never logged.
     if proc.returncode != 0 or not (cli_home() / "server.token").is_file():

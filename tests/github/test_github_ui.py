@@ -53,7 +53,7 @@ def test_a_malformed_token_is_refused_without_a_network_call(ui):
 def test_connecting_stores_the_token_and_never_echoes_it(ui):
     _, r = post(ui, "/api/github/connect", {"token": TOKEN})
     assert r["connected"] is True and r["login"] == "octo" and r["can_disconnect"] is True
-    assert auth.token_path().read_text().strip() == TOKEN
+    assert auth.token_path().read_text(encoding="utf-8").strip() == TOKEN
     assert TOKEN not in json.dumps(r) and TOKEN not in json.dumps(get(ui, "/api/github"))
     _, r = post(ui, "/api/github/disconnect", {})
     assert r["connected"] is False and not auth.token_path().exists()

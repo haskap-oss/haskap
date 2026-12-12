@@ -56,7 +56,7 @@ def test_its_manifest_routes_and_pinned_install():
     assert e.source_refusal() == ""
     assert (m.upstream.tag, m.upstream.licence) == ("v0.85.1", "MIT")
     assert m.kind == "host-agent" and m.install.method == "npm-ci"
-    lock = json.loads((e.adapter_dir / "package-lock.json").read_text())
+    lock = json.loads((e.adapter_dir / "package-lock.json").read_text(encoding="utf-8"))
     pkgs = {k: v for k, v in lock["packages"].items() if k}
     assert pkgs["node_modules/@earendil-works/pi-coding-agent"]["version"] == "0.85.1"
     # Every package by its registry integrity (its own shrinkwrap left five of its own out).
@@ -71,7 +71,7 @@ def _ctx(tmp: Path, model: str, connection: str):
 
     e = _entry()
     task = tmp / "task.md"
-    task.write_text("Do it.\n")
+    task.write_text("Do it.\n", encoding="utf-8")
     for d in ("ws", "out", "scratch"):
         (tmp / d).mkdir(exist_ok=True)
     return RunContext(entry=e, entry_point=e.manifest.entry_points[0],
@@ -120,7 +120,7 @@ def test_its_extension_blocks_what_the_check_refuses_and_fails_closed(tmp_path):
         "  (await decide('read', { path: 'a' }, '/', refuse)) ?? null,\n"
         "  await ask('ls', '/', ''),\n"
         "  withoutClientOnly({ A: '1', HASKAP_GRANT: 'x' }, ['HASKAP_GRANT']),\n"
-        "]))\n")
+        "]))\n", encoding="utf-8")
     got = json.loads(subprocess.run([oc._node(), str(probe)], capture_output=True, text=True,
                                     timeout=60, check=True, cwd=tmp_path).stdout)
     refused, allowed, unread, other, nobody, env = got
@@ -143,7 +143,7 @@ def _ready() -> bool:
 def scenario(run_dir: Path):
     srv = oc._serve(STEPS)
     task = run_dir / "task.md"
-    task.write_text("Create hello.txt containing 'hello from pi'.\n")
+    task.write_text("Create hello.txt containing 'hello from pi'.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxp-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir]).start()
     try:
@@ -165,13 +165,13 @@ def test_it_runs_jailed_and_haskaps_extension_blocks_what_haskap_refuses(tmp_pat
     (tmp_path / "ws").mkdir()
     outcome, seen = scenario(tmp_path)
     assert outcome.status == "completed", (outcome, (tmp_path / "scratch" / "pi-events.jsonl")
-                                           .read_text()[-3000:] if (tmp_path / "scratch" /
+                                           .read_text(encoding="utf-8")[-3000:] if (tmp_path / "scratch" /
                                                                     "pi-events.jsonl").exists()
                                            else "")
-    assert (tmp_path / "ws" / "hello.txt").read_text() == "hello from pi\n"
+    assert (tmp_path / "ws" / "hello.txt").read_text(encoding="utf-8") == "hello from pi\n"
     # The run's grant token never reached a command it ran.
-    assert (tmp_path / "ws" / "grant.txt").read_text() == "[none]\n"
-    assert grant_probe.found((tmp_path / "ws" / "probe.txt").read_text()) == "none"
+    assert (tmp_path / "ws" / "grant.txt").read_text(encoding="utf-8") == "[none]\n"
+    assert grant_probe.found((tmp_path / "ws" / "probe.txt").read_text(encoding="utf-8")) == "none"
     assert not (tmp_path / "ws" / "blocked.txt").exists()
     assert "Haskap's safety check did not allow" in " ".join(oc.tool_results(seen))
     assert seen and all(str(s["auth"]).startswith("Bearer hx-") for s in seen)
@@ -197,7 +197,7 @@ def test_an_orchestrators_pi_gets_exactly_pis_own_controls(tmp_path):
     from harness.entries.contract import RunContext
 
     task = tmp_path / "task.md"
-    task.write_text("agent: pi\nReview it.\n")
+    task.write_text("agent: pi\nReview it.\n", encoding="utf-8")
     for d in ("ws", "out", "scratch"):
         (tmp_path / d).mkdir()
     ctx = RunContext(entry=ralph, entry_point=ralph.manifest.entry_points[0],
@@ -209,22 +209,22 @@ def test_an_orchestrators_pi_gets_exactly_pis_own_controls(tmp_path):
     h = host_agents.prepare(ctx, "pi", tmp_path / "bin", rendered_skills=".pi/agent/skills")
     assert str(h.flags[0]).endswith("cli.js") and "-e" in h.flags and "--no-approve" in h.flags
     stand = tmp_path / "node-standin"
-    stand.write_text("#!/bin/sh\nfor a do printf 'arg %s\\n' \"$a\"; done\n")
+    stand.write_text("#!/bin/sh\nfor a do printf 'arg %s\\n' \"$a\"; done\n", encoding="utf-8")
     stand.chmod(0o755)
     wrapper = tmp_path / "wrapped-pi"
-    wrapper.write_text(host_agents.wrapper_text(dataclasses.replace(h, binary=stand)))
+    wrapper.write_text(host_agents.wrapper_text(dataclasses.replace(h, binary=stand)), encoding="utf-8")
     wrapper.chmod(0o755)
     env = {"PATH": "/usr/bin:/bin", "HASKAP_HOST_GRANT": ctx.proxy_token}
     refused = subprocess.run([str(wrapper), "install", "npm:x"], capture_output=True, text=True,
                              env=env, check=False)
     assert refused.returncode == 64 and "not offered" in refused.stderr
-    text = wrapper.read_text()
+    text = wrapper.read_text(encoding="utf-8")
     assert "skills_client.py .pi/agent/skills --for pi" in text and "--skill" in text
     # Without the rendered-skills step (its socket is the jail's): the orchestrator's own
     # options as Headless gives them.
     plain = tmp_path / "wrapped-pi-plain"
     plain.write_text(host_agents.wrapper_text(dataclasses.replace(h, binary=stand,
-                                                                  rendered_skills="")))
+                                                                  rendered_skills="")), encoding="utf-8")
     plain.chmod(0o755)
     done = subprocess.run([str(plain), "--no-session", "--mode", "json", "--provider", "openai",
                            "--model", "gpt-x", "-e", "/evil.js", "--skill", "/s", "--approve",

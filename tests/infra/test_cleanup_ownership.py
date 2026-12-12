@@ -23,6 +23,8 @@ import pytest
 from harness.runtime import run_control
 from tests.support import testroot, ui_leaks
 
+SIGKILL = getattr(signal, "SIGKILL", signal.SIGTERM)   # Windows has none: its SIGTERM ends a process at once
+
 ROOT = Path(__file__).resolve().parents[2]
 RUNNER = ROOT / "scripts" / "run_tests.py"
 CONFTEST = "from tests.support.rootplugin import *  # noqa: F401,F403\n"
@@ -45,7 +47,7 @@ def strays():
     yield idents
     for ident in idents:
         if ident is not None:
-            run_control.send(ident, signal.SIGKILL)
+            run_control.send(ident, SIGKILL)
 
 
 # Records every signal other than 0 sent through os.kill, os.killpg or signal.pidfd_send_signal
@@ -103,8 +105,8 @@ def _env(tmp_path: Path) -> dict:
 def _suite(tmp_path: Path, name: str, body: str) -> Path:
     where = tmp_path / name
     where.mkdir()
-    (where / "conftest.py").write_text(CONFTEST)
-    (where / f"test_{name}.py").write_text(body)
+    (where / "conftest.py").write_text(CONFTEST, encoding="utf-8")
+    (where / f"test_{name}.py").write_text(body, encoding="utf-8")
     return where
 
 
@@ -122,7 +124,7 @@ def _wait_for(path: Path, runner: subprocess.Popen) -> object:
     while not path.exists() and time.monotonic() < stop and runner.poll() is None:
         time.sleep(0.1)
     assert path.exists(), runner.stdout.read() if runner.poll() is not None else "the test never started"
-    return json.loads(path.read_text())
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 # Test code that starts `sleep 300` processes of every kind a test leaves (a plain child, one in a
@@ -200,7 +202,7 @@ def test_a_pid_and_group_number_taken_over_after_reaping_are_left_alone(monkeypa
         sent = _spy(monkeypatch)
         for p in (tracked, untracked):
             testroot.stop_process(p, 0.5, group=True)
-            assert not testroot.signal_child(p, signal.SIGKILL)
+            assert not testroot.signal_child(p, SIGKILL)
         testroot.stop_tracked("test", grace=0.5)
         assert other.poll() is None and sent == [], f"the process that took the pid was signalled: {sent}"
     finally:
@@ -240,7 +242,7 @@ def test_a_similar_command_line_is_never_a_reason_to_stop_a_process(base, strays
         # The leader the run recorded: the same pid and group number, an earlier start time.
         entry = {**ident, "start": ident["start"] - 7, "cmd": "0" * 16, "leader": True,
                  "boot": run_control.boot_id(), "by": os.getpid(), "label": "leader", "head": "sh"}
-        (root / "procs.jsonl").write_text(json.dumps(entry) + "\n")
+        (root / "procs.jsonl").write_text(json.dumps(entry) + "\n", encoding="utf-8")
         assert testroot.stop_recorded(root, by=os.getpid(), grace=0.5) == []
         assert testroot.stop_recorded(root, grace=0.5) == []
 
@@ -278,7 +280,7 @@ def test_ui_leaks_stops_only_what_carries_the_uis_mark():
             time.sleep(0.02)
         for pid in (marked.pid, other.pid, bare.pid):
             ui_leaks._kill_marked(pid, mark)
-        assert marked.wait(timeout=10) == -signal.SIGKILL
+        assert marked.wait(timeout=10) == -SIGKILL
         assert other.poll() is None and bare.poll() is None
     finally:
         for p in (marked, other, bare):
@@ -299,7 +301,7 @@ def test_a_passing_run_ends_children_and_grandchildren_of_every_kind(tmp_path, b
     p = _runner(tmp_path, str(suite))
     text, _ = p.communicate(timeout=180)
     assert p.returncode == 0, text
-    pairs = [tuple(x) for x in json.loads(out.read_text())]
+    pairs = [tuple(x) for x in json.loads(out.read_text(encoding="utf-8"))]
     assert _wait_gone(pairs, 10) == [], f"left running: {pairs}"
     assert list(base.iterdir()) == []
 
@@ -321,16 +323,16 @@ def test_two_runs_at_once_stop_only_their_own_processes(tmp_path, base):
         b = _runner(tmp_path, str(second))
         text_b, _ = b.communicate(timeout=180)
         assert b.returncode == 0, text_b
-        mine_b = [tuple(x) for x in json.loads((tmp_path / "second.json").read_text())]
+        mine_b = [tuple(x) for x in json.loads((tmp_path / "second.json").read_text(encoding="utf-8"))]
         assert _wait_gone(mine_b, 10) == [], "the second run ended its own"
         assert all(_runs(pid, start) for pid, start in mine_a), "and none of the first run's"
-        go.write_text("")
+        go.write_text("", encoding="utf-8")
         text_a, _ = a.communicate(timeout=180)
         assert a.returncode == 0, text_a
         assert _wait_gone(mine_a, 10) == []
         assert list(base.iterdir()) == []
     finally:
-        go.write_text("")
+        go.write_text("", encoding="utf-8")
         if a.poll() is None:
             a.kill()
             a.wait()

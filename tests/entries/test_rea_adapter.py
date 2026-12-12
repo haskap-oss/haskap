@@ -90,7 +90,7 @@ def test_its_upstream_copy_is_unchanged():
 
 def test_its_brief_exists_and_mentions_rea():
     e = _entry()
-    text = (e.adapter_dir / "brief.md").read_text()
+    text = (e.adapter_dir / "brief.md").read_text(encoding="utf-8")
     assert "REA" in text or "rea" in text
     assert "MCP" in text or "mcp" in text
 
@@ -116,7 +116,7 @@ def _fake_pinned_node(version: str):
     def fake_fetch_data(entry, work, tmp, data_url="", fetched=None):
         node = Path(work) / "node" / "bin" / "node"
         node.parent.mkdir(parents=True, exist_ok=True)
-        node.write_text(f"#!/bin/sh\necho {version}\n")
+        node.write_text(f"#!/bin/sh\necho {version}\n", encoding="utf-8")
         node.chmod(0o755)
     return fake_fetch_data
 
@@ -136,11 +136,11 @@ def test_the_install_builds_dist_from_a_copy_of_the_pinned_source(tmp_path, monk
     calls: list[tuple] = []
     toolchain = tmp_path / "toolchain-bin"
     toolchain.mkdir()
-    (toolchain / "npm").write_text("#!/bin/sh\n")
+    (toolchain / "npm").write_text("#!/bin/sh\n", encoding="utf-8")
 
     def fake_npm_ci(work, node_bin, tmp, **kw):
         (Path(work) / "node_modules").mkdir(exist_ok=True)
-        (Path(work) / "node_modules" / ".package-lock.json").write_text("{}")
+        (Path(work) / "node_modules" / ".package-lock.json").write_text("{}", encoding="utf-8")
         calls.append(("ci", Path(node_bin), kw.get("optional")))
         return subprocess.CompletedProcess([], 0, "", "")
 
@@ -148,7 +148,7 @@ def test_the_install_builds_dist_from_a_copy_of_the_pinned_source(tmp_path, monk
         # The documented compile writes REA's runtime that rea.mjs loads for `mcp`.
         out = Path(work) / "dist" / "mcp"
         out.mkdir(parents=True, exist_ok=True)
-        (out / "main.js").write_text("// built")
+        (out / "main.js").write_text("// built", encoding="utf-8")
         calls.append(("run", script, Path(node_bin)))
         return subprocess.CompletedProcess([], 0, "", "")
 
@@ -222,5 +222,5 @@ def test_its_lockfile_is_in_the_upstream_source():
     assert e.manifest.install.lockfile == "package-lock.json"
     lock = e.source_dir / "package-lock.json"
     assert lock.is_file(), "package-lock.json missing from upstream source"
-    data = json.loads(lock.read_text())
+    data = json.loads(lock.read_text(encoding="utf-8"))
     assert "lockfileVersion" in data

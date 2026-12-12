@@ -32,7 +32,6 @@
 from __future__ import annotations
 
 import errno
-import fcntl
 import fnmatch
 import hashlib
 import http.client
@@ -56,7 +55,7 @@ from pathlib import Path, PurePosixPath
 
 from harness.entries.registry import Entry
 from harness.entries.upstream import move_dir
-from harness.runtime import mirror, toolchains
+from harness.runtime import file_lock, mirror, toolchains
 from harness.runtime.language import kept as said_kept
 from harness.runtime.run_env import subprocess_env
 from harness.runtime.toolchain_install import INSTALLERS, InstallError, npm_ci, npm_run
@@ -403,7 +402,7 @@ def _replace(entry: Entry, work: Path, dest: Path) -> None:
     with _entry_lock(entry):
         if own_installed(entry) == dest:
             return
-        shutil.rmtree(dest, ignore_errors=True)
+        file_lock.rmtree(dest, ignore_errors=True)
         move_dir(work, dest)
 
 
@@ -413,9 +412,9 @@ def _replace(entry: Entry, work: Path, dest: Path) -> None:
 def _entry_lock(entry: Entry):
     lock = install_dir(entry).parent.parent / f".lock-{entry.id}"
     lock.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    fd = os.open(lock, os.O_RDWR | os.O_CREAT | file_lock.NOFOLLOW, 0o600)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        file_lock.flock(fd, file_lock.LOCK_EX)
         yield
     finally:
         os.close(fd)
@@ -437,32 +436,32 @@ def _staging(entry: Entry, parent: Path):
             if d.is_symlink() or not d.is_dir():
                 continue
             try:
-                fd = os.open(d / ".live", os.O_RDWR | os.O_NOFOLLOW)
+                fd = os.open(d / ".live", os.O_RDWR | file_lock.NOFOLLOW)
             except FileNotFoundError:
                 try:
                     stale = time.time() - d.stat().st_mtime > 3600
                 except OSError:
                     stale = False
                 if stale:
-                    shutil.rmtree(d, ignore_errors=True)
+                    file_lock.rmtree(d, ignore_errors=True)
                 continue
             except OSError:
                 continue
             try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                file_lock.flock(fd, file_lock.LOCK_EX | file_lock.LOCK_NB)
             except OSError:
                 continue    # its install is still working
             else:
-                shutil.rmtree(d, ignore_errors=True)
+                file_lock.rmtree(d, ignore_errors=True)
             finally:
                 os.close(fd)
         tmp = tempfile.mkdtemp(dir=parent)
-        live = os.open(Path(tmp) / ".live", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-        fcntl.flock(live, fcntl.LOCK_EX)
+        live = os.open(Path(tmp) / ".live", os.O_RDWR | os.O_CREAT | file_lock.NOFOLLOW, 0o600)
+        file_lock.flock(live, file_lock.LOCK_EX)
     try:
         yield tmp
     finally:
-        shutil.rmtree(tmp, ignore_errors=True)
+        file_lock.rmtree(tmp, ignore_errors=True)
         os.close(live)
 
 
@@ -604,6 +603,12 @@ def _embedding_model() -> str:
         return f"\nHaskap's embedding model was not installed ({str(exc)[:200]})"
 
 
+# Returns: what git said last when ``exc`` is its failure (" (git: ...)"), else "".
+def _git_said(exc: BaseException) -> str:
+    said = (getattr(exc, "stderr", "") or "").strip().splitlines()
+    return f" (git: {said[-1][:300]})" if said else ""
+
+
 def install(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
     from harness.entries import upstream
 
@@ -616,7 +621,7 @@ def install(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
             source_from = upstream.restore_from(entry.source_dir)[1]
         except (ValueError, subprocess.CalledProcessError) as exc:
             _refuse(f"refused: {entry.manifest.name}'s pinned source could not be restored: "
-                    f"{exc}")
+                    f"{exc}{_git_said(exc)}")
     why = entry.source_refusal()
     if why:
         _refuse(f"refused: {why}")
@@ -723,7 +728,7 @@ def _restore_skills_source(entry: Entry) -> None:
             upstream.restore_from(other.source_dir)
         except (ValueError, subprocess.CalledProcessError) as exc:
             _refuse(f"refused: {other.manifest.name}'s pinned source could not be restored: "
-                    f"{exc}")
+                    f"{exc}{_git_said(exc)}")
     why = other.source_refusal()
     if why:
         _refuse(f"refused: {why}")
@@ -738,6 +743,16 @@ def _pinned_interpreter(version: str) -> str:
     return f"{decl['version']}+{decl.get('release', '')}" if decl.get("version") else ""
 
 
+# Returns: The folder of the virtual environment ``where``'s programs: bin, on Windows Scripts.
+def venv_bin(where: Path) -> Path:
+    return Path(where) / ("Scripts" if sys.platform == "win32" else "bin")
+
+
+# Returns: The virtual environment ``where``'s interpreter (bin/python, Scripts\python.exe).
+def venv_python(where: Path) -> Path:
+    return venv_bin(where) / ("python.exe" if sys.platform == "win32" else "python")
+
+
 # Returns: The interpreter to build an entry's environment from for ``version`` ("3.12"):
 #   Haskap's own, pinned Python when it is that version (no lookup, nothing downloaded); the
 #   Python config/toolchains.yaml pins for entries of that version (entry_python_*), installed
@@ -748,7 +763,8 @@ def _pinned_interpreter(version: str) -> str:
 #   installed.
 def python_for(version: str) -> str:
     if version == f"{sys.version_info.major}.{sys.version_info.minor}":
-        own = Path(sys.base_prefix) / "bin" / f"python{version}"
+        own = Path(sys.base_prefix) / ("python.exe" if sys.platform == "win32"
+                                       else f"bin/python{version}")
         if own.is_file():
             return str(own)
     if _pinned_interpreter(version):
@@ -758,10 +774,22 @@ def python_for(version: str) -> str:
     return version
 
 
+# Returns: toolchains.uv(); on Windows, where no setup.sh installs it, the pinned uv is installed
+#   first when it is missing (checked by its sha256: toolchain_install.install_uv).
+def _pinned_uv() -> Path | None:
+    uv = toolchains.uv()
+    if uv is None and sys.platform == "win32":
+        from harness.runtime.toolchain_install import install_uv
+
+        install_uv()
+        uv = toolchains.uv()
+    return uv
+
+
 # Installs a pip-venv entry: its environment (_venv_into), then its pinned data files
 # (_fetch_data), into a new folder renamed into place once marked.
 def _pip_venv(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
-    uv = toolchains.uv()
+    uv = _pinned_uv()
     if uv is None:
         _refuse("refused: the pinned uv is not installed (./setup.sh installs it)")
     dest = install_dir(entry)
@@ -816,7 +844,7 @@ def _venv_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str = "") -> 
     def uv_run(*args: str) -> None:
         proc = subprocess.run([str(uv), *args],
                               env=subprocess_env(base, harness_tools=False),
-                              capture_output=True, text=True, timeout=1800, check=False)
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=1800, check=False)
         if proc.returncode != 0:
             _refuse(f"refused: installing {entry.manifest.name} failed: "
                     + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])
@@ -826,7 +854,7 @@ def _venv_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str = "") -> 
     # temporary folder's python.
     uv_run("venv", "--quiet", "--relocatable", "--python", python_for(m.python),
            str(work / "venv"))
-    py = str(work / "venv" / "bin" / "python")
+    py = str(venv_python(work / "venv"))
     index = ["--index-url", index_url] if index_url else []
     uv_run("pip", "install", "--quiet", "--python", py, "--require-hashes", "--no-deps",
            "--only-binary", ":all:", *index, "-r", str(lock))
@@ -866,7 +894,7 @@ def _environments_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str =
     def uv_run(name: str, *args: str) -> None:
         proc = subprocess.run([str(uv), *args],
                               env=subprocess_env(base, harness_tools=False),
-                              capture_output=True, text=True, timeout=3600, check=False)
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=3600, check=False)
         if proc.returncode != 0:
             _refuse(f"refused: installing {entry.manifest.name}'s {name} environment failed: "
                     + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])
@@ -876,7 +904,7 @@ def _environments_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str =
         if layered:
             _layer_over(where, work / "venv")
         for lock in locks:
-            uv_run(name, "pip", "install", "--quiet", "--python", str(where / "bin" / "python"),
+            uv_run(name, "pip", "install", "--quiet", "--python", str(venv_python(where)),
                    "--require-hashes", "--no-deps", "--only-binary", ":all:", *index,
                    "-r", str(lock))
 
@@ -960,7 +988,7 @@ def _environments_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str =
                 install=work, build_path=build_path, cuda=cuda)
         except (py_source_build.BuildError, OSError, subprocess.TimeoutExpired) as exc:
             _refuse(f"refused: {entry.manifest.name}'s {name} environment: {exc}")
-        uv_run(name, "pip", "install", "--quiet", "--python", str(dest / "bin" / "python"),
+        uv_run(name, "pip", "install", "--quiet", "--python", str(venv_python(dest)),
                "--no-deps", "--no-index", "--offline", *map(str, wheels))
         _future_safe_scripts(dest)
 
@@ -1032,11 +1060,11 @@ def install_gpu_environment(entry: Entry, installed_dir: Path, name: str,
         ready = gpu_environment_ready(entry, installed_dir, name)
         if ready is not None:
             return ready
-        uv = toolchains.uv()
+        uv = _pinned_uv()
         if uv is None:
             _refuse("refused: the pinned uv is not installed (./setup.sh installs it)")
         partial = installed_dir / ENVS / f".{name}.partial"
-        shutil.rmtree(partial, ignore_errors=True)
+        file_lock.rmtree(partial, ignore_errors=True)
         dest = installed_dir / ENVS / name
         env = entry.manifest.install.environments[name]
         _say(said_kept(saying("Installing its {name} environment (for this computer's NVIDIA "
@@ -1050,10 +1078,10 @@ def install_gpu_environment(entry: Entry, installed_dir: Path, name: str,
                                    downloads_url, gpu=name)
                 with _open_new(partial / GPU_MARK) as out:
                     out.write(_gpu_pin(entry, name).encode())
-                shutil.rmtree(dest, ignore_errors=True)
+                file_lock.rmtree(dest, ignore_errors=True)
                 partial.rename(dest)
             finally:
-                shutil.rmtree(partial, ignore_errors=True)
+                file_lock.rmtree(partial, ignore_errors=True)
         # Its files another installation holds, kept once (as a new installation's are).
         from harness.entries import shared_files
 
@@ -1248,7 +1276,7 @@ def _npm_ci(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
 
 # Where an npm-ci build entry's own pinned Node lands in its installation (an install.data
 # download unpacked ``to: node``, as other entries pin theirs), and so what it runs.
-PINNED_NODE = Path("node") / "bin" / "node"
+PINNED_NODE = Path("node") / toolchains.NODE_PROGRAM
 
 
 # Builds an npm-ci entry whose runtime is compiled from its source (install.build): a copy
@@ -1301,7 +1329,7 @@ def _build_node_bin(entry: Entry, work: Path, tmp: Path, toolchain_bin: Path) ->
     if not pinned.is_file():
         return toolchain_bin
     want = f"v{entry.manifest.install.node}"
-    got = subprocess.run([str(pinned), "--version"], capture_output=True, text=True,
+    got = subprocess.run([str(pinned), "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace",
                          env=subprocess_env({"PATH": "/usr/bin:/bin"}, harness_tools=False),
                          timeout=60, check=False).stdout.strip()
     if got != want:
@@ -1591,7 +1619,7 @@ def _place(d, got: Path, work: Path) -> None:
         target.mkdir(parents=True, exist_ok=True)
         try:
             with _deb_data(got) as tar:
-                tar.extractall(target, filter=_tar_filter(d.strip, d.only, d.skip))
+                _extract_tar(tar, target, d.strip, d.only, d.skip, Path(d.url))
         except (tarfile.TarError, OSError) as exc:
             _refuse(f"refused: {Path(d.url).name} could not be unpacked: {exc}")
     elif getattr(d, "debs", False):
@@ -1602,7 +1630,7 @@ def _place(d, got: Path, work: Path) -> None:
         try:
             with tarfile.open(got, {"tar.xz": "r:xz", "tar.bz2": "r:bz2"}.get(d.unpack, "r:gz")) \
                     as tar:
-                tar.extractall(target, filter=_tar_filter(d.strip, d.only, d.skip))
+                _extract_tar(tar, target, d.strip, d.only, d.skip, Path(d.url))
         except (tarfile.TarError, OSError) as exc:
             _refuse(f"refused: {Path(d.url).name} could not be unpacked: {exc}")
 
@@ -1629,7 +1657,7 @@ def _untar_member(got: Path, d, target: Path) -> None:
             with tarfile.open(inner, "r:xz" if d.member.endswith(".xz") else "r:gz") as tar:
                 if d.only and not any(_wanted(m.name, d.only) for m in tar.getmembers()):
                     _refuse(f"refused: {name}'s {d.member} holds none of {', '.join(d.only)}")
-                tar.extractall(target, filter=_tar_filter(d.strip, d.only, d.skip))
+                _extract_tar(tar, target, d.strip, d.only, d.skip, Path(d.url))
         except (tarfile.TarError, OSError) as exc:
             _refuse(f"refused: {name}'s {d.member} could not be unpacked: {exc}")
 
@@ -1652,7 +1680,7 @@ def _untar_debs(got: Path, d, target: Path) -> None:
                     with outer.extractfile(member) as src, inner.open("wb") as out:
                         shutil.copyfileobj(src, out)
                     with _deb_data(inner) as tar:
-                        tar.extractall(target, filter=_tar_filter(d.strip, d.only, d.skip))
+                        _extract_tar(tar, target, d.strip, d.only, d.skip, Path(d.url))
                     inner.unlink()
                     done += 1
         except (tarfile.TarError, OSError) as exc:
@@ -1777,7 +1805,7 @@ def fetch_optional(entry: Entry, name: str, data_url: str = "") -> Path:
     if ready is not None:
         return ready
     where = optional_dir(entry, name)
-    shutil.rmtree(where, ignore_errors=True)
+    file_lock.rmtree(where, ignore_errors=True)
     where.mkdir(parents=True, exist_ok=True)
     d = sets[name]
     gated = _gated_sha256s(entry, d) if d.account else {}
@@ -2033,7 +2061,7 @@ def _unzip(archive: Path, dest: Path, strip: int = 0, only: tuple[str, ...] = ()
             out.parent.mkdir(parents=True, exist_ok=True)
             with z.open(info) as src, _open_new(out) as dst:
                 shutil.copyfileobj(src, dst)
-                os.fchmod(dst.fileno(), 0o755 if (info.external_attr >> 16) & 0o111 else 0o644)
+                file_lock.fchmod(dst.fileno(), 0o755 if (info.external_attr >> 16) & 0o111 else 0o644)
         for parts, target in links:
             out = dest.joinpath(*parts)
             _within(real, out.parent, archive, parts)
@@ -2073,7 +2101,7 @@ def _within(root: Path, path: Path, archive: Path, parts) -> None:
 #   ``path`` itself.
 # Errors: OSError (ELOOP when ``path`` is a link).
 def _open_new(path: Path):
-    return os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW,
+    return os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | file_lock.NOFOLLOW,
                              0o644), "wb")
 
 
@@ -2084,9 +2112,9 @@ def _chmod_inside(work: Path, path: Path, mode: int) -> None:
     if not _inside(work.resolve(), path.parent):
         _refuse(f"refused: {path.relative_to(work)} is reached through a link that leads out of "
                 "its installation")
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    fd = os.open(path, os.O_RDONLY | file_lock.NOFOLLOW | getattr(os, "O_NONBLOCK", 0))
     try:
-        os.fchmod(fd, mode)
+        file_lock.fchmod(fd, mode)
     finally:
         os.close(fd)
 
@@ -2100,6 +2128,112 @@ def _wanted(name: str, only: tuple[str, ...], skip: tuple[str, ...] = ()) -> boo
         return True
     parts = PurePosixPath(name).parts
     return any(parts[:len(PurePosixPath(o).parts)] == PurePosixPath(o).parts for o in only)
+
+
+# Unpacks the open ``tar`` (downloaded as ``archive``) into ``dest``, its first ``strip``
+#   folders left out (with ``only``, just those members; without ``skip``'s): through tarfile's
+#   "data" filter (_tar_filter); on Windows by _untar_plain, which needs no filter.
+# Errors: InstallError for a member that would land outside ``dest`` or is no plain file.
+def _extract_tar(tar, dest: Path, strip: int, only: tuple[str, ...], skip: tuple[str, ...],
+                 archive: Path) -> None:
+    if sys.platform == "win32":
+        _untar_plain(tar, dest, strip, only, skip, archive)
+    else:
+        tar.extractall(dest, filter=_tar_filter(strip, only, skip))
+
+
+# The names Windows gives its devices: a file so named (with any extension) is the device.
+_WINDOWS_DEVICES = frozenset({"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
+                              *(f"COM{i}" for i in range(10)), *(f"LPT{i}" for i in range(10))})
+
+
+# Windows: unpacks ``tar`` as _extract_tar says, writing only folders and plain files, so it
+#   needs no extraction filter (the Python 3.12 Windows installers end at 3.12.10, whose filter
+#   has the bypasses _tar_filter names, all through links). Each name is checked first: no
+#   absolute path, drive, "..", backslash, colon (a stream), trailing dot or space, or device
+#   name. No link is made (Windows lets only an administrator or Developer Mode make one): a
+#   hard link is a copy of the member it names, written earlier inside; a symbolic link one of
+#   what it leads to inside the archive, once all else is written; any other kind is refused.
+# Errors: InstallError.
+def _untar_plain(tar, dest: Path, strip: int, only: tuple[str, ...], skip: tuple[str, ...],
+                 archive: Path) -> None:
+    dest.mkdir(parents=True, exist_ok=True)
+    real = dest.resolve()
+
+    def checked(name: str) -> tuple[str, ...]:
+        parts = PurePosixPath(name).parts
+        bad = (name.startswith("/") or "\\" in name or ".." in parts
+               or any(":" in s or s != s.rstrip(" .") or s.split(".")[0].upper() in _WINDOWS_DEVICES
+                      for s in parts))
+        if bad:
+            _refuse(f"refused: {archive.name} holds {name!r}, which is not a plain file inside it")
+        return parts[strip:]
+
+    written: dict[tuple[str, ...], Path] = {}
+    links: list[tuple[tuple[str, ...], tuple[str, ...]]] = []
+    for member in tar:
+        if not _wanted(member.name, only, skip):
+            continue
+        parts = checked(member.name)
+        if not parts:
+            continue
+        out = dest.joinpath(*parts)
+        _within(real, out.parent, archive, parts)
+        if member.isdir():
+            out.mkdir(parents=True, exist_ok=True)
+        elif member.isreg():
+            out.parent.mkdir(parents=True, exist_ok=True)
+            src = tar.extractfile(member)
+            with src, _open_new(out) as dst:
+                shutil.copyfileobj(src, dst)
+                file_lock.fchmod(dst.fileno(), 0o755 if member.mode & 0o111 else 0o644)
+            written[parts] = out
+        elif member.islnk():
+            to = checked(member.linkname)
+            if to not in written:
+                _refuse(f"refused: {archive.name} holds {member.name!r}, a link to what it "
+                        "does not hold before it")
+            out.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(written[to], out)
+            written[parts] = out
+        elif member.issym():
+            # Where it leads, from its own folder, step by step: never above what is unpacked.
+            at = list(parts[:-1])
+            for step in member.linkname.split("/"):
+                if step == "..":
+                    if not at:
+                        _refuse(f"refused: {archive.name} holds {member.name!r}, a link that "
+                                "leads out of it")
+                    at.pop()
+                elif step not in ("", "."):
+                    at.append(step)
+            if member.linkname.startswith("/") or not at:
+                _refuse(f"refused: {archive.name} holds {member.name!r}, a link that leads out "
+                        "of it")
+            links.append((parts, tuple(at)))
+        else:
+            _refuse(f"refused: {archive.name} holds {member.name!r}, which is not a plain file "
+                    "inside it")
+    # Each link as a copy of what it leads to (a link to a link followed, at most as many times
+    # as there are links); one that leads to nothing here is left out, as a dangling link is.
+    for _ in range(len(links)):
+        left = []
+        for parts, to in links:
+            src = dest.joinpath(*to)
+            if to in written or (src.is_dir() and _inside(real, src)):
+                out = dest.joinpath(*parts)
+                _within(real, out.parent, archive, parts)
+                out.parent.mkdir(parents=True, exist_ok=True)
+                if src.is_dir():
+                    shutil.copytree(src, out, dirs_exist_ok=True)
+                else:
+                    shutil.copyfile(src, out)
+                    written[parts] = out
+            else:
+                left.append((parts, to))
+        if len(left) == len(links):
+            break
+        links = left
 
 
 # Returns: The extraction filter for a tar unpacked with its first ``strip`` folders left
@@ -2179,7 +2313,7 @@ def _release(entry: Entry, *, index_url: str = "") -> str:
             # Its own Python environment beside the downloads (its python links to the
             # interpreter it was made from; the broker lets the jail read that).
             _say(N_("Installing its Python packages"))
-            uv = toolchains.uv()
+            uv = _pinned_uv()
             if uv is None:
                 _refuse("refused: the pinned uv is not installed (./setup.sh installs it)")
             # Its wheels come from the package index (``index_url`` is the downloads'
@@ -2267,7 +2401,7 @@ def _adapter_node_packages(entry: Entry, work: Path, tmp: Path) -> None:
         _refuse(f"refused: npm ci did not install {entry.manifest.name}'s Node packages: "
                 + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])
     link = work / NODE_GLOBAL
-    if (work / "node" / "bin" / "node").is_file() and not link.exists():
+    if (work / PINNED_NODE).is_file() and not link.exists():
         link.parent.mkdir(parents=True, exist_ok=True)
         link.symlink_to(Path("..", "..", NODE_PACKAGES, "node_modules"))
 
@@ -2310,7 +2444,7 @@ def _node_builds(entry: Entry, work: Path, tmp: Path) -> None:
         missing = [m for m in b.makes if not (dest / m).exists()]
         if missing:
             _refuse(f"refused: building {b.source} did not make {missing}")
-        shutil.rmtree(dest / "node_modules", ignore_errors=True)
+        file_lock.rmtree(dest / "node_modules", ignore_errors=True)
 
 
 # ------------------------------------------------------------------ macOS
@@ -2443,7 +2577,7 @@ def _codesign_problem(prog: Path) -> str:
         return ""
     try:
         proc = subprocess.run(["/usr/bin/codesign", "--verify", str(prog)], capture_output=True,
-                              text=True, timeout=120, check=False,
+                              text=True, encoding="utf-8", errors="replace", timeout=120, check=False,
                               env=subprocess_env({"PATH": "/usr/bin:/bin"}, harness_tools=False))
     except (OSError, subprocess.TimeoutExpired):
         return ""

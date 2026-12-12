@@ -15,7 +15,6 @@ from __future__ import annotations
 import json
 import re
 import shutil
-import socket
 import tempfile
 from pathlib import Path
 
@@ -24,6 +23,7 @@ import pytest
 from harness.entries import broker, install, registry, support
 from harness.entries import run as entry_run
 from harness.entries.manifest import CONNECTIONS
+from harness.runtime import winsock_unix
 from tests.entries.test_mac_catalog import on_a_mac  # noqa: F401 (a fixture)
 from tests.entries.test_run_entry import _bwrap_works
 
@@ -60,12 +60,12 @@ def test_it_is_a_sound_pack_of_the_pinned_release():
 
 def test_its_upstream_record_is_pinned_and_its_licence_is_apache_2_0():
     record = json.loads((ROOT / "catalog_upstream" / "hyperframes"
-                         / ".haskap-upstream.json").read_text())
+                         / ".haskap-upstream.json").read_text(encoding="utf-8"))
     assert record["commit"] == COMMIT and record["tag"] == "v0.9.85"
     assert record["repo"] == "https://github.com/heygen-com/hyperframes"
     assert record["licence"] == "Apache-2.0" and re.fullmatch(r"[0-9a-f]{64}",
                                                               record["tree_sha256"])
-    text = (_entry().source_dir / "LICENSE").read_text()
+    text = (_entry().source_dir / "LICENSE").read_text(encoding="utf-8")
     assert "Apache License" in text and "Version 2.0, January 2004" in text
 
 
@@ -82,7 +82,7 @@ def test_its_downloads_are_pinned_by_hash_and_its_lockfile_by_integrity():
         assert [d.to for d in downloads] == ["browser", "node", "ffmpeg/bin"]
         for d in downloads:
             assert re.fullmatch(r"[0-9a-f]{64}", d.sha256)
-    lock = json.loads((e.adapter_dir / "package-lock.json").read_text())
+    lock = json.loads((e.adapter_dir / "package-lock.json").read_text(encoding="utf-8"))
     pkgs = {k: v for k, v in lock["packages"].items() if k}
     assert pkgs["node_modules/hyperframes"]["version"] == "0.9.85"
     assert pkgs["node_modules/hyperframes"]["license"] == "Apache-2.0"
@@ -152,7 +152,7 @@ def test_each_platform_has_its_own_browser_node_and_ffmpeg_laid_out_the_same():
         # Every pin added for another platform also carries the size its publisher gives.
         assert platform == "linux-x64" or all(d.size for d in (browser, node, ffmpeg))
     # The same FFmpeg wheels Haskap pins for its own use, where it pins them.
-    pinned = yaml.safe_load((ROOT / "config" / "toolchains.yaml").read_text())["ffmpeg"]
+    pinned = yaml.safe_load((ROOT / "config" / "toolchains.yaml").read_text(encoding="utf-8"))["ffmpeg"]
     x64, arm64 = extra["linux-x64"][2], extra["linux-arm64"][2]
     assert (x64.url, x64.sha256, x64.size) == (pinned["url"], pinned["sha256"], pinned["size"])
     assert (arm64.url, arm64.sha256, arm64.size) == (pinned["aarch64"]["url"],
@@ -167,7 +167,7 @@ def test_its_brief_points_hyperframes_at_the_pinned_programs_and_forbids_the_net
 
     e = _entry()
     text = packs.brief(e, Path("/out")) if install.installed(e) else \
-        (e.adapter_dir / "brief.md").read_text()
+        (e.adapter_dir / "brief.md").read_text(encoding="utf-8")
     for name in ("HYPERFRAMES_BROWSER_PATH", "HYPERFRAMES_FFMPEG_PATH",
                  "HYPERFRAMES_FFPROBE_PATH"):
         assert name in text
@@ -206,7 +206,7 @@ def test_the_jail_renders_a_composition_to_an_mp4_with_no_network(tmp_path):
     ws, out, scratch = tmp_path / "ws", tmp_path / "out", tmp_path / "scratch"
     for d in (ws / "video", out, scratch / "home"):
         d.mkdir(parents=True)
-    (ws / "video" / "index.html").write_text(COMPOSITION)
+    (ws / "video" / "index.html").write_text(COMPOSITION, encoding="utf-8")
     env = {"HOME": str(scratch / "home"), "TMPDIR": str(scratch), "LANG": "C.UTF-8",
            "PATH": f"{inst}/node/bin:/usr/bin:/bin",
            **e.manifest.pack.env,
@@ -220,8 +220,7 @@ def test_the_jail_renders_a_composition_to_an_mp4_with_no_network(tmp_path):
               f"-frames:v 1 {out}/still.png\n")
     ptmp = Path(tempfile.mkdtemp(prefix="hxh-", dir="/tmp"))
     # No gate: the jail's one way out is a socket nothing answers, so it reaches nothing.
-    dead = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    dead.bind(str(ptmp / "relay.sock"))
+    dead = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
 
     class _NoGrant:

@@ -35,8 +35,9 @@ from pathlib import Path
 import pytest
 import yaml
 
+from adapters._shared.injail import unix_client
 from harness.entries import broker, manifest, packs, registry, stack_gate
-from harness.runtime import container, memory_limit, service_stack
+from harness.runtime import container, memory_limit, service_stack, winsock_unix
 from tests.entries.test_sandbox_needs import _digest, _FakeRegistry
 
 BRIDGE = packs.STACK_BRIDGE
@@ -45,7 +46,7 @@ BRIDGE = packs.STACK_BRIDGE
 # ------------------------------------------------------------------ the manifest
 
 def _doc() -> dict:
-    return yaml.safe_load((registry.get("penpot").adapter_dir / "manifest.yaml").read_text())
+    return yaml.safe_load((registry.get("penpot").adapter_dir / "manifest.yaml").read_text(encoding="utf-8"))
 
 
 def _step(d: dict, name: str) -> dict:
@@ -141,12 +142,12 @@ def test_the_broker_builds_each_step_from_the_manifest_alone(tmp_path, monkeypat
         assert gate.code_tools == {"execute_code": "code"} and gate.token_param == "userToken"
         assert gate.upstream == stack.socket(4401)
         assert gate.token() == ""
-        (state / "mcp-token").write_text("tok-1\n")
+        (state / "mcp-token").write_text("tok-1\n", encoding="utf-8")
         assert gate.token() == "tok-1"
         # A token file that is a link is never followed.
         (state / "mcp-token").unlink()
         (state / "mcp-token").symlink_to(tmp_path / "elsewhere")
-        (tmp_path / "elsewhere").write_text("other")
+        (tmp_path / "elsewhere").write_text("other", encoding="utf-8")
         assert gate.token() == ""
         # With no risk service the gate refuses every code call.
         assert gate.risk("x", "/") == (False, "no safety check is connected")
@@ -239,9 +240,7 @@ class _Upstream:
 
     def __init__(self, path: Path) -> None:
         self.path, self.seen = path, []
-        self.srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.srv.bind(str(path))
-        self.srv.listen(8)
+        self.srv = winsock_unix.unix_listen(str(path), 8)
         threading.Thread(target=self._loop, daemon=True).start()
 
     def _loop(self) -> None:
@@ -270,8 +269,7 @@ class _Upstream:
 
 
 def _post(path: Path, body: bytes, *, method: str = "POST", target: str = "/mcp") -> bytes:
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-        s.connect(str(path))
+    with unix_client.connect(str(path)) as s:
         s.sendall(f"{method} {target} HTTP/1.1\r\nContent-Length: {len(body)}\r\n\r\n".encode()
                   + body)
         data = b""
@@ -404,7 +402,7 @@ def test_a_stack_runs_on_a_private_loopback_and_is_torn_down(tmp_path, monkeypat
     run, private, out = tmp_path / "run", tmp_path / "private", tmp_path / "run" / "out"
     for d in (run, private, out):
         d.mkdir(parents=True, exist_ok=True)
-    (private / "secret.txt").write_text("secret\n")
+    (private / "secret.txt").write_text("secret\n", encoding="utf-8")
     monkeypatch.setenv("HASKAP_SUPERVISOR_ONLY", "leaked")
     work = run / "stack"
     state = work / "state"
@@ -440,12 +438,12 @@ def test_a_stack_runs_on_a_private_loopback_and_is_torn_down(tmp_path, monkeypat
                                 socket_dir=tmp_path)
     try:
         stack.start()
-        assert (state / "uid").read_text().strip() == "1234"
-        assert not (state / "seen").read_text().strip()
-        assert (state / "env").read_text().strip() == "clean"
-        assert (state / "net").read_text().strip() == "blocked"
-        assert "127.0.0.1\tlocalhost" in (state / "hosts").read_text()
-        assert (state / "fetched").read_text() == "made\n"
+        assert (state / "uid").read_text(encoding="utf-8").strip() == "1234"
+        assert not (state / "seen").read_text(encoding="utf-8").strip()
+        assert (state / "env").read_text(encoding="utf-8").strip() == "clean"
+        assert (state / "net").read_text(encoding="utf-8").strip() == "blocked"
+        assert "127.0.0.1\tlocalhost" in (state / "hosts").read_text(encoding="utf-8")
+        assert (state / "fetched").read_text(encoding="utf-8") == "made\n"
         # Haskap's side reaches the service through its relay alone.
         got = _post_http(stack.socket(18080), "GET / HTTP/1.0\r\n\r\n")
         assert b"made" in got
@@ -454,7 +452,7 @@ def test_a_stack_runs_on_a_private_loopback_and_is_torn_down(tmp_path, monkeypat
         assert stack.finish() == []
     finally:
         stack.close()
-    assert (out / "exported.txt").read_text() == "made\n"
+    assert (out / "exported.txt").read_text(encoding="utf-8") == "made\n"
     assert not work.exists() and not stack.socket(18080).exists()
     stopped = [r for r in stack.records if r.get("control") == "stack_stopped"]
     assert stopped and stopped[0]["limit_mb"] == 256 and not stopped[0]["exceeded"]
@@ -488,8 +486,7 @@ def test_a_failed_step_is_named_and_the_stack_torn_down(tmp_path, monkeypatch):
 
 
 def _post_http(path: Path, request: str) -> bytes:
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-        s.connect(str(path))
+    with unix_client.connect(str(path)) as s:
         s.sendall(request.encode())
         data = b""
         while chunk := s.recv(65536):
@@ -578,9 +575,9 @@ def test_a_stack_with_egress_reaches_its_hosts_alone(tmp_path, monkeypatch):
     stack.closers.append(gate.close)
     try:
         stack.start()
-        font = (state / "font").read_text()
-        other = (state / "other").read_text().strip()
-        ip = (state / "ip").read_text().strip()
+        font = (state / "font").read_text(encoding="utf-8")
+        other = (state / "other").read_text(encoding="utf-8").strip()
+        ip = (state / "ip").read_text(encoding="utf-8").strip()
     finally:
         stack.close()
         srv.close()
@@ -590,5 +587,5 @@ def test_a_stack_with_egress_reaches_its_hosts_alone(tmp_path, monkeypatch):
             if r.get("control") == "stack_egress"]
     assert ("fonts.test:443", True) in seen, seen
     assert not any(a for t, a in seen if not t.startswith("fonts.test")), seen
-    rows = [json.loads(x) for x in (tmp_path / "hosts.jsonl").read_text().splitlines()]
+    rows = [json.loads(x) for x in (tmp_path / "hosts.jsonl").read_text(encoding="utf-8").splitlines()]
     assert any(r["target"] == "fonts.test:443" and r["allowed"] for r in rows)

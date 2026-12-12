@@ -42,6 +42,20 @@ def command(kind: str) -> list[str]:
     raise ValueError('Choose installation checks or the full test suite.')
 
 
+# Sends ``sig`` to the job's own process group (it was started in a session of its own). Windows
+# has no process groups and no signal but a process's end: there the job and what it started
+# are ended (harness.runtime.switchgate.kill_tree, through the handle its Popen holds).
+def _end_group(proc, sig: int) -> None:
+    if sys.platform == 'win32':
+        from harness.runtime import switchgate
+        switchgate.kill_tree(proc, wait=5.0)
+        return
+    try:
+        os.killpg(proc.pid, sig)
+    except ProcessLookupError:
+        pass
+
+
 def _run(kind: str) -> None:
     global _PROCESS
     from harness.runtime.run_env import subprocess_env
@@ -67,19 +81,13 @@ def _run(kind: str) -> None:
                 # The suite runner gives its readguard children 60 seconds to
                 # clean up. Keep that allowance, then end this job's own process
                 # group rather than only its parent. Never signal by process name.
-                try:
-                    os.killpg(proc.pid, signal.SIGTERM)
-                except ProcessLookupError:
-                    pass
+                _end_group(proc, signal.SIGTERM)
                 try:
                     proc.wait(timeout=75)
                 except subprocess.TimeoutExpired:
                     pass
                 finally:
-                    try:
-                        os.killpg(proc.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
+                    _end_group(proc, getattr(signal, 'SIGKILL', signal.SIGTERM))
                     proc.wait()
                 state = 'timed_out'
             output.seek(0, 2)
@@ -113,10 +121,7 @@ def cancel() -> None:
         _JOB['cancel_requested'] = True
         proc = _PROCESS
     if proc is not None:
-        try:
-            os.killpg(proc.pid, signal.SIGTERM)
-        except ProcessLookupError:
-            pass
+        _end_group(proc, signal.SIGTERM)
 
 
 def start(kind: str) -> tuple[int, dict]:

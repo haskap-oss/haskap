@@ -89,8 +89,8 @@ def test_the_server_says_which_repository_it_builds_in(live, httpd, tmp_path):
 # Returns the page as served (index.html and page/*.js, as harness.ui.server.page_bytes
 # joins them) with JS block and line comments removed.
 def _page_code() -> str:
-    page = (UI_DIR / "index.html").read_text() + "".join(
-        p.read_text() for p in sorted((UI_DIR / "page").glob("*.js")))
+    page = (UI_DIR / "index.html").read_text(encoding="utf-8") + "".join(
+        p.read_text(encoding="utf-8") for p in sorted((UI_DIR / "page").glob("*.js")))
     page = re.sub(r"/\*.*?\*/", "", page, flags=re.DOTALL)
     return re.sub(r"^\s*//.*$", "", page, flags=re.MULTILINE)
 

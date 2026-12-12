@@ -61,14 +61,14 @@ def test_an_owner_record_from_google_sign_in_is_no_owner_and_its_sessions_count_
     _mail_settings(w)
     assert config.mail_ready()
     sid = _earlier_owner(w)
-    before = owner.owner_path().read_text()
+    before = owner.owner_path().read_text(encoding="utf-8")
     assert owner.load() is None
     assert w.get("/api/meta", sid)[0] == 401
     status = w.get("/api/auth/status")[1]
     assert status["owner"] is False and status["signed_in"] is False
     st, _body = w.password(email=GOOGLE["email"], password="anything long enough")
     assert st != 200 and w.smtp.messages == []
-    assert owner.owner_path().read_text() == before
+    assert owner.owner_path().read_text(encoding="utf-8") == before
 
 
 # Proves that recovery without an owner is only a first-run link, and that the
@@ -177,7 +177,7 @@ def test_mail_settings_of_another_version_are_refused_and_kept_aside(auth, versi
     config.configure_sessions(idle_days=7)
     [kept] = config.config_path().parent.glob("access.json.unsupported-*")
     assert kept.read_bytes() == original
-    now = json.loads(config.config_path().read_text())
+    now = json.loads(config.config_path().read_text(encoding="utf-8"))
     assert now["version"] == config.VERSION and now["idle_days"] == 7
     assert "client_id" not in now and "migrated_from" not in now
     assert now["mail"]["transport"] == "" and not config.load().unsupported
@@ -202,14 +202,14 @@ def test_a_password_stored_under_weaker_parameters_is_stored_again_at_sign_in(au
     salt = b"s" * passwords.SALT_BYTES
     weak = (f"scrypt$14$8$1${passwords._b64(salt)}$"
             f"{passwords._b64(passwords._scrypt(PASSWORD, salt, 14, 8, 1))}")
-    raw = json.loads(owner.owner_path().read_text())
+    raw = json.loads(owner.owner_path().read_text(encoding="utf-8"))
     files.write_json(owner.owner_path(), {**raw, "password": weak})
     assert passwords.needs_rehash(weak) and passwords.verify(PASSWORD, weak)
     st, _ = w.password(password="not the owner's password 41")
-    assert st == 401 and json.loads(owner.owner_path().read_text())["password"] == weak
+    assert st == 401 and json.loads(owner.owner_path().read_text(encoding="utf-8"))["password"] == weak
     st, _ = w.password()
     assert st == 200
-    now = json.loads(owner.owner_path().read_text())
+    now = json.loads(owner.owner_path().read_text(encoding="utf-8"))
     assert now["password"] != weak and not passwords.needs_rehash(now["password"])
     assert passwords.verify(PASSWORD, now["password"])
     assert {k: v for k, v in now.items() if k != "password"} == \

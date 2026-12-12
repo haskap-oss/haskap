@@ -75,10 +75,10 @@ def _secrets(world) -> list[str]:
 # .claude.json) `seconds` older.
 def _age_claude_codes_snapshot(seconds: float) -> None:
     p = cc.config_dir() / ".claude.json"
-    data = json.loads(p.read_text())
+    data = json.loads(p.read_text(encoding="utf-8"))
     snap = data["cachedUsageUtilization"]
     snap["fetchedAtMs"] -= int(seconds * 1000)
-    p.write_text(json.dumps(data))
+    p.write_text(json.dumps(data), encoding="utf-8")
 
 
 # Records the argv of every subprocess.Popen started in this test process while
@@ -96,9 +96,17 @@ class _Spawned:
 
         monkeypatch.setattr(subprocess, "Popen", spy)
 
-    # Returns the recorded argvs that start Claude Code.
+    # Returns the recorded argvs that start Claude Code (on Windows a jail's launcher, whose
+    # plan names the program: harness.runtime.windows_launch).
     def claude(self) -> list[list[str]]:
-        return [a for a in self.argv if any("claude-code" in x for x in a)]
+        import json
+        from pathlib import Path
+
+        def names(a: list[str]) -> list[str]:
+            plans = [Path(x) for x in a if x.endswith("plan.json") and Path(x).is_file()]
+            return a + [str(y) for p in plans
+                        for y in json.loads(p.read_text(encoding="utf-8")).get("argv", [])]
+        return [a for a in self.argv if any("claude-code" in x for x in names(a))]
 
 
 # --------------------------------------------------------------- the read
@@ -143,7 +151,7 @@ def test_refresh_reads_windows_tier_and_credits_with_no_model_request(claude):
     [setting] = v["settings"]
     assert (setting["id"], setting["state"], setting["verified"]) == ("usage_credits", "on", True)
     # The token and the address are nowhere in what is kept or shown.
-    kept = quota._path(ROUTE).read_text() + json.dumps(v) + json.dumps(quota.view(ROUTE))
+    kept = quota._path(ROUTE).read_text(encoding="utf-8") + json.dumps(v) + json.dumps(quota.view(ROUTE))
     for secret in _secrets(world):
         assert secret not in kept and secret[:24] not in kept
     assert world.email not in kept

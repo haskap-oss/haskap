@@ -106,11 +106,11 @@ def _ctx(tmp_path: Path, model: str = "openai/gpt-x") -> RunContext:
     e = registry.get("mini-swe-agent")
     inst = tmp_path / "inst"
     (inst / "venv" / "bin").mkdir(parents=True)
-    (inst / "venv" / "bin" / "python").write_text("")
+    (inst / "venv" / "bin" / "python").write_text("", encoding="utf-8")
     folder = tmp_path / "node"
     for d in ("workspace", "outputs", "scratch", "inputs"):
         (folder / d).mkdir(parents=True)
-    (folder / "inputs" / "task.md").write_text("Fix greet.")
+    (folder / "inputs" / "task.md").write_text("Fix greet.", encoding="utf-8")
     point = next(p for p in e.manifest.entry_points if p.id == "solve")
     return RunContext(entry=e, entry_point=point, install_dir=inst,
                       workspace=folder / "workspace", outputs_dir=folder / "outputs",
@@ -136,7 +136,7 @@ def test_the_runner_launches_the_entrys_own_plan_with_the_staged_reference_execu
         assert (staged / rel).read_bytes() == (root / rel).read_bytes()
     assert (staged / hx.MAIN_NAME).read_bytes() == hx.MAIN.read_bytes()
     assert hashlib.sha256((staged / "spec.json").read_bytes()).hexdigest() == agent.sha256
-    req = json.loads((staged / "request.json").read_text())
+    req = json.loads((staged / "request.json").read_text(encoding="utf-8"))
     assert req["inputs"] == {"task": "Fix greet."}
     assert req["settings"] == {"step_limit": 5, "cwd": str(ctx.workspace)}
     assert req["client"] == {"kind": "litellm", "model": "openai/gpt-x",

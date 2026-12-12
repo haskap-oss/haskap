@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import subprocess
 
 import pytest
@@ -54,13 +55,13 @@ def entry_with_index(tmp_path, monkeypatch):
                            "python": "3.12", "source_use": "path"})
         adapters = tmp_path / "co" / "adapters"
         (adapters / "echo_agent_adapter").mkdir(parents=True)
-        (adapters / "index.yaml").write_text(yaml.safe_dump({"entries": ["echo-agent"]}))
-        (adapters / "echo_agent_adapter" / "manifest.yaml").write_text(yaml.safe_dump(data))
+        (adapters / "index.yaml").write_text(yaml.safe_dump({"entries": ["echo-agent"]}), encoding="utf-8")
+        (adapters / "echo_agent_adapter" / "manifest.yaml").write_text(yaml.safe_dump(data), encoding="utf-8")
         (adapters / "echo_agent_adapter" / "requirements.lock").write_text(
-            f"echodep==1.0 --hash=sha256:{digest}\n")
+            f"echodep==1.0 --hash=sha256:{digest}\n", encoding="utf-8")
         src = tmp_path / "co" / "catalog_upstream" / "echo-agent"
         src.mkdir(parents=True)
-        (src / "echo_agent.py").write_text("print('echo')\n")
+        (src / "echo_agent.py").write_text("print('echo')\n", encoding="utf-8")
         upstream.write_record(src, repo="https://github.com/example/echo", commit=COMMIT,
                               tag="v1", licence="MIT", imported="2026-11-13")
         entry = registry.entries(tmp_path / "co")["echo-agent"]
@@ -84,7 +85,7 @@ def test_installs_the_pinned_dependencies_into_a_folder_named_by_the_pin(entry_w
 
 def test_a_dependency_whose_hash_differs_is_refused(entry_with_index):
     entry, url, _, lock = entry_with_index
-    lock.write_text("echodep==1.0 --hash=sha256:" + "0" * 64 + "\n")
+    lock.write_text("echodep==1.0 --hash=sha256:" + "0" * 64 + "\n", encoding="utf-8")
     with pytest.raises(InstallError):
         install.install(entry, index_url=url)
     assert install.installed(entry) is None
@@ -92,7 +93,7 @@ def test_a_dependency_whose_hash_differs_is_refused(entry_with_index):
 
 def test_an_edited_upstream_copy_is_refused_before_anything_is_fetched(entry_with_index):
     entry, url, src, _ = entry_with_index
-    (src / "echo_agent.py").write_text("print('patched')\n")
+    (src / "echo_agent.py").write_text("print('patched')\n", encoding="utf-8")
     with pytest.raises(InstallError, match="changed since it was imported"):
         install.install(entry, index_url=url)
     assert install.installed(entry) is None
@@ -102,7 +103,7 @@ def test_a_changed_lockfile_is_another_installation(entry_with_index):
     entry, url, _, lock = entry_with_index
     install.install(entry, index_url=url)
     first = install.install_dir(entry)
-    lock.write_text(lock.read_text() + "\n")
+    lock.write_text(lock.read_text(encoding="utf-8") + "\n", encoding="utf-8")
     assert install.install_dir(entry) != first
     assert install.installed(entry) is None
 
@@ -118,9 +119,9 @@ HF = "https://huggingface.co/example/model/resolve/0123456789abcdef0123456789abc
 # Returns: The entry as listed now.
 def _with_data(entry, data: list[dict]):
     path = entry.adapter_dir / "manifest.yaml"
-    doc = yaml.safe_load(path.read_text())
+    doc = yaml.safe_load(path.read_text(encoding="utf-8"))
     doc["install"]["data"] = data
-    path.write_text(yaml.safe_dump(doc))
+    path.write_text(yaml.safe_dump(doc), encoding="utf-8")
     return registry.entries(entry.adapter_dir.parent.parent)["echo-agent"]
 
 
@@ -154,7 +155,7 @@ def test_its_pinned_data_files_are_fetched_into_the_installation(entry_with_inde
     assert (dest / "assets" / "model.onnx").read_bytes() == MODEL
     assert (dest / "assets" / "font.ttf").read_bytes() == FONT
     assert (dest / "venv" / "bin" / "python").exists()
-    marker = json.loads((dest / install.MARKER).read_text())
+    marker = json.loads((dest / install.MARKER).read_text(encoding="utf-8"))
     assert marker["data"] == [d["sha256"] for d in _data()]
     assert "installed as pinned" in install.install(entry, index_url=url,
                                                     data_url=served.url)
@@ -191,7 +192,7 @@ def test_a_data_file_two_installations_pin_is_stored_once(entry_with_index, serv
     entry = _with_data(entry, _data())
     install.install(entry, index_url=url, data_url=served.url)
     first = install.installed(entry)
-    lock.write_text(lock.read_text() + "\n")
+    lock.write_text(lock.read_text(encoding="utf-8") + "\n", encoding="utf-8")
     second = install.install_dir(entry)
     assert second != first
     install.install(entry, index_url=url, data_url=served.url)
@@ -200,7 +201,8 @@ def test_a_data_file_two_installations_pin_is_stored_once(entry_with_index, serv
     stored = install.data_store() / hashlib.sha256(MODEL).hexdigest()
     for dest in (first, second):
         f = dest / "assets" / "model.onnx"
-        assert f.stat().st_ino == stored.stat().st_ino and not f.stat().st_mode & 0o222
+        if os.name != "nt":  # Windows has no permission bits: its access lists decide
+            assert f.stat().st_ino == stored.stat().st_ino and not f.stat().st_mode & 0o222
 
 
 def test_a_damaged_stored_file_is_fetched_again(entry_with_index, served):

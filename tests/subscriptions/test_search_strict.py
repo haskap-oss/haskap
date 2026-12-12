@@ -23,10 +23,10 @@ from tests.subscriptions.test_search_runtime_results import _serve_kimi_search
 from tests.subscriptions.test_search_runtimes import codex  # noqa: F401
 from tests.support.kimi_fixture import needs_real_cli
 from tests.support.kimi_world import reply_call, reply_text
-from tests.support.plan_standin import needs_codex
+from tests.support.plan_standin import needs_codex, reaches_its_provider
 from tests.support.standin_responses import call, text
 
-pytestmark = pytest.mark.toolchain
+pytestmark = [pytest.mark.toolchain, reaches_its_provider]
 
 # A hook that answers the start check (its made-up session) as Haskap's does,
 # and is killed by the system at a real search: Codex lets that call run.
@@ -34,7 +34,7 @@ DYING_HOOK = '''
 import json, os, signal, sys
 data = sys.stdin.read()
 if not json.loads(data or "{}").get("session_id", "").startswith("haskap-check-"):
-    os.kill(os.getpid(), signal.SIGKILL)
+    os.kill(os.getpid(), getattr(signal, "SIGKILL", signal.SIGTERM))
 import io
 sys.stdin = io.StringIO(data)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -144,16 +144,16 @@ def test_under_strict_limits_a_codex_hook_failing_mid_session_stops_the_turn_and
         real = codex_runtime.GATE_HOOK
         hook_dir = codex["tmp"] / "hook"
         hook_dir.mkdir()
-        (hook_dir / "real_gate_hook.py").write_text(real.read_text())
+        (hook_dir / "real_gate_hook.py").write_text(real.read_text(encoding="utf-8"), encoding="utf-8")
         dying = hook_dir / "search_gate_hook.py"
-        dying.write_text(DYING_HOOK)
+        dying.write_text(DYING_HOOK, encoding="utf-8")
         monkeypatch.setattr(codex_runtime, "GATE_HOOK", dying)
 
         # Copies the real hook into the runtime's home beside the dying one.
         def patch(a):
             # The real hook beside the dying one, in the runtime's home.
             a.home.mkdir(parents=True, exist_ok=True)
-            (a.home / "real_gate_hook.py").write_text(real.read_text())
+            (a.home / "real_gate_hook.py").write_text(real.read_text(encoding="utf-8"), encoding="utf-8")
     else:
         monkeypatch.setattr(codex_runtime, "GATE_HOOK_TIMEOUT", 1)
         monkeypatch.setattr(codex_runtime.AppServer, "_gate", lambda self, here, stop: None)

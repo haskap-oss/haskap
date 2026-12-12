@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import time
 import urllib.request
 from pathlib import Path
@@ -29,6 +30,13 @@ FIX = ("printf 'def total_pages(items, per_page):\\n    return -(-len(items) // 
        " > src/paginate.py && printf '\\nfrom src.paginate import total_pages\\n\\n\\n"
        "def test_a_partial_last_page_counts():\\n    assert total_pages([1, 2, 3], 2) == 2\\n'"
        " >> test_paginate.py && echo fixed")
+
+
+# Codex on the ChatGPT plan reaches its provider from its sandbox on Linux and macOS (the
+# host's network); a Windows sandbox has no network unless given a way out, and none is built
+# for this plan yet, so a turn there fails before the stand-in is asked anything.
+reaches_its_provider = pytest.mark.skipif(
+    sys.platform == "win32", reason="Codex in Windows' sandbox has no way out to its provider yet")
 
 
 # A skip mark for tests that need the pinned Codex runtime.
@@ -110,7 +118,7 @@ class PlanWorld:
         if not f.exists():
             return {}
         return {"x-codex-primary-used-percent": "100", "x-codex-primary-window-minutes": "300",
-                "x-codex-primary-reset-at": f.read_text().strip()}
+                "x-codex-primary-reset-at": f.read_text(encoding="utf-8").strip()}
 
     # The Responses stand-in's answer to request `n`: 503 with plan-down; approaches; the builder's
     # terminal call then its report (or the 429 limit with plan-limit); a reviewer's look then pass.

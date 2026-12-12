@@ -40,7 +40,7 @@ def test_auto_editor_is_a_tool_that_calls_no_model():
     assert m.outcome == "Cut the silence out of a video" and m.kind == "own-client"
     assert m.upstream.commit == "1fb5d4939ee2632674d2de117a434622443a0acb"
     assert m.upstream.tag == "31.9.0" and m.upstream.licence == "Unlicense"
-    assert "public domain" in (e.source_dir / "LICENSE").read_text()
+    assert "public domain" in (e.source_dir / "LICENSE").read_text(encoding="utf-8")
     assert e.source_refusal() == ""
     assert m.models.protocol == "none" and m.network.hosts == () and m.network.fetch == "none"
     assert m.controls["risky_commands"] == "no-commands" and m.sandbox.workspace == "ro"
@@ -103,7 +103,7 @@ def test_the_jail_cuts_the_silence_out_of_its_example_clip(tmp_path):
     clip = tmp_path / "talk.mp4"
     shutil.copyfile(_entry().source_dir / "example.mp4", clip)
     task = tmp_path / "task.md"
-    task.write_text("margin: 0.1sec\n")
+    task.write_text("margin: 0.1sec\n", encoding="utf-8")
     ws = tmp_path / "ws"
     ws.mkdir()
     ptmp = Path(tempfile.mkdtemp(prefix="hxa-", dir="/tmp"))
@@ -135,7 +135,7 @@ def test_the_jail_exports_a_premiere_timeline_of_its_example_clip(tmp_path):
     clip = tmp_path / "talk.mp4"
     shutil.copyfile(_entry().source_dir / "example.mp4", clip)
     task = tmp_path / "task.md"
-    task.write_text("export: premiere\nauto-editor: --margin 0.2sec\n")
+    task.write_text("export: premiere\nauto-editor: --margin 0.2sec\n", encoding="utf-8")
     ws = tmp_path / "ws"
     ws.mkdir()
     ptmp = Path(tempfile.mkdtemp(prefix="hxa-", dir="/tmp"))
@@ -151,7 +151,7 @@ def test_the_jail_exports_a_premiere_timeline_of_its_example_clip(tmp_path):
         b.stop()
         shutil.rmtree(ptmp, ignore_errors=True)
     assert outcome.status == "completed", outcome
-    xml = (tmp_path / "out" / "edited.xml").read_text()
+    xml = (tmp_path / "out" / "edited.xml").read_text(encoding="utf-8")
     assert "<xmeml" in xml
     # An export it does not have is refused.
     with pytest.raises(ValueError, match="exports"):
@@ -165,7 +165,7 @@ def _runner_prepare_export(tmp_path):
     clip = tmp_path / "x.mp4"
     clip.write_bytes(b"")
     task = tmp_path / "t2.md"
-    task.write_text("export: avid\n")
+    task.write_text("export: avid\n", encoding="utf-8")
     ctx = RunContext(entry=e, entry_point=e.manifest.entry_points[0], install_dir=tmp_path,
                      workspace=tmp_path, outputs_dir=tmp_path / "o", scratch=tmp_path / "s",
                      inputs={"task": task, "media": clip}, connection="api_key", model="",
@@ -207,7 +207,7 @@ def test_the_jail_runs_its_info_and_levels_commands(tmp_path):
     ws.mkdir()
     for command, name in (("info", "info.json"), ("levels", "levels.txt")):
         task = tmp_path / f"{command}.md"
-        task.write_text(f"command: {command}\n")
+        task.write_text(f"command: {command}\n", encoding="utf-8")
         out = tmp_path / f"out-{command}"
         ptmp = Path(tempfile.mkdtemp(prefix="hxa-", dir="/tmp"))
         b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp,
@@ -223,7 +223,7 @@ def test_the_jail_runs_its_info_and_levels_commands(tmp_path):
             b.stop()
             shutil.rmtree(ptmp, ignore_errors=True)
         assert outcome.status == "completed", outcome
-        text = (out / name).read_text()
+        text = (out / name).read_text(encoding="utf-8")
         if command == "info":
             (about,) = json.loads(text).values()
             assert about["video"][0]["codec"] == "h264"
@@ -251,7 +251,7 @@ def test_its_transcribe_runs_its_whisper_on_the_fetched_model(tmp_path, monkeypa
     for n in ("a.mp4", "b.mp4"):
         (ws / n).write_bytes(b"x")
     task = tmp_path / "task.md"
-    task.write_text("model: small\nformat: json\nwhisper: --prompt 'Haskap, Lonicera'\n")
+    task.write_text("model: small\nformat: json\nwhisper: --prompt 'Haskap, Lonicera'\n", encoding="utf-8")
     point = next(p for p in e.manifest.entry_points if p.id == "transcribe")
     plan = _runner().RUNNER.prepare(RunContext(
         entry=e, entry_point=point, install_dir=tmp_path / "inst", workspace=ws,
@@ -261,7 +261,7 @@ def test_its_transcribe_runs_its_whisper_on_the_fetched_model(tmp_path, monkeypa
     assert script.count(" whisper ") == 2 and str(models / "ggml-small.bin") in script
     assert "transcript-1.json" in script and "transcript-2.json" in script
     assert "'Haskap, Lonicera'" in script and models in plan.ro
-    task.write_text("model: huge\n")
+    task.write_text("model: huge\n", encoding="utf-8")
     with pytest.raises(ValueError, match="model:"):
         _runner().RUNNER.prepare(RunContext(
             entry=e, entry_point=point, install_dir=tmp_path / "inst", workspace=ws,

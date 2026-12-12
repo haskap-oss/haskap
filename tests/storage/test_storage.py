@@ -102,9 +102,9 @@ def moved(tmp_path, monkeypatch):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"version": 1, "state": "complete",
                                     "items": {"a": {"state": "done", "finished": True}},
-                                    "pairs": [list(pair)]}))
+                                    "pairs": [list(pair)]}), encoding="utf-8")
     (root / root_move.MARKER).write_text(json.dumps(
-        {"version": 1, "id": "x", "path": str(root), "previous": [{"path": e, "until": 1}]}))
+        {"version": 1, "id": "x", "path": str(root), "previous": [{"path": e, "until": 1}]}), encoding="utf-8")
     root_move._PAIRS_CACHE.clear()
     return {"root": root, "journals": journals, "a": a, "b": b, "e": e}
 

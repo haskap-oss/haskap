@@ -46,7 +46,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from harness.runtime import tool_paths
+from harness.runtime import file_lock, tool_paths
 
 ID = re.compile(r"att-[0-9a-f]{16}")
 # Plain text: prose, data and configuration formats, logs, and source code.
@@ -434,7 +434,7 @@ def index_file(tickets_root: Path, name: str, src: Path, origin: dict) -> dict:
 
     from harness.record import storage
 
-    fd = os.open(src, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    fd = os.open(src, os.O_RDONLY | file_lock.NOFOLLOW | file_lock.CLOEXEC)
     with os.fdopen(fd, "rb") as f:
         size = os.fstat(f.fileno()).st_size
         if not size:
@@ -466,7 +466,7 @@ def discard(tickets_root: Path, att_id: str) -> None:
     rec = load(tickets_root, att_id)
     if rec.get("session_id"):
         raise AttachmentError("This file was sent with a message and is kept with it.")
-    shutil.rmtree(_dir(tickets_root, att_id), ignore_errors=True)
+    file_lock.rmtree(_dir(tickets_root, att_id), ignore_errors=True)
 
 
 # Checks the attachments of a message before it is sent; reads only.

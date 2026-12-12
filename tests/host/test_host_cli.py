@@ -55,7 +55,7 @@ def test_a_host_run_waits_for_the_person_and_resumes_to_the_end(tmp_path, monkey
     w.script = {"claude-code": lambda n: act(workspace={"app.py": FIXED})}
     repo = git_repo(tmp_path / "repo", {"app.py": APP, "tests/test_app.py": TEST})
     wf = tmp_path / "wf.json"
-    wf.write_text(json.dumps(WORKFLOW))
+    wf.write_text(json.dumps(WORKFLOW), encoding="utf-8")
     root = tmp_path / "host-runs"
     rc = main(["host", "run", str(wf), "--repo", str(repo), "--model", MODEL,
                "--runs-root", str(root), "--run-id", "host-cli", "--max-usd", "2", *CHECKS])
@@ -63,8 +63,8 @@ def test_a_host_run_waits_for_the_person_and_resumes_to_the_end(tmp_path, monkey
     assert rc == 0 and status["status"] == "waiting" and status["node"] == "approve", status
     # The entry ran in the run's clone; the repository is unchanged.
     assert w.calls[0]["workspace"] == root / "host-cli" / "host" / "workspace"
-    assert (repo / "app.py").read_text() == APP
-    settings = json.loads((root / "host-cli" / "host" / "run.json").read_text())
+    assert (repo / "app.py").read_text(encoding="utf-8") == APP
+    settings = json.loads((root / "host-cli" / "host" / "run.json").read_text(encoding="utf-8"))
     assert settings["base"] and settings["reviewers"] == [REVIEWER]
     assert main(["host", "list", "--runs-root", str(root)]) == 0
     listed = json.loads(capsys.readouterr().out)["runs"]
@@ -83,13 +83,13 @@ def test_a_host_run_waits_for_the_person_and_resumes_to_the_end(tmp_path, monkey
     assert status["applied"]["branch"] == "haskap/host-cli"
     assert subprocess.run(["git", "-C", str(repo), "show", "haskap/host-cli:app.py"],
                           capture_output=True, text=True, check=True).stdout == FIXED
-    assert (repo / "app.py").read_text() == APP
+    assert (repo / "app.py").read_text(encoding="utf-8") == APP
     evs = events.parse_all(AuditLog(root, "host-cli").entries())
     assert isinstance(evs[0], events.RunStart) and isinstance(evs[-1], events.HostEnded)
-    assert json.loads((root / "host-cli" / "host" / "ledger.json").read_text())[
+    assert json.loads((root / "host-cli" / "host" / "ledger.json").read_text(encoding="utf-8"))[
         "usd_ceiling"] == 3.0
     assert [a["usd"] for a in json.loads((root / "host-cli" / "host" / "run.json")
-                                         .read_text())["allowance"]] == [2.0, 3.0]
+                                         .read_text(encoding="utf-8"))["allowance"]] == [2.0, 3.0]
     assert w.ran("claude-code") == 1
 
 
@@ -109,17 +109,17 @@ def test_the_test_command_a_start_gives_is_the_one_the_checks_run(tmp_path, monk
     repo = git_repo(tmp_path / "repo", {"app.py": APP, "tests/test_base.py":
                                         "def test_base():\n    assert True\n"})
     wf = tmp_path / "wf.json"
-    wf.write_text(json.dumps(WORKFLOW))
+    wf.write_text(json.dumps(WORKFLOW), encoding="utf-8")
     root = tmp_path / "host-runs"
     rc = main(["host", "run", str(wf), "--model", MODEL, "--max-usd", "2", "--goal=fix greet",
                "--run-id", "host-tests", "--repo", str(repo), f"--test-command={TEST_COMMAND}",
                "--reviewer", REVIEWER, "--runs-root", str(root)])
     out = capsys.readouterr()
     assert rc == 0, (out.out[-2000:], out.err[-2000:])
-    settings = json.loads((root / "host-tests" / "host" / "run.json").read_text())
+    settings = json.loads((root / "host-tests" / "host" / "run.json").read_text(encoding="utf-8"))
     assert settings["test_command"] == TEST_COMMAND
     [checked] = (root / "host-tests" / "host" / "candidates").glob("*/checks.json")
-    rec = json.loads(checked.read_text())
+    rec = json.loads(checked.read_text(encoding="utf-8"))
     assert rec["tests"]["command"] == TEST_COMMAND and rec["tests"]["passed"], rec["tests"]
     assert rec["efficacy"]["outcome"] == "verified", rec["efficacy"]
     assert "no test command" not in json.dumps(rec)
@@ -134,7 +134,7 @@ def test_a_run_on_a_plan_that_cannot_run_now_is_refused_before_it_starts(
     monkeypatch.setattr(chain, "snapshot", lambda ids=None: {
         r: {"state": "not_connected", "reason": f"{r} is not connected"} for r in ids or ()})
     wf = tmp_path / "wf.json"
-    wf.write_text(json.dumps(WORKFLOW))
+    wf.write_text(json.dumps(WORKFLOW), encoding="utf-8")
     root = tmp_path / "host-runs"
     rc = main(["host", "run", str(wf), "--model", "claude-code/claude-haiku-5-5",
                "--runs-root", str(root), "--reviewer", "chatgpt/gpt-6-luna"])
@@ -145,12 +145,12 @@ def test_a_run_on_a_plan_that_cannot_run_now_is_refused_before_it_starts(
 
 def test_check_export_and_import_print_workflows(tmp_path, capsys):
     wf = tmp_path / "wf.json"
-    wf.write_text(json.dumps(WORKFLOW))
+    wf.write_text(json.dumps(WORKFLOW), encoding="utf-8")
     assert main(["host", "check", str(wf)]) == 0
     assert json.loads(capsys.readouterr().out)["start"] == "code"
     spec = tmp_path / "wf.yaml"
     assert main(["host", "export", str(wf), "-o", str(spec)]) == 0
-    assert "component_type: Flow" in spec.read_text()
+    assert "component_type: Flow" in spec.read_text(encoding="utf-8")
     assert main(["host", "import", str(spec)]) == 0
     assert hw.parse(json.loads(capsys.readouterr().out)).dump() == hw.parse(WORKFLOW).dump()
     # A spec runs as given too: `check` reads it as a host workflow.
@@ -159,11 +159,11 @@ def test_check_export_and_import_print_workflows(tmp_path, capsys):
     # A file that is not a host workflow is refused with what to do.
     custom = tmp_path / "custom.json"
     custom.write_text(json.dumps({"name": "c", "stages": [
-        {"type": "agent", "id": "build", "agent": "builder", "assignment": "Do it."}]}))
+        {"type": "agent", "id": "build", "agent": "builder", "assignment": "Do it."}]}), encoding="utf-8")
     assert main(["host", "check", str(custom)]) == 2
     assert "make one with New workflow" in capsys.readouterr().err
     bad = tmp_path / "bad.json"
-    bad.write_text(json.dumps({**WORKFLOW, "start": "nowhere"}))
+    bad.write_text(json.dumps({**WORKFLOW, "start": "nowhere"}), encoding="utf-8")
     assert main(["host", "check", str(bad)]) == 2
 
 
@@ -175,13 +175,13 @@ def test_a_folders_copy_leaves_out_files_that_look_like_secrets(tmp_path):
 
     src = tmp_path / "project"
     (src / "src").mkdir(parents=True)
-    (src / "src" / "app.py").write_text("print('hi')\n")
-    (src / ".env").write_text("TOKEN=x\n")
+    (src / "src" / "app.py").write_text("print('hi')\n", encoding="utf-8")
+    (src / ".env").write_text("TOKEN=x\n", encoding="utf-8")
     (src / "deploy" / "certs").mkdir(parents=True)
-    (src / "deploy" / "certs" / "server.key").write_text("KEY\n")
+    (src / "deploy" / "certs" / "server.key").write_text("KEY\n", encoding="utf-8")
     (src / ".ssh").mkdir()
-    (src / ".ssh" / "config").write_text("Host x\n")
-    (src / "README.md").write_text("readme\n")
+    (src / ".ssh" / "config").write_text("Host x\n", encoding="utf-8")
+    (src / "README.md").write_text("readme\n", encoding="utf-8")
     left = working_copy(src, tmp_path / "copy")
     copied = sorted(p.relative_to(tmp_path / "copy").as_posix()
                     for p in (tmp_path / "copy").rglob("*") if p.is_file())
@@ -196,10 +196,10 @@ def test_a_folders_copy_leaves_out_haskaps_own_folders(tmp_path, monkeypatch):
 
     src = tmp_path / "project"
     (src / "src").mkdir(parents=True)
-    (src / "src" / "app.py").write_text("print('hi')\n")
+    (src / "src" / "app.py").write_text("print('hi')\n", encoding="utf-8")
     data = src / "haskap-home"
     (data / "config").mkdir(parents=True)
-    (data / "config" / "github-token").write_text("ghp_x\n")
+    (data / "config" / "github-token").write_text("ghp_x\n", encoding="utf-8")
     monkeypatch.setattr(paths, "data_dir", lambda: data)
     left = working_copy(src, tmp_path / "copy")
     copied = sorted(p.relative_to(tmp_path / "copy").as_posix()

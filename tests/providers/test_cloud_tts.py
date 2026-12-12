@@ -126,7 +126,7 @@ def test_speech_is_paid_by_the_gemini_key_per_character(tmp_path, monkeypatch):
     path, goog, auth, body = up.seen[0]
     assert path == "/v1beta1/text:synthesize" and goog == KEY and auth is None
     assert body == ASK
-    rec = next(json.loads(x) for x in (tmp_path / "proxy.jsonl").read_text().splitlines()
+    rec = next(json.loads(x) for x in (tmp_path / "proxy.jsonl").read_text(encoding="utf-8").splitlines()
                if '"/v1beta1/text:synthesize"' in x)
     assert rec["provider"] == "gemini" and rec["model"] == "google-cloud-tts/en-US-Journey-D"
     assert rec["calculated_usd"] == pytest.approx(len(TEXT) * 30e-6)

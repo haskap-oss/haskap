@@ -177,11 +177,11 @@ def test_the_reader_s_own_model_is_asked(tmp_path, monkeypatch):
     monkeypatch.setattr(translate, "setting", lambda: (True, "ja"))
     own = {"id": "planner-aaaaaaaaaaaaaaaa", "kind": "planner", "connection": "codex/gpt-x",
            "updated": 5.0, "messages": []}
-    (tmp_path / f"{own['id']}.json").write_text(json.dumps(own))
+    (tmp_path / f"{own['id']}.json").write_text(json.dumps(own), encoding="utf-8")
     cid = "planner-bbbbbbbbbbbbbbbb"
     doc = {"id": cid, "connection": "", "crew": {"id": "crew-x", "role": "member"},
            "messages": [{"who": "planner", "text": "The plan is ready."}]}
-    (tmp_path / f"{cid}.json").write_text(json.dumps(doc))
+    (tmp_path / f"{cid}.json").write_text(json.dumps(doc), encoding="utf-8")
     opened, turns = [], []
 
     class Session:
@@ -208,7 +208,7 @@ def test_the_reader_s_own_model_is_asked(tmp_path, monkeypatch):
                                                    "計画ができました。"}
     # A turn that did not complete: nothing kept, asked again with the next message.
     doc["messages"].append({"who": "planner", "text": "Step 2 is done."})
-    (tmp_path / f"{cid}.json").write_text(json.dumps(doc))
+    (tmp_path / f"{cid}.json").write_text(json.dumps(doc), encoding="utf-8")
     Session.turn = lambda self, **kw: {"status": "failed"}
     assert translate.run_once(tmp_path, cid, "me") == 0
 

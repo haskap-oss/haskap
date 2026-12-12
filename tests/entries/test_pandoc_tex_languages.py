@@ -119,7 +119,7 @@ GERMAN_SYLLABLES = ["Schiff-", "fahrts-", "ge-", "sell-", "schafts-", "ka-", "pi
 def test_german_is_hyphenated_by_german_patterns_with_each_latex_engine(tmp_path, engine):
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "de.md").write_text(GERMAN)
+    (ws / "de.md").write_text(GERMAN, encoding="utf-8")
     outcome, out, _asked = pandoc_run(ws, tmp_path, point_id="convert", inputs=_task(
         tmp_path, f"file: de.md\nto: pdf\npandoc: --pdf-engine={engine}\n"))
     assert outcome.status == "completed", outcome.detail
@@ -132,7 +132,7 @@ def test_german_is_hyphenated_by_german_patterns_with_each_latex_engine(tmp_path
 def test_greek_with_pdflatex_is_set_in_cbfonts_type1_fonts(tmp_path):
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "el.md").write_text("---\nlang: el-GR\n---\n\nΚαλημέρα κόσμε, η γρήγορη αλεπού.\n")
+    (ws / "el.md").write_text("---\nlang: el-GR\n---\n\nΚαλημέρα κόσμε, η γρήγορη αλεπού.\n", encoding="utf-8")
     outcome, out, _asked = pandoc_run(ws, tmp_path, point_id="convert", inputs=_task(
         tmp_path, "file: el.md\nto: pdf\n"))
     assert outcome.status == "completed", outcome.detail
@@ -147,7 +147,7 @@ def test_russian_with_pdflatex_is_set_in_cm_super_and_its_text_extracts(tmp_path
     ws = tmp_path / "ws"
     ws.mkdir()
     (ws / "ru.md").write_text("---\nlang: ru-RU\nfontenc: T2A\n---\n\n"
-                              "Съешь же ещё этих мягких французских булок, да выпей чаю.\n")
+                              "Съешь же ещё этих мягких французских булок, да выпей чаю.\n", encoding="utf-8")
     outcome, out, _asked = pandoc_run(ws, tmp_path, point_id="convert", inputs=_task(
         tmp_path, "file: ru.md\nto: pdf\n"))
     assert outcome.status == "completed", outcome.detail

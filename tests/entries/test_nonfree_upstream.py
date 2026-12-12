@@ -39,7 +39,7 @@ def importer(tmp_path, monkeypatch):
         assert (repo, commit, use_mirror) == (REPO, COMMIT, False)
         for rel, text in files.items():
             (work / rel).parent.mkdir(parents=True, exist_ok=True)
-            (work / rel).write_text(text)
+            (work / rel).write_text(text, encoding="utf-8")
         return "upstream"
 
     monkeypatch.setattr(mod.upstream, "fetch", fetch)
@@ -55,7 +55,7 @@ def test_a_non_free_import_goes_to_its_own_folder_with_the_same_record(tmp_path,
     assert rec["licence"] == "CC-BY-NC-4.0" and rec["commit"] == COMMIT
     assert rec["tree_sha256"] == upstream.tree_sha256(dest)
     assert upstream.refusal(dest, COMMIT) == ""
-    assert (dest / "LICENSE").read_text() == importer.files["LICENSE"]
+    assert (dest / "LICENSE").read_text(encoding="utf-8") == importer.files["LICENSE"]
     assert not (tmp_path / upstream.CATALOG / "nc-skills").exists()
 
 
@@ -134,12 +134,12 @@ def test_the_registry_loads_and_checks_a_non_free_entry_as_any_other(tmp_path, i
     data["pack"]["skills"] = [{"name": "review", "path": "skills/review"}]
     adapters = tmp_path / "adapters"
     (adapters / "nc_skills_adapter").mkdir(parents=True)
-    (adapters / "index.yaml").write_text(yaml.safe_dump({"entries": ["nc-skills"]}))
-    (adapters / "nc_skills_adapter" / "manifest.yaml").write_text(yaml.safe_dump(data))
+    (adapters / "index.yaml").write_text(yaml.safe_dump({"entries": ["nc-skills"]}), encoding="utf-8")
+    (adapters / "nc_skills_adapter" / "manifest.yaml").write_text(yaml.safe_dump(data), encoding="utf-8")
     e = registry.entries(tmp_path)["nc-skills"]
     assert e.source_dir == tmp_path / "nonfree_upstream" / "nc-skills"
     assert e.source_refusal() == ""
-    (e.source_dir / "LICENSE").write_text("edited\n")
+    (e.source_dir / "LICENSE").write_text("edited\n", encoding="utf-8")
     assert "changed since it was imported" in e.source_refusal()
 
 
@@ -152,10 +152,10 @@ def test_git_ignores_each_source_folder_whole_and_keeps_its_record():
         assert ignored(f"{folder}/demo/LICENSE"), folder
         assert ignored(f"{folder}/demo/{upstream.RECORD}"), folder   # tracked with git add -f
         assert not ignored(f"{folder}/README.md"), folder
-    text = (ROOT / ".gitignore").read_text()
+    text = (ROOT / ".gitignore").read_text(encoding="utf-8")
     assert all(f"/{f}/*/\n" in text for f in upstream.FOLDERS)
     # A source folder found later is restored the same way (scripts/upstream_restore.py).
-    restore = (ROOT / "scripts" / "upstream_restore.py").read_text()
+    restore = (ROOT / "scripts" / "upstream_restore.py").read_text(encoding="utf-8")
     assert '"--non-free"' in restore and "upstream.NONFREE" in restore
 
 

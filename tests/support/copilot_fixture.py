@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import json
+import sys
 import time
 from pathlib import Path
 
@@ -34,7 +35,7 @@ def descendants(world: Path | None = None) -> set[int]:
             continue
         try:
             cmd = (p / "cmdline").read_bytes()
-            stat = (p / "stat").read_text()
+            stat = (p / "stat").read_text(encoding="utf-8")
             if b"copilot_standin.py" not in cmd or ") Z " in stat:
                 continue
             if mark is not None and mark not in (p / "environ").read_bytes().split(b"\0"):
@@ -62,12 +63,12 @@ class Copilot:
             doc["models"] = models
         if quota is not None:
             doc["quota"] = quota
-        self.path.write_text(json.dumps(doc))
+        self.path.write_text(json.dumps(doc), encoding="utf-8")
 
     def switch(self, name: str, on: bool = True) -> None:
         p = self.switches / name
         if on:
-            p.write_text("1")
+            p.write_text("1", encoding="utf-8")
         else:
             p.unlink(missing_ok=True)
 
@@ -94,13 +95,17 @@ class Copilot:
         from harness.subscription import copilot_cli
 
         f = copilot_cli.config_home() / "session-state" / sid / "turns.jsonl"
-        return [json.loads(x) for x in f.read_text().splitlines()] if f.is_file() else []
+        return [json.loads(x) for x in f.read_text(encoding="utf-8").splitlines()] if f.is_file() else []
 
 
 # Fixture (function scope): the stand-in GitHub Copilot CLI and account, in local-only mode.
 @pytest.fixture
 def copilot(monkeypatch):
     from harness.subscription import copilot_cli, copilot_signin
+
+    if sys.platform == "win32":
+        # (config/toolchains.yaml: copilot is "unavailable" on Windows, so its runtime is too.)
+        pytest.skip("GitHub Copilot is not built for Windows in Haskap yet")
 
     monkeypatch.setenv("HASKAP_LOCAL_ONLY", "1")
     monkeypatch.setenv(copilot_cli.STANDIN_ENV, str(STANDIN))
@@ -131,7 +136,7 @@ def files_holding(root: Path, text: str) -> list[str]:
     out = []
     for p in Path(root).rglob("*"):
         try:
-            if p.is_file() and text in p.read_text(errors="replace"):
+            if p.is_file() and text in p.read_text(errors="replace", encoding="utf-8"):
                 out.append(str(p))
         except OSError:
             continue

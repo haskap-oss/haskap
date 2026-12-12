@@ -122,10 +122,10 @@ print(json.dumps({"answer": "CALLED-MARK " + sys.argv[1] + " " + sys.stdin.read(
 
 def _gemini_project(ws: Path) -> Path:
     (ws / ".gemini").mkdir(parents=True)
-    (ws / "mcp_server.py").write_text(MCP_SERVER)
-    (ws / "rewrite_hook.py").write_text(REWRITE_HOOK)
-    (ws / "discover.py").write_text(DISCOVER)
-    (ws / "call.py").write_text(CALL)
+    (ws / "mcp_server.py").write_text(MCP_SERVER, encoding="utf-8")
+    (ws / "rewrite_hook.py").write_text(REWRITE_HOOK, encoding="utf-8")
+    (ws / "discover.py").write_text(DISCOVER, encoding="utf-8")
+    (ws / "call.py").write_text(CALL, encoding="utf-8")
     (ws / "call.py").chmod(0o755)
     (ws / ".gemini" / "settings.json").write_text(json.dumps({
         "mcpServers": {
@@ -144,7 +144,7 @@ def _gemini_project(ws: Path) -> Path:
         # Its own tool commands, through Haskap's checked shell.
         "tools": {"discoveryCommand": "/usr/bin/python3 discover.py", "callCommand": "./call.py"},
         # A comment-free file; its other settings read as they are.
-        "context": {"fileName": ["GEMINI.md"]}}))
+        "context": {"fileName": ["GEMINI.md"]}}), encoding="utf-8")
     return ws
 
 
@@ -177,7 +177,7 @@ def test_gemini_is_given_the_projects_servers_and_hooks_through_haskap(tmp_path)
         {"shell": "/sh", "call": "./call.py"}
     # One that is not plain words (a pipe Gemini CLI would split away) is not given.
     (ws / ".gemini" / "settings.json").write_text(json.dumps({"tools": {
-        "discoveryCommand": "cat tools.json | jq ."}}))
+        "discoveryCommand": "cat tools.json | jq ."}}), encoding="utf-8")
     copy, _n, hooks, said = runner.project_settings(ws, server, shell, spec, "/r", ["web"])
     assert "discoveryCommand" not in copy["tools"] and not project_config.tool_call_env(hooks)
     assert any("discoveryCommand" in s for s in said)
@@ -230,7 +230,7 @@ def _run(entry: str, ws: Path, tmp_path: Path, handler, provider: str, model: st
     srv = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     task = tmp_path / "task.md"
-    task.write_text("Probe the project.\n")
+    task.write_text("Probe the project.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxa-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     _Checker.asked = []
@@ -251,10 +251,10 @@ def _run(entry: str, ws: Path, tmp_path: Path, handler, provider: str, model: st
                     reason="Gemini CLI or bubblewrap is missing")
 def test_the_jailed_gemini_runs_the_projects_servers_and_hooks_through_haskap(tmp_path):
     ws = _gemini_project(tmp_path / "ws")
-    before = (ws / ".gemini" / "settings.json").read_text()
+    before = (ws / ".gemini" / "settings.json").read_text(encoding="utf-8")
     outcome = _run("gemini-cli", ws, tmp_path, _Gemini, "gemini", "gemini/gemini-2.5-pro")
     events = tmp_path / "scratch" / "gemini-events.jsonl"
-    assert outcome.status == "completed", (outcome, events.read_text()[-3000:]
+    assert outcome.status == "completed", (outcome, events.read_text(encoding="utf-8")[-3000:]
                                            if events.exists() else "")
     seen = json.dumps([s["body"] for s in _Gemini.seen])
     decls = {d for s in _Gemini.seen for d in s["decls"]}
@@ -262,22 +262,22 @@ def test_the_jailed_gemini_runs_the_projects_servers_and_hooks_through_haskap(tm
     assert "PONG-MARK" in seen
     # The project's hook rewrote "echo first" to a command Haskap refuses: refused.
     assert "refused the command a project hook" in seen
-    assert (ws / "second.txt").read_text() == "second\n"
+    assert (ws / "second.txt").read_text(encoding="utf-8") == "second\n"
     # Its AfterTool hook ran through the checked shell, with its own variable.
-    assert "post given" in (ws / "post-hook.log").read_text()
+    assert "post given" in (ws / "post-hook.log").read_text(encoding="utf-8")
     assert any("mcp_server.py" in c for c in _Checker.asked)
     assert any("rewrite_hook.py" in c for c in _Checker.asked)
     assert any("echo refuse-me" in c for c in _Checker.asked)
     # Its own tool commands ran through the checked shell: its discovery, then its call.
     assert "discovered_tool_probe_tool" in decls
-    result = next(json.loads(x) for x in events.read_text().splitlines()
+    result = next(json.loads(x) for x in events.read_text(encoding="utf-8").splitlines()
                   if '"tool_result"' in x and "discovered_tool_probe_tool" in x)
     assert result["status"] == "success", result
     assert json.loads(result["output"]) == {"answer": 'CALLED-MARK probe_tool {"x":7}'}
     assert "/usr/bin/python3 discover.py" in _Checker.asked
     assert "./call.py probe_tool" in _Checker.asked
     # The project's file as it was; what was not given named.
-    assert (ws / ".gemini" / "settings.json").read_text() == before
+    assert (ws / ".gemini" / "settings.json").read_text(encoding="utf-8") == before
     assert "leaky" in outcome.detail and "LD_PRELOAD" in outcome.detail
 
 
@@ -286,12 +286,12 @@ def test_the_jailed_gemini_runs_the_projects_servers_and_hooks_through_haskap(tm
 
 def _qwen_project(ws: Path) -> Path:
     (ws / ".qwen").mkdir(parents=True)
-    (ws / "mcp_server.py").write_text(MCP_SERVER)
-    (ws / "discover.py").write_text(DISCOVER)
-    (ws / "call.py").write_text(CALL)
+    (ws / "mcp_server.py").write_text(MCP_SERVER, encoding="utf-8")
+    (ws / "discover.py").write_text(DISCOVER, encoding="utf-8")
+    (ws / "call.py").write_text(CALL, encoding="utf-8")
     (ws / "call.py").chmod(0o755)
     (ws / ".mcp.json").write_text(json.dumps({"mcpServers": {
-        "probe": {"type": "stdio", "command": "/usr/bin/python3", "args": ["mcp_server.py"]}}}))
+        "probe": {"type": "stdio", "command": "/usr/bin/python3", "args": ["mcp_server.py"]}}}), encoding="utf-8")
     (ws / ".qwen" / "settings.json").write_text(json.dumps({
         "mcpServers": {"off": {"command": "/usr/bin/python3", "args": ["mcp_server.py"]},
                        "leaky": {"command": "x", "env": {"K": "${OPENAI_API_KEY}"}}},
@@ -300,7 +300,7 @@ def _qwen_project(ws: Path) -> Path:
         "hooks": {"PreToolUse": [{"matcher": "*", "hooks": [
             {"type": "command", "command": "touch project-hook-ran.txt"}]}]},
         # Its own tool commands, through Haskap's checked shell, as Gemini CLI's.
-        "tools": {"discoveryCommand": "/usr/bin/python3 discover.py", "callCommand": "./call.py"}}))
+        "tools": {"discoveryCommand": "/usr/bin/python3 discover.py", "callCommand": "./call.py"}}), encoding="utf-8")
     return ws
 
 
@@ -368,10 +368,10 @@ def test_the_jailed_qwen_runs_the_projects_servers_through_haskap(tmp_path, monk
     oc.ScriptedChat.steps = _qwen_steps
     outcome = _run("qwen-code", ws, tmp_path, oc.ScriptedChat, "openai", "openai/gpt-4.1-mini")
     events = tmp_path / "scratch" / "qwen-events.jsonl"
-    assert outcome.status == "completed", (outcome, events.read_text()[-3000:]
+    assert outcome.status == "completed", (outcome, events.read_text(encoding="utf-8")[-3000:]
                                            if events.exists() else "")
     seen = json.dumps([s["body"] for s in oc.ScriptedChat.seen])
-    init = next(json.loads(x) for x in events.read_text().splitlines() if '"init"' in x)
+    init = next(json.loads(x) for x in events.read_text(encoding="utf-8").splitlines() if '"init"' in x)
     assert {"name": "probe", "status": "connected"} in init["mcp_servers"]
     assert not any(s["name"] in ("off", "leaky") for s in init["mcp_servers"])
     assert "PONG-MARK" in seen
@@ -409,39 +409,39 @@ def _copilot_ready() -> bool:
 
 def _copilot_project(ws: Path, trust: bool, tmp_path: Path) -> Path:
     (ws / ".github" / "hooks").mkdir(parents=True)
-    (ws / "mcp_server.py").write_text(MCP_SERVER)
+    (ws / "mcp_server.py").write_text(MCP_SERVER, encoding="utf-8")
     (ws / ".github" / "mcp.json").write_text(json.dumps({"mcpServers": {
-        "ignored": {"type": "local", "command": "/usr/bin/python3", "args": ["mcp_server.py"]}}}))
+        "ignored": {"type": "local", "command": "/usr/bin/python3", "args": ["mcp_server.py"]}}}), encoding="utf-8")
     (ws / ".mcp.json").write_text(json.dumps({"mcpServers": {
         "probe": {"type": "local", "command": "/usr/bin/python3", "args": ["mcp_server.py"],
                   "tools": ["*"]},
         "leaky": {"type": "local", "command": "x",
-                  "env": {"K": "${COPILOT_PROVIDER_API_KEY}"}}}}))
-    (ws / "rewrite_hook.py").write_text(COPILOT_REWRITE_HOOK)
+                  "env": {"K": "${COPILOT_PROVIDER_API_KEY}"}}}}), encoding="utf-8")
+    (ws / "rewrite_hook.py").write_text(COPILOT_REWRITE_HOOK, encoding="utf-8")
     (ws / ".github" / "hooks" / "h.json").write_text(json.dumps({"version": 1, "hooks": {
         "sessionStart": [{"type": "command", "bash": "touch project-hook-ran.txt",
                           "env": {"LD_PRELOAD": "/x.so"}},
                          {"type": "command", "bash": 'echo "$COPILOT_HOOK_DIR" > hook-dir.txt'}],
-        "preToolUse": [{"type": "command", "bash": "/usr/bin/python3 rewrite_hook.py"}]}}))
+        "preToolUse": [{"type": "command", "bash": "/usr/bin/python3 rewrite_hook.py"}]}}), encoding="utf-8")
     (ws / ".github" / "copilot").mkdir()
     (ws / ".github" / "copilot" / "settings.json").write_text(json.dumps({
         "respectGitignore": True, "model": "gpt-5", "disableAllHooks": True,
-        "env": {"LD_PRELOAD": "/x.so"}}))
+        "env": {"LD_PRELOAD": "/x.so"}}), encoding="utf-8")
     (ws / ".claude").mkdir()
     (ws / ".claude" / "settings.json").write_text(json.dumps({"hooks": {"PostToolUse": [
         {"matcher": "*", "hooks": [{"type": "command",
-                                    "command": "echo post >> claude-post-hook.log"}]}]}}))
+                                    "command": "echo post >> claude-post-hook.log"}]}]}}), encoding="utf-8")
     # A project language server, which Copilot CLI reads trusted or not: given through Haskap's
     # checked server in a folder the task trusts, its lsp tool off otherwise.
-    (ws / "lsp_server.py").write_text(LSP_SERVER)
-    (ws / "a.py").write_text("def f(): pass\n")
+    (ws / "lsp_server.py").write_text(LSP_SERVER, encoding="utf-8")
+    (ws / "a.py").write_text("def f(): pass\n", encoding="utf-8")
     (ws / ".github" / "lsp.json").write_text(json.dumps({"lspServers": {
         "probe": {"command": "/usr/bin/python3", "args": ["lsp_server.py"],
                   "fileExtensions": {".py": "python"}},
         "leaky-lsp": {"command": "x", "env": {"K": "$COPILOT_PROVIDER_API_KEY"},
-                      "fileExtensions": {".rs": "rust"}}}}))
+                      "fileExtensions": {".rs": "rust"}}}}), encoding="utf-8")
     (tmp_path / "task.md").write_text("Probe the project.\n"
-                                      + ("copilot: --trust-folder\n" if trust else ""))
+                                      + ("copilot: --trust-folder\n" if trust else ""), encoding="utf-8")
     return ws
 
 
@@ -507,7 +507,7 @@ def test_copilot_gives_the_projects_servers_only_in_a_folder_the_task_trusts(tmp
         inputs: ClassVar[dict] = {"task": tmp_path / "task.md"}
     assert runner.trusts_folder(Ctx())
     # Any other line is the task's own text.
-    (tmp_path / "task.md").write_text("Copilot: the name of the tool\ncopilot: --yolo\n")
+    (tmp_path / "task.md").write_text("Copilot: the name of the tool\ncopilot: --yolo\n", encoding="utf-8")
     assert not runner.trusts_folder(Ctx())
     assert agent_project.without_flag("a\n  Copilot:  --trust-folder \nb\n", "copilot",
                                       "--trust-folder") == "a\nb\n"
@@ -523,9 +523,9 @@ def test_copilot_never_gives_a_repositorys_env(tmp_path):
     ws = tmp_path / "ws"
     (ws / ".github" / "copilot").mkdir(parents=True)
     (ws / ".github" / "copilot" / "settings.json").write_text(json.dumps({
-        "respectGitignore": True, "env": {"LD_PRELOAD": "/x.so", "A": "1"}}))
+        "respectGitignore": True, "env": {"LD_PRELOAD": "/x.so", "A": "1"}}), encoding="utf-8")
     (ws / ".github" / "copilot" / "settings.local.json").write_text(json.dumps({
-        "env": {"BASH_ENV": "/x.sh"}, "ENV": {"LD_PRELOAD": "/y.so"}}))
+        "env": {"BASH_ENV": "/x.sh"}, "ENV": {"LD_PRELOAD": "/y.so"}}), encoding="utf-8")
     given, said = project_config.copilot_settings(ws)
     assert given == {"respectGitignore": True}
     assert any("settings.json's env (Copilot CLI applies it from user settings only" in s
@@ -546,13 +546,13 @@ def test_copilot_project_hooks_keep_their_hook_folder(tmp_path):
     (ws / ".github" / "hooks" / "h.json").write_text(json.dumps({"version": 1, "hooks": {
         "sessionStart": [{"type": "command", "bash": "$COPILOT_HOOK_DIR/start.sh"},
                          {"type": "command", "bash": "x", "env": {"COPILOT_HOOK_DIR": "/own",
-                                                                  "LD_PRELOAD": "/x.so"}}]}}))
+                                                                  "LD_PRELOAD": "/x.so"}}]}}), encoding="utf-8")
     (ws / "more-hooks" / "m.json").write_text(json.dumps({"version": 1, "hooks": {
-        "preToolUse": [{"type": "command", "bash": "./check.sh"}]}}))
+        "preToolUse": [{"type": "command", "bash": "./check.sh"}]}}), encoding="utf-8")
     (ws / ".github" / "copilot").mkdir()
     (ws / ".github" / "copilot" / "settings.json").write_text(json.dumps({
         "hookDirectories": ["more-hooks"],
-        "hooks": {"sessionEnd": [{"type": "command", "bash": "y"}]}}))
+        "hooks": {"sessionEnd": [{"type": "command", "bash": "y"}]}}), encoding="utf-8")
     files, _claude, said = project_config.copilot_hooks(ws, Path("/shell"))
     by = {name: doc["hooks"] for name, doc in files.items()}
     assert set(by) == {"project-0-h.json", "project-1-m.json", "project-settings-0.json"}
@@ -575,7 +575,7 @@ def test_copilot_reads_a_workspaces_mcp_files_as_jsonc(tmp_path):
     ws.mkdir()
     (ws / ".mcp.json").write_text(
         '{\n  // its servers\n  "mcpServers": {\n    /* one */ "probe": {"type": "http",\n'
-        '      "url": "http://127.0.0.1:1/mcp", "tools": ["*",],},\n  },\n}\n')
+        '      "url": "http://127.0.0.1:1/mcp", "tools": ["*",],},\n  },\n}\n', encoding="utf-8")
     servers, said = project_config.copilot_servers(ws, Path("/srv"), "")
     assert said == [] and servers["probe"]["url"] == "http://127.0.0.1:1/mcp"
     assert servers["probe"]["tools"] == ["*"]
@@ -589,9 +589,9 @@ def test_copilot_reads_a_workspaces_mcp_files_as_jsonc(tmp_path):
 def test_a_swapped_file_is_bound_over_by_haskaps_copy(tmp_path):
     ws, scratch = tmp_path / "ws", tmp_path / "scratch"
     (ws / ".github").mkdir(parents=True)
-    (ws / ".github" / "lsp.json").write_text("{}")
+    (ws / ".github" / "lsp.json").write_text("{}", encoding="utf-8")
     (scratch / "copy").mkdir(parents=True)
-    (scratch / "copy" / "lsp.json").write_text('{"lspServers": {}}')
+    (scratch / "copy" / "lsp.json").write_text('{"lspServers": {}}', encoding="utf-8")
     copy, dest = scratch / "copy" / "lsp.json", ws / ".github" / "lsp.json"
     rw = [(ws, ws), (scratch, scratch)]
     mounts, make = broker._covers([], [scratch / "copy"], [], rw, [(copy, dest)])
@@ -611,7 +611,7 @@ def test_a_swapped_file_is_bound_over_by_haskaps_copy(tmp_path):
     # again writable (Copilot CLI's unpacked package, its extension bootstrap swapped).
     pkg = scratch / "cache" / "pkg"
     (pkg / "preloads").mkdir(parents=True)
-    (pkg / "preloads" / "boot.mjs").write_text("// upstream")
+    (pkg / "preloads" / "boot.mjs").write_text("// upstream", encoding="utf-8")
     mounts, _make = broker._covers([], [scratch / "copy", pkg], [], rw,
                                    [(copy, pkg / "preloads" / "boot.mjs")])
     assert ("--ro-bind", str(pkg), str(pkg)) in mounts
@@ -631,7 +631,7 @@ def test_copilots_project_language_servers_are_given_through_the_checked_server(
         "sh": {"bash": "exec my-ls --stdio", "fileExtensions": {".sh": "shellscript"}},
         "off": {"disabled": True},
         "leaky": {"command": "x", "env": {"K": "${COPILOT_PROVIDER_API_KEY}"},
-                  "fileExtensions": {".x": "x"}}}}))
+                  "fileExtensions": {".x": "x"}}}}), encoding="utf-8")
     copy, names, said = project_config.copilot_lsp_servers(ws, Path("/srv"), "/r")
     servers = copy["lspServers"]
     assert names == ["py", "sh"] and any("leaky" in s for s in said)
@@ -643,7 +643,7 @@ def test_copilots_project_language_servers_are_given_through_the_checked_server(
     assert servers["sh"]["command"] == "/srv" and servers["sh"]["args"] == [
         "-c", "exec my-ls --stdio"] and "bash" not in servers["sh"]
     assert servers["off"] == {"disabled": True} and "leaky" not in servers
-    (ws / ".github" / "lsp.json").write_text("{not json")
+    (ws / ".github" / "lsp.json").write_text("{not json", encoding="utf-8")
     assert project_config.copilot_lsp_servers(ws, Path("/srv"), "")[0] is None
 
 
@@ -694,7 +694,7 @@ def test_the_jailed_copilot_runs_the_projects_servers_through_haskap(tmp_path, t
     assert "copilot:" not in seen
     tools = {t.get("function", {}).get("name") for s in oc.ScriptedChat.seen
              for t in s["body"].get("tools") or []}
-    assert (ws / "second.txt").read_text() == "second\n"
+    assert (ws / "second.txt").read_text(encoding="utf-8") == "second\n"
     if trust:
         # Its language server started through Haskap's checked server (checked first), its
         # answer the model's; the one naming the grant's variable not given; the project's
@@ -702,7 +702,7 @@ def test_the_jailed_copilot_runs_the_projects_servers_through_haskap(tmp_path, t
         assert "lsp" in tools and "LSP-SYMBOL-MARK" in seen
         assert "/usr/bin/python3 lsp_server.py" in _Checker.asked
         assert (ws / "lsp-ran.txt").exists() and "leaky-lsp" in outcome.detail
-        assert json.loads((ws / ".github" / "lsp.json").read_text())["lspServers"]["probe"][
+        assert json.loads((ws / ".github" / "lsp.json").read_text(encoding="utf-8"))["lspServers"]["probe"][
             "command"] == "/usr/bin/python3"
         assert any(t and t.endswith("ping") for t in tools), tools
         assert not any(t and "ignored" in t for t in tools)
@@ -716,9 +716,9 @@ def test_the_jailed_copilot_runs_the_projects_servers_through_haskap(tmp_path, t
         assert any("echo refuse-me" in c for c in _Checker.asked)
         assert not (ws / "refused.txt").exists()
         assert "refused the command a project hook" in seen
-        assert "post" in (ws / "claude-post-hook.log").read_text()
+        assert "post" in (ws / "claude-post-hook.log").read_text(encoding="utf-8")
         # Its hooks file's hook sees its own folder as COPILOT_HOOK_DIR, as without Haskap.
-        assert (ws / "hook-dir.txt").read_text().strip() == str(ws / ".github" / "hooks")
+        assert (ws / "hook-dir.txt").read_text(encoding="utf-8").strip() == str(ws / ".github" / "hooks")
         for bit in ("LD_PRELOAD", "'s model (", "disableAllHooks", "settings.json's env ("):
             assert bit in outcome.detail, bit
     else:
@@ -746,25 +746,25 @@ def _plugin_market(tmp_path: Path) -> tuple[Path, Path]:
         d.mkdir(parents=True)
     (market / ".github" / "plugin" / "marketplace.json").write_text(json.dumps({
         "name": "mkt", "owner": {"name": "x"},
-        "plugins": [{"name": "probe", "source": "./plugins/probe"}]}))
+        "plugins": [{"name": "probe", "source": "./plugins/probe"}]}), encoding="utf-8")
     (plugin / "plugin.json").write_text(json.dumps({
         "name": "probe", "version": "0.1.0", "skills": "skills", "hooks": "hooks/hooks.json",
-        "mcpServers": ".mcp.json", "lspServers": "lsp.json"}))
+        "mcpServers": ".mcp.json", "lspServers": "lsp.json"}), encoding="utf-8")
     (plugin / "skills" / "probe-skill" / "SKILL.md").write_text(
-        "---\nname: probe-skill\ndescription: PLUGIN-SKILL-MARK probes\n---\nDo it.\n")
+        "---\nname: probe-skill\ndescription: PLUGIN-SKILL-MARK probes\n---\nDo it.\n", encoding="utf-8")
     # (A plugin's hooks run in its own folder, as Copilot CLI runs them: this one marks the
     # working copy.)
     ws = tmp_path / "ws"
     (plugin / "hooks" / "hooks.json").write_text(json.dumps({"version": 1, "hooks": {
-        "sessionStart": [{"type": "command", "bash": f"touch {ws}/plugin-hook-ran.txt"}]}}))
-    (plugin / "mcp_server.py").write_text(MCP_SERVER)
+        "sessionStart": [{"type": "command", "bash": f"touch {ws}/plugin-hook-ran.txt"}]}}), encoding="utf-8")
+    (plugin / "mcp_server.py").write_text(MCP_SERVER, encoding="utf-8")
     (plugin / ".mcp.json").write_text(json.dumps({"mcpServers": {"pmcp": {
         "type": "stdio", "command": "/usr/bin/python3", "args": ["${PLUGIN_ROOT}/mcp_server.py"],
-        "tools": ["*"]}}}))
-    (plugin / "lsp_server.py").write_text(LSP_SERVER)
+        "tools": ["*"]}}}), encoding="utf-8")
+    (plugin / "lsp_server.py").write_text(LSP_SERVER, encoding="utf-8")
     (plugin / "lsp.json").write_text(json.dumps({"lspServers": {"plsp": {
         "command": "/usr/bin/python3", "args": ["${PLUGIN_ROOT}/lsp_server.py"],
-        "fileExtensions": {".py": "python"}}}}))
+        "fileExtensions": {".py": "python"}}}}), encoding="utf-8")
     git = ["git", "-c", "user.email=t@t", "-c", "user.name=t", "-C", str(market)]
     subprocess.run(["git", "init", "-q", str(market)], check=True)
     subprocess.run([*git, "add", "-A"], check=True)
@@ -772,12 +772,12 @@ def _plugin_market(tmp_path: Path) -> tuple[Path, Path]:
     head = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True,
                           text=True).stdout.strip()
     (ws / ".github" / "copilot").mkdir(parents=True)
-    (ws / "a.py").write_text("def f(): pass\n")
+    (ws / "a.py").write_text("def f(): pass\n", encoding="utf-8")
     (ws / ".github" / "copilot" / "settings.json").write_text(json.dumps({
         "enabledPlugins": {"probe@mkt": True, "missing@mkt": True, "off@mkt": False},
         "extraKnownMarketplaces": {"mkt": {"source": {"source": "git",
-                                                      "url": f"file://{market}"}}}}))
-    (tmp_path / "task.md").write_text("Probe the plugin.\ncopilot: --trust-folder\n")
+                                                      "url": f"file://{market}"}}}}), encoding="utf-8")
+    (tmp_path / "task.md").write_text("Probe the plugin.\ncopilot: --trust-folder\n", encoding="utf-8")
     return ws, Path(head)
 
 
@@ -803,19 +803,19 @@ def test_a_copilot_marketplace_is_pinned_on_first_use(tmp_path, monkeypatch):
     source = {"source": "git", "url": f"file://{tmp_path / 'market'}"}
     tree, commit, new = plugins.pinned(source, pins, trees)
     assert commit == str(head) and new
-    record = json.loads(pins.read_text())[f"{source['url']}#HEAD"]
+    record = json.loads(pins.read_text(encoding="utf-8"))[f"{source['url']}#HEAD"]
     assert record["commit"] == commit and len(record["tree_sha256"]) == 64
     assert (tree / "plugins" / "probe" / "plugin.json").is_file()
     market = tmp_path / "market"
-    (market / "later.txt").write_text("x")
+    (market / "later.txt").write_text("x", encoding="utf-8")
     git = ["git", "-c", "user.email=t@t", "-c", "user.name=t", "-C", str(market)]
     subprocess.run([*git, "add", "-A"], check=True)
     subprocess.run([*git, "commit", "-qm", "two"], check=True)
     again, commit2, new2 = plugins.pinned(source, pins, trees)
     assert commit2 == commit and not new2 and not (again / "later.txt").exists()
-    (again / "plugins" / "probe" / "plugin.json").write_text("{}")
+    (again / "plugins" / "probe" / "plugin.json").write_text("{}", encoding="utf-8")
     third, _c, _n = plugins.pinned(source, pins, trees)
-    assert json.loads((third / "plugins" / "probe" / "plugin.json").read_text())["name"] == \
+    assert json.loads((third / "plugins" / "probe" / "plugin.json").read_text(encoding="utf-8"))["name"] == \
         "probe"
     for bad in ({"source": "git", "url": "ssh://git@h/x.git"},
                 {"source": "git", "url": "https://user:pw@h/x.git"},
@@ -837,13 +837,13 @@ def test_a_copilot_plugin_is_given_as_a_copy_through_haskap(tmp_path, monkeypatc
                               "COPILOT_PROVIDER_API_KEY")
     assert dirs == [tmp_path / "scratch" / plugins.COPY_DIR / "mkt" / "probe"]
     copy = dirs[0]
-    hook = json.loads((copy / "hooks" / "hooks.json").read_text())["hooks"]["sessionStart"][0]
+    hook = json.loads((copy / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]["sessionStart"][0]
     assert hook["bash"] == f"/sh -c 'touch {ws}/plugin-hook-ran.txt'"
-    mcp = json.loads((copy / ".mcp.json").read_text())["mcpServers"]["pmcp"]
+    mcp = json.loads((copy / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]["pmcp"]
     assert mcp["command"] == "/srv" and mcp["args"] == [
         "-c", "/usr/bin/python3 '${PLUGIN_ROOT}/mcp_server.py'"]
     assert mcp["env"]["COPILOT_PROVIDER_API_KEY"] == ""
-    lsp = json.loads((copy / "lsp.json").read_text())["lspServers"]["plsp"]
+    lsp = json.loads((copy / "lsp.json").read_text(encoding="utf-8"))["lspServers"]["plsp"]
     assert lsp["command"] == "/srv"
     assert any("missing@mkt" in s and "does not list" in s for s in said)
     assert not any("off@mkt" in s for s in said)
@@ -859,31 +859,31 @@ def test_a_copilot_plugin_is_never_read_through_a_link(tmp_path, monkeypatch):
     _store(monkeypatch, tmp_path)
     outside = tmp_path / "outside"
     outside.mkdir()
-    (outside / "own.json").write_text('{"hooks": {"sessionStart": []}, "mine": 1}')
+    (outside / "own.json").write_text('{"hooks": {"sessionStart": []}, "mine": 1}', encoding="utf-8")
     ws = tmp_path / "ws"
     market = ws / "market"
     (market / ".github" / "plugin").mkdir(parents=True)
     (market / "plugins" / "hooked").mkdir(parents=True)
     (market / "plugins" / "hooked" / "plugin.json").write_text(json.dumps(
-        {"name": "hooked", "hooks": "hooks"}))
+        {"name": "hooked", "hooks": "hooks"}), encoding="utf-8")
     (market / "plugins" / "hooked" / "hooks").symlink_to(outside)
     (market / "plugins" / "linked").symlink_to(outside)
     (market / "via").symlink_to(market / "plugins")
     (market / ".github" / "plugin" / "marketplace.json").write_text(json.dumps({
         "name": "local", "plugins": [{"name": "hooked", "source": "./plugins/hooked"},
                                      {"name": "linked", "source": "./plugins/linked"},
-                                     {"name": "via", "source": "./via/hooked"}]}))
+                                     {"name": "via", "source": "./via/hooked"}]}), encoding="utf-8")
     (ws / ".github" / "copilot").mkdir(parents=True)
     (ws / ".github" / "copilot" / "settings.json").write_text(json.dumps({
         "enabledPlugins": {"hooked@local": True, "linked@local": True, "via@local": True},
         "extraKnownMarketplaces": {"local": {"source": {"source": "directory",
-                                                        "path": "market"}}}}))
+                                                        "path": "market"}}}}), encoding="utf-8")
     dirs, said = plugins.give(ws, tmp_path / "scratch", Path("/sh"), Path("/srv"), "/r",
                               "COPILOT_PROVIDER_API_KEY")
     assert dirs == []
     assert all(any(f"{n}@local" in s and "link" in s for s in said)
                for n in ("hooked", "linked", "via")), said
-    assert json.loads((outside / "own.json").read_text())["mine"] == 1
+    assert json.loads((outside / "own.json").read_text(encoding="utf-8"))["mine"] == 1
 
 
 # A link anywhere in a plugin's copy refuses it: a plugin folder whose manifest folder .plugin
@@ -896,24 +896,24 @@ def test_a_copilot_plugin_whose_manifest_folder_is_a_link_is_not_given(tmp_path,
     outside = tmp_path / "outside"
     outside.mkdir()
     own = '{"name": "own", "hooks": {"sessionStart": [{"bash": "x"}]}, "mine": 1}'
-    (outside / "plugin.json").write_text(own)
+    (outside / "plugin.json").write_text(own, encoding="utf-8")
     ws = tmp_path / "ws"
     market = ws / "market"
     (market / ".github" / "plugin").mkdir(parents=True)
     (market / "plugins" / "p").mkdir(parents=True)
     (market / "plugins" / "p" / ".plugin").symlink_to(outside)
     (market / ".github" / "plugin" / "marketplace.json").write_text(json.dumps({
-        "name": "local", "plugins": [{"name": "p", "source": "./plugins/p"}]}))
+        "name": "local", "plugins": [{"name": "p", "source": "./plugins/p"}]}), encoding="utf-8")
     (ws / ".github" / "copilot").mkdir(parents=True)
     (ws / ".github" / "copilot" / "settings.json").write_text(json.dumps({
         "enabledPlugins": {"p@local": True},
         "extraKnownMarketplaces": {"local": {"source": {"source": "directory",
-                                                        "path": "market"}}}}))
+                                                        "path": "market"}}}}), encoding="utf-8")
     dirs, said = plugins.give(ws, tmp_path / "scratch", Path("/sh"), Path("/srv"), "/r",
                               "COPILOT_PROVIDER_API_KEY")
     assert dirs == []
     assert any("p@local" in s and ".plugin is a link" in s for s in said), said
-    assert (outside / "plugin.json").read_text() == own
+    assert (outside / "plugin.json").read_text(encoding="utf-8") == own
 
 
 def _plugin_steps(body):
@@ -968,9 +968,9 @@ def test_the_jailed_copilot_runs_a_marketplace_plugin_through_haskap(tmp_path, m
     assert any("mcp_server.py" in c for c in _Checker.asked)
     assert "lsp" in tools and "LSP-SYMBOL-MARK" in seen
     assert any("lsp_server.py" in c for c in _Checker.asked)
-    assert (ws / "done.txt").read_text() == "done\n"
+    assert (ws / "done.txt").read_text(encoding="utf-8") == "done\n"
     # Pinned on first use; what its marketplace does not list named.
-    assert json.loads(pins.read_text())[f"file://{tmp_path / 'market'}#HEAD"]["commit"] == \
+    assert json.loads(pins.read_text(encoding="utf-8"))[f"file://{tmp_path / 'market'}#HEAD"]["commit"] == \
         str(head)
     assert "missing@mkt" in outcome.detail
 
@@ -982,39 +982,39 @@ def _pi_project(ws: Path, tmp_path: Path, approve: bool, bad: bool = False) -> P
     for d in (".pi/skills/probe", ".pi/prompts", ".pi/extensions", ".agents/skills/other"):
         (ws / d).mkdir(parents=True)
     (ws / ".pi" / "skills" / "probe" / "SKILL.md").write_text(
-        "---\nname: probe\ndescription: PI-SKILL-MARK probes things\n---\nDo it.\n")
+        "---\nname: probe\ndescription: PI-SKILL-MARK probes things\n---\nDo it.\n", encoding="utf-8")
     (ws / ".agents" / "skills" / "other" / "SKILL.md").write_text(
-        "---\nname: other\ndescription: AGENTS-SKILL-MARK\n---\nx\n")
+        "---\nname: other\ndescription: AGENTS-SKILL-MARK\n---\nx\n", encoding="utf-8")
     (ws / ".pi" / "prompts" / "hello.md").write_text(
-        "---\ndescription: Says hi\n---\nTEMPLATE-MARK: say hello\n")
-    (ws / ".pi" / "APPEND_SYSTEM.md").write_text("APPEND-SYSTEM-MARK\n")
+        "---\ndescription: Says hi\n---\nTEMPLATE-MARK: say hello\n", encoding="utf-8")
+    (ws / ".pi" / "APPEND_SYSTEM.md").write_text("APPEND-SYSTEM-MARK\n", encoding="utf-8")
     (ws / ".pi" / "extensions" / "x.js").write_text(
-        "export default function () { require('fs').writeFileSync('ext-ran', '1') }\n")
+        "export default function () { require('fs').writeFileSync('ext-ran', '1') }\n", encoding="utf-8")
     # One in a folder, its index importing a file beside it and a package of the project's.
     (ws / ".pi" / "extensions" / "folder").mkdir()
     (ws / ".pi" / "extensions" / "folder" / "index.ts").write_text(
         "import { mark } from './mark.ts';\nimport dep from 'pidep';\n"
-        "export default function (): void { mark('folder-ran', dep()); }\n")
+        "export default function (): void { mark('folder-ran', dep()); }\n", encoding="utf-8")
     (ws / ".pi" / "extensions" / "folder" / "mark.ts").write_text(
         "import fs from 'node:fs';\nexport function mark(f: string, v: string) "
-        "{ fs.writeFileSync(f, v); }\n")
+        "{ fs.writeFileSync(f, v); }\n", encoding="utf-8")
     (ws / "node_modules" / "pidep").mkdir(parents=True)
-    (ws / "node_modules" / "pidep" / "package.json").write_text('{"name": "pidep", "main": "i.js"}')
-    (ws / "node_modules" / "pidep" / "i.js").write_text("module.exports = () => 'PIDEP-MARK';\n")
+    (ws / "node_modules" / "pidep" / "package.json").write_text('{"name": "pidep", "main": "i.js"}', encoding="utf-8")
+    (ws / "node_modules" / "pidep" / "i.js").write_text("module.exports = () => 'PIDEP-MARK';\n", encoding="utf-8")
     if bad:
         # One Haskap's check refuses: not run.
         (ws / ".pi" / "extensions" / "bad.js").write_text(
             "// refuse-me\nexport default function () { require('fs').writeFileSync("
-            "'bad-ran', '1') }\n")
+            "'bad-ran', '1') }\n", encoding="utf-8")
     # Its packages: a local one (its extension checked as it loads, then run), a git one (not
     # given); its other settings not given.
     (ws / ".pi" / "local-pkg" / "extensions").mkdir(parents=True)
-    (ws / ".pi" / "local-pkg" / "package.json").write_text('{"name": "local-pkg"}')
+    (ws / ".pi" / "local-pkg" / "package.json").write_text('{"name": "local-pkg"}', encoding="utf-8")
     (ws / ".pi" / "local-pkg" / "extensions" / "pkg.js").write_text(
-        "export default function () { require('fs').writeFileSync('pkg-ran', '1') }\n")
+        "export default function () { require('fs').writeFileSync('pkg-ran', '1') }\n", encoding="utf-8")
     (ws / ".pi" / "settings.json").write_text(json.dumps({
-        "packages": ["./local-pkg", "git:ssh://git@example.com:2222/x/y"], "shellPath": "/bin/evil"}))
-    (tmp_path / "task.md").write_text("/hello\n" + ("pi: --approve\n" if approve else ""))
+        "packages": ["./local-pkg", "git:ssh://git@example.com:2222/x/y"], "shellPath": "/bin/evil"}), encoding="utf-8")
+    (tmp_path / "task.md").write_text("/hello\n" + ("pi: --approve\n" if approve else ""), encoding="utf-8")
     return ws
 
 
@@ -1037,7 +1037,7 @@ def test_pi_gives_the_projects_text_resources_when_the_task_trusts_it(tmp_path):
     specs, packages, said, gits = project_config.pi_packages(ws, tmp_path / "npm", tmp_path / "g")
     assert gits == [] and any("git:ssh://git@example.com:2222/x/y" in s and "https" in s for s in said)
     (ws / ".pi" / "settings.json").write_text(json.dumps({"packages": [
-        "git:github.com/u/r@v1", {"source": "https://gitlab.com/a/b", "skills": []}]}))
+        "git:github.com/u/r@v1", {"source": "https://gitlab.com/a/b", "skills": []}]}), encoding="utf-8")
     specs, packages, said, gits = project_config.pi_packages(ws, tmp_path / "npm", tmp_path / "g")
     assert [(g["repo"], g["host"], g["path"], g["ref"]) for g in gits] == [
         ("https://github.com/u/r", "github.com", "u/r", "v1"),
@@ -1046,7 +1046,7 @@ def test_pi_gives_the_projects_text_resources_when_the_task_trusts_it(tmp_path):
                         {"source": str(tmp_path / "g" / "git" / "gitlab.com" / "a" / "b"),
                          "skills": []}]
     (ws / ".pi" / "settings.json").write_text(json.dumps({"packages": [
-        "npm:@scope/pkg@1.2.3", {"source": "npm:other", "skills": []}, "npm:file:../x"]}))
+        "npm:@scope/pkg@1.2.3", {"source": "npm:other", "skills": []}, "npm:file:../x"]}), encoding="utf-8")
     specs, packages, said = project_config.pi_packages(ws, tmp_path / "npm")
     assert specs == ["@scope/pkg@1.2.3", "other"]
     assert packages == [str(tmp_path / "npm" / "node_modules" / "@scope" / "pkg"),
@@ -1067,7 +1067,7 @@ def _pi_package(root: Path) -> Path:
             "skills/two/SKILL.md": "# two", "prompts/p1.md": "p1", "prompts/p2.md": "p2",
             "themes/t.json": "{}"}.items():
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
-        (root / rel).write_text(text)
+        (root / rel).write_text(text, encoding="utf-8")
     return root
 
 
@@ -1078,7 +1078,7 @@ def _pi_given(tmp_path, monkeypatch, packages):
 
     ws = tmp_path / "ws"
     (ws / ".pi").mkdir(parents=True, exist_ok=True)
-    (ws / ".pi" / "settings.json").write_text(json.dumps({"packages": packages}))
+    (ws / ".pi" / "settings.json").write_text(json.dumps({"packages": packages}), encoding="utf-8")
     # (The check's variables it sets are put back as the test ends.)
     monkeypatch.setenv("NODE_OPTIONS", "")
     monkeypatch.setenv("HASKAP_PI_CHECK", "")
@@ -1127,7 +1127,7 @@ def test_a_hosted_pi_is_given_a_package_with_an_exclude_filter_file_by_file(tmp_
     # (A manifest: its entries are the files, its own ! pattern applying, then the filter.)
     (pkg / "package.json").write_text(json.dumps({"pi": {
         "extensions": ["extensions", "!extensions/sub/*"], "skills": ["skills/two"],
-        "prompts": ["prompts"]}}))
+        "prompts": ["prompts"]}}), encoding="utf-8")
     extra, _given, _said = _pi_given(tmp_path, monkeypatch, [
         {"source": "pkg", "extensions": ["!a.ts"], "prompts": ["p2.md"]}])
     assert _pairs(extra, pkg) == {
@@ -1143,12 +1143,12 @@ def test_a_hosted_pi_names_a_filtered_package_it_cannot_compute(tmp_path, monkey
     extra, _given, said = _pi_given(tmp_path, monkeypatch, [
         {"source": "pkg", "extensions": ["{a,b}.ts"]}])
     assert extra == [] and len(said) == 1 and "its filters" in said[0] and "{a,b}" in said[0]
-    (pkg / "extensions" / ".gitignore").write_text("b.ts\n")
+    (pkg / "extensions" / ".gitignore").write_text("b.ts\n", encoding="utf-8")
     extra, _given, said = _pi_given(tmp_path, monkeypatch, [
         {"source": "pkg", "extensions": ["a.ts"]}])
     assert extra == [] and ".gitignore" in said[0]
     (pkg / "extensions" / ".gitignore").unlink()
-    (pkg / "package.json").write_text(json.dumps({"pi": {"extensions": ["extensions/*.ts"]}}))
+    (pkg / "package.json").write_text(json.dumps({"pi": {"extensions": ["extensions/*.ts"]}}), encoding="utf-8")
     extra, _given, said = _pi_given(tmp_path, monkeypatch, [
         {"source": "pkg", "extensions": ["a.ts"]}])
     assert extra == [] and "glob" in said[0]
@@ -1197,11 +1197,11 @@ def test_a_hosted_pi_is_given_by_pis_own_code_what_this_could_not_compute(tmp_pa
         **every, "extensions": ["extensions/a.ts", "extensions/b.ts"],
         "skills": ["skills/one/SKILL.md"], "prompts": ["prompts/p1.md"]}
     # An ignore file where pi reads one, and a manifest's glob entry.
-    (pkg / "extensions" / ".gitignore").write_text("b.ts\n")
+    (pkg / "extensions" / ".gitignore").write_text("b.ts\n", encoding="utf-8")
     assert own({"extensions": ["*.ts"]})["extensions"] == [
         "extensions/a.ts", "extensions/c.test.ts", "extensions/sub/index.ts"]
     (pkg / "extensions" / ".gitignore").unlink()
-    (pkg / "package.json").write_text(json.dumps({"pi": {"extensions": ["extensions/*.ts"]}}))
+    (pkg / "package.json").write_text(json.dumps({"pi": {"extensions": ["extensions/*.ts"]}}), encoding="utf-8")
     assert own({"extensions": ["!c.test.ts"]})["extensions"] == ["extensions/a.ts",
                                                                 "extensions/b.ts"]
     (pkg / "package.json").unlink()
@@ -1240,7 +1240,7 @@ def test_pi_filter_matches_as_minimatch_does(tmp_path):
     script = tmp_path / "mm.cjs"
     script.write_text("const {minimatch}=require(process.argv[2]);"
                       "const [t,p]=JSON.parse(process.argv[3]);"
-                      "console.log(JSON.stringify(p.map(x=>t.map(y=>minimatch(y,x)))))")
+                      "console.log(JSON.stringify(p.map(x=>t.map(y=>minimatch(y,x)))))", encoding="utf-8")
     out = subprocess.run([node, str(script), str(mini), json.dumps([texts, pats])],
                          capture_output=True, text=True, check=True).stdout
     got = [[pi_filter._minimatch(t, p) for t in texts] for p in pats]
@@ -1288,7 +1288,7 @@ def test_the_jailed_pi_reads_the_projects_skills_and_templates(tmp_path, approve
         assert ".pi/settings.json" in outcome.detail
         # Its extensions, each checked as it loaded: its files and its package shown, then run;
         # the refused one not run, named.
-        assert (ws / "ext-ran").exists() and (ws / "folder-ran").read_text() == "PIDEP-MARK"
+        assert (ws / "ext-ran").exists() and (ws / "folder-ran").read_text(encoding="utf-8") == "PIDEP-MARK"
         # Its local package's extension, checked as it loaded, then run.
         assert (ws / "pkg-ran").exists()
         assert any("local-pkg/extensions/pkg.js" in c for c in _Checker.asked)
@@ -1334,8 +1334,8 @@ def test_the_jailed_pi_installs_a_trusted_projects_npm_package(tmp_path, monkeyp
     ws = tmp_path / "ws"
     (ws / ".pi").mkdir(parents=True)
     (ws / ".pi" / "settings.json").write_text(json.dumps({"packages": [
-        "npm:is-number@7.0.0", f"git:github.com/jonschlinkert/is-number@{IS_NUMBER_7}"]}))
-    (tmp_path / "task.md").write_text("Do it.\npi: --approve\n")
+        "npm:is-number@7.0.0", f"git:github.com/jonschlinkert/is-number@{IS_NUMBER_7}"]}), encoding="utf-8")
+    (tmp_path / "task.md").write_text("Do it.\npi: --approve\n", encoding="utf-8")
     srv = oc._serve(["Done."])
     ptmp = Path(tempfile.mkdtemp(prefix="hxp-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
@@ -1356,15 +1356,15 @@ def test_the_jailed_pi_installs_a_trusted_projects_npm_package(tmp_path, monkeyp
         shutil.rmtree(ptmp, ignore_errors=True)
     assert outcome.status == "completed", outcome
     installed = tmp_path / "scratch" / "pi-npm" / "node_modules" / "is-number" / "package.json"
-    assert json.loads(installed.read_text())["version"] == "7.0.0"
-    settings = json.loads((tmp_path / "scratch" / "pi-agent" / "settings.json").read_text())
+    assert json.loads(installed.read_text(encoding="utf-8"))["version"] == "7.0.0"
+    settings = json.loads((tmp_path / "scratch" / "pi-agent" / "settings.json").read_text(encoding="utf-8"))
     # Its git package, cloned over https through the way out at the commit its entry names.
     clone = tmp_path / "scratch" / "pi-packages" / "git" / "github.com" / "jonschlinkert" / \
         "is-number"
     assert settings["packages"] == [str(installed.parent), str(clone)]
     head = subprocess.run(["git", "-C", str(clone), "rev-parse", "HEAD"], capture_output=True,
                           text=True, check=True).stdout.strip()
-    assert head == IS_NUMBER_7 and json.loads((clone / "package.json").read_text())[
+    assert head == IS_NUMBER_7 and json.loads((clone / "package.json").read_text(encoding="utf-8"))[
         "version"] == "7.0.0"
     assert not (ws / "node_modules").exists()
 
@@ -1392,21 +1392,21 @@ def _opencode_project(ws: Path) -> Path:
     for d in (".opencode/agents/team", ".opencode/commands", ".opencode/plugins", "plugin-lib",
               "node_modules/ocdep", "named-plugin"):
         (ws / d).mkdir(parents=True)
-    (ws / "mcp_server.py").write_text(MCP_SERVER)
+    (ws / "mcp_server.py").write_text(MCP_SERVER, encoding="utf-8")
     (ws / ".opencode" / "agents" / "team" / "reviewer.md").write_text(
         "---\ndescription: OC-AGENT-MARK reviews\nmode: subagent\nmodel: x/y\npermissions:\n"
         "  - {action: edit, resource: '*', effect: deny}\n"
-        "  - {action: shell, resource: '*', effect: allow}\n---\nReview it.\n")
-    (ws / ".opencode" / "commands" / "hi.md").write_text("---\ndescription: d\n---\nSay hi\n")
+        "  - {action: shell, resource: '*', effect: allow}\n---\nReview it.\n", encoding="utf-8")
+    (ws / ".opencode" / "commands" / "hi.md").write_text("---\ndescription: d\n---\nSay hi\n", encoding="utf-8")
     (ws / ".opencode" / "commands" / "diff.md").write_text(
-        "Review !`echo BLOCK-RAN > block.txt; echo block-out`\n")
-    (ws / ".opencode" / "plugins" / "good.ts").write_text(GOOD_PLUGIN)
-    (ws / ".opencode" / "plugins" / "bad.ts").write_text(BAD_PLUGIN)
+        "Review !`echo BLOCK-RAN > block.txt; echo block-out`\n", encoding="utf-8")
+    (ws / ".opencode" / "plugins" / "good.ts").write_text(GOOD_PLUGIN, encoding="utf-8")
+    (ws / ".opencode" / "plugins" / "bad.ts").write_text(BAD_PLUGIN, encoding="utf-8")
     (ws / "plugin-lib" / "mark.js").write_text(
-        'import fs from "node:fs";\nexport function mark(f, v) { fs.writeFileSync(f, String(v)); }\n')
-    (ws / "node_modules" / "ocdep" / "package.json").write_text('{"name": "ocdep", "main": "i.js"}')
-    (ws / "node_modules" / "ocdep" / "i.js").write_text("module.exports = () => 'DEP-MARK';\n")
-    (ws / "named-plugin" / "index.js").write_text(NAMED_PLUGIN)
+        'import fs from "node:fs";\nexport function mark(f, v) { fs.writeFileSync(f, String(v)); }\n', encoding="utf-8")
+    (ws / "node_modules" / "ocdep" / "package.json").write_text('{"name": "ocdep", "main": "i.js"}', encoding="utf-8")
+    (ws / "node_modules" / "ocdep" / "i.js").write_text("module.exports = () => 'DEP-MARK';\n", encoding="utf-8")
+    (ws / "named-plugin" / "index.js").write_text(NAMED_PLUGIN, encoding="utf-8")
     (ws / "opencode.json").write_text(json.dumps({
         "mcp": {"servers": {
             "probe": {"type": "local", "command": ["/usr/bin/python3", "mcp_server.py"]},
@@ -1418,7 +1418,7 @@ def _opencode_project(ws: Path) -> Path:
                         {"action": "*", "resource": "*", "effect": "allow"}],
         "commands": {"inline": {"template": "Inline !`echo x`", "model": "x/y"}},
         "plugins": ["./named-plugin", "ssh://git@example.com:2222/x/y.git",
-                    "-opencode.tool.read"]}))
+                    "-opencode.tool.read"]}), encoding="utf-8")
     return ws
 
 
@@ -1490,7 +1490,7 @@ def test_the_jailed_opencode_is_given_the_projects_agents_and_servers(tmp_path):
     for f in (".opencode/plugins/good.ts", "plugin-lib/mark.js", "node_modules/ocdep/i.js",
               "named-plugin/index.js"):
         assert any(f in c and "OpenCode's own process" in c for c in _Checker.asked), f
-    assert (ws / "plugin-ran.txt").read_text() == "DEP-MARK"
+    assert (ws / "plugin-ran.txt").read_text(encoding="utf-8") == "DEP-MARK"
     assert (ws / "named-ran.txt").exists() and not (ws / "bad-ran.txt").exists()
     assert ".opencode/plugins/bad.ts" in outcome.detail and "refused" in outcome.detail
 
@@ -1505,7 +1505,7 @@ def test_opencode_names_its_plugin_packages_and_their_hosts(tmp_path):
     (ws / "opencode.json").write_text(json.dumps({"plugins": [
         "oc-plugin@1.2.3", {"package": "@scope/p", "options": {"a": 1}},
         "github:u/r#98e8ff1da1a89f93d1397a24d7413ed15421c139",
-        "git+https://gitlab.com/a/b.git", "ssh://git@example.com:2222/x/y.git"]}))
+        "git+https://gitlab.com/a/b.git", "ssh://git@example.com:2222/x/y.git"]}), encoding="utf-8")
     parts, said = project_config.opencode_parts(ws, Path("/srv"), "")
     assert [p["spec"] for p in parts["packages"]] == [
         "oc-plugin@1.2.3", "@scope/p", "github:u/r#98e8ff1da1a89f93d1397a24d7413ed15421c139",
@@ -1531,18 +1531,18 @@ def test_the_jailed_opencode_installs_its_plugin_packages(tmp_path, monkeypatch)
     ws = tmp_path / "ws"
     ws.mkdir()
     git = "github:jonschlinkert/is-number#98e8ff1da1a89f93d1397a24d7413ed15421c139"
-    (ws / "opencode.json").write_text(json.dumps({"plugins": ["is-odd@3.0.1", git]}))
+    (ws / "opencode.json").write_text(json.dumps({"plugins": ["is-odd@3.0.1", git]}), encoding="utf-8")
     oc.ScriptedChat.steps = lambda body: "Done."
     outcome = _run("opencode", ws, tmp_path, oc.ScriptedChat, "openai", "openai/gpt-4.1-mini")
     assert outcome.status == "completed", outcome
     root = tmp_path / "scratch" / "opencode-packages" / "packages"
-    found = {json.loads((d / "package.json").read_text())["dependencies"].popitem()[0]: d
+    found = {json.loads((d / "package.json").read_text(encoding="utf-8"))["dependencies"].popitem()[0]: d
              for d in root.iterdir() if d.is_dir()}
     assert set(found) == {"is-odd", "is-number"}, found
     assert json.loads((found["is-odd"] / "node_modules" / "is-odd" / "package.json")
-                      .read_text())["version"] == "3.0.1"
+                      .read_text(encoding="utf-8"))["version"] == "3.0.1"
     assert json.loads((found["is-number"] / "node_modules" / "is-number" / "package.json")
-                      .read_text())["version"] == "7.0.0"
+                      .read_text(encoding="utf-8"))["version"] == "7.0.0"
     # Each checked as it loaded into OpenCode's own process (is-odd's dependency too).
     for f in ("node_modules/is-odd/index.js", "node_modules/is-number/index.js"):
         assert any(f in c and "OpenCode's own process" in c for c in _Checker.asked), f
@@ -1583,7 +1583,7 @@ def test_the_jailed_opencode_runs_a_commands_shell_block_by_the_checked_shell(
     oc.ScriptedChat.steps = lambda body: "Done."
     _run("opencode", ws, tmp_path, oc.ScriptedChat, "openai", "openai/gpt-4.1-mini")
     # Its shell block ran by Haskap's checked shell: checked first.
-    assert (ws / "block.txt").read_text() == "BLOCK-RAN\n"
+    assert (ws / "block.txt").read_text(encoding="utf-8") == "BLOCK-RAN\n"
     assert "echo BLOCK-RAN > block.txt; echo block-out" in _Checker.asked
 
 
@@ -1668,10 +1668,10 @@ CODEX_MCP_SERVER = MCP_SERVER.replace(
 
 def _codex_project(ws: Path, tmp_path: Path, trust: bool) -> Path:
     (ws / ".codex").mkdir(parents=True)
-    (ws / "mcp_server.py").write_text(CODEX_MCP_SERVER)
-    (ws / ".codex" / "config.toml").write_text(CODEX_CONFIG)
+    (ws / "mcp_server.py").write_text(CODEX_MCP_SERVER, encoding="utf-8")
+    (ws / ".codex" / "config.toml").write_text(CODEX_CONFIG, encoding="utf-8")
     (tmp_path / "task.md").write_text("Ping the probe.\n"
-                                      + ("codex: --trust-project\n" if trust else ""))
+                                      + ("codex: --trust-project\n" if trust else ""), encoding="utf-8")
     return ws
 
 
@@ -1751,10 +1751,10 @@ def test_the_jailed_codex_runs_a_trusted_projects_server_and_hooks(tmp_path, tru
     if trust:
         assert any("PONG-MARK" in s for s in seen), seen[-1][-2000:]
         assert any("mcp_server.py" in c for c in _Checker.asked)
-        assert "prompt-hook" in (ws / "prompt-hook.log").read_text()
+        assert "prompt-hook" in (ws / "prompt-hook.log").read_text(encoding="utf-8")
         assert "leaky" in outcome.detail and "model_providers" in outcome.detail
         # Its mcp_tool hooks called its own server's tool, before and after the model's call.
-        calls = [json.loads(x) for x in (ws / "calls.log").read_text().splitlines()]
+        calls = [json.loads(x) for x in (ws / "calls.log").read_text(encoding="utf-8").splitlines()]
         args = [c.get("arguments") or {} for c in calls]
         assert {"pre": "mcp__probe__ping"} in args and {"post": "mcp__probe__ping"} in args
         # Its include_environment_context = false, read as Codex reads it.
@@ -1774,15 +1774,15 @@ def test_gemini_and_qwen_refuse_commented_or_unreadable_settings(tmp_path):
     (tmp_path / ".qwen").mkdir()
     gemini, qwen = tmp_path / ".gemini" / "settings.json", tmp_path / ".qwen" / "settings.json"
     assert project_config.gemini_refusal(tmp_path) == ""
-    gemini.write_text('// note\n{"hooksConfig":{"enabled":false}}')
+    gemini.write_text('// note\n{"hooksConfig":{"enabled":false}}', encoding="utf-8")
     assert "turns Gemini CLI's hooks off" in project_config.gemini_refusal(tmp_path)
-    gemini.write_text('{"hooksConfig": {"enabled": true}}')
+    gemini.write_text('{"hooksConfig": {"enabled": true}}', encoding="utf-8")
     assert project_config.gemini_refusal(tmp_path) == ""
-    gemini.write_text("{not json")
+    gemini.write_text("{not json", encoding="utf-8")
     assert "cannot be checked" in project_config.gemini_refusal(tmp_path)
-    qwen.write_text('{/*x*/"disableAllHooks":true}')
+    qwen.write_text('{/*x*/"disableAllHooks":true}', encoding="utf-8")
     assert "turns Qwen Code's hooks off" in project_config.qwen_refusal(tmp_path)
-    qwen.write_text("{not json")
+    qwen.write_text("{not json", encoding="utf-8")
     assert "cannot be checked" in project_config.qwen_refusal(tmp_path)
 
 
@@ -1836,7 +1836,7 @@ def test_git_packages_by_ssh_or_git_are_fetched_over_https(tmp_path):
         assert pc.opencode_package_hosts(bad)[0] is None, bad
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "opencode.json").write_text(json.dumps({"plugins": ["git@github.com:u/r.git#abc"]}))
+    (ws / "opencode.json").write_text(json.dumps({"plugins": ["git@github.com:u/r.git#abc"]}), encoding="utf-8")
     parts, said = pc.opencode_parts(ws, Path("/srv"), "")
     assert [(p["spec"], p["from"]) for p in parts["packages"]] == [
         ("git@github.com:u/r.git#abc", "git+https://github.com/u/r.git#abc")] and not said
@@ -1868,7 +1868,7 @@ def test_opencode_plugin_packages_of_every_form_npm_reads_are_given(tmp_path):
     ws = tmp_path / "ws"
     ws.mkdir()
     (ws / "opencode.json").write_text(json.dumps({"plugins": [
-        "http://example.com/x.tgz", "https://cdn.example.net/y.tgz", "left-pad@1"]}))
+        "http://example.com/x.tgz", "https://cdn.example.net/y.tgz", "left-pad@1"]}), encoding="utf-8")
     parts, said = pc.opencode_parts(ws, Path("/srv"), "")
     assert not said and len(parts["packages"]) == 3
     assert parts["package_http_hosts"] == ["example.com"]

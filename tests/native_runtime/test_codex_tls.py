@@ -47,6 +47,7 @@ def _policy() -> str:
                                             binary=Path("/opt/homebrew/fixed-codex"))
 
 
+@unittest.skipIf(sys.platform == "win32", "the Mac's Seatbelt policy for Codex")
 class PolicyAndEnvironment(unittest.TestCase):
     def test_policy_grants_no_trust_or_keychain_daemon(self):
         policy = _policy()

@@ -28,9 +28,9 @@ def _git(cwd: Path, *a: str) -> str:
 def origin(tmp_path):
     repo = tmp_path / "origin"
     (repo / "pkg").mkdir(parents=True)
-    (repo / "LICENSE").write_text("MIT\n")
-    (repo / "pkg" / "a.py").write_text("print('a')\n")
-    (repo / "docs.md").write_text("docs\n")
+    (repo / "LICENSE").write_text("MIT\n", encoding="utf-8")
+    (repo / "pkg" / "a.py").write_text("print('a')\n", encoding="utf-8")
+    (repo / "docs.md").write_text("docs\n", encoding="utf-8")
     _git(repo, "init", "-q")
     _git(repo, "-c", "user.email=t@t", "-c", "user.name=t", "add", ".")
     _git(repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "one")
@@ -58,7 +58,7 @@ def test_a_record_alone_is_restored_to_the_pinned_tree(tmp_path, origin):
     assert "not fetched yet" in upstream.refusal(entry, commit)
     assert "restored" in upstream.restore(entry)
     assert upstream.refusal(entry, commit) == ""
-    assert (entry / "pkg" / "a.py").read_text() == "print('a')\n"
+    assert (entry / "pkg" / "a.py").read_text(encoding="utf-8") == "print('a')\n"
     assert "unchanged" in upstream.restore(entry)
 
 
@@ -97,9 +97,9 @@ def test_a_partial_import_restores_only_its_paths(tmp_path, origin):
 def test_a_source_that_is_not_the_pinned_tree_is_refused(tmp_path, origin):
     repo, commit = origin
     entry = _pinned(tmp_path, repo, commit)
-    rec = json.loads((entry / upstream.RECORD).read_text())
+    rec = json.loads((entry / upstream.RECORD).read_text(encoding="utf-8"))
     rec["tree_sha256"] = "0" * 64
-    (entry / upstream.RECORD).write_text(json.dumps(rec))
+    (entry / upstream.RECORD).write_text(json.dumps(rec), encoding="utf-8")
     with pytest.raises(ValueError, match="not the pinned tree"):
         upstream.restore(entry)
     assert upstream.missing_source(entry)        # nothing was put in place
@@ -117,7 +117,7 @@ def test_a_system_source_is_checked_but_need_not_be_fetched(tmp_path, origin):
     upstream.restore(sys_src)
     [(line, ok)] = upstream.system_check(co)
     assert ok and "unchanged" in line
-    (sys_src / "pkg" / "a.py").write_text("print('edited')\n")
+    (sys_src / "pkg" / "a.py").write_text("print('edited')\n", encoding="utf-8")
     [(line, ok)] = upstream.system_check(co)
     assert not ok and "changed since it was imported" in line
 
@@ -138,8 +138,41 @@ def test_the_checkout_s_system_sources_are_well_formed_and_not_entries():
 # git tracks only the records) is not checked as a pinned source.
 def test_a_system_folder_without_a_record_is_not_a_pinned_source(tmp_path):
     (tmp_path / upstream.SYSTEM / "gone" / "pkg").mkdir(parents=True)
-    (tmp_path / upstream.SYSTEM / "gone" / "pkg" / "a.py").write_text("print('a')\n")
+    (tmp_path / upstream.SYSTEM / "gone" / "pkg" / "a.py").write_text("print('a')\n", encoding="utf-8")
     assert upstream.system_check(tmp_path) == []
-    (tmp_path / upstream.SYSTEM / "gone" / upstream.RECORD).write_text("not json")
+    (tmp_path / upstream.SYSTEM / "gone" / upstream.RECORD).write_text("not json", encoding="utf-8")
     [(line, ok)] = upstream.system_check(tmp_path)
     assert not ok and "no readable upstream record" in line
+
+
+def test_a_fetch_is_the_commits_bytes_whatever_the_repositorys_attributes_say(tmp_path,
+                                                                             monkeypatch):
+    # A repository's .gitattributes may ask for CRLF line ends, or give files to a filter such
+    # as Git LFS's (which Git for Windows, and any git with git-lfs installed, runs at checkout,
+    # putting the large file in place of the pointer the commit holds): either would make the
+    # tree another than the pinned one (vhs, HyperFrames and Roo Code were refused so on Windows).
+    from harness.runtime import run_env
+
+    repo = tmp_path / "origin"
+    repo.mkdir()
+    (repo / ".gitattributes").write_bytes(b"*.txt text eol=crlf\n*.bin filter=boom\n")
+    (repo / "a.txt").write_bytes(b"one\ntwo\n")
+    pointer = b"version https://git-lfs.github.com/spec/v1\noid sha256:00\nsize 9\n"
+    (repo / "big.bin").write_bytes(pointer)
+    _git(repo, "init", "-q")
+    _git(repo, "-c", "user.email=t@t", "-c", "user.name=t", "add", ".")
+    _git(repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "one")
+    _git(repo, "config", "uploadpack.allowAnySHA1InWant", "true")
+    commit = _git(repo, "rev-parse", "HEAD")
+    # This computer's git has the filter, and it fails (a required filter that fails stops
+    # the checkout, so the test sees it run).
+    real = run_env.subprocess_env
+    monkeypatch.setattr(run_env, "subprocess_env", lambda **kw: {
+        **real(**kw), "GIT_CONFIG_COUNT": "2",
+        "GIT_CONFIG_KEY_0": "filter.boom.smudge", "GIT_CONFIG_VALUE_0": "false",
+        "GIT_CONFIG_KEY_1": "filter.boom.required", "GIT_CONFIG_VALUE_1": "true"})
+    work = tmp_path / "fetched"
+    work.mkdir()
+    upstream.fetch(f"file://{repo}", commit, work)
+    assert (work / "a.txt").read_bytes() == b"one\ntwo\n"
+    assert (work / "big.bin").read_bytes() == pointer

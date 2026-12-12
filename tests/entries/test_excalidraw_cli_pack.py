@@ -49,7 +49,7 @@ def test_it_is_a_sound_pack_of_the_pinned_cli():
 
 
 def test_its_lockfile_pins_only_open_source_packages():
-    lock = json.loads((_entry().adapter_dir / "package-lock.json").read_text())
+    lock = json.loads((_entry().adapter_dir / "package-lock.json").read_text(encoding="utf-8"))
     pkgs = {k: v for k, v in lock["packages"].items() if k}
     assert pkgs["node_modules/@excalidraw/cli"]["version"] == "0.3.0"
     assert all(v.get("integrity", "").startswith("sha512-") for v in pkgs.values())
@@ -86,7 +86,7 @@ def test_codex_draws_an_editable_diagram_in_the_jail(tmp_path):
     steps = [call("exec_command", {"cmd": cmd}), text("Done: a berry-picking flowchart.")]
     stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
     task = tmp_path / "task.md"
-    task.write_text("Draw how we decide when to make jam.\n")
+    task.write_text("Draw how we decide when to make jam.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxe-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     Checker.asked = []
@@ -102,10 +102,10 @@ def test_codex_draws_an_editable_diagram_in_the_jail(tmp_path):
         stand.close()
         shutil.rmtree(ptmp, ignore_errors=True)
     assert outcome.status == "completed", outcome
-    scene = json.loads((out / "diagram.excalidraw").read_text())
+    scene = json.loads((out / "diagram.excalidraw").read_text(encoding="utf-8"))
     assert scene["type"] == "excalidraw" and len(scene["elements"]) > 5
     assert any("Make jam" in (el.get("text") or "") for el in scene["elements"])
-    svg = (out / "diagram.svg").read_text()
+    svg = (out / "diagram.svg").read_text(encoding="utf-8")
     assert svg.startswith("<svg") and "svg-source:excalidraw" in svg
     # Its Chinese label is drawn in Excalidraw's own CJK font, read from the installation.
     assert "Xiaolai" in svg

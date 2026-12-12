@@ -83,7 +83,7 @@ def _conversation(request="Build Pantry Pal"):
            "usage": {"turns": 0, "input_tokens": 0, "output_tokens": 0}}
     root = conversation.store()
     root.mkdir(parents=True, exist_ok=True)
-    (root / f"{cid}.json").write_text(json.dumps(doc))
+    (root / f"{cid}.json").write_text(json.dumps(doc), encoding="utf-8")
     return cid
 
 
@@ -323,7 +323,7 @@ def test_a_member_sees_their_step_their_yes_and_their_crew_work(journey, tmp_pat
     sam.node.handlers["step.status"] = lambda peer, how, msg, body: told.append(msg) or {"t": "ok", "ok": True}
     src = tmp_path / "copy"
     src.mkdir()
-    (src / "api.py").write_text("pass\n")
+    (src / "api.py").write_text("pass\n", encoding="utf-8")
     copies.pack(src, tmp_path / "copy.tar")
     step = "ab" * 8
     assert sam.node.send(me, {"t": "step.offer", "crew": crew_id, "step": step, "node": "api",
@@ -375,7 +375,7 @@ def test_a_member_sees_their_step_their_yes_and_their_crew_work(journey, tmp_pat
 def _conv(cid):
     from harness.haskap_agents import conversation
 
-    return json.loads((conversation.store() / f"{cid}.json").read_text())
+    return json.loads((conversation.store() / f"{cid}.json").read_text(encoding="utf-8"))
 
 
 # A member whose Haskap does not have their step's entry: the offer asks to Install and run, the
@@ -406,7 +406,7 @@ def test_a_member_is_asked_to_install_what_their_step_needs(journey, tmp_path, s
     sam.node.handlers["step.status"] = lambda peer, how, msg, body: {"t": "ok", "ok": True}
     src = tmp_path / "copy"
     src.mkdir()
-    (src / "api.py").write_text("pass\n")
+    (src / "api.py").write_text("pass\n", encoding="utf-8")
     copies.pack(src, tmp_path / "copy.tar")
     step = "cd" * 8
     assert sam.node.send(me, {"t": "step.offer", "crew": crew_id, "step": step, "node": "api",
@@ -534,12 +534,12 @@ def test_the_host_sees_who_needs_an_install_and_who_runs_it_instead(journey, tmp
     (folder / "request.json").write_text(json.dumps({
         "step": step, "crew": crew_id, "owner": sam.id, "name": "Sam Rivera", "node": "api",
         "visit": 1, "type": "entry", "entry": "codex", "entry_point": "change",
-        "label": "Write the API", "task": "Write the API.", "shared": True}))
+        "label": "Write the API", "task": "Write the API.", "shared": True}), encoding="utf-8")
     (folder / "sent.json").write_text(json.dumps({"to": sam.id, "name": "Sam Rivera",
-                                                  "at": time.time()}))
-    (folder / "wait.json").write_text(json.dumps({"owner": sam.id, "since": time.time()}))
+                                                  "at": time.time()}), encoding="utf-8")
+    (folder / "wait.json").write_text(json.dumps({"owner": sam.id, "since": time.time()}), encoding="utf-8")
     (folder / "status.json").write_text(json.dumps({"state": "needs_install", "owner": sam.id,
-                                                    "words": "Codex CLI isn't installed on their Haskap yet"}))
+                                                    "words": "Codex CLI isn't installed on their Haskap yet"}), encoding="utf-8")
     monkeypatch.setattr(runs_mod.Runs, "_run_alive", staticmethod(lambda d: True))
     chat.edit(conversation.store(), cid, lambda c: c.setdefault("runs", []).append(
         {"run_id": run_dir.name, "folder": str(run_dir), "task_version": 1}))

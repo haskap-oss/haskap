@@ -24,7 +24,6 @@ import re
 import shlex
 import shutil
 import signal
-import socket
 import struct
 import subprocess
 import sys
@@ -36,8 +35,10 @@ from typing import ClassVar
 import pytest
 
 from harness.runtime import execve_guard as eg
-from harness.runtime import risk_checker
+from harness.runtime import risk_checker, winsock_unix
 from harness.runtime.confine_check import notify_available
+
+SIGKILL = getattr(signal, "SIGKILL", signal.SIGTERM)   # Windows has none: its SIGTERM ends a process at once
 
 BIN = eg.binary()
 pytestmark = [
@@ -118,14 +119,14 @@ def _layout(base: Path) -> None:
     for name in ("bin", "bin2"):
         (base / name).mkdir(parents=True)
         pip = base / name / "pip"
-        pip.write_text(f"#!/bin/sh\ntouch {base}/pip-ran-{name}\n")
+        pip.write_text(f"#!/bin/sh\ntouch {base}/pip-ran-{name}\n", encoding="utf-8")
         pip.chmod(0o755)
     script = base / "script.sh"
-    script.write_text('#!/bin/sh\necho script-ran "$@"\n')
+    script.write_text('#!/bin/sh\necho script-ran "$@"\n', encoding="utf-8")
     script.chmod(0o755)
     _audit, _sec, _execve, execveat, x32, _compat = eg._arch()
     (base / "execs.py").write_text(_EXECS.replace("EXECVEAT", str(execveat))
-                                   .replace("X32", str(x32[0] if x32 else 0)))
+                                   .replace("X32", str(x32[0] if x32 else 0)), encoding="utf-8")
 
 
 # The direct execs of the workload, one forked child each (run with python -I, BASE as its
@@ -287,7 +288,7 @@ def test_marked_processes_are_recorded_the_same_by_both(monkeypatch, tmp_path):
                         "assert checked_server.mark()\n"
                         "os.execve('/bin/sh', ['/bin/sh', '-c', '$P $W ./y; echo marked-rc=$?; "
                         "/bin/echo https://x/marked'], "
-                        f"{{'P': {str(base / 'bin2' / 'pip')!r}, 'W': 'ins' + 'tall'}})\n")
+                        f"{{'P': {str(base / 'bin2' / 'pip')!r}, 'W': 'ins' + 'tall'}})\n", encoding="utf-8")
         return ["/bin/sh", "-c", f"{base}/bin/pip install ./x; {sys.executable} -I {mark}"]
 
     got = _both(monkeypatch, tmp_path, lambda: {"decide": _Policy(), "enforce": False, "marked": True},
@@ -323,9 +324,7 @@ class _OddService:
 
     def __init__(self, folder: Path) -> None:
         self.path = folder / "odd.sock"
-        self.srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.srv.bind(str(self.path))
-        self.srv.listen(16)
+        self.srv = winsock_unix.unix_listen(str(self.path), 16)
         threading.Thread(target=self._accept, daemon=True).start()
 
     def _accept(self) -> None:
@@ -486,7 +485,7 @@ def test_the_supervisor_is_the_jails_parent_and_passes_on_exit_codes_and_signals
     cmd = guard.wrap(["/bin/sh", "-c", "kill -9 $$"])
     proc = subprocess.Popen(cmd, pass_fds=guard.pass_fds)
     guard.start()
-    assert proc.wait(timeout=30) == -signal.SIGKILL
+    assert proc.wait(timeout=30) == -SIGKILL
     guard.close()
 
 
@@ -514,7 +513,7 @@ def test_the_broker_pause_leaves_the_supervisor_checking(monkeypatch, tmp_path):
         time.sleep(0.5)
         assert len(eg.read_record(record)) > n           # running and checked again
     finally:
-        broker._signal_tree(proc.pid, signal.SIGKILL)
+        broker._signal_tree(proc.pid, SIGKILL)
         proc.wait(timeout=30)
         guard.close()
 
@@ -542,7 +541,7 @@ def test_a_memory_scope_holds_the_jail_and_not_the_supervisor(monkeypatch, tmp_p
         if proc.returncode != 0 and b"Failed to" in out:
             pytest.skip(f"systemd-run cannot make a scope here: {out[-300:]!r}")
         assert proc.returncode == 0, out
-        own = Path(f"/proc/{os.getpid()}/cgroup").read_text()
+        own = Path(f"/proc/{os.getpid()}/cgroup").read_text(encoding="utf-8")
         text = out.decode()
         assert "exec-guard-" in text and "in-scope" in text
         if backend == "rust":

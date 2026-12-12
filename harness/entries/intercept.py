@@ -19,8 +19,12 @@ import datetime as dt
 import json
 import os
 import re
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from adapters._shared.injail import unix_client
+from harness.runtime import file_lock, winsock_unix
 
 ROUTES = "routes.json"
 CA_FILE = "ca.pem"
@@ -143,7 +147,7 @@ def _leaf(ca_key, ca_name, host: str) -> bytes:
 
 
 def _write(path: Path, data: bytes) -> None:
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | file_lock.BINARY, 0o600)
     with os.fdopen(fd, "wb") as f:
         f.write(data)
 
@@ -981,13 +985,25 @@ class KeyGate:
         self._contexts: dict[tuple, object] = {}
         # The addresses the way out gave for a wire service's name: {address: name}.
         self._named: dict[str, str] = {}
+        if parent is None and sys.platform == "win32":
+            # A short folder of this user's own (a Unix socket's path has 107 bytes at most).
+            from harness.runtime import switchgate
+
+            parent = switchgate._SHORT_DIR
         self._dir = Path(tempfile.mkdtemp(prefix="hxk-", dir=parent))
         os.chmod(self._dir, 0o700)
         self.path = self._dir / "k.sock"
-        self._srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self._srv.bind(str(self.path))
-        os.chmod(self.path, 0o600)
-        self._srv.listen(64)
+        if sys.platform == "win32":
+            # Python names no AF_UNIX there; Winsock has it. The folder is this user's alone.
+            from harness.runtime import windows_sandbox
+
+            windows_sandbox.make_owner_only(str(self._dir))
+            self._srv = winsock_unix.unix_listen(str(self.path), 64)
+        else:
+            self._srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            self._srv.bind(str(self.path))
+            os.chmod(self.path, 0o600)
+            self._srv.listen(64)
         threading.Thread(target=self._accept, daemon=True, name="key-gate").start()
 
     # Writes the authority's certificate (CA_FILE) and a bundle of this computer's authorities
@@ -1000,19 +1016,18 @@ class KeyGate:
         bundle = system + (b"\n" if system and not system.endswith(b"\n") else b"") + self.ca_pem
         for name, data in ((CA_FILE, self.ca_pem), (BUNDLE, bundle),
                            (JAVA_STORE, _java_store(bundle))):
-            fd = os.open(where / name, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+            fd = os.open(where / name, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | file_lock.BINARY, 0o644)
             with os.fdopen(fd, "wb") as f:
                 f.write(data)
         return where
 
     def close(self) -> None:
-        import shutil
 
         from harness.runtime import served
 
         served.close(self._srv)
         self._ca_key = None
-        shutil.rmtree(self._dir, ignore_errors=True)
+        file_lock.rmtree(self._dir, ignore_errors=True)
 
     def _accept(self) -> None:
         import threading
@@ -1088,7 +1103,6 @@ class KeyGate:
         return (on[0][1], [s for s, _ in on]) if on else ("", [])
 
     def _one(self, conn) -> None:
-        import socket
 
         up = None
         try:
@@ -1124,8 +1138,7 @@ class KeyGate:
                     from harness.entries import key_wire
 
                     return key_wire.serve(self, conn, head, wired, int(port), protocol, swaps)
-            up = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            up.connect(self.upstream)
+            up = unix_client.connect(self.upstream)
             up.sendall(head)
             if len(parts) == 3 and parts[0] == "RESOLVE" and any(
                     w[0] == parts[1].lower().rstrip(".") for s in self.swaps for w in s.wires):
@@ -1143,11 +1156,9 @@ class KeyGate:
     # as ``host`` and sends its requests on to the real host, over TLS checked against this
     # computer's authorities, with the keys put in.
     def _stand_in(self, conn, head: bytes, host: str) -> None:
-        import socket
         import ssl
 
-        up = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        up.connect(self.upstream)
+        up = unix_client.connect(self.upstream)
         up.sendall(head)
         answer = _take_head(up)
         if answer is None or not answer.startswith(b"HTTP/1.1 200"):
@@ -1158,7 +1169,8 @@ class KeyGate:
         conn.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
         h2 = any(s.service.h2 for s in self._on(host))
         try:
-            cli = self._server(host, h2).wrap_socket(conn, server_side=True)
+            # (tls_ready: a Winsock Unix socket on Windows, which ssl cannot wrap as it is.)
+            cli = self._server(host, h2).wrap_socket(winsock_unix.tls_ready(conn), server_side=True)
         except (OSError, ssl.SSLError):
             up.close()
             return conn.close()
@@ -1174,7 +1186,7 @@ class KeyGate:
         # The service is spoken to as the jail's client chose (HTTP/2 only when it can be).
         client.set_alpn_protocols([spoken])
         try:
-            srv = client.wrap_socket(up, server_hostname=host)
+            srv = client.wrap_socket(winsock_unix.tls_ready(up), server_hostname=host)
         except (OSError, ssl.SSLError):
             up.close()
             return cli.close()

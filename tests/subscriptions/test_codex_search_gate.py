@@ -21,10 +21,10 @@ import pytest
 
 from harness.subscription import codex_runtime, search_cap
 from tests.subscriptions.test_search_runtimes import codex  # noqa: F401
-from tests.support.plan_standin import needs_codex
+from tests.support.plan_standin import needs_codex, reaches_its_provider
 from tests.support.standin_responses import call, text
 
-pytestmark = pytest.mark.toolchain
+pytestmark = [pytest.mark.toolchain, reaches_its_provider]
 
 
 # Returns a Codex standalone search call for one query.

@@ -30,11 +30,13 @@ import contextlib
 import json
 import os
 import socket
+import sys
 import tempfile
 import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
+from adapters._shared.injail import unix_client
 from harness.entries.contract import AgentJail
 
 SOCKET_INSIDE = "/run/haskap-agents.sock"
@@ -143,9 +145,10 @@ def command_for(spec: AgentJail, args: list[str], cwd: str) -> list[str] | str:
 
 # Returns: Whether ``path`` is ``root`` or inside it.
 def _inside(path: str, roots) -> bool:
-    real = os.path.realpath(path)
-    return any(real == os.path.realpath(r) or real.startswith(os.path.realpath(r) + "/")
-               for r in roots)
+    # normcase: on Windows either separator and any case name one place; elsewhere a no-op.
+    real = os.path.normcase(os.path.realpath(path))
+    return any(real == r or real.startswith(r.rstrip(os.sep) + os.sep)
+               for r in (os.path.normcase(os.path.realpath(r)) for r in roots))
 
 
 # The launcher of one entry run's agent jails: serves the socket bound into the
@@ -166,10 +169,16 @@ class Launcher:
         self._dir = tempfile.mkdtemp(prefix="ha-", dir=parent)
         os.chmod(self._dir, 0o700)
         self.path = Path(self._dir) / "agents.sock"
-        self._srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self._srv.bind(str(self.path))
-        os.chmod(self.path, 0o600)
-        self._srv.listen(16)
+        if sys.platform == "win32":
+            # Winsock's AF_UNIX (harness.runtime.winsock_unix), in its 0700 folder.
+            from harness.runtime import winsock_unix
+
+            self._srv = winsock_unix.unix_listen(str(self.path), 16)
+        else:
+            self._srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            self._srv.bind(str(self.path))
+            os.chmod(self.path, 0o600)
+            self._srv.listen(16)
         self._lock = threading.Lock()
         self._live: set = set()
         self._paused = False
@@ -245,8 +254,7 @@ class Launcher:
                            "sealed": [str(p) for p in spec.sealed],
                            **({"exec_check_marked": True} if spec.exec_check_marked else {})}}
         try:
-            b = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            b.connect(self.broker_path)
+            b = unix_client.connect(self.broker_path)
         except OSError as exc:
             return tell({"event": "refused", "reason": f"the entry broker is gone ({exc})"})
         with b:

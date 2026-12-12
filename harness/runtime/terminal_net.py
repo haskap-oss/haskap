@@ -562,15 +562,13 @@ def _relay(a: socket.socket, b: socket.socket) -> tuple[int, int]:
         a.settimeout(None)
         b.settimeout(None)
         socks = {a.fileno(): a, b.fileno(): b}
-        poller = select.poll()
-        for fd in socks:
-            poller.register(fd, select.POLLIN)
+        poller = _Readable(socks)
         deadline = time.monotonic() + CONNECTION_SECONDS
         while time.monotonic() < deadline:
             ready = poller.poll(min(300_000, max(1, int((deadline - time.monotonic()) * 1000))))
             if not ready:
                 break
-            for fd, _ev in ready:
+            for fd in ready:
                 s = socks[fd]
                 data = s.recv(65536)
                 if not data:
@@ -583,6 +581,29 @@ def _relay(a: socket.socket, b: socket.socket) -> tuple[int, int]:
         with contextlib.suppress(OSError):
             b.close()
     return tuple(counts)
+
+
+# Which of the sockets ``socks`` ({fd: socket}) can be read: poll (it takes any descriptor
+# number, as select does not); on Windows, which has no poll, a selector over them.
+class _Readable:
+    def __init__(self, socks: dict) -> None:
+        if hasattr(select, "poll"):
+            self._poll = select.poll()
+            for fd in socks:
+                self._poll.register(fd, select.POLLIN)
+            self._sel = None
+        else:
+            import selectors
+
+            self._poll, self._sel = None, selectors.DefaultSelector()
+            for fd, s in socks.items():
+                self._sel.register(s, selectors.EVENT_READ, fd)
+
+    # Returns: The readable descriptors, waiting up to ``ms`` milliseconds.
+    def poll(self, ms: int) -> list[int]:
+        if self._poll is not None:
+            return [fd for fd, _ev in self._poll.poll(ms)]
+        return [key.data for key, _ev in self._sel.select(ms / 1000)]
 
 
 # Copies up's answer to client under the same total deadline.

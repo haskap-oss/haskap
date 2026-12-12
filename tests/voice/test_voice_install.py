@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import sys
 
 import pytest
 
@@ -42,7 +43,7 @@ def test_voice_is_pinned_and_installable():
 
 # Every requirement in the engine's lock is pinned to one version with at least one sha256.
 def test_the_engine_lock_pins_every_wheel_by_hash():
-    text = (harness_root() / runtime.declared()["requirements"]).read_text()
+    text = (harness_root() / runtime.declared()["requirements"]).read_text(encoding="utf-8")
     heads = [ln for ln in text.splitlines() if re.match(r"[a-z0-9-]+==[\d.]", ln)]
     # Every head line pins one version and continues; a platform marker (" ; ...") is allowed but
     # not used, since the Smart Turn runtime's wheels cover the whole voice platform set.
@@ -112,8 +113,8 @@ def _installed(decl: dict, stale: bool = False):
         mark = "0" * 64
         home = home.with_name(f"{runtime.PREFIX}{mark[:12]}")
     (home / runtime.ENGINE).mkdir(parents=True)
-    (home / runtime.INFO).write_text(json.dumps({"model": {"source": decl["model"]["source"]}}))
-    (home / toolchains.MARKER).write_text(mark + "\n")
+    (home / runtime.INFO).write_text(json.dumps({"model": {"source": decl["model"]["source"]}}), encoding="utf-8")
+    (home / toolchains.MARKER).write_text(mark + "\n", encoding="utf-8")
     return home
 
 
@@ -177,12 +178,12 @@ def test_earlier_pins_of_an_installed_model_are_removed_and_others_kept(fresh, m
     assert runtime.superseded() == []           # base is not installed as pinned: it is all there is
     old_tiny = old_base.with_name(runtime.PREFIX + "1" * 12)
     (old_tiny / runtime.ENGINE).mkdir(parents=True)
-    (old_tiny / runtime.INFO).write_text(json.dumps({"model": {"source": tiny["model"]["source"]}}))
-    (old_tiny / toolchains.MARKER).write_text("1" * 64 + "\n")
+    (old_tiny / runtime.INFO).write_text(json.dumps({"model": {"source": tiny["model"]["source"]}}), encoding="utf-8")
+    (old_tiny / toolchains.MARKER).write_text("1" * 64 + "\n", encoding="utf-8")
     now = _installed(base)
     other = fresh / "toolchains" / "voice-speech-0123456789ab"
     other.mkdir()
-    (other / toolchains.MARKER).write_text("x\n")
+    (other / toolchains.MARKER).write_text("x\n", encoding="utf-8")
     assert runtime.superseded() == [old_base]
     with monkeypatch.context() as m:
         m.setattr(toolchains, "running_from", lambda home: [1] if home == old_base else [])
@@ -195,14 +196,14 @@ def test_earlier_pins_of_an_installed_model_are_removed_and_others_kept(fresh, m
 # their choice is never changed, and it falls back to the default this installation has.
 def test_a_chosen_model_is_kept(fresh):
     raw = runtime.section()
-    (fresh / "config" / "voice.json").write_text(json.dumps({"model": "parakeet-ultra"}))
+    (fresh / "config" / "voice.json").write_text(json.dumps({"model": "parakeet-ultra"}), encoding="utf-8")
     assert runtime.default_id(raw) == choices.DEFAULT_ID
     # Chosen on a computer set up with the lightest: that stays the default.
     tiny = runtime.with_default(raw, runtime.lightest(raw))
     _installed(tiny)
     cur, notice = choices.in_use()
     assert cur.id == tiny["model"]["id"] and "Haskap uses Whisper tiny" in notice
-    assert json.loads((fresh / "config" / "voice.json").read_text()) == {"model": "parakeet-ultra"}
+    assert json.loads((fresh / "config" / "voice.json").read_text(encoding="utf-8")) == {"model": "parakeet-ultra"}
 
 
 # Deleting the chosen model where the lightest is the default makes that the one in use.
@@ -210,7 +211,7 @@ def test_deleting_the_chosen_model_names_this_installations_default(fresh):
     raw = runtime.section()
     tiny = runtime.with_default(raw, runtime.lightest(raw))
     _installed(tiny)
-    (fresh / "config" / "voice.json").write_text(json.dumps({"model": choices.DEFAULT_ID}))
+    (fresh / "config" / "voice.json").write_text(json.dumps({"model": choices.DEFAULT_ID}), encoding="utf-8")
     choices.remove(choices.DEFAULT_ID)
     assert choices.saved()["model"] == tiny["model"]["id"] == choices.in_use()[0].id
     with pytest.raises(choices.ChoiceError, match="is Haskap's default and stays installed"):
@@ -222,6 +223,7 @@ def test_deleting_the_chosen_model_names_this_installations_default(fresh):
 # Where the engine has no build, or there is too little memory, it is said plainly and nothing is
 # downloaded: setup lists voice input as one this computer cannot use and leaves it out, and the
 # microphone says why. A computer whose memory cannot be read is not refused.
+@pytest.mark.skipif(sys.platform == "win32", reason="no voice build is pinned for Windows (its speech engine, eSpeak NG and Japanese reader are per platform)")
 @pytest.mark.parametrize("what,says", [
     ("machine", "the speech engine has no build for this computer"),
     ("libc", "the speech engine has no build for a Linux without glibc"),
@@ -286,12 +288,12 @@ def test_the_installed_default_hears_the_check_clip():
 @installed
 def test_the_installed_folder_is_the_pinned_one():
     decl = runtime.declared()
-    assert (INSTALLED.home / toolchains.MARKER).read_text().strip() == runtime.digest(decl)
+    assert (INSTALLED.home / toolchains.MARKER).read_text(encoding="utf-8").strip() == runtime.digest(decl)
     for folder, name, _url, size, sha256 in install.wanted(decl):
         f = INSTALLED.home / folder / name
         assert f.stat().st_size == size and runtime.sha256_file(f) == sha256
     assert install.licence_problems(INSTALLED.engine) == []
-    info = json.loads((INSTALLED.home / runtime.INFO).read_text())
+    info = json.loads((INSTALLED.home / runtime.INFO).read_text(encoding="utf-8"))
     assert "nightfall" in info["check"]["heard"].lower()
     assert info["versions"]["sherpa_onnx"] == decl["engine"]["version"]
     assert runtime.preflight()["state"] == "ready"

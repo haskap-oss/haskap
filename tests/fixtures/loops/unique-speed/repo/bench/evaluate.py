@@ -37,7 +37,7 @@ def main() -> int:
     out.mkdir(parents=True, exist_ok=True)
     failed = correctness_failures()
     if failed:
-        (out / "metrics.json").write_text(json.dumps({"correct": 0}) + "\n")
+        (out / "metrics.json").write_text(json.dumps({"correct": 0}) + "\n", encoding="utf-8")
         sys.stdout.write("\n".join(failed)[-2000:])
         return 1
     from bench.data import inputs
@@ -51,7 +51,7 @@ def main() -> int:
             unique(xs)
         rounds.append(time.process_time() - t0)
     (out / "metrics.json").write_text(json.dumps({"seconds": statistics.median(rounds),
-                                                  "correct": 1}, sort_keys=True) + "\n")
+                                                  "correct": 1}, sort_keys=True) + "\n", encoding="utf-8")
     return 0
 
 

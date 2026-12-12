@@ -26,6 +26,8 @@ import threading
 import time
 from pathlib import Path
 
+from harness.runtime import run_control
+
 # The most lines of what it printed the page is shown.
 MAX_LINES = 200
 # The longest one sign-in may wait for the person before it is stopped.
@@ -278,7 +280,7 @@ def _stop(s: _Session, why: str) -> None:
             s.state, s.error = "stopped", why
     if s.proc is not None and s.proc.poll() is None:
         with contextlib.suppress(ProcessLookupError, PermissionError):
-            os.killpg(s.proc.pid, signal.SIGTERM)
+            run_control.signal_popen_group(s.proc, signal.SIGTERM)
 
 
 # Records sign-in ``s``'s start or end (``what``) beside the account folder, never in it: when,
@@ -292,7 +294,7 @@ def _record(s: _Session, what: str) -> None:
     try:
         path = records_path(s.entry_id)
         path.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0), 0o600)
         with os.fdopen(fd, "a", encoding="utf-8") as fh:
             fh.write(json.dumps(row) + "\n")
     except OSError:

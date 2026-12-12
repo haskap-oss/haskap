@@ -62,6 +62,8 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from harness.runtime import file_lock
+
 # The folder under the toolchains' root that holds the store: each shared file under its
 # content's name (objects/), the places shared whole (places.json) and the lock.
 FOLDER = ".shared-files"
@@ -257,7 +259,7 @@ def _sha256(path: str) -> str:
 # Returns: Whether the files at ``a`` and ``b`` hold the same bytes (neither followed as a link).
 def _same_bytes(a: str, b: str) -> bool:
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
-    with os.fdopen(os.open(a, flags), "rb") as fa, os.fdopen(os.open(b, flags), "rb") as fb:
+    with os.fdopen(os.open(a, flags | getattr(os, "O_BINARY", 0)), "rb") as fa, os.fdopen(os.open(b, flags | getattr(os, "O_BINARY", 0)), "rb") as fb:
         while True:
             x, y = fa.read(1 << 20), fb.read(1 << 20)
             if x != y:
@@ -322,10 +324,10 @@ def _clone(src: str, dst: str) -> bool:
         return False
     import fcntl
 
-    flags = os.O_RDONLY | os.O_NOFOLLOW
-    s = os.open(src, flags)
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    s = os.open(src, flags | getattr(os, "O_BINARY", 0))
     try:
-        d = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        d = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0), 0o600)
         try:
             fcntl.ioctl(d, FICLONE, s)
             return True
@@ -342,13 +344,13 @@ def _clone(src: str, dst: str) -> bool:
 # passes or a pass and a prune never work on the store at once.
 @contextlib.contextmanager
 def _locked():
-    import fcntl
+    from harness.runtime import file_lock
 
     folder = _root() / FOLDER
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
-    fd = os.open(folder / "lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    fd = os.open(folder / "lock", os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0), 0o600)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        file_lock.flock(fd, file_lock.LOCK_EX)
         yield folder
     finally:
         os.close(fd)
@@ -437,7 +439,7 @@ def _swap(obj: str, path: str, st: os.stat_result, clones: dict) -> str:
                 (st.st_ino, st.st_size, st.st_mtime_ns, 1):
             os.unlink(tmp)
             return "changed"
-        os.replace(tmp, path)
+        file_lock.replace(tmp, path)
     except OSError:
         with contextlib.suppress(OSError):
             os.unlink(tmp)
@@ -463,7 +465,8 @@ def share(folder, *, _held: bool = False, _homes: list[Path] | None = None) -> R
     if not _held:
         with _locked():
             return share(folder, _held=True, _homes=homes)
-    uid = os.getuid()
+    # (Windows has no uid: a stat says 0 for every file, all in Haskap's owner-only folder.)
+    uid = os.getuid() if hasattr(os, "getuid") else 0
     clones: dict[int, bool] = {}
     for dirpath, dirnames, filenames in os.walk(top, followlinks=False):
         # A GPU environment being made (envs/.<name>.partial) is not finished: left.
@@ -531,7 +534,7 @@ def share(folder, *, _held: bool = False, _homes: list[Path] | None = None) -> R
             done = _swap(str(obj), path, st, clones)
             if done in ("cloned", "linked"):
                 setattr(report, done, getattr(report, done) + 1)
-                report.saved += st.st_blocks * 512
+                report.saved += file_lock.disk_bytes(st)
                 report.used.add(_name(obj))
             else:
                 report.leave(done)

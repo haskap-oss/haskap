@@ -20,7 +20,6 @@
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import hashlib
 import hmac
 import json
@@ -34,6 +33,7 @@ import uuid
 from pathlib import Path
 
 from harness.machines import incus
+from harness.runtime import file_lock
 from harness.ui.words import Said
 
 LOCAL_ID = "this-pc"
@@ -99,8 +99,8 @@ def _read() -> dict:
 def _locked():
     p = path()
     p.parent.mkdir(parents=True, exist_ok=True)
-    with open(p.with_name(p.name + ".lock"), "a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with open(p.with_name(p.name + ".lock"), "a", encoding="utf-8") as lock:
+        file_lock.flock(lock, file_lock.LOCK_EX)
         data = _read()
         yield data
         fd, tmp = tempfile.mkstemp(dir=p.parent, prefix=".machines-")
@@ -108,7 +108,7 @@ def _locked():
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
                 json.dump(data, fh, indent=1, sort_keys=True)
             os.chmod(tmp, 0o600)
-            os.replace(tmp, p)
+            file_lock.replace(tmp, p)
         except BaseException:
             with contextlib.suppress(OSError):
                 os.unlink(tmp)

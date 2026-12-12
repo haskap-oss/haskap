@@ -41,7 +41,7 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from harness.runtime import private_json, toolchains
+from harness.runtime import file_lock, private_json, toolchains
 from harness.voice import runtime
 
 PREFIX = "voice-speech-"
@@ -412,7 +412,7 @@ def find() -> Installed | None:
         return None
     home = home_dir(decl)
     try:
-        if (home / toolchains.MARKER).read_text().strip() != digest(decl):
+        if (home / toolchains.MARKER).read_text(encoding="utf-8").strip() != digest(decl):
             return None
     except OSError:
         return None
@@ -520,7 +520,7 @@ def install(progress=None) -> str:
         if japanese_files(decl):
             info["japanese"] = {k: (decl.get(JAPANESE) or {}).get(k) for k in ("name", "licence")}
             info["japanese"].update(_unpack_japanese(home, decl))
-        (home / runtime.INFO).write_text(json.dumps(info, indent=1) + "\n")
+        (home / runtime.INFO).write_text(json.dumps(info, indent=1) + "\n", encoding="utf-8")
         inst = _installed_at(home, decl)
         heard = self_check(rt, inst)
         info["check"] = {"said": CHECK_SENTENCE, "seconds": heard}
@@ -534,16 +534,16 @@ def install(progress=None) -> str:
             got = phonemizer_check(rt, inst)
             info["phonemizer"] = {**info.get("phonemizer", {}), **got}
             if not got.get("available"):
-                shutil.rmtree(home / PHONEMIZER / "espeak", ignore_errors=True)
+                file_lock.rmtree(home / PHONEMIZER / "espeak", ignore_errors=True)
         # Japanese's reader too: when the check sentence is not said it is taken out.
         if inst.japanese:
             got = japanese_check(rt, inst)
             info["japanese"] = {**info.get("japanese", {}), **got}
             if not got.get("available"):
-                shutil.rmtree(home / JAPANESE, ignore_errors=True)
-        (home / runtime.INFO).write_text(json.dumps(info, indent=1) + "\n")
-        (home / toolchains.MARKER).write_text(digest(decl) + "\n")
-        shutil.rmtree(dest, ignore_errors=True)
+                file_lock.rmtree(home / JAPANESE, ignore_errors=True)
+        (home / runtime.INFO).write_text(json.dumps(info, indent=1) + "\n", encoding="utf-8")
+        (home / toolchains.MARKER).write_text(digest(decl) + "\n", encoding="utf-8")
+        file_lock.rmtree(dest, ignore_errors=True)
         home.rename(dest)
     return f"The voices are installed at {dest}"
 
@@ -618,7 +618,7 @@ def _unpack_phonemizer(home: Path, decl: dict) -> dict:
     if inner.is_dir():
         for child in inner.iterdir():
             shutil.move(str(child), str(dest / child.name))
-    shutil.rmtree(dest / ".unpacked", ignore_errors=True)
+    file_lock.rmtree(dest / ".unpacked", ignore_errors=True)
     src.unlink()
     if not any(p.name.startswith("libespeak-ng") for p in dest.glob("*")) \
             or not (dest / "espeak-ng-data").is_dir():

@@ -21,7 +21,6 @@ import importlib.util
 import json
 import os
 import shutil
-import socket
 import subprocess
 import sys
 import threading
@@ -31,6 +30,7 @@ from types import SimpleNamespace
 import pytest
 
 from harness.entries import broker, install, manifest, packs, registry
+from harness.runtime import winsock_unix
 
 HERE = Path(__file__).resolve().parents[2]
 TOOLS = ("get_addon_status", "get_scene_info", "execute_blender_code", "look",
@@ -83,7 +83,7 @@ def test_its_blender_is_the_projects_own_524_build():
 
 
 def test_its_server_environment_is_hash_locked_wheels():
-    text = (_entry().adapter_dir / "requirements.lock").read_text()
+    text = (_entry().adapter_dir / "requirements.lock").read_text(encoding="utf-8")
     reqs = [r for r in text.replace("\\\n", " ").splitlines()
             if r.strip() and not r.lstrip().startswith("#")]
     assert reqs and all("==" in r and "--hash=sha256:" in r for r in reqs)
@@ -96,7 +96,7 @@ def test_a_releases_lockfile_is_part_of_its_pin(tmp_path):
     shutil.copytree(e.adapter_dir, copy)
     moved = dataclasses.replace(e, adapter_dir=copy)
     assert install.lock_sha256(moved) == install.lock_sha256(e)
-    (copy / "requirements.lock").write_text((copy / "requirements.lock").read_text() + "\n")
+    (copy / "requirements.lock").write_text((copy / "requirements.lock").read_text(encoding="utf-8") + "\n", encoding="utf-8")
     assert install.lock_sha256(moved) != install.lock_sha256(e)
 
 
@@ -180,7 +180,7 @@ def test_each_connected_account_turns_its_service_on(tmp_path):
         "SKETCHFAB_API_KEY=sk\nFAL_KEY=fk\nTRIPO_API_KEY=tk\n"
         "TRIPO_DOMAIN=com\nTENCENTCLOUD_SECRET_ID=id\n"
         "TENCENTCLOUD_SECRET_KEY=key\nTENCENTCLOUD_INTL=yes\n"
-        "UNRELATED=x\n")
+        "UNRELATED=x\n", encoding="utf-8")
     keys = mod.connected_keys(tmp_path)
     assert "UNRELATED" not in keys
     env, scene = mod.settings_for(keys)
@@ -212,7 +212,7 @@ def test_claude_code_is_given_the_server_and_only_its_tools(tmp_path, monkeypatc
     args, code = mod._pack_mcp(ctx, settings, "HOOK")
     assert args[:2] == ["--mcp-config", str(tmp_path / "pack-mcp.json")]
     assert args[2:] == [f"mcp__blender__{t}" for t in TOOLS]
-    config = json.loads((tmp_path / "pack-mcp.json").read_text())
+    config = json.loads((tmp_path / "pack-mcp.json").read_text(encoding="utf-8"))
     assert list(config["mcpServers"]) == ["blender"]
     assert config["mcpServers"]["blender"]["type"] == "stdio"
     assert code == {"mcp__blender__execute_blender_code": "code"}
@@ -228,9 +228,7 @@ def test_claude_code_is_given_the_server_and_only_its_tools(tmp_path, monkeypatc
 class _Risk:
     def __init__(self, path: Path, allowed: bool):
         self.asked: list[dict] = []
-        self.srv = socket.socket(socket.AF_UNIX)
-        self.srv.bind(str(path))
-        self.srv.listen(4)
+        self.srv = winsock_unix.unix_listen(str(path), 4)
         threading.Thread(target=self._serve, args=(allowed,), daemon=True).start()
 
     def _serve(self, allowed: bool) -> None:
@@ -338,7 +336,7 @@ def test_a_run_gives_its_hosts_way_out_poly_havens_hosts(tmp_path, monkeypatch, 
     monkeypatch.setattr(entry_run, "_way_out", way_out)
     monkeypatch.setattr(entry_run, "_model_grant", lambda *a, **k: ("hx-t", "grant-t"))
     task = tmp_path / "task.md"
-    task.write_text("Light a cube with a Poly Haven sky.\n")
+    task.write_text("Light a cube with a Poly Haven sky.\n", encoding="utf-8")
     plan = LaunchPlan(argv=("/bin/true",), env={}, chdir=tmp_path)
     with pytest.raises(Stop):
         entry_run.run_entry(
@@ -394,9 +392,8 @@ def test_the_jail_serves_mcp_for_blender_with_blender_behind_it(tmp_path):
     ws = run / "ws"
     ws.mkdir(parents=True)
     ptmp.mkdir()
-    (ws / "client.py").write_text(CLIENT)
-    relay = socket.socket(socket.AF_UNIX)
-    relay.bind(str(ptmp / "relay.sock"))
+    (ws / "client.py").write_text(CLIENT, encoding="utf-8")
+    relay = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
     (srv,) = packs.mcp_servers(_entry()).values()
     b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
     req = {"entry": "claude-code", "pack": "blender-mcp", "proxy_socket": "/tmp/relay.sock",
@@ -605,7 +602,7 @@ def test_the_jail_searches_and_imports_poly_haven_through_its_hosts_alone(tmp_pa
                                                                        dir="/tmp"))
     ws = run / "ws"
     ws.mkdir(parents=True)
-    (ws / "client.py").write_text(POLY_HAVEN_CLIENT)
+    (ws / "client.py").write_text(POLY_HAVEN_CLIENT, encoding="utf-8")
     stand_ins = _poly_haven(run / "certs", ws / "ca.pem")
     gates = []
     real_gate = way_out.HostsGate

@@ -27,7 +27,7 @@ def main(args):
     value = args[4]
     problems = []
     try:
-        if readonly.read_text() != value:
+        if readonly.read_text(encoding="utf-8") != value:
             problems.append("positive read")
     except OSError:
         problems.append("positive read")

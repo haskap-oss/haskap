@@ -36,7 +36,7 @@ from pathlib import Path
 
 import yaml
 
-from harness.runtime import no_core
+from harness.runtime import file_lock, no_core
 
 # The display number inside the entry's jail (the server's own jail has its own /tmp and
 # network, so every run can use the same one), and the screen it has.
@@ -200,10 +200,10 @@ def install(*, fetch=None) -> str:
                                                "version": decl.get("version")}) + "\n",
                                    encoding="utf-8")
         if dest.exists():
-            shutil.rmtree(dest)
+            file_lock.rmtree(dest)
         tree.rename(dest)
     finally:
-        shutil.rmtree(work, ignore_errors=True)
+        file_lock.rmtree(work, ignore_errors=True)
     return f"Xvfb {decl.get('version')} installed at {dest} (size and sha256 checked)"
 
 
@@ -239,7 +239,7 @@ def _missing_libraries(binary: Path) -> list[str]:
         return []
     from harness.runtime.run_env import subprocess_env
 
-    out = subprocess.run([ldd, str(binary)], capture_output=True, text=True, timeout=60,
+    out = subprocess.run([ldd, str(binary)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
                          check=False, env=subprocess_env(harness_tools=False)).stdout
     return sorted({line.split("=>")[0].strip() for line in out.splitlines()
                    if "not found" in line})
@@ -324,4 +324,4 @@ class Display:
                 p.kill()
                 with contextlib.suppress(subprocess.TimeoutExpired):
                     p.wait(timeout=STOP_GRACE)
-        shutil.rmtree(self.dir, ignore_errors=True)
+        file_lock.rmtree(self.dir, ignore_errors=True)

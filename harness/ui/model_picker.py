@@ -417,7 +417,7 @@ def pins() -> list[dict]:
     from harness.paths import state_dir
 
     with contextlib.suppress(OSError, ValueError):
-        got = json.loads((state_dir() / PINS).read_text())
+        got = json.loads((state_dir() / PINS).read_text(encoding="utf-8"))
         if isinstance(got, list):
             out = []
             for k in got:

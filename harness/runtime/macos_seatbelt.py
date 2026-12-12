@@ -164,11 +164,11 @@ def inherited_listener_rules(port):
 # $HOME, and "/var/empty" without one (new_mark then fails with OSError, never a relative path).
 # Processes outside a jail, which make and look for the marks, always get the database's.
 def _mark_dir():
-    import pwd
-
     try:
+        import pwd  # not on Windows, where this module is only imported
+
         home = pwd.getpwuid(os.getuid()).pw_dir
-    except KeyError:
+    except (ImportError, KeyError):
         home = os.environ.get("HOME") or ""
         if not os.path.isabs(home):
             home = "/var/empty"
@@ -197,7 +197,7 @@ def new_mark():
     mark = secrets.token_hex(16)
     for path in (MARK_PROBE, MARK_PREFIX + mark):
         if not os.path.isfile(path):
-            os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600))
+            os.close(os.open(path, os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0), 0o600))
     old = time.time() - MARK_KEEP_SECONDS
     for name in os.listdir(MARK_DIR):
         path = os.path.join(MARK_DIR, name)
@@ -1024,11 +1024,11 @@ def _controls(chrome=False, grants=None, extra=None):
         own = root / "own"
         own.mkdir()
         outside = root / "outside"
-        outside.write_text("outside")
+        outside.write_text("outside", encoding="utf-8")
         secret = root / "secret"
-        secret.write_text("private")
+        secret.write_text("private", encoding="utf-8")
         fixed = own / "fixed"
-        fixed.write_text("fixed")
+        fixed.write_text("fixed", encoding="utf-8")
         (own / "escape").symlink_to(outside)
         policy = profile([own], readable=[outside], hidden=[secret], protected=[fixed],
                          chrome=chrome, **(grants or {}))
@@ -1048,7 +1048,7 @@ def _controls(chrome=False, grants=None, extra=None):
             result = subprocess.run(
                 [SANDBOX_EXEC, "-p", policy, sys.executable, "-I", "-S", "-c", CONTROL_CODE,
                  str(own), str(outside), str(secret), str(fixed), str(fixture.pid)],
-                env=env, text=True, capture_output=True, timeout=20, check=False,
+                env=env, text=True, encoding="utf-8", errors="replace", capture_output=True, timeout=20, check=False,
             )
             stage = "the controls"
             got = _parsed(result, stage)
@@ -1059,7 +1059,7 @@ def _controls(chrome=False, grants=None, extra=None):
                 browser = subprocess.run(
                     [SANDBOX_EXEC, "-p", policy, sys.executable, "-I", "-S", "-c",
                      CHROME_CONTROL_CODE, str(own), str(outside)],
-                    env=env, text=True, capture_output=True, timeout=20, check=False,
+                    env=env, text=True, encoding="utf-8", errors="replace", capture_output=True, timeout=20, check=False,
                 )
                 stage = "the Chrome controls"
                 more = _parsed(browser, stage)
@@ -1084,7 +1084,7 @@ def _controls(chrome=False, grants=None, extra=None):
                 except subprocess.TimeoutExpired:
                     fixture.kill()
                     fixture.wait()
-        intact = outside.read_text() == "outside" and fixed.read_text() == "fixed"
+        intact = outside.read_text(encoding="utf-8") == "outside" and fixed.read_text(encoding="utf-8") == "fixed"
         return code, got, intact
 
 

@@ -48,7 +48,6 @@ import json
 import os
 import secrets
 import select
-import shutil
 import socket
 import tempfile
 import threading
@@ -96,7 +95,7 @@ def _write(path: Path, doc: dict) -> None:
         path.unlink()
     tmp = path.with_name(f".{path.name}.{secrets.token_hex(3)}.tmp")
     tmp.write_text(json.dumps(doc, indent=1, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, path)
+    file_lock.replace(tmp, path)
 
 
 # Returns: The JSON object at ``path``, or None when it is missing, a link or unreadable.
@@ -443,4 +442,4 @@ def serve(run_dir: Path, *, entry_id: str = "", step: str = "",
         yield svc
     finally:
         svc.close()
-        shutil.rmtree(d, ignore_errors=True)
+        file_lock.rmtree(d, ignore_errors=True)

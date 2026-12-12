@@ -70,10 +70,10 @@ def test_stale_socket_replaced_but_regular_file_kept(tmp_path):
     wu.unix_listen(path).close()
     wu.unix_listen(path).close()
     regular = tmp_path / "f"
-    regular.write_text("keep")
+    regular.write_text("keep", encoding="utf-8")
     with pytest.raises(OSError, match="not a socket file"):
         wu.unix_listen(str(regular))
-    assert regular.read_text() == "keep"
+    assert regular.read_text(encoding="utf-8") == "keep"
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="posix wrappers")
@@ -82,3 +82,25 @@ def test_windows_entry_points_refuse_off_windows(tmp_path):
         wu.listen(str(tmp_path / "x"))
     with pytest.raises(NotImplementedError):
         wu.connect(str(tmp_path / "x"))
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Winsock's AF_UNIX")
+def test_a_windows_listener_accepts_and_carries_bytes_both_ways(tmp_path):
+    # CPython's own accept refuses family 1 on Windows ("getsockaddrlen: bad family"); the
+    # listener wu (winsock_unix) makes accepts through Winsock, as the broker's way out needs.
+    path = str(tmp_path / "s")
+    srv = wu.unix_listen(path, 1)
+    try:
+        sent: list[bytes] = []
+        client = threading.Thread(
+            target=lambda: sent.append(wu.unix_connect(path, 5).sendall(b"ping") or b"ping"))
+        client.start()
+        conn, _peer = srv.accept()
+        with conn:
+            assert conn.recv(4) == b"ping"
+        client.join(5)
+        srv.settimeout(0.2)
+        with pytest.raises(TimeoutError):
+            srv.accept()
+    finally:
+        srv.close()

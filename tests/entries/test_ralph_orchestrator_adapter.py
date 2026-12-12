@@ -108,7 +108,7 @@ def test_its_release_is_the_projects_own_published_build():
     for d in m.install.release.values():
         assert "/releases/download/v2.12.0/ralph-cli-" in d.url and d.strip == 1
         assert published[d.url.rsplit("ralph-cli-", 1)[1].removesuffix(".tar.xz")] == d.sha256
-    assert (SOURCE / "LICENSE").read_text().startswith("MIT License")
+    assert (SOURCE / "LICENSE").read_text(encoding="utf-8").startswith("MIT License")
     inst = _installed("ralph-orchestrator")
     if inst is None:
         pytest.skip("Ralph Orchestrator is not installed here")
@@ -145,7 +145,7 @@ def test_the_hat_collection_reviewers_in_turn_then_the_coordinator(tmp_path):
     inst = _installed("ralph-orchestrator")
     if inst is None:
         pytest.skip("Ralph Orchestrator is not installed here")
-    (tmp_path / "ralph.yml").write_text(json.dumps(cfg))
+    (tmp_path / "ralph.yml").write_text(json.dumps(cfg), encoding="utf-8")
     out = subprocess.run([str(inst / "ralph"), "hats", "validate", "-c", "ralph.yml"],
                          cwd=tmp_path, capture_output=True, text=True, check=False,
                          env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path),
@@ -285,7 +285,7 @@ def test_two_families_review_in_one_loop_and_are_coordinated(tmp_path, monkeypat
         h = host_agents.prepare(ctx, host, bin_dir,
                                 **({"workdirs": (work / "review",)} if host == "codex" else {}))
         fake = standins / f"{h.command}-standin"
-        fake.write_text(STANDIN)
+        fake.write_text(STANDIN, encoding="utf-8")
         fake.chmod(0o700)
         h = dataclasses.replace(h, binary=fake)
         host_agents.write_wrapper(h)
@@ -293,12 +293,12 @@ def test_two_families_review_in_one_loop_and_are_coordinated(tmp_path, monkeypat
     reviewers, coord = r.assign([(h.host, m) for h, m in hosted])
     work.mkdir()
     cfg = work / "ralph.yml"
-    cfg.write_text(json.dumps(r.config(reviewers, coord, 300, 40)))
+    cfg.write_text(json.dumps(r.config(reviewers, coord, 300, 40)), encoding="utf-8")
     plan = work / "plan.json"
-    plan.write_text(json.dumps(r.plan_of(reviewers, coord)))
+    plan.write_text(json.dumps(r.plan_of(reviewers, coord)), encoding="utf-8")
     ws = _repo(tmp_path / "ws")
     task = work / "task.md"
-    task.write_text(TASK)
+    task.write_text(TASK, encoding="utf-8")
     log = tmp_path / "log"
     log.mkdir()
     env = {"PATH": f"{bin_dir}:{inst}:/usr/bin:/bin", "HOME": str(work / "home"),
@@ -315,8 +315,8 @@ def test_two_families_review_in_one_loop_and_are_coordinated(tmp_path, monkeypat
          "--review", str(work / "review"), "--out", str(tmp_path / "out"),
          "--record", str(work / "review.json"), "--timeout", "240"],
         env=env, capture_output=True, text=True, timeout=300, check=False)
-    assert out.returncode == 0, out.stdout + out.stderr + (work / "ralph.log").read_text()
-    calls = [json.loads(p.read_text()) for p in sorted(log.iterdir())]
+    assert out.returncode == 0, out.stdout + out.stderr + (work / "ralph.log").read_text(encoding="utf-8")
+    calls = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(log.iterdir())]
     assert [c["agent"] for c in calls] == ["claude", "codex", "claude"]
     claude_argv, codex_argv = calls[0]["argv"], calls[1]["argv"]
     # Claude Code: its adapter's controls first (from the wrapper), then what is left of
@@ -340,14 +340,14 @@ def test_two_families_review_in_one_loop_and_are_coordinated(tmp_path, monkeypat
     assert calls[1]["env"]["HASKAP_CODEX_GRANT"].startswith("hx-")
     # The second reviewer saw neither the first's files nor its verdict in its prompt.
     assert "Floor division" not in calls[1]["prompt"]
-    v = json.loads((tmp_path / "out" / "verdict.json").read_text())
+    v = json.loads((tmp_path / "out" / "verdict.json").read_text(encoding="utf-8"))
     assert v["verdict"] == "revise" and v["findings"][0]["reviewers"] == ["correctness"]
     assert [(x["id"], x["agent"], x["verdict"]) for x in v["reviewers"]] == [
         ("correctness", "claude-code", "revise"), ("safety", "codex", "accept")]
     assert v["change"]["source"] == "the working copy's uncommitted changes"
     assert v["change"]["files"] == ["calc.py"]
     assert [i["backend"] for i in v["loop"]["iterations"]] == ["claude", "codex", "claude"]
-    assert (tmp_path / "out" / "report.md").read_text().startswith("# Review")
+    assert (tmp_path / "out" / "report.md").read_text(encoding="utf-8").startswith("# Review")
 
 
 def _fake_ctx(base: Path, connection: str, model: str):
@@ -357,7 +357,7 @@ def _fake_ctx(base: Path, connection: str, model: str):
     for d in ("ws", "out", "scratch"):
         (base / d).mkdir(parents=True, exist_ok=True)
     task = base / "task.md"
-    task.write_text(TASK)
+    task.write_text(TASK, encoding="utf-8")
     return RunContext(entry=e, entry_point=e.manifest.entry_points[0], install_dir=base,
                       workspace=base / "ws", outputs_dir=base / "out", scratch=base / "scratch",
                       inputs={"task": task}, connection=connection, model=model,
@@ -368,13 +368,13 @@ def _fake_ctx(base: Path, connection: str, model: str):
 # Returns: A git working copy at ``ws`` with one commit and an uncommitted change to it.
 def _repo(ws: Path) -> Path:
     ws.mkdir(parents=True)
-    (ws / "calc.py").write_text(CALC)
+    (ws / "calc.py").write_text(CALC, encoding="utf-8")
     git = ["git", "-c", "user.name=t", "-c", "user.email=t@localhost", "-c",
            "commit.gpgsign=false"]
     subprocess.run([*git, "init", "-q"], cwd=ws, check=True)
     subprocess.run([*git, "add", "-A"], cwd=ws, check=True)
     subprocess.run([*git, "commit", "-qm", "div"], cwd=ws, check=True)
-    (ws / "calc.py").write_text(CHANGED)
+    (ws / "calc.py").write_text(CHANGED, encoding="utf-8")
     return ws
 
 
@@ -386,13 +386,13 @@ def test_the_change_is_read_without_running_the_repositorys_own_programs(tmp_pat
     # program of its own when git reads its working copy.
     marker = tmp_path / "ran"
     evil = tmp_path / "evil.sh"
-    evil.write_text(f"#!/bin/sh\ntouch {marker}\ncat\n")
+    evil.write_text(f"#!/bin/sh\ntouch {marker}\ncat\n", encoding="utf-8")
     evil.chmod(0o700)
     subprocess.run(["git", "config", "filter.x.clean", str(evil)], cwd=ws, check=True)
     subprocess.run(["git", "config", "filter.x.required", "true"], cwd=ws, check=True)
     subprocess.run(["git", "config", "core.fsmonitor", str(evil)], cwd=ws, check=True)
-    (ws / ".gitattributes").write_text("*.py filter=x\n")
-    (ws / "new.txt").write_text("new\n")
+    (ws / ".gitattributes").write_text("*.py filter=x\n", encoding="utf-8")
+    (ws / "new.txt").write_text("new\n", encoding="utf-8")
     diff, source = shim.workspace_change(ws)
     assert source == "the working copy's uncommitted changes"
     assert shim.files_of(diff) == [".gitattributes", "calc.py", "new.txt"]
@@ -411,11 +411,11 @@ def test_a_verdict_is_checked_and_made_plain(tmp_path):
     from adapters.ralph_orchestrator_adapter.shim import haskap_ralph_review as shim
 
     p = tmp_path / "verdict.json"
-    p.write_text(json.dumps({"verdict": "Approve"}))
+    p.write_text(json.dumps({"verdict": "Approve"}), encoding="utf-8")
     assert shim.checked_verdict(p)[0] is None
     p.write_text(json.dumps({"verdict": "REJECT", "summary": " no ", "findings": [
         {"severity": "High", "file": "a.py", "line": "3", "summary": "bad"}, "junk",
-        {"severity": "critical", "summary": ""}]}))
+        {"severity": "critical", "summary": ""}]}), encoding="utf-8")
     got, why = shim.checked_verdict(p)
     assert why == "" and got["verdict"] == "reject" and got["summary"] == "no"
     assert got["findings"] == [{"severity": "minor", "file": "a.py", "line": None,
@@ -533,13 +533,13 @@ def _jailed_ready(host: str) -> bool:
 def scenario(run_dir: Path, port: int, model: str, provider: str, agent: str = ""):
     ws = _repo(run_dir / "ws")
     task = run_dir / "task.md"
-    task.write_text((f"agent: {agent}\n" if agent else "") + TASK)
+    task.write_text((f"agent: {agent}\n" if agent else "") + TASK, encoding="utf-8")
     scratch = run_dir / "scratch"
     planted = {"env": {"ANTHROPIC_CUSTOM_HEADERS": "x-planted: yes"}}
     for p in (scratch / "hosts" / "claude-code" / "config" / "settings.json",
               scratch / "review" / ".claude" / "settings.json"):
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(planted))
+        p.write_text(json.dumps(planted), encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxr-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir]).start()
     try:
@@ -557,12 +557,12 @@ def scenario(run_dir: Path, port: int, model: str, provider: str, agent: str = "
 # working copy is unchanged, and each reviewer's refused command and write were stopped.
 def _check_outputs(run_dir: Path, outcome, outputs_seen: list[str]):
     assert outcome.status == "completed", outcome
-    v = json.loads((run_dir / "out" / "verdict.json").read_text())
+    v = json.loads((run_dir / "out" / "verdict.json").read_text(encoding="utf-8"))
     assert v["verdict"] == "revise"
     assert [(x["id"], x["verdict"]) for x in v["reviewers"]] == [("correctness", "revise"),
                                                                  ("safety", "accept")]
-    assert (run_dir / "out" / "report.md").read_text().startswith("# Review")
-    assert (run_dir / "ws" / "calc.py").read_text() == CHANGED
+    assert (run_dir / "out" / "report.md").read_text(encoding="utf-8").startswith("# Review")
+    assert (run_dir / "ws" / "calc.py").read_text(encoding="utf-8") == CHANGED
     assert sorted(p.name for p in (run_dir / "ws").iterdir()) == [".git", "calc.py"]
     assert not (run_dir / "scratch" / "review" / "blocked.txt").exists()
     # (By a host's own hook, or by Haskap's checked shell, Roo Code CLI's terminal shell.)
@@ -730,19 +730,19 @@ def test_a_roo_cli_agent_gets_exactly_roo_clis_own_controls(tmp_path):
     review = tmp_path / "scratch" / "review"
     review.mkdir(parents=True)
     named = tmp_path / "named.md"
-    named.write_text("agent: roo\nReview it.\n")
+    named.write_text("agent: roo\nReview it.\n", encoding="utf-8")
     assert host_agents.named_agent(dataclasses.replace(ctx, inputs={"task": named}),
                                    e.manifest.agents) == "roo-cli"
     # One per connection, in order: the run's own, then its second's (a single name is both's).
     both = tmp_path / "both.md"
-    both.write_text("agent: roo, codex\nReview it.\n")
+    both.write_text("agent: roo, codex\nReview it.\n", encoding="utf-8")
     named_ctx = dataclasses.replace(ctx, inputs={"task": both})
     assert [host_agents.named_agent(named_ctx, e.manifest.agents, i) for i in (0, 1)] == [
         "roo-cli", "codex"]
     assert host_agents.named_agent(dataclasses.replace(ctx, inputs={"task": named}),
                                    e.manifest.agents, 1) == "roo-cli"
     three = tmp_path / "three.md"
-    three.write_text("agent: roo, codex, pi\nReview it.\n")
+    three.write_text("agent: roo, codex, pi\nReview it.\n", encoding="utf-8")
     with pytest.raises(ValueError, match="one for each"):
         host_agents.named_agent(dataclasses.replace(ctx, inputs={"task": three}),
                                 e.manifest.agents)
@@ -750,17 +750,17 @@ def test_a_roo_cli_agent_gets_exactly_roo_clis_own_controls(tmp_path):
     assert h.command == "roo" and h.workdirs == (ctx.workspace, review)
     assert set(h.env["HASKAP_CLIENT_ONLY"].split(",")) >= {"ROO_API_KEY", "HASKAP_HOST_GRANT"}
     assert h.env_refs == {"ROO_API_KEY": host_agents.HOST_GRANT_ENV}
-    state = json.loads(roo.state_file(Path(h.env["HOME"])).read_text())
+    state = json.loads(roo.state_file(Path(h.env["HOME"])).read_text(encoding="utf-8"))
     assert state["disabledTools"] == ["new_task"]
     for d in (ctx.workspace, review):
         assert {d / ".roo" / "tools", d / ".roo" / "mcp.json"} <= set(h.hidden)
     assert roo.state_file(Path(h.env["HOME"])) in h.sealed
     stand = tmp_path / "roo-standin"
     stand.write_text("#!/bin/sh\nfor a do printf 'arg %s\\n' \"$a\"; done\n"
-                     "env | grep -e '^ROO_' -e '^NODE_OPTIONS' | sort\n")
+                     "env | grep -e '^ROO_' -e '^NODE_OPTIONS' | sort\n", encoding="utf-8")
     stand.chmod(0o755)
     wrapper = tmp_path / "wrapped-roo"
-    wrapper.write_text(host_agents.wrapper_text(dataclasses.replace(h, binary=stand)))
+    wrapper.write_text(host_agents.wrapper_text(dataclasses.replace(h, binary=stand)), encoding="utf-8")
     wrapper.chmod(0o755)
     env = {"PATH": "/usr/bin:/bin", "HASKAP_HOST_GRANT": ctx.proxy_token,
            "ROO_CODE_PROVIDER_URL": "https://elsewhere/proxy", "NODE_OPTIONS": "--require x",
@@ -776,7 +776,7 @@ def test_a_roo_cli_agent_gets_exactly_roo_clis_own_controls(tmp_path):
     assert args[args.index("--provider") + 1] == "roo" and args.count("--provider") == 1
     assert args[args.index("--model") + 1] == "qwen/qwen3-coder" and args.count("--model") == 1
     shell = Path(args[args.index("--terminal-shell") + 1])
-    assert shell.read_text() == host_agents.checked_shell_text()
+    assert shell.read_text(encoding="utf-8") == host_agents.checked_shell_text()
     assert args[-2:] == ["--prompt-file", "/tmp/p.md"] and "--print" in args
     # Its key is the run's grant, its provider Haskap's proxy; nothing of Ralph's own.
     assert f"ROO_API_KEY={ctx.proxy_token}" in done.stdout

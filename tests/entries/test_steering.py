@@ -194,7 +194,7 @@ def test_the_proxy_adds_a_note_to_the_next_request_and_records_it(tmp_path, monk
             assert "Also write a README" in up.seen[-1]["messages"][4]["content"]
     finally:
         up.close()
-    rows = [json.loads(x) for x in (tmp_path / "proxy.jsonl").read_text().splitlines()]
+    rows = [json.loads(x) for x in (tmp_path / "proxy.jsonl").read_text(encoding="utf-8").splitlines()]
     assert rows[0]["steering"] == []
     assert rows[1]["steering"] == [{"note_id": note["id"], "by": "person", "again": False}]
     assert rows[2]["steering"] == [{"note_id": note["id"], "by": "", "again": True}]
@@ -289,7 +289,7 @@ def test_claude_code_on_its_own_sign_in_takes_a_note_as_a_turn_of_its_session():
     m = registry.load_one("claude-code").manifest
     assert injection.running_delivery(m, "claude_sub") == ("session:user-turn", "")
     assert injection.running_delivery(m, "api_key") == ("proxy", "")
-    src = (harness_root() / "adapters" / "claude_code_adapter" / "runner.py").read_text()
+    src = (harness_root() / "adapters" / "claude_code_adapter" / "runner.py").read_text(encoding="utf-8")
     assert "session_notes.py" in src and '"--input-format", "stream-json"' in src
 
 
@@ -324,8 +324,8 @@ def test_the_session_program_gives_a_note_as_a_user_turn(tmp_path):
 
     box = steering.Mailbox(tmp_path, step="change", entry_id="claude-code")
     steering.post(tmp_path, "Also write a README", by="person")
-    (tmp_path / "fake.py").write_text(FAKE_SESSION)
-    (tmp_path / "task.md").write_text("Fix the bug.")
+    (tmp_path / "fake.py").write_text(FAKE_SESSION, encoding="utf-8")
+    (tmp_path / "task.md").write_text("Fix the bug.", encoding="utf-8")
     feeder = harness_root() / "adapters" / "_shared" / "injail" / "session_notes.py"
     with risk_service.serve(Allow(), agent="claude-code", parent=tmp_path,
                             notes=(box, "user-turn", "session")) as sock:
@@ -336,11 +336,11 @@ def test_the_session_program_gives_a_note_as_a_user_turn(tmp_path):
             env={**os.environ, "HASKAP_RISK_SOCKET": str(sock)}, capture_output=True,
             text=True, timeout=60, check=False)
     assert got.returncode == 3, got.stderr
-    turns = [json.loads(x) for x in (tmp_path / "seen.txt").read_text().splitlines()]
+    turns = [json.loads(x) for x in (tmp_path / "seen.txt").read_text(encoding="utf-8").splitlines()]
     assert turns[0] == "Fix the bug."
     assert len(turns) == 2 and "Also write a README" in turns[1]
     assert "given through Haskap" in turns[1]
-    rows = [json.loads(x) for x in (tmp_path / "stream.jsonl").read_text().splitlines()]
+    rows = [json.loads(x) for x in (tmp_path / "stream.jsonl").read_text(encoding="utf-8").splitlines()]
     assert [r["type"] for r in rows].count("result") == 2
     rec = steering.notes(tmp_path, steering.DELIVERED)[0]
     assert rec["via"] == "session" and rec["point"] == "user-turn" and rec["by"] == "person"

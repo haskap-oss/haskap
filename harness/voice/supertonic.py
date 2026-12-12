@@ -21,13 +21,12 @@ import getpass
 import hashlib
 import json
 import os
-import shutil
 import tempfile
 import threading
 from dataclasses import dataclass
 from pathlib import Path
 
-from harness.runtime import toolchains
+from harness.runtime import file_lock, toolchains
 from harness.ui.words import tr
 
 PREFIX = "voice-supertonic-"
@@ -159,7 +158,7 @@ def turn_off() -> None:
     root = toolchains.install_root()
     for home in root.glob(f"{PREFIX}*") if root.is_dir() else []:
         if home.is_dir():
-            shutil.rmtree(home, ignore_errors=True)
+            file_lock.rmtree(home, ignore_errors=True)
     with _LOCK:
         _INSTALL.clear()
 
@@ -194,7 +193,7 @@ def find() -> Installed | None:
         return None
     home = home_dir(p)
     try:
-        if (home / toolchains.MARKER).read_text().strip() != digest(p):
+        if (home / toolchains.MARKER).read_text(encoding="utf-8").strip() != digest(p):
             return None
     except OSError:
         return None
@@ -279,15 +278,15 @@ def install(progress=None) -> str:
         inst = _installed_at(home, p)
         if n < len(keep) or not all(f.is_file() for f in inst.paths()):
             raise InstallError("refused: the archive does not hold every pinned file")
-        (home / TERMS).write_text(text, encoding="utf-8")
+        (home / TERMS).write_bytes(text.encode("utf-8"))     # the pinned bytes (no CRLF on Windows)
         seconds = check(rt, speech.find(), inst)
         info = {"format": 1, "digest": digest(p), "versions": rt.versions,
                 "model": {k: p.get(k) for k in ("name", "licence", "source")},
                 "terms": {k: p["terms"].get(k) for k in ("name", "url", "sha256")},
                 "check": {"said": CHECK[1], "seconds": seconds}}
-        (home / runtime.INFO).write_text(json.dumps(info, indent=1) + "\n")
-        (home / toolchains.MARKER).write_text(digest(p) + "\n")
-        shutil.rmtree(dest, ignore_errors=True)
+        (home / runtime.INFO).write_text(json.dumps(info, indent=1) + "\n", encoding="utf-8")
+        (home / toolchains.MARKER).write_text(digest(p) + "\n", encoding="utf-8")
+        file_lock.rmtree(dest, ignore_errors=True)
         home.rename(dest)
     return f"German, Korean, Arabic and Indonesian voices are installed at {dest}"
 

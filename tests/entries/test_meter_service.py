@@ -27,4 +27,4 @@ def test_a_report_only_adds_and_the_bound_holds(tmp_path):
     svc.add("s2", "polecat", ["d", "e"], {}, [])
     got = svc.total()
     assert got["requests"] == 5 and got["over"] and svc.over.is_set()
-    assert json.loads((tmp_path / meter_service.RECORD).read_text())["requests"] == 5
+    assert json.loads((tmp_path / meter_service.RECORD).read_text(encoding="utf-8"))["requests"] == 5

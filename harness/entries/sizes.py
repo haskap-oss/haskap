@@ -26,6 +26,7 @@ import shutil
 from pathlib import Path
 
 from harness.paths import harness_root
+from harness.runtime import file_lock
 from harness.runtime.language import kept
 from harness.ui.words import saying
 
@@ -217,7 +218,7 @@ def usage(paths) -> int:
         if key in seen:
             continue
         seen.add(key)
-        total += st.st_blocks * 512
+        total += file_lock.disk_bytes(st)
         if os.path.isdir(p) and not os.path.islink(p):
             try:
                 with os.scandir(p) as it:

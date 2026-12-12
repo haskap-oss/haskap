@@ -43,6 +43,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from harness.catalog.enforcement import CAPABILITIES_SELECTABLE
+from harness.runtime import file_lock
 
 SCHEMA = 2
 DIR = "custom-agents"
@@ -510,7 +511,7 @@ def listing() -> dict:
             if kind == "damaged":
                 kept = f.with_name(f"{f.name}.damaged-{time.strftime('%Y%m%d-%H%M%S')}")
                 with contextlib.suppress(OSError):
-                    os.replace(f, kept)
+                    file_lock.replace(f, kept)
             elif kind == "unsupported":
                 out["unusable"].append({
                     "id": f.stem, "file": f.name, "kind": "unsupported",
@@ -865,7 +866,7 @@ def builtin_agents() -> dict[str, CustomAgent]:
         got: dict[str, CustomAgent] = {}
         for bid in BUILTIN_IDS:
             try:
-                a = CustomAgent.model_validate(json.loads((BUILTIN_DIR / f"{bid}.json").read_text()))
+                a = CustomAgent.model_validate(json.loads((BUILTIN_DIR / f"{bid}.json").read_text(encoding="utf-8")))
             except (OSError, ValueError):
                 continue
             if a.id == bid:

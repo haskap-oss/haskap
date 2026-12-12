@@ -14,14 +14,13 @@
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import json
 import os
 import re
 from pathlib import Path
 
 from harness import paths as _paths
-from harness.runtime import private_json
+from harness.runtime import file_lock, private_json
 
 STORE_NAME = "project_knowledge.json"
 _LOCK_NAME = ".project_knowledge.lock"
@@ -52,13 +51,13 @@ def _locked(tickets_root: Path | str):
     lock = Path(tickets_root) / _LOCK_NAME
     _paths.guard_write(lock)
     lock.parent.mkdir(parents=True, exist_ok=True)
-    with open(lock, "a") as fh:
+    with open(lock, "a", encoding="utf-8") as fh:
         os.chmod(lock, 0o600)
-        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+        file_lock.flock(fh.fileno(), file_lock.LOCK_EX)
         try:
             yield
         finally:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            file_lock.flock(fh.fileno(), file_lock.LOCK_UN)
 
 
 # Returns: key when it is an item key this store accepts.
@@ -130,7 +129,7 @@ def _change(tickets_root: Path | str, fn):
         try:
             doc = _load(tickets_root)
         except KnowledgeError:
-            os.replace(path, path.with_name(f"{STORE_NAME}.damaged-{now().replace(':', '')}"))
+            file_lock.replace(path, path.with_name(f"{STORE_NAME}.damaged-{now().replace(':', '')}"))
             doc = {"v": FORMAT_VERSION, "overrides": {}}
         out = fn(doc)
         private_json.write_json(path, doc)

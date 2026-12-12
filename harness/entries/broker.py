@@ -746,7 +746,7 @@ class Broker:
                 made = Path(d) / "b.sock"
                 srv.bind(str(made))
                 os.chmod(made, 0o600)
-                os.replace(made, self.path)
+                file_lock.replace(made, self.path)
             srv.listen(16)
         self._srv = srv
         threading.Thread(target=self._accept, daemon=True, name="entry-broker").start()
@@ -1765,13 +1765,12 @@ class Broker:
             return None
         keys = intercept_mod.plan(pack, entry.manifest)
         if keys.swaps and proxy_sock is not None:
-            import shutil
 
             gate = intercept_mod.KeyGate(proxy_sock, keys.swaps, parent=self.private_tmp)
             closers.append(gate.close)
             where = Path(self.private_tmp) / f"keys-ca-{os.urandom(6).hex()}"
             gate.write_ca(where)
-            closers.append(lambda: shutil.rmtree(where, ignore_errors=True))
+            closers.append(lambda: file_lock.rmtree(where, ignore_errors=True))
             mounts.append(("--ro-bind", str(where), intercept_mod.KEYS_CA_INSIDE))
             env.update(intercept_mod.keys_env(Path(intercept_mod.KEYS_CA_INSIDE), env))
             keys.gate = gate

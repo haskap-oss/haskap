@@ -25,10 +25,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tarfile
@@ -38,7 +38,7 @@ import time
 from pathlib import Path
 
 from harness.local_llm import catalogue, hardware, settings
-from harness.runtime import toolchains
+from harness.runtime import file_lock, run_control, toolchains
 from harness.runtime.toolchain_install import InstallError
 
 # How long a runtime's version self-check may take (seconds).
@@ -108,7 +108,7 @@ def run_confined(argv: list[str], readable: list[Path], timeout: float = CHECK_S
                                parent=os.getpid())
         env = confine.environment(subprocess_env(harness_tools=False), scratch)
         try:
-            done = subprocess.run(full, cwd=tmp, env=env, capture_output=True, text=True,
+            done = subprocess.run(full, cwd=tmp, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace",
                                   timeout=timeout, check=False, start_new_session=True)
         except subprocess.TimeoutExpired:
             return -9, "it did not finish in time"
@@ -164,7 +164,7 @@ def _vllm_env(r, home: Path, work: Path, progress=None) -> dict:
     if uv is None:
         raise InstallError("refused: uv is not installed; run ./setup.sh first")
     req = harness_root() / r.requirements
-    text = req.read_text() if req.is_file() else ""
+    text = req.read_text(encoding="utf-8") if req.is_file() else ""
     wheel = r.wheel or {}
     if not wheel.get("sha256") or f"sha256:{wheel['sha256']}" not in text \
             or f"vllm=={r.version}" not in text:
@@ -174,7 +174,7 @@ def _vllm_env(r, home: Path, work: Path, progress=None) -> dict:
     env = subprocess_env(env, harness_tools=False)
     venv = home / "venv"
     made = subprocess.run([str(uv), "venv", "--quiet", "--python", sys.executable, str(venv)],
-                          cwd=work, env=env, capture_output=True, text=True, timeout=300,
+                          cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300,
                           check=False)
     if made.returncode != 0:
         raise InstallError(f"refused: making vLLM's environment failed: {made.stderr.strip()[-400:]}")
@@ -182,7 +182,7 @@ def _vllm_env(r, home: Path, work: Path, progress=None) -> dict:
         [str(uv), "pip", "install", "--quiet", "--python", str(venv / "bin" / "python"),
          "--link-mode", "copy", "--require-hashes", "--only-binary", ":all:", "--no-deps",
          "--no-compile", "-r", str(req)],
-        cwd=work, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        cwd=work, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
         start_new_session=True)
     try:
         while proc.poll() is None:
@@ -190,7 +190,8 @@ def _vllm_env(r, home: Path, work: Path, progress=None) -> dict:
                 progress(min(_tree_bytes(work / "uv-cache"), r.download_bytes))
             time.sleep(0.5)
     except BaseException:
-        os.killpg(proc.pid, 9)
+        with contextlib.suppress(ProcessLookupError):
+            run_control.signal_popen_group(proc, run_control.KILL)
         proc.wait()
         raise
     out = proc.stdout.read() if proc.stdout else ""
@@ -261,9 +262,9 @@ def install_runtime(r, progress=None) -> str:
         if progress is not None:
             progress(r.download_bytes)
         info["check"] = check_runtime(r, home)
-        (home / catalogue.INFO).write_text(json.dumps(info, indent=1) + "\n")
-        (home / toolchains.MARKER).write_text(digest + "\n")
-        shutil.rmtree(dest, ignore_errors=True)
+        (home / catalogue.INFO).write_text(json.dumps(info, indent=1) + "\n", encoding="utf-8")
+        (home / toolchains.MARKER).write_text(digest + "\n", encoding="utf-8")
+        file_lock.rmtree(dest, ignore_errors=True)
         home.rename(dest)
     return f"{r.label} {r.version} installed at {dest}; its self-check said: {info['check']}"
 
@@ -338,16 +339,16 @@ def install_model(r, m, progress=None, check=True) -> str:
         info = {"format": 1, "digest": catalogue.model_digest(m), "id": m.id, "runtime": r.id,
                 "model": {"label": m.label, "served": m.served, "family": m.family,
                           "licence": m.licence, "source": m.source, "revision": m.revision}}
-        (home / catalogue.INFO).write_text(json.dumps(info, indent=1) + "\n")
+        (home / catalogue.INFO).write_text(json.dumps(info, indent=1) + "\n", encoding="utf-8")
         if check:
             try:
                 info["check"] = server.trial(r, m, m_home=home)
             except server.ServerError as exc:
                 raise InstallError(f"refused: {m.label} did not pass its self-check: {exc}") \
                     from None
-            (home / catalogue.INFO).write_text(json.dumps(info, indent=1) + "\n")
-        (home / toolchains.MARKER).write_text(catalogue.model_digest(m) + "\n")
-        shutil.rmtree(dest, ignore_errors=True)
+            (home / catalogue.INFO).write_text(json.dumps(info, indent=1) + "\n", encoding="utf-8")
+        (home / toolchains.MARKER).write_text(catalogue.model_digest(m) + "\n", encoding="utf-8")
+        file_lock.rmtree(dest, ignore_errors=True)
         home.rename(dest)
     said = (info.get("check") or {}).get("answer", "")
     return f"{m.label} downloaded at {dest}" + (f"; its self-check answered: {said!r}" if said else "")
@@ -503,7 +504,7 @@ def remove_runtime(rid: str) -> None:
     pre = f"{catalogue.PREFIX}{rid.replace('_', '-')}-"
     for home in [*(sorted(root.glob(pre + "*")) if root.is_dir() else []), *_model_folders(rid)]:
         if home.is_dir() and home.parent == root:
-            shutil.rmtree(home)
+            file_lock.rmtree(home)
     doc = settings.load()
     if doc.get("runtime") == rid:
         settings.save(runtime=None, model=None)
@@ -526,4 +527,4 @@ def remove_model(rid: str, mid: str) -> None:
     pre = f"{catalogue.MODEL_PREFIX}{rid.replace('_', '-')}-{mid}-"
     for home in _model_folders(rid):
         if home.name.startswith(pre):
-            shutil.rmtree(home)
+            file_lock.rmtree(home)

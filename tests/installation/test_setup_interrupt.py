@@ -8,8 +8,8 @@
 from __future__ import annotations
 
 import argparse
-import os
 import signal
+import sys
 import tempfile
 from pathlib import Path
 
@@ -44,7 +44,7 @@ def test_an_interrupted_installation_says_how_to_continue_and_leaves_no_download
             temps.append(Path(tmp))
             (Path(tmp) / "partial").write_bytes(b"x" * 1024)
             if how == "sigterm":
-                os.kill(os.getpid(), signal.SIGTERM)
+                signal.raise_signal(signal.SIGTERM)   # (os.kill would end the process on Windows)
             else:
                 raise KeyboardInterrupt
             return True, "installed"
@@ -62,6 +62,8 @@ def test_an_interrupted_installation_says_how_to_continue_and_leaves_no_download
         pytest.fail("the interruption escaped cmd_run: no message, no status 130")
     assert status == 130
     out = capsys.readouterr().out
-    assert "Interrupted. Run ./setup.sh again: it continues where it stopped." in out
+    # (On Windows it names .\setup.ps1, as setup_cli._say does there.)
+    want = "Interrupted. Run ./setup.sh again: it continues where it stopped."
+    assert (want.replace("./setup.sh", ".\\setup.ps1") if sys.platform == "win32" else want) in out
     assert temps and not any(t.exists() for t in temps), temps
     assert signal.getsignal(signal.SIGTERM) is before

@@ -54,7 +54,6 @@ import ntpath
 import os
 import re
 import secrets
-import shutil
 import socket
 import sys
 import tempfile
@@ -63,6 +62,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from harness.runtime import file_lock
 from harness.runtime.jail import JailSpec
 
 # The places a Linux jail makes for itself, mapped to folders of this launch.
@@ -175,11 +175,24 @@ class WinJail:
         return path
 
     def close(self) -> None:
-        shutil.rmtree(self.scratch, ignore_errors=True)
+        file_lock.rmtree(self.scratch, ignore_errors=True)
 
 
 _BEFORE = r"(?:(?<=^)|(?<=[=:,;\s\"'(\[])|(?<=://))"
 _AFTER = r"(?=$|[/\\:,;\s\"')\]])"
+# The rest of a path after a named place, up to where the path ends.
+_TAIL = r"((?:[/\\][^\s:,;\"')\]]*)?)"
+
+
+# Returns: ``value`` (a place named in a jail's layout) as a Linux-style name: on Windows a
+#   pathlib path of one ("/tmp/w" made a WindowsPath is "\tmp\w": rooted, with no drive) is
+#   given back with "/" again; anything else (a real path of this PC: "C:\...", "\\server\...")
+#   unchanged.
+def _named(value) -> str:
+    s = str(value)
+    if os.sep == "\\" and s.startswith("\\") and not s.startswith("\\\\"):
+        return s.replace("\\", "/")
+    return s
 
 
 def _rewrite(value: str, aliases: list[tuple[str, str]]) -> str:
@@ -187,9 +200,18 @@ def _rewrite(value: str, aliases: list[tuple[str, str]]) -> str:
                        and "localhost" not in value):
         return value
     pattern = re.compile(_BEFORE + "(" + "|".join(re.escape(k) for k, _v in aliases) + ")"
-                         + _AFTER)
+                         + _AFTER + _TAIL)
     table = dict(aliases)
-    return pattern.sub(lambda m: table[m.group(1)], value)
+
+    # The real place, and the rest of the path below it with this PC's separator when the real
+    # place is a Windows path ("/tmp/mine" -> "C:\...\tmp\mine"; a host:port's path stays).
+    def sub(m: re.Match) -> str:
+        real, tail = table[m.group(1)], m.group(2)
+        if tail and "\\" in real and ntpath.isabs(real):
+            tail = tail.replace("/", "\\")
+        return real + tail
+
+    return pattern.sub(sub, value)
 
 
 # Returns: Whether Linux-style named place ``path`` is ``parent`` or below it.
@@ -292,7 +314,7 @@ def build(layout: JailSpec, inner: Sequence[str], *, home: str | None = None,
         return _build(layout, inner, home, scratch, name, python or sys.executable,
                       memory_mb, max_processes)
     except BaseException:
-        shutil.rmtree(scratch, ignore_errors=True)
+        file_lock.rmtree(scratch, ignore_errors=True)
         raise
 
 
@@ -368,7 +390,7 @@ def _build(layout: JailSpec, inner: Sequence[str], home: str, scratch: Path, nam
     groups = list(layout.mounts)
     i = 0
     while i < len(groups):
-        g = tuple(str(x) for x in groups[i])
+        g = tuple(_named(x) for x in groups[i])
         op = g[0]
         if op in ("--bind-try", "--ro-bind-try") and len(g) == 3:
             # Bound when it is there, left out when it is not, as bubblewrap's -try does.
@@ -383,7 +405,7 @@ def _build(layout: JailSpec, inner: Sequence[str], home: str, scratch: Path, nam
             else:
                 bind(g[1], g[2], op == "--bind")
         elif op == "--tmpfs" and len(g) == 2:
-            nxt = tuple(str(x) for x in groups[i + 1]) if i + 1 < len(groups) else ()
+            nxt = tuple(_named(x) for x in groups[i + 1]) if i + 1 < len(groups) else ()
             if nxt == ("--remount-ro", g[1]):
                 # Covered empty and read-only (hidden): denied outright, when it is there.
                 if os.path.exists(g[1]):
@@ -432,7 +454,7 @@ def _build(layout: JailSpec, inner: Sequence[str], home: str, scratch: Path, nam
         grant(os.path.dirname(script), "read")
         port = free_port()
         forward = {"port": port, "socket": sock, "script": script}
-        aliases[layout.forward.inside] = sock
+        aliases[_named(layout.forward.inside)] = sock
         for host in ("127.0.0.1", "localhost"):
             aliases[f"{host}:{layout.forward.port}"] = f"{host}:{port}"
         if layout.forward.ca is not None:
@@ -441,18 +463,45 @@ def _build(layout: JailSpec, inner: Sequence[str], home: str, scratch: Path, nam
     grant(os.path.dirname(os.path.realpath(python)), "read")
     if os.path.realpath(python) == os.path.realpath(sys.executable):
         # A virtual environment's python.exe starts its base interpreter, which must be
-        # readable too (its standard library); the environment's own folder is not granted.
+        # readable too (its standard library), and finds it through the environment's
+        # pyvenv.cfg, beside its Scripts folder: that one file is granted, the environment's
+        # own folder is not.
         base = getattr(sys, "_base_executable", "") or sys.executable
         grant(os.path.dirname(os.path.realpath(base)), "read")
+        cfg = os.path.join(sys.prefix, "pyvenv.cfg")
+        if sys.prefix != sys.base_prefix and os.path.isfile(cfg):
+            grant(cfg, "read")
+    # A hidden place is denied only where the jail could otherwise read it: inside a place it is
+    # given, or one every container may read. Anywhere else an AppContainer reads nothing
+    # already, and a deny would only rewrite the place's access list for nothing; for a large
+    # folder (the home folder a confined check hides, holding the interpreter it is given) that
+    # rewrite walks every file beneath it, for many seconds, at every launch.
+    from harness.runtime import windows_sandbox
+
+    for key in [k for k, a in grants.items() if a == "deny"]:
+        given = any(_within(key, other) and _norm(other) != _norm(key)
+                    for other, a in grants.items() if a != "deny")
+        if not given and not windows_sandbox.readable_by_every_container(key):
+            del grants[key]
+            shown.pop(key, None)
+    # Each folder above a place it is given may be looked at (its attributes, never what is in
+    # it), as Landlock and Seatbelt let a program stat anything: git, pytest and Node look at
+    # every folder above where they run, and stop at the first they cannot.
+    for key in [k for k, a in grants.items() if a != "deny"]:
+        up = os.path.dirname(key)
+        while up and os.path.dirname(up) != up:
+            if up not in grants:
+                grants[up] = "attrs"
+            up = os.path.dirname(up)
     ordered = sorted(aliases.items(), key=lambda kv: -len(kv[0]))
     # A real folder of this PC is used where it is; a place the jail makes (its /tmp) is
     # rewritten to its private folder.
-    raw = str(layout.chdir)
+    raw = _named(layout.chdir)
     made_here = any(_under(raw, r) and not os.path.isdir(r) for r in JAIL_ROOTS)
     chdir = raw if os.path.isdir(raw) and not made_here else _rewrite(raw, ordered)
-    if not any(_within(chdir, p) for p, a in grants.items() if a != "deny"):
+    if not any(_within(chdir, p) for p, a in grants.items() if a not in ("deny", "attrs")):
         raise Unsupported(f"its working directory {layout.chdir} is not one it may use")
-    run = [_rewrite(str(a), ordered) for a in inner]
+    run = [_rewrite(_named(a) if isinstance(a, os.PathLike) else str(a), ordered) for a in inner]
     if not run:
         raise Unsupported("it names no program to run")
     plan = {
@@ -491,6 +540,144 @@ def argv(layout: JailSpec, inner: Sequence[str], *, missing: Exception) -> list[
     if problem():
         raise missing
     made = build(layout, inner)
+    # As bubblewrap passes its caller's environment on, the program is given the environment
+    # its launcher is started with (its named places rewritten), the jail's own places over it.
+    made.plan["inherit_env"] = True
+    made.plan["aliases"] = [list(a) for a in made.aliases]
+    made.write_plan(None)
+    _kept.append(made)
+    if len(_kept) == 1:
+        import atexit
+
+        atexit.register(_close_kept)
+    return list(made.argv)
+
+
+# Returns: confine.command's argv on Windows: ``argv`` in a jail of its own (an AppContainer and
+#   job, as an entry's), where it may write beneath ``writable``, read beneath ``readable`` and
+#   its own program's folder (Windows denies every other read: the deny-by-default read scope
+#   macOS's Seatbelt has too), never read a ``hidden`` path inside one of those, and reach no
+#   network (``net`` "none"), or only loopback ports its own processes listen on ("loopback":
+#   the AppContainer reaches none of this PC's other programs there). It is given the
+#   environment it is started with (the caller's, as confine.py's command inherits it), with
+#   the jail's own home, application data and temporary folders. The private folder is removed
+#   when this process ends.
+# Errors: ValueError for a network Windows has no confined form of yet (the proxied registries,
+#   or an open network: an AppContainer reaches the internet only with a capability no jail
+#   is given); Unsupported for what the jail cannot give; ``missing``-style RuntimeError when
+#   this PC cannot sandbox.
+def confine_argv(argv: Sequence[str], writable: Sequence[str], *, net: str = "none",
+                 hidden: Sequence[str] = (), readable: Sequence[str] = (), proxy: str = "",
+                 indexes: Sequence[str] = ()) -> list[str]:
+    if net not in ("none", "loopback", "registries"):
+        raise ValueError(f"a confined process with the {net!r} network has no Windows form yet")
+    if net == "registries" and indexes:
+        raise ValueError("a package index on this PC's loopback has no Windows form yet: "
+                         "a program in Windows' sandbox reaches none of this PC's programs there")
+    if not argv:
+        raise ValueError("no program to confine")
+    from harness.runtime import jail
+
+    mounts: list[tuple[str, ...]] = []
+    program = str(argv[0])
+    if os.path.isabs(program) and os.path.isfile(program):
+        mounts.append(jail.ro(os.path.dirname(program)))
+    mounts += [jail.ro(p) for p in readable if os.path.exists(p)]
+    mounts += [jail.rw(p) for p in writable if os.path.exists(p)]
+    for h in hidden:
+        if os.path.exists(h):
+            mounts += [jail.tmpfs(h), ("--remount-ro", str(h))]
+    here = [str(p) for p in (*writable, *readable) if os.path.isdir(p)]
+    forward = None
+    if net == "registries":
+        # Registry-only (harness.runtime.terminal_net's allow-listing proxy): the container
+        # reaches no program of this PC on loopback, so the proxy is reached as an entry's way
+        # out is, through its forwarder and a Unix socket this process joins to the proxy.
+        from harness.runtime import jail, windows_forward
+
+        if not proxy:
+            raise ValueError("a registry-only process needs the proxy's address")
+        sock = _registry_way(proxy)
+        forward = jail.Forward(socket=Path(sock), forwarder=Path(windows_forward.__file__),
+                               port=REGISTRY_PORT, python=sys.executable)
+        url = f"http://127.0.0.1:{REGISTRY_PORT}"
+        for name in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
+            mounts.append(jail.setenv(name, url))
+        for name in ("NO_PROXY", "no_proxy"):
+            mounts.append(jail.setenv(name, "localhost,127.0.0.1,::1"))
+    layout = JailSpec(chdir=Path(here[0]) if here else Path("/tmp"), mounts=tuple(mounts),
+                      forward=forward)
+    return argv_inheriting(layout, list(argv))
+
+
+# The port a registry-only process is told its proxy is on (rewritten to its forwarder's own).
+REGISTRY_PORT = 3128
+_ways: dict[str, str] = {}
+
+
+# Returns: A Unix socket (in this user's own short folder) whose every connection this process
+#   joins to the proxy at ``proxy`` (an http://127.0.0.1:PORT URL), made once per proxy.
+# Errors: OSError when it cannot listen; ValueError for a proxy not on this PC's loopback.
+def _registry_way(proxy: str) -> str:
+    import socket
+    import tempfile
+    import threading
+    from urllib.parse import urlsplit
+
+    from harness.runtime import switchgate, windows_sandbox, winsock_unix
+
+    if proxy in _ways:
+        return _ways[proxy]
+    u = urlsplit(proxy)
+    if u.hostname not in ("127.0.0.1", "localhost") or not u.port:
+        raise ValueError(f"the registry proxy {proxy} is not on this PC's loopback")
+    folder = tempfile.mkdtemp(prefix="hx-reg-", dir=switchgate._SHORT_DIR)
+    windows_sandbox.make_owner_only(folder)
+    path = os.path.join(folder, "r.sock")
+    srv = winsock_unix.unix_listen(path, 64)
+
+    def pipe(a, b) -> None:
+        try:
+            while chunk := a.recv(65536):
+                b.sendall(chunk)
+        except OSError:
+            pass
+        finally:
+            for s in (a, b):
+                try:
+                    s.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+
+    def serve() -> None:
+        while True:
+            try:
+                conn, _ = srv.accept()
+            except OSError:
+                return
+            try:
+                up = socket.create_connection(("127.0.0.1", u.port), timeout=10)
+                up.settimeout(None)
+            except OSError:
+                conn.close()
+                continue
+            threading.Thread(target=pipe, args=(conn, up), daemon=True).start()
+            threading.Thread(target=pipe, args=(up, conn), daemon=True).start()
+
+    threading.Thread(target=serve, daemon=True, name="registry-way").start()
+    _ways[proxy] = path
+    return path
+
+
+# Returns: argv(layout, inner) whose program is given the environment its launcher is started
+#   with (the jail's own places, from rewrite_env, over it), as confine.py's command is.
+# Errors: as argv, with RuntimeError when this PC cannot sandbox.
+def argv_inheriting(layout: JailSpec, inner: Sequence[str]) -> list[str]:
+    if problem():
+        raise RuntimeError(f"the Windows sandbox cannot be used here: {problem()}")
+    made = build(layout, inner)
+    made.plan["inherit_env"] = True
+    made.plan["aliases"] = [list(a) for a in made.aliases]
     made.write_plan(None)
     _kept.append(made)
     if len(_kept) == 1:
@@ -553,11 +740,11 @@ def sweep(scratch_parent: str | None = None) -> int:
             continue
         if ledger.exists():
             if windows_launch.undo_ledger(ledger, only_dead=True):
-                shutil.rmtree(d, ignore_errors=True)
+                file_lock.rmtree(d, ignore_errors=True)
                 done += 1
         elif not (d / PLAN_NAME).exists() and _older_than(d, SWEEP_MIN_AGE):
             # (A launch under way has its folder before its plan: only an old one is left over.)
-            shutil.rmtree(d, ignore_errors=True)
+            file_lock.rmtree(d, ignore_errors=True)
     return done
 
 

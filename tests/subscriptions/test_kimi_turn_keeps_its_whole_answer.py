@@ -44,7 +44,7 @@ class PipeCli:
 
     # Appends one record to the journal file.
     def _record(self, **r) -> None:
-        with open(self.journal, "a") as fh:
+        with open(self.journal, "a", encoding="utf-8") as fh:
             fh.write(json.dumps(r) + "\n")
 
     # Answers each session/prompt: journal records, every chunk, the prompt's answer,

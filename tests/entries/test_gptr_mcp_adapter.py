@@ -80,19 +80,19 @@ def test_it_is_its_own_repository_at_its_release_with_its_requirements_locked():
     record = upstream.read_record(e.source_dir)
     assert record["commit"] == m.upstream.commit and "paths" not in record
     asked = [ln.split("#")[0].strip() for ln in
-             (e.source_dir / "requirements.txt").read_text().splitlines()]
+             (e.source_dir / "requirements.txt").read_text(encoding="utf-8").splitlines()]
     asked = [a for a in asked if a]
     assert asked == ["gpt-researcher>=0.12.16", "python-dotenv", "mcp>=1.6.0",
                      "fastapi>=0.103.1", "uvicorn>=0.23.2", "pydantic>=2.3.0", "loguru>=0.7.0"]
-    lock = (e.adapter_dir / "requirements.lock").read_text()
+    lock = (e.adapter_dir / "requirements.lock").read_text(encoding="utf-8")
     for name in ("gpt-researcher==0.17.0", "mcp==1.30.0", "python-dotenv==", "loguru==",
                  "fastapi==", "uvicorn==", "langchain-openai=="):
         assert f"\n{name}" in lock, name
     assert "--hash=sha256:01a230e487b24c36810fedf6f02555fb410cc6f46a1288c9940a42333ca2be7c" \
         in lock
     gptr = registry.get("gpt-researcher")
-    assert (e.adapter_dir / "source-builds.txt").read_text().splitlines()[-3:] == (
-        gptr.adapter_dir / "source-builds.txt").read_text().splitlines()[-3:]
+    assert (e.adapter_dir / "source-builds.txt").read_text(encoding="utf-8").splitlines()[-3:] == (
+        gptr.adapter_dir / "source-builds.txt").read_text(encoding="utf-8").splitlines()[-3:]
     assert m.install.source_builds == "source-builds.txt"
 
 
@@ -102,7 +102,7 @@ def test_its_tools_are_exactly_those_upstream_registers():
     assert srv.command == "venv/bin/python"
     assert srv.args == ("-I", "{adapter}/shim/haskap_gptr_mcp.py", "{source}")
     assert srv.tools == TOOLS and srv.code_tools == {}
-    code = (e.source_dir / "server.py").read_text()
+    code = (e.source_dir / "server.py").read_text(encoding="utf-8")
     assert tuple(re.findall(r"@mcp\.tool\(\)\s+async def (\w+)\(", code)) == TOOLS
     assert srv.env["LANGSMITH_TRACING"] == "false"
 
@@ -121,7 +121,7 @@ def test_its_route_account_and_hosts_are_gpt_researchers_defaults():
     assert m.accounts == ("tavily",) and m.account_use["tavily"].required
     assert [f.env for f in accounts.ACCOUNTS["tavily"].fields] == ["TAVILY_API_KEY"]
     assert m.network.hosts == ("api.tavily.com",) and m.network.web == "public"
-    example = (e.source_dir / ".env.example").read_text()
+    example = (e.source_dir / ".env.example").read_text(encoding="utf-8")
     assert "TAVILY_API_KEY" in example and "OPENAI_API_KEY" in example
 
 
@@ -152,7 +152,7 @@ def test_its_server_is_the_shim_on_its_source(tmp_path, monkeypatch):
 def test_its_shim_gives_its_routes_and_none_of_its_hosts_grant(tmp_path):
     src = tmp_path / "src"
     src.mkdir()
-    (src / "utils.py").write_text("WHERE = 'its own folder'\n")
+    (src / "utils.py").write_text("WHERE = 'its own folder'\n", encoding="utf-8")
     (src / "server.py").write_text(
         "import json, os, sys\nfrom utils import WHERE\n"
         "class M:\n    def run(self):\n        print('a report streamed')\n"
@@ -160,7 +160,7 @@ def test_its_shim_gives_its_routes_and_none_of_its_hosts_grant(tmp_path):
         " 'key': os.environ.get('OPENAI_API_KEY'), 'own': os.environ.get('ANTHROPIC_AUTH_TOKEN'),"
         " 'left': sorted(k for k in os.environ if k.startswith('HASKAP_')),"
         " 'nltk': os.environ.get('NLTK_DATA')}).encode())\n        sys.stdout.flush()\n"
-        "mcp = M()\n")
+        "mcp = M()\n", encoding="utf-8")
     shim = _entry().adapter_dir / "shim" / "haskap_gptr_mcp.py"
     proc = subprocess.run(
         ["/usr/bin/python3", "-I", str(shim), str(src)], capture_output=True, text=True,
@@ -402,7 +402,7 @@ def test_the_jail_researches_and_reports_with_its_tools(tmp_path, monkeypatch):
     ws = run / "ws"
     ws.mkdir(parents=True)
     (ws / "ca.pem").write_bytes(ca)
-    (ws / "client.py").write_text(CLIENT)
+    (ws / "client.py").write_text(CLIENT, encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxg-", dir="/tmp"))
     gates = []
     real_gate = way_out.HostsGate

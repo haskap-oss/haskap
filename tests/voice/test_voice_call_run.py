@@ -331,7 +331,7 @@ def test_move_a_step_by_voice_applies_the_proposal_like_apply(tmp_path, ready, m
     props = run_changes.proposals(run)
     assert [(p["kind"], p["step_name"], p["machine"], p["status"], p["by"]) for p in props] == [
         ("machine", "tests", "pc2", "approved", "person")]
-    wf = json.loads((run / "host" / "workflow.json").read_text())
+    wf = json.loads((run / "host" / "workflow.json").read_text(encoding="utf-8"))
     assert [n.get("machine") for n in wf["nodes"] if n.get("label") == "tests"] == ["pc2"]
     # A step that ran can't move: said, not asked.
     c.route("move first scan to PC 2", spoken=True)

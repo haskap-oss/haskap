@@ -12,6 +12,10 @@
 # path and a closing NUL): a longer one is refused with a message naming the limit, never cut.
 # ``accept()`` on the listener returns a usable Python socket: CPython wraps the accepted
 # handle with the listener's family and type and hands back the raw address bytes.
+#
+# Standard library only, importing nothing of Haskap: the jail's forwarder (windows_forward)
+# and the Kimi relay run it inside their sandbox, where Haskap's other code is not readable.
+# adapters/_shared/injail/unix_client.py connects the same way, for the in-jail clients.
 from __future__ import annotations
 
 import ctypes
@@ -68,17 +72,14 @@ def _ws2():
     lib.connect.restype = ctypes.c_int
     lib.listen.argtypes = [sock_t, ctypes.c_int]
     lib.listen.restype = ctypes.c_int
+    lib.accept.argtypes = [sock_t, ctypes.c_void_p, ctypes.c_void_p]
+    lib.accept.restype = sock_t
     lib.closesocket.argtypes = [sock_t]
     lib.closesocket.restype = ctypes.c_int
     lib.ioctlsocket.argtypes = [sock_t, ctypes.c_long, ctypes.POINTER(ctypes.c_ulong)]
     lib.ioctlsocket.restype = ctypes.c_int
-    lib.getsockopt.argtypes = [
-        sock_t,
-        ctypes.c_int,
-        ctypes.c_int,
-        ctypes.c_void_p,
-        ctypes.POINTER(ctypes.c_int),
-    ]
+    lib.getsockopt.argtypes = [sock_t, ctypes.c_int, ctypes.c_int, ctypes.c_void_p,
+                               ctypes.POINTER(ctypes.c_int)]
     lib.getsockopt.restype = ctypes.c_int
     data = ctypes.create_string_buffer(512)
     code = lib.WSAStartup(0x0202, data)
@@ -154,11 +155,34 @@ def _is_socket_file(path: str) -> bool:
     return bool(attrs & _FILE_ATTRIBUTE_REPARSE_POINT) and not stat.S_ISLNK(info.st_mode)
 
 
-# Returns: a listening Python socket.socket (family 1, SOCK_STREAM) bound to the path. A stale
-#   socket file at the path (and only a socket file) is removed first.
+# A Winsock AF_UNIX socket as a Python socket whose accept works: CPython's own accept asks the
+# size of the peer's address by family, and it knows no family 1 on Windows ("getsockaddrlen:
+# bad family"), so accept is ws2_32's here. Everything else is socket.socket's.
+class UnixSocket(socket.socket):
+    # Returns: (the accepted connection, "") as socket.socket.accept returns, waiting as this
+    #   listener's timeout says (TimeoutError when it passes; blocking without one).
+    # Errors: OSError from Winsock (the listener closed meanwhile, among others).
+    def accept(self):
+        timeout = self.gettimeout()
+        if timeout is not None:
+            ready, _, _ = select.select([self], [], [], timeout)
+            if not ready:
+                raise TimeoutError("timed out")
+        lib = _ws2()
+        handle = lib.accept(self.fileno(), None, None)
+        if handle == ctypes.c_size_t(-1).value:
+            raise ctypes.WinError(ctypes.get_last_error())
+        conn = UnixSocket(family=AF_UNIX, type=socket.SOCK_STREAM, proto=0, fileno=handle)
+        conn.set_inheritable(False)
+        conn.settimeout(socket.getdefaulttimeout())
+        return conn, ""
+
+
+# Returns: a listening Python socket.socket (family 1, SOCK_STREAM) bound to the path (bound
+#   only, with ``backlog`` None). A stale socket file at the path (and only one) is removed first.
 # Errors: OSError (path too long, path held by a non-socket file, bind/listen refused);
 #   NotImplementedError off Windows.
-def listen(path: str, backlog: int = 64) -> socket.socket:
+def listen(path: str, backlog: int | None = 64) -> socket.socket:
     if not _IS_WINDOWS:
         raise NotImplementedError("winsock_unix.listen is for Windows; use unix_listen")
     addr = _sockaddr(path)
@@ -171,9 +195,9 @@ def listen(path: str, backlog: int = 64) -> socket.socket:
     try:
         if lib.bind(handle, ctypes.byref(addr), ctypes.sizeof(addr)) != 0:
             raise ctypes.WinError(ctypes.get_last_error())
-        if lib.listen(handle, backlog) != 0:
+        if backlog is not None and lib.listen(handle, backlog) != 0:
             raise ctypes.WinError(ctypes.get_last_error())
-        return socket.socket(family=AF_UNIX, type=socket.SOCK_STREAM, proto=0, fileno=handle)
+        return UnixSocket(family=AF_UNIX, type=socket.SOCK_STREAM, proto=0, fileno=handle)
     except BaseException:
         lib.closesocket(handle)
         raise
@@ -214,6 +238,47 @@ def connect(path: str, timeout: float | None = None) -> socket.socket:
     return sock
 
 
+# Returns: a socket ``ssl`` can wrap that carries ``sock``'s bytes both ways: ``sock`` itself,
+#   except for a Winsock AF_UNIX socket on Windows, which CPython cannot give a peer address
+#   for (ssl asks for one: "getsockaddrlen: bad family"); then one end of a socket pair
+#   (socket.socketpair, which checks its other end is its own) joined to ``sock`` by two
+#   threads, with ``sock``'s timeout. ``sock`` is closed once both directions have ended.
+def tls_ready(sock: socket.socket) -> socket.socket:
+    if not _IS_WINDOWS or sock.family != AF_UNIX:
+        return sock
+    import threading
+
+    near, far = socket.socketpair()
+    near.settimeout(sock.gettimeout())
+    sock.settimeout(None)
+    done = []
+    lock = threading.Lock()
+
+    def pump(a: socket.socket, b: socket.socket) -> None:
+        try:
+            while chunk := a.recv(65536):
+                b.sendall(chunk)
+        except OSError:
+            pass
+        try:
+            b.shutdown(socket.SHUT_WR)
+        except OSError:
+            pass
+        with lock:
+            done.append(a)
+            last = len(done) == 2
+        if last:
+            for s in (sock, far):
+                try:
+                    s.close()
+                except OSError:
+                    pass
+
+    threading.Thread(target=pump, args=(sock, far), daemon=True).start()
+    threading.Thread(target=pump, args=(far, sock), daemon=True).start()
+    return near
+
+
 # Returns: a listening AF_UNIX socket at the path on any platform (a stale socket file is
 #   removed first; anything else at the path is an error).
 # Errors: OSError as listen / bind.
@@ -228,6 +293,25 @@ def unix_listen(path: str, backlog: int = 64) -> socket.socket:
     try:
         sock.bind(path)
         sock.listen(backlog)
+    except BaseException:
+        sock.close()
+        raise
+    return sock
+
+
+# Returns: an AF_UNIX socket bound to the path on any platform and not listening, so a connect
+#   to it is refused (a stale socket file is removed first; anything else there is an error).
+# Errors: OSError as bind.
+def unix_bind(path: str) -> socket.socket:
+    if _IS_WINDOWS:
+        return listen(path, None)
+    if os.path.lexists(path):
+        if not _is_socket_file(path):
+            raise OSError(17, f"{path} exists and is not a socket file; not replacing it")
+        os.unlink(path)
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        sock.bind(path)
     except BaseException:
         sock.close()
         raise

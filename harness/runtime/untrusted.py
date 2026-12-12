@@ -61,6 +61,18 @@ NETWORK = {TESTS: confine.REGISTRIES, INSTALLS: confine.REGISTRIES, PROBES: conf
            ATTACHMENTS: confine.NONE}
 
 
+# Returns: The argv that runs the person's command line ``command`` in this computer's shell:
+#   /bin/sh -c; on Windows cmd.exe /d /s /c (as subprocess's shell=True there), since a
+#   person's command on Windows is written for it, and no POSIX shell starts in Windows'
+#   sandbox.
+def shell_argv(command: str) -> list[str]:
+    if sys.platform != "win32":
+        return ["/bin/sh", "-c", command]
+    cmd = os.environ.get("ComSpec") or os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
+                                                    "System32", "cmd.exe")
+    return [cmd, "/d", "/s", "/c", command]     # (quoted whole as one argument; /s strips it)
+
+
 # Runs command confined in cwd with the fixed network of its kind.
 # Inputs: command is a shell string (run by /bin/sh -c) or an argv; kind must be a key
 #   of NETWORK; writable adds writable paths; cwd_writable=False leaves cwd read-only;
@@ -87,7 +99,7 @@ def run(command: str | Sequence[str], *, kind: str, cwd: Path,
         writable: Sequence[Path] = (), timeout: float | None = None,
         cwd_writable: bool = True, cancel: threading.Event | None = None,
         max_output: int | None = None) -> subprocess.CompletedProcess:
-    argv = ["/bin/sh", "-c", command] if isinstance(command, str) else list(command)
+    argv = shell_argv(command) if isinstance(command, str) else list(command)
     from harness.runtime import confine_check, terminal_net
 
     net = NETWORK.get(kind)
@@ -112,7 +124,7 @@ def run(command: str | Sequence[str], *, kind: str, cwd: Path,
                             # Gone with this process too, killed outright: a
                             # UI's or a run's check outlives neither.
                             parent=os.getpid()),
-            cwd=str(cwd), text=True,
+            cwd=str(cwd), text=True, encoding="utf-8", errors="replace",
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
             env={**confine.environment(subprocess_env(cwd=cwd), scratch), CHECK_ENV: token},
             start_new_session=True)
@@ -224,7 +236,7 @@ def _stop(proc: subprocess.Popen, token: str, pin: int | None = None) -> None:
         run_control.signal_group(pin, proc.pid, signal.SIGKILL)
     elif proc.returncode is None:
         with _suppress():
-            os.killpg(proc.pid, signal.SIGKILL)
+            run_control.signal_popen_group(proc, run_control.KILL)
     _sweep(token)
     with contextlib.suppress(subprocess.TimeoutExpired):
         proc.wait(timeout=_DRAIN_SECONDS)

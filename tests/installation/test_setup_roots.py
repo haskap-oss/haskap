@@ -19,13 +19,18 @@ from pathlib import Path
 
 import pytest
 
+# setup.sh's block, run by bash; setup.ps1 works out no root itself (Haskap's Python does), and
+# Windows' bash is WSL's.
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="setup.sh's roots, in bash; "
+                                "setup.ps1 leaves them to Haskap's Python")
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
 # Returns the text of setup.sh between its ">>> haskap-roots" and "<<< haskap-roots"
 # markers.
 def _block() -> str:
-    text = (ROOT / "setup.sh").read_text()
+    text = (ROOT / "setup.sh").read_text(encoding="utf-8")
     start = text.index("# >>> haskap-roots")
     end = text.index("# <<< haskap-roots")
     return text[start:end]

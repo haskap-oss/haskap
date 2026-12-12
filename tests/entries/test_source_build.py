@@ -81,7 +81,7 @@ def test_its_sandbox_has_no_network_and_hides_the_computers_compilers(tmp_path, 
     def fake_run(cmd, **kw):
         seen.append(cmd)
         (work / "out").mkdir(exist_ok=True)
-        (work / "out" / "x").write_text("")
+        (work / "out" / "x").write_text("", encoding="utf-8")
         return subprocess.CompletedProcess(cmd, 0)
 
     monkeypatch.setattr(source_build.subprocess, "run", fake_run)
@@ -128,7 +128,7 @@ def test_a_link_the_build_leaves_leading_out_of_the_installation_is_refused(
 
     def fake_run(cmd, **kw):
         (work / "out").mkdir(exist_ok=True)
-        (work / "out" / "x").write_text("")
+        (work / "out" / "x").write_text("", encoding="utf-8")
         for where, to in planted.items():
             (work / where).symlink_to(to)
         return subprocess.CompletedProcess(cmd, 0)
@@ -226,7 +226,7 @@ def test_the_sandbox_builds_ocaml_and_proverif_from_their_pinned_sources(tmp_pat
     pv = work / "proverif-src" / "proverif"
     (tmp_path / "p.pv").write_text(
         "free c: channel.\nfree s: bitstring [private].\nquery attacker(s).\n"
-        "process out(c, s)\n")
+        "process out(c, s)\n", encoding="utf-8")
     from harness.runtime import jail
 
     dest.mkdir()
@@ -296,7 +296,7 @@ def test_the_sandbox_builds_selene_from_its_pinned_source_and_crates(tmp_path):
     selene = work / "selene" / "selene"
     assert selene.is_file()
     (tmp_path / "lint").mkdir()
-    (tmp_path / "lint" / "a.lua").write_text("local unused = 1\nprint(undefined_global)\n")
+    (tmp_path / "lint" / "a.lua").write_text("local unused = 1\nprint(undefined_global)\n", encoding="utf-8")
     out = subprocess.run([str(selene), "a.lua"], cwd=tmp_path / "lint", capture_output=True,
                          text=True, timeout=60, check=False)
     assert "unused_variable" in out.stdout and "undefined_variable" in out.stdout, out.stdout

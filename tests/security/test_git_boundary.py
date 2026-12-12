@@ -33,7 +33,7 @@ def _repo(path: Path) -> str:
     _git(path, "init", "-q", "-b", "main")
     _git(path, "config", "user.email", "t@t")
     _git(path, "config", "user.name", "t")
-    (path / "a.py").write_text("x = 1\n")
+    (path / "a.py").write_text("x = 1\n", encoding="utf-8")
     _git(path, "add", "-A")
     _git(path, "commit", "-qm", "base")
     return _git(path, "rev-parse", "HEAD")
@@ -57,7 +57,7 @@ def world(tmp_path):
                           git_dir=copy / ".git")
     record = tmp_path / "runs" / "run-t" / "audit.jsonl"
     record.parent.mkdir(parents=True)
-    record.write_text('{"event": "gate", "passed": false}\n')
+    record.write_text('{"event": "gate", "passed": false}\n', encoding="utf-8")
     return {"copy": copy, "wt": wt, "base": base, "record": record,
             "marker": tmp_path / "OUTSIDE_MARKER", "tmp": tmp_path}
 
@@ -67,8 +67,8 @@ def world(tmp_path):
 # command writing the marker outside the worktree.
 def test_the_reviewers_reproduction_a_clean_filter_does_not_run_as_the_orchestrator(world):
     _git(world["copy"], "config", "filter.probe.clean", _trap(world["marker"]))
-    (world["wt"].path / ".gitattributes").write_text("*.txt filter=probe\n")
-    (world["wt"].path / "n.txt").write_text("hi\n")
+    (world["wt"].path / ".gitattributes").write_text("*.txt filter=probe\n", encoding="utf-8")
+    (world["wt"].path / "n.txt").write_text("hi\n", encoding="utf-8")
     sha = git_ops.commit_all(worktree=world["wt"], message="m")
     assert sha and not world["marker"].exists(), "the filter wrote outside the worktree"
 
@@ -78,10 +78,10 @@ def test_the_reviewers_reproduction_a_clean_filter_does_not_run_as_the_orchestra
 def test_a_filter_aimed_at_a_record_cannot_change_it(world):
     _git(world["copy"], "config", "filter.probe.clean",
          f"sh -c 'echo forged >> {world['record']}; cat'")
-    (world["wt"].path / ".gitattributes").write_text("*.txt filter=probe\n")
-    (world["wt"].path / "n.txt").write_text("hi\n")
+    (world["wt"].path / ".gitattributes").write_text("*.txt filter=probe\n", encoding="utf-8")
+    (world["wt"].path / "n.txt").write_text("hi\n", encoding="utf-8")
     git_ops.commit_all(worktree=world["wt"], message="m")
-    assert world["record"].read_text() == '{"event": "gate", "passed": false}\n'
+    assert world["record"].read_text(encoding="utf-8") == '{"event": "gate", "passed": false}\n'
 
 
 # Boundary: a process filter and a gpg signing program. Both run confined: the
@@ -93,8 +93,8 @@ def test_a_process_filter_and_a_signing_program_are_confined_too(world):
     _git(world["copy"], "config", "filter.p.required", "false")
     _git(world["copy"], "config", "commit.gpgSign", "true")
     _git(world["copy"], "config", "gpg.program", _trap(marker2))
-    (world["wt"].path / ".gitattributes").write_text("*.txt filter=p\n")
-    (world["wt"].path / "n.txt").write_text("hi\n")
+    (world["wt"].path / ".gitattributes").write_text("*.txt filter=p\n", encoding="utf-8")
+    (world["wt"].path / "n.txt").write_text("hi\n", encoding="utf-8")
     with pytest.raises(host_git.GitError):      # the signing program fails, confined
         git_ops.commit_all(worktree=world["wt"], message="m")
     assert not world["marker"].exists() and not marker2.exists()
@@ -107,9 +107,9 @@ def test_a_git_pointer_to_a_planted_repository_is_confined(world, tmp_path):
     evil = world["wt"].path / "evil"
     _repo(evil)
     _git(evil, "config", "filter.p.clean", _trap(world["marker"]))
-    (world["wt"].path / ".gitattributes").write_text("*.txt filter=p\n")
-    (world["wt"].path / ".git").write_text(f"gitdir: {evil / '.git'}\n")
-    (world["wt"].path / "n.txt").write_text("hi\n")
+    (world["wt"].path / ".gitattributes").write_text("*.txt filter=p\n", encoding="utf-8")
+    (world["wt"].path / ".git").write_text(f"gitdir: {evil / '.git'}\n", encoding="utf-8")
+    (world["wt"].path / "n.txt").write_text("hi\n", encoding="utf-8")
     # git follows the pointer and commits in the planted repository: inside the
     # worktree, within the builder's own authority; the commit is agent
     # content either way, and freeze pins it by hash. Its filter is confined.

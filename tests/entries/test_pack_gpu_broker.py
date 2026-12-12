@@ -94,7 +94,7 @@ def _gpu(monkeypatch, nvidia: bool):
 def _mark(w, name: str = "cuda") -> Path:
     layer = w.inst / "envs" / name
     (layer / "bin").mkdir(parents=True)
-    (layer / install.GPU_MARK).write_text(install._gpu_pin(w.pack, name))
+    (layer / install.GPU_MARK).write_text(install._gpu_pin(w.pack, name), encoding="utf-8")
     return layer
 
 
@@ -154,7 +154,7 @@ def test_its_optional_set_here_is_bound_and_named_and_one_not_here_is_not(world,
     where = install.optional_dir(world.pack, "weights")
     where.mkdir(parents=True)
     (where / "w.bin").write_bytes(b"abc")
-    (where / install.OPTIONAL_MARK).write_text("x\n")
+    (where / install.OPTIONAL_MARK).write_text("x\n", encoding="utf-8")
     cmd, env, _ = world.command()
     assert env["HX_WEIGHTS"] == str(where.resolve() / "w.bin")
     i = [n for n, a in enumerate(cmd) if a == str(where.resolve())]

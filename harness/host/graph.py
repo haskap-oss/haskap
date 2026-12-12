@@ -72,6 +72,7 @@ from langgraph.types import Command, interrupt
 from harness.host import workflow as hw
 from harness.host.checkpoint import FileSaver
 from harness.record import events
+from harness.runtime import file_lock
 
 # The host's folder in the run folder, and the files in it.
 HOST_DIR = "host"
@@ -209,7 +210,7 @@ def write_json(path: Path, data: Any) -> None:
         json.dump(data, f, indent=1, sort_keys=True)
         f.flush()
         os.fsync(f.fileno())
-    os.replace(tmp, path)
+    file_lock.replace(tmp, path)
 
 
 # Takes the claim at path: creates it, empty, only if nothing is there (O_EXCL, never through
@@ -218,7 +219,7 @@ def write_json(path: Path, data: Any) -> None:
 def claim(path: Path) -> bool:
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600))
+        os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | file_lock.NOFOLLOW, 0o600))
     except FileExistsError:
         return False
     return True
@@ -245,7 +246,7 @@ def copy_folder(src: Path, dest: Path) -> None:
 # Returns: The JSON at path, or None when it is missing or unreadable.
 def read_json(path: Path) -> Any:
     try:
-        return json.loads(Path(path).read_text(encoding="utf-8"))
+        return json.loads(file_lock.read_text(Path(path), encoding="utf-8"))
     except (OSError, ValueError):
         return None
 
@@ -741,7 +742,7 @@ def _declined(run: HostRun, node, visit: int, m, entry_id: str, model: str, rec:
 def _copy_results(run: HostRun, of, results: dict, dest: Path) -> str:
     import shutil
 
-    shutil.rmtree(dest, ignore_errors=True)
+    file_lock.rmtree(dest, ignore_errors=True)
     dest.mkdir(parents=True, exist_ok=True)
     n = 0
     for src in of:

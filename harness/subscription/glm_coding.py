@@ -18,7 +18,6 @@
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import json
 import os
 import tempfile
@@ -26,6 +25,7 @@ import time
 from pathlib import Path
 
 from harness.paths import glm_coding_account_path
+from harness.runtime import file_lock
 from harness.runtime.language import kept
 from harness.ui.words import saying
 
@@ -67,19 +67,19 @@ def _lock_path() -> Path:
 def _locked():
     p = _lock_path()
     p.parent.mkdir(parents=True, exist_ok=True)
-    with open(p, "a") as fh:
+    with open(p, "a", encoding="utf-8") as fh:
         os.chmod(p, 0o600)
-        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+        file_lock.flock(fh.fileno(), file_lock.LOCK_EX)
         try:
             yield
         finally:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            file_lock.flock(fh.fileno(), file_lock.LOCK_UN)
 
 
 # The stored record, or {} when missing, unreadable or not an object.
 def _read() -> dict:
     try:
-        data = json.loads(glm_coding_account_path().read_text())
+        data = json.loads(glm_coding_account_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}
@@ -92,12 +92,12 @@ def _write(rec: dict) -> None:
     p.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=p.parent)
     try:
-        os.fchmod(fd, 0o600)
+        file_lock.fchmod(fd, 0o600)
         with os.fdopen(fd, "w") as fh:
             json.dump(rec, fh, indent=1, sort_keys=True)
             fh.flush()
             os.fsync(fh.fileno())
-        os.replace(tmp, p)
+        file_lock.replace(tmp, p)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise

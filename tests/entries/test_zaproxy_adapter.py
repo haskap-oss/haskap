@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -15,6 +16,7 @@ import pytest
 from harness.entries import broker, registry, support
 from harness.entries.contract import RunContext
 from harness.entries.manifest import CONNECTIONS
+from harness.runtime import winsock_unix
 
 
 def _entry():
@@ -64,7 +66,7 @@ def test_its_upstream_copy_is_unchanged():
 # ------------------------------------------------------------------ lockfile
 
 def test_its_lockfile_is_hash_locked():
-    text = (_entry().adapter_dir / "requirements.lock").read_text()
+    text = (_entry().adapter_dir / "requirements.lock").read_text(encoding="utf-8")
     reqs = [r for r in text.replace("\\\n", " ").splitlines()
             if r.strip() and not r.lstrip().startswith("#")]
     assert reqs and all("==" in r and "--hash=sha256:" in r for r in reqs)
@@ -78,7 +80,7 @@ def test_its_runner_builds_a_plan_with_the_docker_socket(tmp_path):
 
     e = _entry()
     task = tmp_path / "target.md"
-    task.write_text("http://localhost:8080\n")
+    task.write_text("http://localhost:8080\n", encoding="utf-8")
     ctx = RunContext(entry=e, entry_point=e.manifest.entry_points[0],
                      install_dir=tmp_path / "inst", workspace=tmp_path / "ws",
                      outputs_dir=tmp_path / "out", scratch=tmp_path / "s",
@@ -89,7 +91,7 @@ def test_its_runner_builds_a_plan_with_the_docker_socket(tmp_path):
     plan = runner.RUNNER.prepare(ctx)
     assert "zaproxy_shim" in " ".join(str(a) for a in plan.argv)
     # Its plan (its target, scan and options) is a file it reads in its jail.
-    assert json.loads((tmp_path / "s" / "zap-plan.json").read_text())["target"] == \
+    assert json.loads((tmp_path / "s" / "zap-plan.json").read_text(encoding="utf-8"))["target"] == \
         "http://localhost:8080"
     assert plan.env["DOCKER_HOST"] == "unix:///run/haskap-docker.sock"
     assert not any(v.startswith("hx-") for v in plan.env.values())
@@ -157,19 +159,19 @@ def test_its_full_api_and_automation_scans_take_their_plans_from_the_task(tmp_pa
     ws, out, scratch = tmp_path / "ws", tmp_path / "out", tmp_path / "s"
     for d in (ws, out, scratch):
         d.mkdir()
-    (ws / "ctx.context").write_text("<context/>")
-    (ws / "openapi.yaml").write_text("openapi: 3.0.0\n")
-    (ws / "plan.yaml").write_text("jobs: []\n")
+    (ws / "ctx.context").write_text("<context/>", encoding="utf-8")
+    (ws / "openapi.yaml").write_text("openapi: 3.0.0\n", encoding="utf-8")
+    (ws / "plan.yaml").write_text("jobs: []\n", encoding="utf-8")
     target = tmp_path / "target.md"
 
     def plan(point: str, text: str) -> dict:
-        target.write_text(text)
+        target.write_text(text, encoding="utf-8")
         ctx = RunContext(entry=e, entry_point=points[point], install_dir=tmp_path / "i",
                          workspace=ws, outputs_dir=out, scratch=scratch,
                          inputs={"target": target}, connection="api_key", model="",
                          proxy_port=broker.PROXY_PORT, proxy_token="")
         runner.RUNNER.prepare(ctx)
-        return json.loads((scratch / "zap-plan.json").read_text())
+        return json.loads((scratch / "zap-plan.json").read_text(encoding="utf-8"))
 
     p = plan("full", "Scan my app.\nurl: http://app:8080/\nzap: -m 3 -j -n ctx.context\n")
     assert p["mode"] == "full" and p["target"] == "http://app:8080/"
@@ -227,23 +229,23 @@ def test_its_daemon_and_gui_are_preview_servers_with_their_own_plans(tmp_path):
     assert points["daemon"].timeout_s == points["gui"].timeout_s == 28800
     ws, scratch = tmp_path / "ws", tmp_path / "s"
     ws.mkdir()
-    (ws / "my.session").write_text("s")
+    (ws / "my.session").write_text("s", encoding="utf-8")
     task = tmp_path / "task.md"
 
     def plan(point: str, text: str | None, target: str | None = None) -> dict:
         inputs = {}
         if text is not None:
-            task.write_text(text)
+            task.write_text(text, encoding="utf-8")
             inputs["task"] = task
         if target is not None:
-            (tmp_path / "target.md").write_text(target)
+            (tmp_path / "target.md").write_text(target, encoding="utf-8")
             inputs["target"] = tmp_path / "target.md"
         ctx = RunContext(entry=e, entry_point=points[point], install_dir=tmp_path / "i",
                          workspace=ws, outputs_dir=tmp_path / "o", scratch=scratch,
                          inputs=inputs, connection="api_key", model="",
                          proxy_port=broker.PROXY_PORT, proxy_token="")
         runner.RUNNER.prepare(ctx)
-        return json.loads((scratch / "zap-plan.json").read_text())
+        return json.loads((scratch / "zap-plan.json").read_text(encoding="utf-8"))
 
     p = plan("daemon", None)
     assert p["mode"] == "daemon" and p["port"] == 8080 and len(p["apikey"]) == 32
@@ -332,13 +334,13 @@ def test_its_proxy_exposes_zaps_proxy_port_and_reads_the_public_web(tmp_path):
     task = tmp_path / "task.md"
 
     def plan(text: str):
-        task.write_text(text)
+        task.write_text(text, encoding="utf-8")
         ctx = RunContext(entry=e, entry_point=points["proxy"], install_dir=tmp_path / "i",
                          workspace=ws, outputs_dir=tmp_path / "o", scratch=scratch,
                          inputs={"task": task}, connection="api_key", model="",
                          proxy_port=broker.PROXY_PORT, proxy_token="")
         lp = runner.RUNNER.prepare(ctx)
-        return lp, json.loads((scratch / "zap-plan.json").read_text())
+        return lp, json.loads((scratch / "zap-plan.json").read_text(encoding="utf-8"))
 
     lp, p = plan("")
     assert p["mode"] == "proxy" and p["serve"] == "daemon" and p["port"] == 8080
@@ -375,7 +377,6 @@ def test_its_proxy_exposes_zaps_proxy_port_and_reads_the_public_web(tmp_path):
 # serves, readable by its owner alone.
 def test_its_proxys_root_certificate_is_made_once_and_kept(tmp_path, monkeypatch):
     import datetime as dt
-    import os
 
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization
@@ -392,18 +393,18 @@ def test_its_proxys_root_certificate_is_made_once_and_kept(tmp_path, monkeypatch
     points = {p.id: p for p in e.manifest.entry_points}
     ws, scratch = tmp_path / "ws", tmp_path / "s"
     ws.mkdir()
-    (ws / "mine.pem").write_text("x")
+    (ws / "mine.pem").write_text("x", encoding="utf-8")
     task = tmp_path / "task.md"
     kept = tmp_path / "home" / runner.ROOT_CA
 
     def plan(text: str = ""):
-        task.write_text(text)
+        task.write_text(text, encoding="utf-8")
         ctx = RunContext(entry=e, entry_point=points["proxy"], install_dir=tmp_path / "i",
                          workspace=ws, outputs_dir=tmp_path / "o", scratch=scratch,
                          inputs={"task": task}, connection="api_key", model="",
                          proxy_port=broker.PROXY_PORT, proxy_token="")
         lp = runner.RUNNER.prepare(ctx)
-        return lp, json.loads((scratch / "zap-plan.json").read_text())
+        return lp, json.loads((scratch / "zap-plan.json").read_text(encoding="utf-8"))
 
     def ca(days: float) -> bytes:
         key = ec.generate_private_key(ec.SECP256R1())
@@ -440,13 +441,13 @@ def test_its_proxys_root_certificate_is_made_once_and_kept(tmp_path, monkeypatch
     assert "ca_load" not in p and "ca_keep" not in p
     assert p["options"] == ["-certload", "mine.pem"]
     # (The daemon and the GUI alone have none of it.)
-    task.write_text("")
+    task.write_text("", encoding="utf-8")
     ctx = RunContext(entry=e, entry_point=points["daemon"], install_dir=tmp_path / "i",
                      workspace=ws, outputs_dir=tmp_path / "o", scratch=scratch,
                      inputs={"task": task}, connection="api_key", model="",
                      proxy_port=broker.PROXY_PORT, proxy_token="")
     runner.RUNNER.prepare(ctx)
-    assert "ca_keep" not in json.loads((scratch / "zap-plan.json").read_text())
+    assert "ca_keep" not in json.loads((scratch / "zap-plan.json").read_text(encoding="utf-8"))
     # What the shim keeps: ZAP's written-out root certificate and key, when its certificate is
     # the one ZAP serves; owner-only.
     made = ca(365)
@@ -459,7 +460,8 @@ def test_its_proxys_root_certificate_is_made_once_and_kept(tmp_path, monkeypatch
     monkeypatch.setattr(mod, "_get", lambda c, path: c.data)
     kept.unlink()
     mod._keep_ca({"ca_keep": str(kept), "ca_new": "first"}, Box(made), served)
-    assert kept.read_bytes() == made and (os.stat(kept).st_mode & 0o777) == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert kept.read_bytes() == made and (os.stat(kept).st_mode & 0o777) == 0o600
     kept.unlink()
     mod._keep_ca({"ca_keep": str(kept)}, Box(made), ca(365).split(b"-----BEGIN PRIVATE")[0])
     assert not kept.exists()
@@ -479,9 +481,7 @@ def test_an_exposed_port_is_carried_through_the_preview_bridge(tmp_path):
 
     folder = tmp_path / "preview"
     folder.mkdir()
-    bridge = socket.socket(socket.AF_UNIX)
-    bridge.bind(str(folder / inbound.BRIDGE))
-    bridge.listen(4)
+    bridge = winsock_unix.unix_listen(str(folder / inbound.BRIDGE), 4)
     asked = []
 
     def serve_bridge():
@@ -603,7 +603,7 @@ def test_its_proxy_serves_your_browser_live(tmp_path, monkeypatch):
             (exposed,) = [e for e in events if e.get("control") == "exposed_port"]
             host, port = exposed["host"], exposed["port"]
             assert host == "127.0.0.1"
-            api = json.loads((out / "zap-api.json").read_text())
+            api = json.loads((out / "zap-api.json").read_text(encoding="utf-8"))
             assert api["proxy"] == f"{host}:{port}" and api["root_ca"] == "zap-root-ca.pem"
             # The person's browser, its proxy set to ZAP's address on this computer.
             c = http.client.HTTPConnection(host, port, timeout=60)
@@ -635,7 +635,7 @@ def test_its_proxy_serves_your_browser_live(tmp_path, monkeypatch):
         plain.shutdown()
         secure.shutdown()
     assert page.outcome is not None and 8080 in page.ports, (
-        page.outcome, (out / "zap-output.txt").read_text(errors="replace")[-2000:]
+        page.outcome, (out / "zap-output.txt").read_text(errors="replace", encoding="utf-8")[-2000:]
         if (out / "zap-output.txt").is_file() else "")
     assert (site, "/plain") in seen and (site, "/secure") in seen, seen
     # (Stopped as the person stops it: the run ends, its listener on this computer closed.)
@@ -654,7 +654,6 @@ def test_its_proxy_serves_your_browser_live(tmp_path, monkeypatch):
                     ._ready("zaproxy"), reason="ZAP is not installed here, or no sandbox")
 def test_its_proxys_root_certificate_is_the_same_on_its_next_run_live(tmp_path, monkeypatch):
     import http.client
-    import os
     import socket
     import ssl
     import threading
@@ -729,14 +728,15 @@ def test_its_proxys_root_certificate_is_the_same_on_its_next_run_live(tmp_path, 
                 got["https"] = (r.status, r.read())
                 c.close()
         got["page"] = page
-        got["log"] = (folder / "out" / "zap-output.txt").read_text(errors="replace")
+        got["log"] = (folder / "out" / "zap-output.txt").read_text(errors="replace", encoding="utf-8")
         return folder / "out", got
 
     try:
         first, said = one("one", None)
         kept = home / runner.ROOT_CA
         assert kept.is_file(), said["log"][-2000:]
-        assert (os.stat(kept).st_mode & 0o777) == 0o600
+        if os.name != "nt":  # Windows has no permission bits: its access lists decide
+            assert (os.stat(kept).st_mode & 0o777) == 0o600
         data = kept.read_bytes()
         assert b"PRIVATE KEY-----" in data
         assert "Root CA certificate written to /tmp/haskap-ca/" in said["log"]

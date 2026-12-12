@@ -72,7 +72,7 @@ def _switch(kimi, name: str, value: str | None) -> None:
     if value is None:
         p.unlink(missing_ok=True)
     else:
-        p.write_text(value)
+        p.write_text(value, encoding="utf-8")
 
 
 # Sets the stand-in reply for each prompt by a word found in the latest user message

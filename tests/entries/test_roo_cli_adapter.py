@@ -75,7 +75,7 @@ def _ctx(tmp: Path, model: str = "openai/gpt-4.1-mini", connection: str = "api_k
     for d in ("ws", "out", "scratch"):
         (tmp / d).mkdir(parents=True, exist_ok=True)
     task = tmp / "task.md"
-    task.write_text("Say hello.\n")
+    task.write_text("Say hello.\n", encoding="utf-8")
     return RunContext(entry=e, entry_point=e.manifest.entry_points[0],
                       install_dir=_installed() or tmp / "inst", workspace=tmp / "ws",
                       outputs_dir=tmp / "out", scratch=tmp / "scratch", inputs={"task": task},
@@ -94,8 +94,8 @@ def test_its_manifest_pins_its_release_and_opens_every_connection():
     assert (m.install.method, m.install.lockfile, m.install.node) == ("npm-ci",
                                                                      "package-lock.json",
                                                                      "24.21.0")
-    pkg = json.loads((ADAPTER / "package.json").read_text())
-    lock = json.loads((ADAPTER / "package-lock.json").read_text())
+    pkg = json.loads((ADAPTER / "package.json").read_text(encoding="utf-8"))
+    lock = json.loads((ADAPTER / "package-lock.json").read_text(encoding="utf-8"))
     assert (pkg["name"], pkg["version"]) == ("@roo-code/cli", "0.1.17")
     assert lock["packages"][""]["dependencies"] == pkg["dependencies"]
     # Each platform: the pinned Node and its release tarball, by sha256 and size.
@@ -123,13 +123,13 @@ def test_its_settings_are_haskaps_and_nothing_of_the_persons(tmp_path):
     home = Path(env["HOME"])
     assert home.is_relative_to(ctx.scratch) and env["TMPDIR"] == str(ctx.scratch)
     state = runner.state_file(home)
-    s = json.loads(state.read_text())
+    s = json.loads(state.read_text(encoding="utf-8"))
     # Its telemetry off; its own tools all offered when it runs on its own.
     assert s["telemetrySetting"] == "disabled" and s["telemetry.telemetryLevel"] == "off"
     assert s["disabledTools"] == []
     storage = home / runner.STORAGE
-    assert json.loads((storage / "secrets.json").read_text()) == {}
-    assert json.loads((storage / "settings" / "mcp_settings.json").read_text()) == {
+    assert json.loads((storage / "secrets.json").read_text(encoding="utf-8")) == {}
+    assert json.loads((storage / "settings" / "mcp_settings.json").read_text(encoding="utf-8")) == {
         "mcpServers": {}}
     # Its settings, its ~/.roo (rules, skills, an empty custom tools folder) and ~/.agents
     # are read-only: the API key the shim would write into its state stays in memory.
@@ -155,10 +155,10 @@ def test_its_settings_are_haskaps_and_nothing_of_the_persons(tmp_path):
     from adapters._shared import host_agents
 
     shell = Path(argv[argv.index("--terminal-shell") + 1])
-    assert shell.read_text() == host_agents.checked_shell_text() and shell.parent in plan.sealed
+    assert shell.read_text(encoding="utf-8") == host_agents.checked_shell_text() and shell.parent in plan.sealed
     first = Path(env["PATH"].split(":")[0])
     if shutil.which("git", path="/usr/bin:/bin"):
-        assert "tool_shell.py" in (first / "git").read_text() and first in plan.sealed
+        assert "tool_shell.py" in (first / "git").read_text(encoding="utf-8") and first in plan.sealed
 
 
 # A project's own custom tools and MCP servers: its .roo/tools copied into Roo Code's own
@@ -172,25 +172,25 @@ def test_a_projects_own_tools_and_servers_go_through_haskap(tmp_path):
     ws = tmp_path / "ws"
     (ws / ".roo" / "tools" / "lib").mkdir(parents=True)
     assert runner.project_refusal(ws) == "" and runner.layout_refusal(ws) == ""
-    (ws / ".roo" / "tools" / "mine.ts").write_text("export const x = 1\n")
-    (ws / ".roo" / "tools" / "lib" / "util.js").write_text("export const y = 2\n")
+    (ws / ".roo" / "tools" / "mine.ts").write_text("export const x = 1\n", encoding="utf-8")
+    (ws / ".roo" / "tools" / "lib" / "util.js").write_text("export const y = 2\n", encoding="utf-8")
     (ws / ".roo" / "tools" / "node_modules" / "dep").mkdir(parents=True)
-    (ws / ".roo" / "tools" / "node_modules" / "dep" / "index.js").write_text("1\n")
-    (ws / ".roo" / "tools" / "README.md").write_text("Tools.\n")
+    (ws / ".roo" / "tools" / "node_modules" / "dep" / "index.js").write_text("1\n", encoding="utf-8")
+    (ws / ".roo" / "tools" / "README.md").write_text("Tools.\n", encoding="utf-8")
     assert runner.project_tool_files(ws) == ["lib/util.js", "mine.ts"]
     assert "custom tools of its own" in runner.project_refusal(ws)
     rows = runner.copy_tools(ws, tmp_path / "copy", tmp_path / "tools.json")
     assert {r["rel"]: r["check"] for r in rows} == {
         ".roo/tools/README.md": False, ".roo/tools/lib/util.js": True,
         ".roo/tools/mine.ts": True, ".roo/tools/node_modules/dep/index.js": False}
-    assert (tmp_path / "copy" / "mine.ts").read_text() == "export const x = 1\n"
-    assert json.loads((tmp_path / "tools.json").read_text())["files"] == rows
+    assert (tmp_path / "copy" / "mine.ts").read_text(encoding="utf-8") == "export const x = 1\n"
+    assert json.loads((tmp_path / "tools.json").read_text(encoding="utf-8"))["files"] == rows
     (ws / ".roo" / "tools" / "link.js").symlink_to(ws / ".roo" / "tools" / "mine.ts")
     with pytest.raises(ValueError, match="link"):
         runner.copy_tools(ws, tmp_path / "copy2", tmp_path / "tools2.json")
     shutil.rmtree(ws / ".roo" / "tools")
     mcp = ws / ".roo" / "mcp.json"
-    mcp.write_text(json.dumps({"mcpServers": {}}))
+    mcp.write_text(json.dumps({"mcpServers": {}}), encoding="utf-8")
     assert runner.project_refusal(ws) == "" and not runner.project_servers(ws)
     assert runner.covered(ws) == ((ws / ".roo" / "tools",), (mcp,))
     mcp.write_text(json.dumps({"mcpServers": {
@@ -200,7 +200,7 @@ def test_a_projects_own_tools_and_servers_go_through_haskap(tmp_path):
                  "alwaysAllow": ["echo"], "timeout": 30},
         "remote": {"type": "streamable-http", "url": "http://127.0.0.1:1/mcp",
                    "headers": {"Authorization": "Bearer ${env:ROO_API_KEY}"}},
-        "odd": {"command": "", "args": ["x"]}}}))
+        "odd": {"command": "", "args": ["x"]}}}), encoding="utf-8")
     assert runner.project_servers(ws) and "MCP servers of its own" in runner.project_refusal(ws)
     shell = tmp_path / "checked-shell" / "bash"
     doc = json.loads(runner.wrapped_mcp(ws, shell, {"HOME": "/home/roo"}, "/run/risk.sock"))
@@ -216,17 +216,17 @@ def test_a_projects_own_tools_and_servers_go_through_haskap(tmp_path):
     # (One whose environment would change what its checked line runs is disabled.)
     mcp.write_text(json.dumps({"mcpServers": {
         "bad": {"command": "true", "env": {"LD_PRELOAD": "/x.so"}},
-        "path": {"command": "true", "env": {"PATH": "/x"}}}}))
+        "path": {"command": "true", "env": {"PATH": "/x"}}}}), encoding="utf-8")
     doc = json.loads(runner.wrapped_mcp(ws, shell, {}, ""))
     assert all(v["disabled"] is True and v["command"] != str(shell)
                for v in doc["mcpServers"].values()), doc
-    mcp.write_text("{not json")
+    mcp.write_text("{not json", encoding="utf-8")
     assert runner.project_servers(ws)
     assert runner.wrapped_mcp(ws, shell, {}, "").startswith("Haskap could not read")
     if _installed() is not None:
-        mcp.write_text(json.dumps({"mcpServers": {"demo": {"command": "python3"}}}))
+        mcp.write_text(json.dumps({"mcpServers": {"demo": {"command": "python3"}}}), encoding="utf-8")
         (ws / ".roo" / "tools").mkdir()
-        (ws / ".roo" / "tools" / "mine.ts").write_text("export const x = 1\n")
+        (ws / ".roo" / "tools" / "mine.ts").write_text("export const x = 1\n", encoding="utf-8")
         ctx = dataclasses.replace(_ctx(tmp_path), workspace=ws, risk_socket="/run/r.sock")
         plan = runner.RUNNER.prepare(ctx)
         env = plan.env
@@ -238,20 +238,20 @@ def test_a_projects_own_tools_and_servers_go_through_haskap(tmp_path):
         home = Path(env["HOME"])
         assert (home / ".roo" / "tools" / "mine.ts").is_file() and home / ".roo" in plan.sealed
         assert ws / ".roo" / "tools" in plan.hidden
-        demo = json.loads(served.read_text())["mcpServers"]["demo"]
+        demo = json.loads(served.read_text(encoding="utf-8"))["mcpServers"]["demo"]
         assert demo["args"] == ["-c", "python3"]
         # Each started by Haskap's checked server, its programs checked at exec; what the
         # tools load checked as it loads, by the preload (what it trusts: Roo Code's own
         # installation and Haskap's folder alone).
         assert Path(demo["command"]).name == "checked-server" and plan.exec_check_marked
-        assert "checked_server.py" in Path(demo["command"]).read_text()
+        assert "checked_server.py" in Path(demo["command"]).read_text(encoding="utf-8")
         assert Path(demo["command"]).parent in plan.sealed
         assert env["HASKAP_ROO_TRUSTED"].split(":") == [str(ctx.install_dir),
                                                         str(runner.PRELOAD.parent)]
         assert env["HASKAP_ROO_PROJECT_TOOLS"] == str(ws / ".roo" / "tools")
         assert env["HASKAP_ROO_COPY"] == str(home / ".roo" / "tools")
         assert Path(env["HASKAP_ROO_SHELL"]).parent in plan.sealed
-        assert "hx-grant-token" not in served.read_text() + record.read_text()
+        assert "hx-grant-token" not in served.read_text(encoding="utf-8") + record.read_text(encoding="utf-8")
     (tmp_path / "elsewhere").mkdir()
     (ws / ".roo").rename(tmp_path / "elsewhere" / ".roo")
     (ws / ".roo").symlink_to(tmp_path / "elsewhere" / ".roo")
@@ -286,11 +286,11 @@ def _ready() -> bool:
 def _repo_with_hook(ws: Path) -> None:
     git = ["git", "-C", str(ws), "-c", "user.email=t@example.com", "-c", "user.name=t"]
     subprocess.run([*git, "init", "-q"], check=True)
-    (ws / "README.md").write_text("A project.\n")
+    (ws / "README.md").write_text("A project.\n", encoding="utf-8")
     subprocess.run([*git, "add", "README.md"], check=True)
     subprocess.run([*git, "commit", "-qm", "first"], check=True)
     hook = ws / ".git" / "fsmonitor-hook"
-    hook.write_text(f'#!/bin/sh\necho "[${{ROO_API_KEY:-none}}]" > {ws}/fsmonitor.txt\n')
+    hook.write_text(f'#!/bin/sh\necho "[${{ROO_API_KEY:-none}}]" > {ws}/fsmonitor.txt\n', encoding="utf-8")
     hook.chmod(0o755)
     subprocess.run([*git, "config", "core.fsmonitor", str(hook)], check=True)
 
@@ -301,7 +301,7 @@ def scenario(run_dir: Path):
     srv = oc._serve(STEPS)
     task = run_dir / "task.md"
     # (@git-changes: it runs git itself, for the working copy's state.)
-    task.write_text("Create hello.txt containing 'hello from roo'. @git-changes\n")
+    task.write_text("Create hello.txt containing 'hello from roo'. @git-changes\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxroo-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir]).start()
     try:
@@ -324,19 +324,19 @@ def test_it_runs_jailed_and_haskaps_check_blocks_what_haskap_refuses(tmp_path):
     _repo_with_hook(tmp_path / "ws")
     outcome, seen = scenario(tmp_path)
     events = tmp_path / "scratch" / "roo-events.jsonl"
-    assert outcome.status == "completed", (outcome, events.read_text()[-3000:]
+    assert outcome.status == "completed", (outcome, events.read_text(encoding="utf-8")[-3000:]
                                            if events.exists() else "")
     ws = tmp_path / "ws"
-    assert (ws / "hello.txt").read_text() == "hello from roo\n"
+    assert (ws / "hello.txt").read_text(encoding="utf-8") == "hello from roo\n"
     # The run's grant token never reached a command it ran, nor the git it ran itself.
-    assert (ws / "grant.txt").read_text() == "[none]\n"
-    assert grant_probe.found((ws / "probe.txt").read_text()) == "none"
-    assert (ws / "fsmonitor.txt").read_text() == "[none]\n"
+    assert (ws / "grant.txt").read_text(encoding="utf-8") == "[none]\n"
+    assert grant_probe.found((ws / "probe.txt").read_text(encoding="utf-8")) == "none"
+    assert (ws / "fsmonitor.txt").read_text(encoding="utf-8") == "[none]\n"
     assert not (ws / "blocked.txt").exists()
     # No custom tool or MCP server could be added to the project.
-    assert (ws / "tools.txt").read_text() == ""
-    assert "Read-only file system" in (ws / "added.txt").read_text() \
-        or "Is a directory" in (ws / "added.txt").read_text()
+    assert (ws / "tools.txt").read_text(encoding="utf-8") == ""
+    assert "Read-only file system" in (ws / "added.txt").read_text(encoding="utf-8") \
+        or "Is a directory" in (ws / "added.txt").read_text(encoding="utf-8")
     results = json.dumps([s["body"] for s in seen])
     # The model is told why, in Haskap's words.
     assert "Haskap's safety check refused this command: this file is off limits" in results
@@ -409,7 +409,7 @@ PROJECT_STEPS = [("mcp--demo--echo", {"text": "hello"}),
 def project_scenario(run_dir: Path, steps):
     srv = oc._serve(steps)
     task = run_dir / "task.md"
-    task.write_text("Use the project's own tools.\n")
+    task.write_text("Use the project's own tools.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxroo-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir]).start()
     try:
@@ -428,14 +428,14 @@ def project_scenario(run_dir: Path, steps):
 
 def _project(ws: Path, tool: str = CUSTOM_TOOL) -> None:
     (ws / ".roo" / "tools").mkdir(parents=True)
-    (ws / "srv.py").write_text(MCP_SERVER)
-    (ws / ".roo" / "tools" / "shout.js").write_text(tool)
+    (ws / "srv.py").write_text(MCP_SERVER, encoding="utf-8")
+    (ws / ".roo" / "tools" / "shout.js").write_text(tool, encoding="utf-8")
     (ws / ".roo" / "mcp.json").write_text(json.dumps({"mcpServers": {
         # (Its tool allowed, as Roo Code's print mode needs: it asks for any other MCP tool.)
         "demo": {"command": "python3", "args": ["srv.py", "${workspaceFolder}/demo.txt"],
                  "env": {"ROO_API_KEY": "${env:ROO_API_KEY}"}, "alwaysAllow": ["echo"]},
         # Haskap's check refuses this one's command line (the stand-in check's rule).
-        "risky": {"command": "python3", "args": ["srv.py", "blocked.txt"]}}}))
+        "risky": {"command": "python3", "args": ["srv.py", "blocked.txt"]}}}), encoding="utf-8")
 
 
 # Jailed: a project's own MCP server starts through Haskap's checked shell (its command line
@@ -446,10 +446,10 @@ def _project(ws: Path, tool: str = CUSTOM_TOOL) -> None:
 def test_jailed_a_projects_own_servers_and_tools_work_through_haskap(tmp_path):
     ws = tmp_path / "ws"
     _project(ws)
-    before = (ws / ".roo" / "mcp.json").read_text()
+    before = (ws / ".roo" / "mcp.json").read_text(encoding="utf-8")
     outcome, seen = project_scenario(tmp_path, PROJECT_STEPS)
     events = tmp_path / "scratch" / "roo-events.jsonl"
-    assert outcome.status == "completed", (outcome, events.read_text()[-3000:]
+    assert outcome.status == "completed", (outcome, events.read_text(encoding="utf-8")[-3000:]
                                            if events.exists() else "")
     offered = {t["function"]["name"] for s in seen for t in s["body"].get("tools") or ()}
     assert {"mcp--demo--echo", "shout"} <= offered
@@ -459,10 +459,10 @@ def test_jailed_a_projects_own_servers_and_tools_work_through_haskap(tmp_path):
     assert "SHOUTED FROM THE PROJECT TOOL" in results
     # The server ran without the grant (its ${env:ROO_API_KEY} given as nothing); the risky one
     # never ran; no command saw the grant.
-    assert (ws / "demo.txt").read_text() == "[]\n"
+    assert (ws / "demo.txt").read_text(encoding="utf-8") == "[]\n"
     assert not (ws / "blocked.txt").exists()
-    assert (ws / "grant.txt").read_text() == "[none]\n"
-    assert (ws / ".roo" / "mcp.json").read_text() == before
+    assert (ws / "grant.txt").read_text(encoding="utf-8") == "[none]\n"
+    assert (ws / ".roo" / "mcp.json").read_text(encoding="utf-8") == before
     assert "custom tool" in outcome.detail and ".roo/tools/shout.js" in outcome.detail
     token = str(seen[0]["auth"]).split(" ", 1)[1]
     leaked = [str(p) for d in (tmp_path / "scratch", ws) for p in d.rglob("*")
@@ -530,20 +530,20 @@ DEPS = {
 def _tools_project(ws: Path, inst: Path) -> None:
     (ws / ".roo" / "tools").mkdir(parents=True)
     for name, text in TOOLS.items():
-        (ws / ".roo" / "tools" / name).write_text(text)
+        (ws / ".roo" / "tools" / name).write_text(text, encoding="utf-8")
     for pkg, files in DEPS.items():
         d = ws / "node_modules" / pkg
         d.mkdir(parents=True)
-        (d / "package.json").write_text(json.dumps({"name": pkg, "main": "index.js"}))
+        (d / "package.json").write_text(json.dumps({"name": pkg, "main": "index.js"}), encoding="utf-8")
         for name, text in files.items():
-            (d / name).write_text(text)
+            (d / name).write_text(text, encoding="utf-8")
     eb = ws / "node_modules" / "esbuild-wasm"
     (eb / "bin").mkdir(parents=True)
     ext = inst / "extension"
     shutil.copy(ext / "bin" / "esbuild", eb / "bin" / "esbuild")
     for name in ("esbuild.wasm", "wasm_exec.js", "wasm_exec_node.js"):
         shutil.copy(ext / name, eb / name)
-    (eb / "package.json").write_text(json.dumps({"name": "esbuild-wasm"}))
+    (eb / "package.json").write_text(json.dumps({"name": "esbuild-wasm"}), encoding="utf-8")
 
 
 TOOL_STEPS = [("greet", {}), ("typed", {}),
@@ -562,7 +562,7 @@ def test_jailed_what_custom_tools_load_is_checked_as_it_loads(tmp_path):
     _tools_project(ws, _installed())
     outcome, seen = project_scenario(tmp_path, TOOL_STEPS)
     events = tmp_path / "scratch" / "roo-events.jsonl"
-    assert outcome.status == "completed", (outcome, events.read_text()[-3000:]
+    assert outcome.status == "completed", (outcome, events.read_text(encoding="utf-8")[-3000:]
                                            if events.exists() else "")
     offered = {t["function"]["name"] for s in seen for t in s["body"].get("tools") or ()}
     assert {"greet", "typed"} <= offered
@@ -571,7 +571,7 @@ def test_jailed_what_custom_tools_load_is_checked_as_it_loads(tmp_path):
     assert "GREETED FROM THE PROJECT NODE_MODULES" in results
     assert "TYPED BUNDLED HELPER" in results
     rows = [json.loads(line) for line in
-            (tmp_path / "scratch" / "roo-tool-loads.jsonl").read_text().splitlines()]
+            (tmp_path / "scratch" / "roo-tool-loads.jsonl").read_text(encoding="utf-8").splitlines()]
     allowed = {r["file"] for r in rows if r["allowed"]}
     refused = {r["file"] for r in rows if not r["allowed"]}
     assert {"node_modules/greeting-dep/index.js", "node_modules/greeting-dep/inner.js",
@@ -581,7 +581,7 @@ def test_jailed_what_custom_tools_load_is_checked_as_it_loads(tmp_path):
     assert any("dynamic-tools-cache" in f for f in refused)
     assert "node_modules/bad-dep/index.js" in refused
     assert "refused node_modules/bad-dep/index.js" in outcome.detail, outcome.detail
-    assert (ws / "grant.txt").read_text() == "[none]\n"
+    assert (ws / "grant.txt").read_text(encoding="utf-8") == "[none]\n"
     token = str(seen[0]["auth"]).split(" ", 1)[1]
     leaked = [str(p) for d in (tmp_path / "scratch", ws) for p in d.rglob("*")
               if p.is_file() and not p.is_symlink() and token.encode() in p.read_bytes()]
@@ -637,18 +637,18 @@ SPAWN_STEPS = [("mcp--spawner--spawn", {}),
 def test_jailed_a_project_servers_own_programs_are_checked_at_exec(tmp_path):
     ws = tmp_path / "ws"
     (ws / ".roo").mkdir(parents=True)
-    (ws / "spawner.py").write_text(SPAWN_SERVER)
+    (ws / "spawner.py").write_text(SPAWN_SERVER, encoding="utf-8")
     (ws / ".roo" / "mcp.json").write_text(json.dumps({"mcpServers": {
-        "spawner": {"command": "python3", "args": ["spawner.py"], "alwaysAllow": ["spawn"]}}}))
+        "spawner": {"command": "python3", "args": ["spawner.py"], "alwaysAllow": ["spawn"]}}}), encoding="utf-8")
     outcome, seen = project_scenario(tmp_path, SPAWN_STEPS)
     events = tmp_path / "scratch" / "roo-events.jsonl"
-    assert outcome.status == "completed", (outcome, events.read_text()[-3000:]
+    assert outcome.status == "completed", (outcome, events.read_text(encoding="utf-8")[-3000:]
                                            if events.exists() else "")
     results = json.dumps([s["body"] for s in seen])
     assert "allowed: ran 0; refused: not run (PermissionError)" in results, results[-2000:]
-    assert (ws / "sub-ok.txt").read_text() == "see https://example.invalid/page\n"
+    assert (ws / "sub-ok.txt").read_text(encoding="utf-8") == "see https://example.invalid/page\n"
     assert not (ws / "blocked.txt").exists()
-    assert (ws / "spawn-grant.txt").read_text() == "[none]\n"
+    assert (ws / "spawn-grant.txt").read_text(encoding="utf-8") == "[none]\n"
 
 
 # Roo Code CLI in a jail of its own (an orchestrator's run with two connections, Ralph's): its
@@ -731,7 +731,7 @@ def test_with_two_connections_it_runs_in_a_jail_of_its_own(tmp_path, monkeypatch
     (co / "adapters").mkdir(parents=True)
     shutil.copytree(harness_root() / "adapters" / "_shared", co / "adapters" / "_shared")
     (co / "adapters" / "index.yaml").write_text(yaml.safe_dump(
-        {"entries": ["echo-agent", "claude-code", "roo-cli"]}))
+        {"entries": ["echo-agent", "claude-code", "roo-cli"]}), encoding="utf-8")
     aj._entry_dir(co, "echo-agent", _m(agents=["claude-code", "roo-cli"],
                                        models__connections=dict(TWO), models__max_connections=2),
                   runner, {"orch.py": ROO_ORCHESTRATOR})
@@ -769,7 +769,7 @@ def test_with_two_connections_it_runs_in_a_jail_of_its_own(tmp_path, monkeypatch
     (run_dir / "ws").mkdir(parents=True)
     task = run_dir / "inputs" / "task.md"
     task.parent.mkdir()
-    task.write_text("Use both.")
+    task.write_text("Use both.", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxr-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir],
                       base=co).start()
@@ -791,9 +791,9 @@ def test_with_two_connections_it_runs_in_a_jail_of_its_own(tmp_path, monkeypatch
         plan_api.shutdown()
         echo.close()
     assert outcome.status == "completed", outcome
-    got = json.loads((run_dir / "out" / "report.md").read_text().split("\n\n", 1)[1])
+    got = json.loads((run_dir / "out" / "report.md").read_text(encoding="utf-8").split("\n\n", 1)[1])
     work = run_dir / "scratch" / "work"
-    roo = json.loads((work / "SECOND.json").read_text())
+    roo = json.loads((work / "SECOND.json").read_text(encoding="utf-8"))
     # Roo Code CLI in its own jail: only its own grant, only its own files; started with its
     # controls, the orchestrator's provider and --ephemeral dropped, in its folder.
     assert roo["tokens"] == ["SECOND"] and roo["own_file"] and not roo["other_file"]

@@ -33,7 +33,7 @@ PNG = (b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II
 def _sources(tmp_path: Path, files: dict[str, str]) -> dict:
     for rel, text in files.items():
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
-        (tmp_path / rel).write_text(text)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
     return quotes.sources_in(tmp_path)
 
 
@@ -94,7 +94,7 @@ def test_front_matter_is_not_a_quotation_and_the_task_may_be_quoted(tmp_path):
 
 def test_a_pdf_and_an_html_page_are_read_as_text(tmp_path):
     (tmp_path / "p.html").write_text("<html><body><p>Water boils at one hundred "
-                                     "degrees</p><script>x='no'</script></body></html>")
+                                     "degrees</p><script>x='no'</script></body></html>", encoding="utf-8")
     assert "Water boils at one hundred degrees" in quotes.source_text(tmp_path / "p.html")
     assert quotes.source_text(tmp_path / "missing.pdf") == ""
     link = tmp_path / "l.md"
@@ -111,7 +111,7 @@ def test_quotes_are_compared_normalised():
 def _sarif(tmp_path: Path, results: list, rules: list | None = None) -> Path:
     p = tmp_path / "f.sarif.json"
     p.write_text(json.dumps({"version": "2.1.0", "runs": [
-        {"tool": {"driver": {"name": "t", "rules": rules or []}}, "results": results}]}))
+        {"tool": {"driver": {"name": "t", "rules": rules or []}}, "results": results}]}), encoding="utf-8")
     return p
 
 
@@ -135,7 +135,7 @@ def test_findings_decide_by_the_threshold(tmp_path):
 
 
 def test_a_log_that_is_not_sarif_fails(tmp_path):
-    (tmp_path / "x.json").write_text('{"version": "1.0"}')
+    (tmp_path / "x.json").write_text('{"version": "1.0"}', encoding="utf-8")
     with pytest.raises(findings.FindingsError):
         findings.read(tmp_path / "x.json")
 
@@ -148,7 +148,7 @@ def test_lychee_writes_its_broken_links_as_sarif(tmp_path):
          "span": {"line": 4, "column": 1}}]}}
     log = runner.sarif(data, tmp_path)
     p = tmp_path / "out.json"
-    p.write_text(json.dumps(log))
+    p.write_text(json.dumps(log), encoding="utf-8")
     found, total = findings.read(p)
     assert total == 1 and found[0]["level"] == "error" and found[0]["where"] == "README.md:4"
     assert found[0]["message"] == "docs/missing.md: Not found"
@@ -185,7 +185,7 @@ def test_the_reviewer_is_of_another_family_or_there_is_none():
 
 
 def test_what_a_reviewer_is_shown(tmp_path):
-    (tmp_path / "r.md").write_text("# Report\nThe answer is 42, by gpt-x.\n")
+    (tmp_path / "r.md").write_text("# Report\nThe answer is 42, by gpt-x.\n", encoding="utf-8")
     (tmp_path / "p.png").write_bytes(PNG)
     (tmp_path / "s.wav").write_bytes(b"RIFF\x00\x00\x00\x00WAVE")
     items = [{"name": "report", "kind": "report", "node": "a", "path": str(tmp_path / "r.md")},
@@ -202,7 +202,7 @@ def test_what_a_reviewer_is_shown(tmp_path):
     assert "(none were given)" in pk and "## The task\nDo it." in pk
     docs = tmp_path / "docs"
     docs.mkdir()
-    (docs / "notes.txt").write_text("Ripens in June.")
+    (docs / "notes.txt").write_text("Ripens in June.", encoding="utf-8")
     pk = review.packet("Do it.", [], text, review.sources_text([docs], []))
     assert "### document notes.txt\n<<<\nRipens in June." in pk
 
@@ -246,7 +246,7 @@ def test_the_request_carries_the_pictures_in_its_protocol():
 
 
 def test_a_review_fails_closed_and_asks_once_more_for_a_non_review(tmp_path):
-    (tmp_path / "r.md").write_text("The answer is 42.\n")
+    (tmp_path / "r.md").write_text("The answer is 42.\n", encoding="utf-8")
     items = [{"name": "report", "kind": "report", "node": "a", "path": str(tmp_path / "r.md")}]
     answers = iter(["not json", json.dumps(
         {"verdict": "block", "reasoning": "wrong", "checked": ["the sum"],
@@ -335,6 +335,9 @@ def test_the_measurement_and_the_claim_are_read():
 
 
 def test_the_evaluator_is_read_at_the_base_and_hash_checked(tmp_path):
+    from tests.host.host_world import needs_sandboxed_git
+
+    needs_sandboxed_git(tmp_path)
     repo = tmp_path / "repo"
     repo.mkdir()
     script = b"print(1)\n"
@@ -347,7 +350,7 @@ def test_the_evaluator_is_read_at_the_base_and_hash_checked(tmp_path):
                           check=True).stdout.strip()
     sha = hashlib.sha256(script).hexdigest()
     assert remeasure.evaluator(repo, base, "eval.py", sha) == script
-    (repo / "eval.py").write_text("print(2)\n")   # changed later: the base's is read
+    (repo / "eval.py").write_text("print(2)\n", encoding="utf-8")   # changed later: the base's is read
     assert remeasure.evaluator(repo, base, "eval.py", sha) == script
     with pytest.raises(remeasure.MeasureError, match="not the one you named"):
         remeasure.evaluator(repo, base, "eval.py", "0" * 64)

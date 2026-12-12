@@ -27,6 +27,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from harness.paths import kimi_code_home
+from harness.runtime import file_lock
 from harness.runtime.language import kept
 from harness.subscription import kimi_server as ks
 from harness.ui.words import saying
@@ -64,7 +65,7 @@ def _account_path() -> Path:
 # or None. No secret.
 def account() -> dict | None:
     try:
-        rec = json.loads(_account_path().read_text())
+        rec = json.loads(_account_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
     return rec if isinstance(rec, dict) and rec.get("state") in ("connected", "expired") else None
@@ -327,9 +328,8 @@ def disconnect() -> dict:
         if exc.code in ("not_installed", "incompatible"):
             # The CLI cannot run here: its credential, in Haskap's own
             # directory, is removed as its logout would remove it.
-            import shutil
 
-            shutil.rmtree(ks.cli_home() / "credentials", ignore_errors=True)
+            file_lock.rmtree(ks.cli_home() / "credentials", ignore_errors=True)
             done, error = True, ""
     with _lock:
         if done:

@@ -76,6 +76,9 @@ def world(ui, monkeypatch, tmp_path):  # noqa: F811 - the fixture
     state.host_spawn = lambda argv, **kw: (started.append(list(argv)), _Proc(argv))[1]
     monkeypatch.setattr(child_reaper, "watch", lambda proc: None)
     monkeypatch.setattr(install, "installed", lambda entry: tmp_path)
+    # The plan's first step (Superpowers) has builds for Linux and macOS only: the computer is
+    # one of those, so the flow is the same wherever the tests run.
+    monkeypatch.setattr(install, "platform_key", lambda: "linux-x64")
     monkeypatch.setattr(host_runs, "connections_for", lambda m: [dict(c) for c in CONNS])
     project = tmp_path / "project"
     project.mkdir()
@@ -212,7 +215,7 @@ def test_start_runs_the_plan_on_the_host(ui, world):  # noqa: F811
     assert [s["entry"] for s in page["steps"]] == ["superpowers", "gitleaks"]
     assert page["plan"] == {"conversation": cid, "task_version": 1, "workflow": "plan",
                             "title": "Fix the login bug"}
-    started = json.loads((world["state"].host_runs_root / ".ui" / rid / "started.json").read_text())
+    started = json.loads((world["state"].host_runs_root / ".ui" / rid / "started.json").read_text(encoding="utf-8"))
     assert started["plan"]["conversation"] == cid and started["request_id"] == "start-1"
     # A project that has no test command: none is given, as before.
     assert not any(a.startswith("--test-command") for a in argv)
@@ -259,7 +262,7 @@ def test_start_gives_the_run_the_projects_test_command(ui, world, monkeypatch): 
     from harness.host import modifiers
 
     state = world["state"]
-    (world["project"] / "pytest.ini").write_text("[pytest]\n")
+    (world["project"] / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
     cid = _planned(ui, world)
     body = {"task_version": 1, "workflow": "plan", "model": CLAUDE, "works_on": "project",
             "max_usd": "2"}
@@ -270,7 +273,7 @@ def test_start_gives_the_run_the_projects_test_command(ui, world, monkeypatch): 
     args = build_parser().parse_args(argv[argv.index("harness.cli") + 1:])
     assert args.test_command == state.config.test_command and args.repo == str(world["project"])
     started = json.loads((state.host_runs_root / ".ui" / out["run_id"] / "started.json")
-                         .read_text())
+                         .read_text(encoding="utf-8"))
     assert started["test_command"] == state.config.test_command
     # The command chosen with the project (the project picker's), when it is this window's.
     monkeypatch.setattr(state, "target_override", world["project"])
@@ -298,8 +301,8 @@ def test_start_gives_the_run_the_projects_test_command(ui, world, monkeypatch): 
 
 # A project the window has no command for, whose files name no runner: nothing is given.
 def test_a_project_with_no_test_command_is_started_as_before(ui, world, monkeypatch):  # noqa: F811
-    (world["project"] / "README.md").write_text("notes\n")
-    (world["project"] / "main.rs").write_text("fn main() {}\n")
+    (world["project"] / "README.md").write_text("notes\n", encoding="utf-8")
+    (world["project"] / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
     assert host_runs.project_test_command(world["state"], str(world["project"])) == ""
     cid = _planned(ui, world)
     status, out = call(ui, "POST", f"/api/agents/c/{cid}/start",
@@ -347,7 +350,7 @@ def test_the_answers_set_up_the_run_and_its_modifiers(ui, world):  # noqa: F811
     assert _arg(argv, "--model") == CLAUDE and _arg(argv, "--max-usd") == "3"
     assert json.loads(_arg(argv, "--modifiers")) == [
         {"kind": "spread_reviewers", "settings": {"models": []}}]
-    wf = json.loads(Path(argv[argv.index("run") + 1]).read_text())
+    wf = json.loads(Path(argv[argv.index("run") + 1]).read_text(encoding="utf-8"))
     assert "modifiers" not in json.dumps(wf)
 
 
@@ -450,7 +453,7 @@ def test_haskaps_own_workflow_for_the_plan_runs_as_made(ui, world):  # noqa: F81
     status, out = call(ui, "POST", f"/api/agents/c/{cid}/start", body)
     assert status == 202, out
     argv = world["started"][-1]
-    ran = json.loads(Path(argv[argv.index("run") + 1]).read_text())
+    ran = json.loads(Path(argv[argv.index("run") + 1]).read_text(encoding="utf-8"))
     assert ran == v["workflow"]
     assert call(ui, "POST", f"/api/agents/c/{cid}/say", {"text": "make it smaller"})[0] == 202
     _until(ui, f"/api/agents/c/{cid}", lambda v: v["task"]["version"] == 2 and not v["speaking"])

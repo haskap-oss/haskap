@@ -12,6 +12,7 @@ from __future__ import annotations
 import pytest
 
 from harness import experiments, setup_sizes
+from tests.journeys.test_ui_journey import CAN, CHROME, WHY
 from tests.ui.test_catalog_and_results import call, ui  # noqa: F401 - the fixture
 
 pytestmark = pytest.mark.experiments_off
@@ -90,6 +91,8 @@ def test_setup_offers_them_beside_any_size():
 # Off, the page shows neither: no Crews in Settings (its address opens System's Experiments,
 # which offers Install), and no voice call button in voice mode.
 @pytest.mark.browser
+@pytest.mark.skipif(CHROME is None, reason="no headless Chrome here")
+@pytest.mark.skipif(not CAN, reason=f"no sandbox here: {WHY}")
 def test_off_the_page_hides_crews_and_calls(journey, tmp_path):
     from tests.ui.test_settings_ui import _page
 

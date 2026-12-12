@@ -25,6 +25,8 @@ import sys
 import time
 from pathlib import Path
 
+from harness.runtime import file_lock
+
 if __name__ == "__main__":
     # Run as a script with -I: the checkout this file is in is the one imported.
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -70,14 +72,16 @@ class Ledger:
     def _save(self) -> None:
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(self.data), encoding="utf-8")
-        os.replace(tmp, self.path)
+        file_lock.replace(tmp, self.path)
 
     def container(self, name: str) -> None:
         self.data["container"] = name
         self._save()
 
-    def grant(self, path: str, sid: str, access: str) -> None:
-        self.data["grants"].append([path, sid, access])
+    # Records a grant about to be made, with what revoking it puts back (``before``:
+    #   windows_sandbox.restore_point, "" for a grant that only adds an entry).
+    def grant(self, path: str, sid: str, access: str, before: str = "") -> None:
+        self.data["grants"].append([path, sid, access, before])
         self._save()
 
     def remove(self) -> None:
@@ -105,9 +109,9 @@ def undo_ledger(path: Path, *, only_dead: bool = False) -> bool:
     pid = int(data.get("pid") or 0)
     if only_dead and pid and _alive(pid):
         return False
-    for p, sid, access in reversed(data.get("grants") or []):
+    for p, sid, access, before in reversed(data.get("grants") or []):
         with contextlib.suppress(Exception):
-            windows_sandbox.Grant(path=p, sid=sid, access=access).revoke()
+            windows_sandbox.Grant(path=p, sid=sid, access=access, before=before).revoke()
     name = str(data.get("container") or "")
     if name:
         with contextlib.suppress(Exception):
@@ -126,6 +130,13 @@ def run(plan_path: Path) -> int:
     env = dict(plan.get("env") or {})
     if plan.get("env_handle") is not None:
         env = {**env, **read_env_handle(int(plan["env_handle"]))}
+    elif plan.get("inherit_env"):
+        # A confined command (windows_jail.confine_argv): the environment this launcher was
+        # started with, the jail's own places over it.
+        from harness.runtime.windows_jail import _rewrite
+
+        names = [tuple(a) for a in plan.get("aliases") or []]
+        env = merged_env({k: _rewrite(v, names) for k, v in os.environ.items()}, env)
     ledger = Ledger(Path(plan["ledger"]))
     container = None
     grants: list = []
@@ -135,9 +146,33 @@ def run(plan_path: Path) -> int:
         container = windows_sandbox.new_container(plan["name"])
         ledger.container(container.name)
         for path, access in plan.get("grants") or []:
-            ledger.grant(path, container.sid, access)
-            grants.append(windows_sandbox.grant(path, container.sid, access))
+            if access == "read":
+                if any(os.path.isfile(os.path.join(path, n)) for n in ("python.exe", "pyvenv.cfg")):
+                    # An interpreter's folder or a Python environment's (public, read-only code
+                    # every jail reads): every container may read it, set once, so no launch
+                    # rewrites its thousands of files' access lists twice, at the grant and
+                    # again at the revoke (windows_sandbox.share_with_containers).
+                    windows_sandbox.share_with_containers(path)
+                if windows_sandbox.readable_by_every_container(path):
+                    continue        # Program Files, Windows, a shared interpreter: nothing to add
+            before = windows_sandbox.restore_point(path, access)
+            ledger.grant(path, container.sid, access, before)
+            try:
+                grants.append(windows_sandbox.grant(path, container.sid, access, before=before))
+            except windows_sandbox.WindowsSandboxError as exc:
+                # A system folder (Program Files): its list is the administrator's to change,
+                # and it already lets every container read and run what it holds.
+                if exc.winerror == windows_sandbox.ERROR_ACCESS_DENIED and access == "attrs":
+                    continue        # a folder that is not this user's (C:\Users): left as it is
+                if not (access == "read" and exc.winerror == windows_sandbox.ERROR_ACCESS_DENIED
+                        and windows_sandbox.readable_by_every_container(path)):
+                    raise
         limits = windows_sandbox.Limits(**(plan.get("limits") or {}))
+        # Windows names an AppContainer program's TMP and TEMP <LOCALAPPDATA>\Packages\<its
+        # container>\AC\Temp, from the LOCALAPPDATA it is given (its own, inside the jail's
+        # home), and makes no such folder there: a program writing a temporary file (SQLite,
+        # Rust's temp_dir) fails. It is made here, where the program may write.
+        _container_temp(env, container.name)
         job = "Local\\" + plan["name"]
         fwd = plan.get("forward")
         if fwd:
@@ -174,6 +209,23 @@ def run(plan_path: Path) -> int:
             with contextlib.suppress(Exception):
                 container.delete()
         ledger.remove()
+
+
+# Makes the folder Windows names as the TMP and TEMP of a program of container ``name`` given
+#   the environment ``env`` (its LOCALAPPDATA's Packages\<name>\AC\Temp), when that
+#   LOCALAPPDATA is there. Errors: OSError when it cannot be made.
+def _container_temp(env: dict[str, str], name: str) -> None:
+    local = next((v for k, v in env.items() if k.upper() == "LOCALAPPDATA"), "")
+    if local and os.path.isdir(local):
+        os.makedirs(os.path.join(local, "Packages", name, "AC", "Temp"), exist_ok=True)
+
+
+# Returns: ``base`` with ``over``'s variables in place of its own, names compared as Windows
+#   compares them (without case), so a variable is never given twice ("TEMP" and "Temp").
+def merged_env(base: dict[str, str], over: dict[str, str]) -> dict[str, str]:
+    out = {k.upper(): (k, v) for k, v in base.items()}
+    out.update({k.upper(): (k, v) for k, v in over.items()})
+    return dict(out.values())
 
 
 # Returns: The environment the forwarder starts with: only what Windows needs to start a

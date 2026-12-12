@@ -48,7 +48,7 @@ def test_it_is_a_sound_pack_of_the_pinned_release_and_image():
     assert tools["melt"]["argv"] == ["/usr/bin/dumb-init", "--", "/usr/bin/xvfb-run", "-a",
                                      "/usr/local/bin/melt"]
     assert 'ENTRYPOINT ["/usr/bin/dumb-init", "--", "/usr/bin/xvfb-run", "-a", ' \
-           '"/usr/local/bin/melt"]' in (e.source_dir / "Dockerfile").read_text()
+           '"/usr/local/bin/melt"]' in (e.source_dir / "Dockerfile").read_text(encoding="utf-8")
     # On a machine too: its engine runs there (harness.entries.remote).
     assert m.compute.machine and m.exceptions == ()
 
@@ -135,7 +135,7 @@ def test_codex_edits_footage_in_its_container_as_the_brief_says(tmp_path, where,
     steps = [call("exec_command", {"cmd": cmd}), text("Done: two clips with a dissolve.")]
     stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
     task = tmp_path / "task.md"
-    task.write_text("Join the two clips with a dissolve and a title.\n")
+    task.write_text("Join the two clips with a dissolve and a title.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxe-", dir="/tmp"))
     rroot = Path(tempfile.mkdtemp(prefix="hxr-", dir="/tmp"))
     on = {}
@@ -231,7 +231,7 @@ def test_on_linux_arm64_its_image_is_assembled_from_debians_build_at_one_snapsho
         "/usr/lib/aarch64-linux-gnu/blas/libblas.so.3"
     tools = packs.container_tools(_entry())
     assert tools["melt"]["argv"][-1] == "/usr/local/bin/melt"
-    assert json.loads(LOCK.read_text())["roots"][:2] == ["melt", "libmlt-data"]
+    assert json.loads(LOCK.read_text(encoding="utf-8"))["roots"][:2] == ["melt", "libmlt-data"]
 
 
 # Returns: A Debian package (an ar archive) whose data archive holds ``files`` and ``links``.
@@ -271,10 +271,10 @@ def test_an_image_is_assembled_from_its_base_and_packages_and_follows_its_lock(t
     base = container.Pin(ref="docker.io/library/debian", digest="sha256:" + "b" * 64)
     broot = container.image_dir(base) / "rootfs"
     (broot / "usr" / "bin").mkdir(parents=True)
-    (broot / "usr" / "bin" / "sh").write_text("base sh")
+    (broot / "usr" / "bin" / "sh").write_text("base sh", encoding="utf-8")
     (broot / "bin").symlink_to("usr/bin")
     (container.image_dir(base) / container.MARKER).write_text(json.dumps({
-        "ref": base.ref, "digest": base.digest, "config": {"config": {"Env": ["PATH=/usr/bin"]}}}))
+        "ref": base.ref, "digest": base.digest, "config": {"config": {"Env": ["PATH=/usr/bin"]}}}), encoding="utf-8")
     cache = tmp_path / "cache"
     cache.mkdir()
     debs = []
@@ -292,12 +292,12 @@ def test_an_image_is_assembled_from_its_base_and_packages_and_follows_its_lock(t
                           "/usr/lib/aarch64-linux-gnu/x/libx.so.1"}}
     path = tmp_path / "adapters" / "lock.json"
     path.parent.mkdir()
-    path.write_text(json.dumps(lock))
+    path.write_text(json.dumps(lock), encoding="utf-8")
     pin = container.Pin(ref="docker.io/mltframework/melt", digest="sha256:" + "c" * 64)
     said = deb_image.assemble(pin, path, cache=cache)
     assert "2 Debian packages of snapshot 20261122T203011Z" in said
     rootfs, cfg = container.installed(pin)
-    assert (rootfs / "usr" / "bin" / "sh").read_text() == "base sh"
+    assert (rootfs / "usr" / "bin" / "sh").read_text(encoding="utf-8") == "base sh"
     assert (rootfs / "usr" / "bin" / "melt").read_bytes() == b"melt"
     # (A package's /bin is the base's /usr/bin, as in Debian's merged /usr.)
     assert (rootfs / "usr" / "bin" / "melt-old").read_bytes() == b"old"
@@ -310,7 +310,7 @@ def test_an_image_is_assembled_from_its_base_and_packages_and_follows_its_lock(t
     assert not (broot / "usr" / "bin" / "melt").exists()
     # A changed lock: the image is no longer the one installed, and is assembled again.
     lock["links"]["usr/local/bin/ffmpeg"] = "/usr/bin/ffmpeg"
-    path.write_text(json.dumps(lock))
+    path.write_text(json.dumps(lock), encoding="utf-8")
     assert container.installed(pin) is None
     deb_image.assemble(pin, path, cache=cache)
     assert (container.installed(pin)[0] / "usr" / "local" / "bin" / "ffmpeg").is_symlink()
@@ -319,7 +319,7 @@ def test_an_image_is_assembled_from_its_base_and_packages_and_follows_its_lock(t
                            + "pool/m.deb"}]},
                 {"links": {"../escape": "/x"}}, {"links": {"/abs": "/x"}},
                 {"base": {"ref": base.ref, "digest": "latest"}}):
-        path.write_text(json.dumps({**lock, **bad}))
+        path.write_text(json.dumps({**lock, **bad}), encoding="utf-8")
         with pytest.raises(deb_image.LockError):
             deb_image.load_lock(path)
 
@@ -364,7 +364,7 @@ def test_its_arm64_image_renders_an_edit_under_emulation(tmp_path, monkeypatch):
     cache = Path(os.environ.get("HASKAP_DEB_CACHE") or tmp_path / "debs")
     deb_image.assemble(container.pin_of(img), LOCK, cache=cache)
     rootfs, _cfg = container.installed(container.pin_of(img))
-    (rootfs / "mnt" / "edit.mlt").write_text(PROJECT)
+    (rootfs / "mnt" / "edit.mlt").write_text(PROJECT, encoding="utf-8")
     # The emulator registered for aarch64 programs in a binfmt_misc of the namespace's own, then
     # each line run in the image's root, as its container would (a fresh /tmp, its own /proc).
     jail = r'''

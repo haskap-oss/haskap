@@ -56,6 +56,8 @@ import os
 import sys
 from pathlib import Path
 
+from harness.runtime import file_lock
+
 
 # Returns: The XDG base directory named by the variable, else ~/<default>.
 def _xdg(name: str, default: str) -> Path:
@@ -372,7 +374,7 @@ def test_process() -> bool:
         marker = root / TEST_OWNER_FILE
         if not stat.S_ISREG(os.lstat(marker).st_mode):
             return False
-        owner = json.loads(marker.read_text())
+        owner = json.loads(marker.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return False
     return isinstance(owner, dict) and bool(owner.get("uuid")) \
@@ -465,6 +467,7 @@ def _ancestor_under_test() -> bool:
 
 
 # A forked child is another process with other ancestors: it works the answer out again.
+# Windows has no fork (every child starts afresh), so there is nothing to forget there.
 if hasattr(os, "register_at_fork"):
     os.register_at_fork(after_in_child=lambda: _ANCESTRY.__setitem__(slice(None), [0, False]))
 
@@ -535,7 +538,10 @@ def _real(path: str | bytes | os.PathLike) -> str:
 
 # Returns: True when path is root or lies under it.
 def _within(path: str, root: str) -> bool:
-    return path == root or path.startswith(root.rstrip("/") + "/")
+    # normcase: on Windows "/" and "\" are one separator and case does not matter; elsewhere
+    # it changes nothing.
+    path, root = os.path.normcase(path), os.path.normcase(root)
+    return path == root or path.startswith(root.rstrip("/" + os.sep) + os.sep)
 
 
 # Returns: The place of real_roots() path is in (links followed), else None.
@@ -694,7 +700,7 @@ def mark_scratch_root(root: str | os.PathLike) -> Path:
         tmp = os.path.join(real, f"{TEST_OWNER_FILE}.{os.getpid()}.tmp")
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump({"uuid": uuid.uuid4().hex, "root": real, "kind": "scratch"}, fh)
-        os.replace(tmp, os.path.join(real, TEST_OWNER_FILE))
+        file_lock.replace(tmp, os.path.join(real, TEST_OWNER_FILE))
     return Path(real)
 
 

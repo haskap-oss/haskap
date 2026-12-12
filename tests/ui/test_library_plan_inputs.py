@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import json
+import os
 import stat
 import time
 
@@ -94,8 +95,9 @@ def test_a_library_item_goes_to_the_steps_that_take_it_read_only(ui, world):  # 
     rid = out["run_id"]
     ui_dir = host_runs._ui_dir(state, rid)
     copy = ui_dir / "library" / ids["weekly-report.pdf"] / "weekly-report.pdf"
-    assert copy.read_bytes() == PDF and stat.S_IMODE(copy.stat().st_mode) == 0o444
-    wf = json.loads((ui_dir / "workflow.json").read_text())
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert copy.read_bytes() == PDF and stat.S_IMODE(copy.stat().st_mode) == 0o444
+    wf = json.loads((ui_dir / "workflow.json").read_text(encoding="utf-8"))
     given = {n["id"]: n.get("library") for n in wf["nodes"]}
     first = next(n for n in wf["nodes"] if n.get("entry") == "pdf-math-translate")
     assert first["library"] == [{"item": ids["weekly-report.pdf"], "name": "weekly-report.pdf",
@@ -159,6 +161,6 @@ def test_a_coding_agent_takes_any_library_file_beside_its_work(ui, world):  # no
     status, out = call(ui, "POST", f"/api/agents/c/{cid}/start",
                        {"task_version": f["task_version"], "request_id": "rq-lib-build"})
     assert status == 202, out
-    wf = json.loads((host_runs._ui_dir(state, out["run_id"]) / "workflow.json").read_text())
+    wf = json.loads((host_runs._ui_dir(state, out["run_id"]) / "workflow.json").read_text(encoding="utf-8"))
     step = next(n for n in wf["nodes"] if n.get("entry") == "superpowers")
     assert [(x["name"], x["port"]) for x in step["library"]] == [("budget.xlsx", "library")]

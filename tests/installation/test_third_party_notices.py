@@ -60,19 +60,19 @@ def _records() -> list[tuple[str, str, dict]]:
         for path in sorted((ROOT / folder).glob(f"*/{upstream.RECORD}")):
             if tracked is not None and path.relative_to(ROOT) not in tracked:
                 continue
-            found.append((folder, path.parent.name, json.loads(path.read_text())))
+            found.append((folder, path.parent.name, json.loads(path.read_text(encoding="utf-8"))))
     return found
 
 
 # Returns: the ids adapters/index.yaml lists.
 def _index() -> list[str]:
-    return list(yaml.safe_load((ROOT / "adapters/index.yaml").read_text())["entries"])
+    return list(yaml.safe_load((ROOT / "adapters/index.yaml").read_text(encoding="utf-8"))["entries"])
 
 
 # Returns: the manifest of the catalog entry ``entry_id``.
 def _manifest(entry_id: str) -> dict:
     path = ROOT / "adapters" / f"{entry_id.replace('-', '_')}_adapter" / "manifest.yaml"
-    return yaml.safe_load(path.read_text())
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
 
 
 # Returns: {id: repository URL} for every catalog entry and pinned source, the record's

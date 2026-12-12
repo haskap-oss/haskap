@@ -66,13 +66,20 @@ _NET_BIND_TCP, _NET_CONNECT_TCP = 1 << 0, 1 << 1
 # the terminal's own pty is already open when the shell starts.
 _DEVICES = ("/dev/null", "/dev/zero", "/dev/tty", "/dev/pts", "/dev/ptmx", "/dev/shm")
 
-_libc = ctypes.CDLL(None, use_errno=True)
-
-
 # Raised when the kernel refuses a step of the confinement (or the platform has
 # no network filter); callers must then not run the command.
 class ConfinementUnavailable(RuntimeError):
     pass
+
+
+# Windows has no C library to load by name (and no Landlock or seccomp): every call through
+# it refuses, so this module imports there and nothing is confined by a step that cannot run.
+class _NoLibc:
+    def __getattr__(self, name: str):
+        raise ConfinementUnavailable(f"{name} is Linux's; this computer cannot confine with it")
+
+
+_libc = ctypes.CDLL(None, use_errno=True) if sys.platform != "win32" else _NoLibc()
 
 
 # Returns the kernel's Landlock ABI version, or 0 when Landlock is absent or disabled.
@@ -107,7 +114,7 @@ def _fs_rights(version: int) -> int:
 #   descriptor names another path.
 # Side effects: Opens and closes an O_PATH descriptor on path.
 def _add(ruleset: int, path: str, access: int, exact: bool = False) -> None:
-    fd = os.open(path, os.O_PATH | os.O_CLOEXEC)
+    fd = os.open(path, os.O_PATH | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0))
     try:
         if exact and os.readlink(f"/proc/self/fd/{fd}") != path:
             raise FileNotFoundError(errno.ENOENT, "not where it was judged", path)
@@ -401,6 +408,16 @@ def command(argv: list[str], writable: list[Path | str], *, net: str = NONE,
                                       indexes=indexes, parent=parent,
                                       hidden=hidden, readable=readable,
                                       denied=sandbox.secret_paths(), chrome=chrome)
+    if sys.platform == "win32":
+        # A jail of its own (an AppContainer and job, windows_jail.confine_argv): reads are
+        # denied but beneath ``readable``, ``writable`` and the program's folder, as on macOS.
+        # Its job ends every process of it; ``parent`` is not watched there yet.
+        from harness.runtime import windows_jail
+
+        readable = [str(p) for p in readable if not str(p).startswith(LIST_ONLY)]
+        return windows_jail.confine_argv(argv, [str(p) for p in writable], net=net,
+                                         hidden=[str(p) for p in hidden], readable=readable,
+                                         proxy=proxy, indexes=indexes)
     out = [sys.executable, *PYTHON_FLAGS, str(CONFINE_PY)]
     if parent:
         out += ["--parent", str(int(parent))]
@@ -482,7 +499,7 @@ def self_check(*, network: bool = True) -> list[str]:
 # be read.
 def _signallable(pid: int) -> bool:
     try:
-        for line in Path(f"/proc/{pid}/status").read_text().splitlines():
+        for line in Path(f"/proc/{pid}/status").read_text(encoding="utf-8").splitlines():
             if line.startswith("Uid:"):
                 ids = line.split()[1:]
                 return bool({os.getuid(), os.geteuid()} & {int(ids[0]), int(ids[2])})
@@ -494,7 +511,7 @@ def _signallable(pid: int) -> bool:
 # Returns the stripped value of a /proc/self/status field, or "" when absent or unreadable.
 def _status(field: str) -> str:
     try:
-        for line in Path("/proc/self/status").read_text().splitlines():
+        for line in Path("/proc/self/status").read_text(encoding="utf-8").splitlines():
             name, _, value = line.partition(":")
             if name == field:
                 return value.strip()

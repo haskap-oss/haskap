@@ -15,7 +15,7 @@ LINUX_ONLY = re.compile(r"setup\.sh|sudo apt|apt-get|execution computer|computer
 
 
 def _help_paragraphs_with_setup_sh() -> list[str]:
-    html = (ROOT / "harness/ui/index.html").read_text()
+    html = (ROOT / "harness/ui/index.html").read_text(encoding="utf-8")
     block = html[html.index("const HELP = ["):html.index("// The paragraphs of Help question x")]
     # A question with desk paragraphs (Using a terminal) shows those behind every desktop app,
     # the Mac app included (index.html helpParas), never its source-checkout steps.
@@ -189,7 +189,7 @@ def test_compute_and_execution_computer_say_this_mac():
 
 
 def test_linux_and_container_pages_keep_their_text():
-    html = (ROOT / "harness/ui/index.html").read_text()
+    html = (ROOT / "harness/ui/index.html").read_text(encoding="utf-8")
     # Every Mac-only branch in the page is behind nativeMac(); the Linux text is still there.
     assert "on {host} or through the HTTPS gateway" in html
     # "How access works" (a pop-up since the Settings rebuild, cf143f62) names the terminal's
@@ -199,11 +199,11 @@ def test_linux_and_container_pages_keep_their_text():
     assert "cmds = {list: '.venv/bin/harness access sessions list', revoke: 'revoke'}" in html
     assert "On the computer that runs Haskap, run ./setup.sh in the Haskap folder" in html
     for source in ("harness/compute/resources.py",):
-        assert "This PC" in (ROOT / source).read_text()
+        assert "This PC" in (ROOT / source).read_text(encoding="utf-8")
 
 
 def test_mac_access_and_setup_fallback_text_is_branched_on_the_mac():
-    html = (ROOT / "harness/ui/index.html").read_text()
+    html = (ROOT / "harness/ui/index.html").read_text(encoding="utf-8")
     # "How access works" (accessHow, the Settings rebuild's pop-up, cf143f62): the Mac's words
     # first, behind nativeMac(); the gateway, the sign-out refusal and the terminal's session
     # commands only off the Mac.
@@ -241,7 +241,7 @@ def test_other_claude_code_is_named_without_running_it(monkeypatch, tmp_path):
     versions = tmp_path / ".local/share/claude/versions"
     versions.mkdir(parents=True)
     real = versions / "2.1.330"
-    real.write_text("#!/bin/sh\nexit 99\n")   # would fail the check if it were run
+    real.write_text("#!/bin/sh\nexit 99\n", encoding="utf-8")   # would fail the check if it were run
     real.chmod(0o755)
     (tmp_path / ".local/bin").mkdir(parents=True)
     (tmp_path / ".local/bin/claude").symlink_to(real)
@@ -255,7 +255,7 @@ def test_other_claude_code_is_named_without_running_it(monkeypatch, tmp_path):
     assert "administrator" in said and "setup.sh" not in said
     # Not a versions link: no version is made up.
     (tmp_path / ".local/bin/claude").unlink()
-    (tmp_path / ".local/bin/claude").write_text("x")
+    (tmp_path / ".local/bin/claude").write_text("x", encoding="utf-8")
     (tmp_path / ".local/bin/claude").chmod(0o755)
     assert native_claude.other_install()["version"] == ""
     assert native_claude.other_words(native_claude.other_install()).startswith("A different")
@@ -277,7 +277,7 @@ def test_mac_claude_card_names_the_other_version(monkeypatch):
 def test_claude_card_offers_the_install_instead_of_a_dead_button():
     from pathlib import Path
 
-    page = (Path(__file__).resolve().parents[2] / "harness/ui/index.html").read_text()
+    page = (Path(__file__).resolve().parents[2] / "harness/ui/index.html").read_text(encoding="utf-8")
     body = page[page.index("function claudeActions("):page.index("function claudeTerminal(")]
     assert "rt.install_action === 'install-official-cli'" in body
     assert "appInstallControl({id: 'claude-code'}" in body

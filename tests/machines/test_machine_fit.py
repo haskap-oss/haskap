@@ -72,7 +72,7 @@ def _needs(**kw) -> dict:
 def _standin(tmp_path, monkeypatch, answers: dict) -> Path:
     state = tmp_path / "standin"
     state.mkdir()
-    (state / "query.json").write_text(json.dumps(answers))
+    (state / "query.json").write_text(json.dumps(answers), encoding="utf-8")
     monkeypatch.setenv("HX_INCUS_STANDIN", str(state))
     monkeypatch.setattr(incus, "client", lambda: STANDIN)
     monkeypatch.setattr(incus, "conf_dir", lambda: tmp_path / "incus-conf")
@@ -106,7 +106,7 @@ def test_a_machines_resources_and_share_are_read_through_haskaps_incus_client(tm
     assert got["gpus"] == [{"name": "NVIDIA RTX A2000", "memory_mb": None}]
     assert got["share"] == {"memory_mb": 8192, "cpus": 4, "disk_mb": 51200, "instances": 3}
     assert got["used"]["memory_mb"] == 2048 and got["used"]["instances"] == 1
-    asked = [json.loads(ln) for ln in (state / "log.jsonl").read_text().splitlines()]
+    asked = [json.loads(ln) for ln in (state / "log.jsonl").read_text(encoding="utf-8").splitlines()]
     # Every call is a read of Haskap's own project on that remote, through the pinned client.
     assert all(a[0] == "query" and a[1].startswith("m-lab:") and a[-2:] == ["--project",
                                                                             "haskap"]
@@ -114,7 +114,7 @@ def test_a_machines_resources_and_share_are_read_through_haskaps_incus_client(tm
     # A project-restricted client refused the server's resources: what the project says is
     # still read, and nothing is made up.
     (state / "query.json").write_text(json.dumps(
-        {k: v for k, v in ANSWERS.items() if k != "/1.0/resources"}))
+        {k: v for k, v in ANSWERS.items() if k != "/1.0/resources"}), encoding="utf-8")
     got = inventory.read(m)
     assert "cpus" not in got and "memory_mb" not in got and got["share"]["memory_mb"] == 8192
 
@@ -151,7 +151,7 @@ def test_check_now_reads_them_again_with_the_gpus_memory_from_the_machine(tmp_pa
     assert card["arch"] == "arm64" and card["gpu_memory_mb"] == 6144
     assert card["share"]["memory_mb"] == 8192 and card["free"]["memory_mb"] == 6144
     assert card["free"]["disk_mb"] == 40960
-    js = (Path(__file__).resolve().parents[2] / "harness/ui/page/machines.js").read_text()
+    js = (Path(__file__).resolve().parents[2] / "harness/ui/page/machines.js").read_text(encoding="utf-8")
     # Shown in each machine's Details pop-up: what Haskap may use of it, and what is free of that now.
     assert "Haskap may use " in js and "free now" in js
 
@@ -347,7 +347,7 @@ def test_haskap_explains_a_no_fit_and_what_would_work(tmp_path, _planning):
 def test_the_planner_is_told_how_to_place_steps():
     from harness.paths import harness_root
 
-    text = (harness_root() / "harness/haskap_agents/skills/task_planner.md").read_text()
+    text = (harness_root() / "harness/haskap_agents/skills/task_planner.md").read_text(encoding="utf-8")
     assert "## Where a step runs" in text and "`check_fit`" in text
     assert "Never guess silently" in text and "one plain\n  sentence" in text
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import sys
 import zipfile
 from pathlib import Path
 
@@ -111,6 +112,7 @@ def _wheel(path: Path, members: dict[str, bytes]) -> None:
 
 # The wheel is unpacked to its library and data only (no Python, no dist-info), then removed; a
 # member whose path leaves the folder is refused; a wheel with no library is refused.
+@pytest.mark.skipif(sys.platform == "win32", reason="no voice build is pinned for Windows (its speech engine, eSpeak NG and Japanese reader are per platform)")
 def test_the_wheel_is_unpacked_to_its_library_and_data(tmp_path):
     decl = speech.declared()
     wheel, _c = speech.phonemizer_files(decl)

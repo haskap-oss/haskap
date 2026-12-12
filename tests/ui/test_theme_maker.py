@@ -351,7 +351,7 @@ def test_no_model_connected_is_said_with_models(tmp_path):
 # READY), and so are the uniforms it gives a shader; each ready-made shader passes the same
 # check a model's does; the fonts are the bundled catalogue's.
 def test_the_lists_match_the_page():
-    page = (Path(theme_maker.__file__).parent / "page" / "ambient_background.js").read_text()
+    page = (Path(theme_maker.__file__).parent / "page" / "ambient_background.js").read_text(encoding="utf-8")
     ready = re.findall(r"^    (\w+): \{name: '", page, re.MULTILINE)
     assert ["off", *ready] == list(theme_maker.EFFECTS)
     provided = json.loads(re.search(r"const PROVIDED = (\[[^\]]*\])", page).group(1).replace("'", '"'))

@@ -151,13 +151,13 @@ def test_spec_kit_then_claude_code_offers_exactly_the_named_skills_read_only(w):
     copied = sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file())
     assert copied == ["speckit-analyze/SKILL.md", "speckit-plan/SKILL.md",
                       "speckit-plan/references/template.md", "speckit-tasks/SKILL.md"]
-    assert (folder / "speckit-plan" / "SKILL.md").read_text() == PLAN
+    assert (folder / "speckit-plan" / "SKILL.md").read_text(encoding="utf-8") == PLAN
     for p in folder.rglob("*"):
         if p.is_file():
             assert not p.stat().st_mode & (stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH)
     # The command, offered as the skill of its name: its body unchanged under Haskap's
     # frontmatter (its own name and description; its handoffs not offered).
-    analyze = (folder / "speckit-analyze" / "SKILL.md").read_text()
+    analyze = (folder / "speckit-analyze" / "SKILL.md").read_text(encoding="utf-8")
     assert analyze.startswith("---\nname: speckit-analyze\ndescription: Analyze the spec, "
                               "plan and tasks.\n---\n")
     assert analyze.endswith("\n## User Input\n\n$ARGUMENTS\n") and "handoffs" not in analyze
@@ -182,7 +182,7 @@ def test_spec_kit_then_claude_code_offers_exactly_the_named_skills_read_only(w):
     # sources: the working copy's own settings only as Haskap gives them (below).
     [(_ctx, plan)] = w.plans
     plugin = Path(_flag(plan.argv, "--plugin-dir"))
-    assert json.loads((plugin / ".claude-plugin" / "plugin.json").read_text()) == {
+    assert json.loads((plugin / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8")) == {
         "name": "workspace"}
     assert {p.name: p.resolve() for p in (plugin / "skills").iterdir()} == {
         n: p.resolve() for n, p in skills}
@@ -200,8 +200,8 @@ def test_spec_kit_then_claude_code_offers_exactly_the_named_skills_read_only(w):
     # is an argument of claude_project_hook.py, run by the checked shell written for the run,
     # never a command of its own; the skill's own hooks.json is still left out (above).
     project_shell = w.run_dir / "host" / "nodes" / "code-1" / "scratch" / "project-shell" / "bash"
-    assert "#!/bin/sh" in project_shell.read_text() and "checked_shell.py" in \
-        project_shell.read_text()
+    assert "#!/bin/sh" in project_shell.read_text(encoding="utf-8") and "checked_shell.py" in \
+        project_shell.read_text(encoding="utf-8")
     commands = [h["command"] for es in settings["hooks"].values() for e in es for h in e["hooks"]]
     # (Each started by the system Python, or by the native helper when it is built: helper_bin.)
     from adapters._shared.injail import helper_bin
@@ -263,7 +263,7 @@ def _ws(tmp_path: Path, files: dict[str, str]) -> Path:
     ws = tmp_path / "ws"
     for rel, text in files.items():
         (ws / rel).parent.mkdir(parents=True, exist_ok=True)
-        (ws / rel).write_text(text)
+        (ws / rel).write_text(text, encoding="utf-8")
     return ws
 
 
@@ -293,8 +293,8 @@ def test_a_skill_that_would_change_a_control_refuses_the_step(tmp_path, rel, tex
 def test_nothing_is_read_through_a_link(tmp_path):
     secret = tmp_path / "secret"
     (secret / "speckit-plan").mkdir(parents=True)
-    (secret / "speckit-plan" / "SKILL.md").write_text(PLAN)
-    (tmp_path / "passwd.md").write_text("root:x:0:0\n")
+    (secret / "speckit-plan" / "SKILL.md").write_text(PLAN, encoding="utf-8")
+    (tmp_path / "passwd.md").write_text("root:x:0:0\n", encoding="utf-8")
     # Its skills folder a link out of the working copy: refused, nothing copied.
     ws = tmp_path / "ws"
     (ws / ".claude").mkdir(parents=True)
@@ -310,7 +310,7 @@ def test_nothing_is_read_through_a_link(tmp_path):
     # A file in a skill's folder a link (to a file outside, or a folder): left out.
     os.unlink(ws / ".claude" / "skills" / "speckit-plan")
     (ws / ".claude" / "skills" / "speckit-plan").mkdir()
-    (ws / ".claude" / "skills" / "speckit-plan" / "SKILL.md").write_text(PLAN)
+    (ws / ".claude" / "skills" / "speckit-plan" / "SKILL.md").write_text(PLAN, encoding="utf-8")
     os.symlink(tmp_path / "passwd.md", ws / ".claude" / "skills" / "speckit-plan" / "notes.md")
     os.symlink(secret, ws / ".claude" / "skills" / "speckit-plan" / "more")
     os.mkfifo(ws / ".claude" / "skills" / "speckit-plan" / "pipe.md")
@@ -370,7 +370,7 @@ def test_the_real_spec_kit_then_the_pinned_claude_code_sees_the_named_skills(
     fake.touch()
     monkeypatch.setattr(cc, "installed", lambda: {"binary": fake, "home": tmp_path})
     monkeypatch.setattr(cc, "binary_refusal", lambda found: "")
-    (tmp_path / "task.md").write_text("Say hi.")
+    (tmp_path / "task.md").write_text("Say hi.", encoding="utf-8")
     entry = registry.entries()["claude-code"]
     scratch = tmp_path / "scratch-cc"
     scratch.mkdir()

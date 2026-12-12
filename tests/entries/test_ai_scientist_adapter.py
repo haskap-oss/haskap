@@ -64,7 +64,7 @@ def test_its_manifest_pins_and_support():
     assert any("TinyTeX-linux-x86_64-v2026.11" in u for u in x64)
     assert all(len(d.sha256) == 64 for d in (*m.install.data,
                                              *m.install.extra["linux-x64"]))
-    lock = (e.adapter_dir / "requirements.lock").read_text()
+    lock = (e.adapter_dir / "requirements.lock").read_text(encoding="utf-8")
     assert "hydra-core==" in lock and "--hash=sha256:" in lock
     # Every cell: on a machine on the Claude plan its agent is OpenCode, re-hosted.
     gaps = {(c, k) for c, row in support.adapter_matrix(m).items() for k, why in row.items()
@@ -112,7 +112,7 @@ def test_it_runs_on_linux_x64_and_arm64_with_each_ones_own_builds():
     assert runner.TEX_BINS == {"linux-x64": "tex/bin/x86_64-linux",
                                "linux-arm64": "tex/bin/aarch64-linux"}
     # Its agent image takes the Node build of its own processor, by the same sha256.
-    text = (_entry().adapter_dir / "container" / "Containerfile").read_text()
+    text = (_entry().adapter_dir / "container" / "Containerfile").read_text(encoding="utf-8")
     for platform, key in (("linux-x64", "X64"), ("linux-arm64", "ARM64")):
         node = m.install.extra[platform][0]
         assert f"ARG NODE_SHA256_{key}={node.sha256}" in text
@@ -143,7 +143,7 @@ def test_its_settings_and_npx_stand_in(tmp_path):
     from adapters.ai_scientist_v3_adapter import runner
 
     npx = tmp_path / "npx"
-    npx.write_text(runner.stand_in("npx", tmp_path))
+    npx.write_text(runner.stand_in("npx", tmp_path), encoding="utf-8")
     npx.chmod(0o700)
     other = subprocess.run([str(npx), "-y", "left-pad"], capture_output=True, text=True,
                            timeout=30, check=False)
@@ -164,7 +164,7 @@ def test_a_skill_that_would_change_a_control_is_refused(text, why):
 
 def test_links_and_special_files_are_refused(tmp_path):
     (tmp_path / "s" / "a").mkdir(parents=True)
-    (tmp_path / "s" / "a" / "SKILL.md").write_text(GOOD)
+    (tmp_path / "s" / "a" / "SKILL.md").write_text(GOOD, encoding="utf-8")
     os.symlink("/etc/hostname", tmp_path / "s" / "a" / "leak.md")
     with pytest.raises(rendered_skills.Refused, match="link"):
         rendered_skills.read_skills(tmp_path / "s")
@@ -173,15 +173,15 @@ def test_links_and_special_files_are_refused(tmp_path):
 def test_the_service_records_and_offers_a_read_only_copy(tmp_path):
     call = tmp_path / "work" / "call"
     (call / ".claude" / "skills" / "edit-program").mkdir(parents=True)
-    (call / ".claude" / "skills" / "edit-program" / "SKILL.md").write_text(GOOD)
+    (call / ".claude" / "skills" / "edit-program" / "SKILL.md").write_text(GOOD, encoding="utf-8")
     record = tmp_path / rendered_skills.RECORD
     svc = rendered_skills.SkillService(tmp_path / "s.sock", roots=(tmp_path / "work",),
                                        offered=tmp_path / "offered", record=record)
     got = svc.decide(json.dumps({"cwd": str(call), "folder": ".claude/skills"}).encode())
     plugin = Path(got["plugin"])
     assert got["skills"] == ["edit-program"]
-    assert (plugin / "skills" / "edit-program" / "SKILL.md").read_text() == GOOD
-    assert json.loads((plugin / ".claude-plugin" / "plugin.json").read_text())["name"]
+    assert (plugin / "skills" / "edit-program" / "SKILL.md").read_text(encoding="utf-8") == GOOD
+    assert json.loads((plugin / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["name"]
     rows = rendered_skills.rows(tmp_path)
     assert [(r["skill"], r["file"], r["sha256"]) for r in rows] == [
         ("edit-program", "SKILL.md", hashlib.sha256(GOOD.encode()).hexdigest())]
@@ -275,9 +275,9 @@ def test_its_agents_run_through_headless_and_haskaps_wrapper_with_checked_skills
 
     stand = tmp_path / "standin"
     stand.mkdir()
-    (stand / "claude").write_text(CLAUDE)
+    (stand / "claude").write_text(CLAUDE, encoding="utf-8")
     (stand / "claude").chmod(0o755)
-    (stand / "orchestrator.py").write_text(ORCHESTRATOR)
+    (stand / "orchestrator.py").write_text(ORCHESTRATOR, encoding="utf-8")
     monkeypatch.setattr(cc, "installed", lambda *a, **k: {
         "version": "2.1.296", "home": stand, "binary": stand / "claude"})
     monkeypatch.setattr(cc, "binary_refusal", lambda found: "")
@@ -302,7 +302,7 @@ def test_its_agents_run_through_headless_and_haskaps_wrapper_with_checked_skills
     (tmp_path / "ws").mkdir()
     (tmp_path / "rec").mkdir()
     task = tmp_path / "task.md"
-    task.write_text("example: circpack\nPack circles.\n")
+    task.write_text("example: circpack\nPack circles.\n", encoding="utf-8")
     try:
         outcome = entry_run.run_entry(
             "ai-scientist-v3", "study", proxy_state=proxy.ProxyState({}, generations={}),
@@ -314,9 +314,9 @@ def test_its_agents_run_through_headless_and_haskaps_wrapper_with_checked_skills
         b.stop()
         shutil.rmtree(ptmp, ignore_errors=True)
     assert outcome.status == "completed", outcome
-    said = {s["call"]: s for s in json.loads((tmp_path / "out" / "said.json").read_text())}
+    said = {s["call"]: s for s in json.loads((tmp_path / "out" / "said.json").read_text(encoding="utf-8"))}
     work = tmp_path / "scratch" / "work"
-    good = json.loads((work / "good" / "claude-call.json").read_text())
+    good = json.loads((work / "good" / "claude-call.json").read_text(encoding="utf-8"))
     # Headless's own --dangerously-skip-permissions is gone; Claude Code's own adapter's
     # controls are there (its permission mode, its command hook, no settings of its own).
     assert said["good"]["rc"] == 0, said["good"]
@@ -351,7 +351,7 @@ def test_its_pipeline_checks_its_configuration_in_its_jail(tmp_path, monkeypatch
     (tmp_path / "ws").mkdir()
     (tmp_path / "rec").mkdir()
     task = tmp_path / "task.md"
-    task.write_text("example: circpack\nideas: 2\nreplications: 1\nanalyses: 1\nPack circles.\n")
+    task.write_text("example: circpack\nideas: 2\nreplications: 1\nanalyses: 1\nPack circles.\n", encoding="utf-8")
     try:
         outcome = entry_run.run_entry(
             "ai-scientist-v3", "study", proxy_state=proxy.ProxyState({}, generations={}),
@@ -363,7 +363,7 @@ def test_its_pipeline_checks_its_configuration_in_its_jail(tmp_path, monkeypatch
         b.stop()
         shutil.rmtree(ptmp, ignore_errors=True)
     assert outcome.status == "completed", outcome
-    log = (tmp_path / "scratch" / "work" / "agsci.log").read_text()
+    log = (tmp_path / "scratch" / "work" / "agsci.log").read_text(encoding="utf-8")
     assert "container.enabled=true" in log and "Config error" not in log, log[-3000:]
     assert f"--container-image {runner.image_tag()}" in log
     assert "src/scripts/paper.sh --agent claude --agent-model claude-x" in log
@@ -408,9 +408,9 @@ def test_a_gemini_agents_skills_are_replaced_by_haskaps_checked_copy(tmp_path):
 
     call = tmp_path / "work" / "call"
     (call / ".gemini" / "skills" / "edit-program").mkdir(parents=True)
-    (call / ".gemini" / "skills" / "edit-program" / "SKILL.md").write_text(GOOD)
+    (call / ".gemini" / "skills" / "edit-program" / "SKILL.md").write_text(GOOD, encoding="utf-8")
     stand = tmp_path / "gemini-standin"
-    stand.write_text("#!/bin/sh\nreadlink .gemini/skills\ncat .gemini/skills/edit-program/SKILL.md\n")
+    stand.write_text("#!/bin/sh\nreadlink .gemini/skills\ncat .gemini/skills/edit-program/SKILL.md\n", encoding="utf-8")
     stand.chmod(0o755)
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
@@ -444,7 +444,7 @@ def test_codex_and_opencode_are_offered_the_checked_copy(tmp_path, host, folder)
 
     call = tmp_path / "work" / "call"
     (call / folder / "edit-program").mkdir(parents=True)
-    (call / folder / "edit-program" / "SKILL.md").write_text(GOOD)
+    (call / folder / "edit-program" / "SKILL.md").write_text(GOOD, encoding="utf-8")
     svc = rendered_skills.SkillService(tmp_path / "s.sock", roots=(tmp_path / "work",),
                                        offered=tmp_path / "offered",
                                        record=tmp_path / rendered_skills.RECORD).start()
@@ -461,12 +461,12 @@ def test_codex_and_opencode_are_offered_the_checked_copy(tmp_path, host, folder)
     out = done.stdout.strip()
     if host == "codex":
         home = Path(out)
-        assert (home / ".agents" / "skills" / "edit-program" / "SKILL.md").read_text() == GOOD
+        assert (home / ".agents" / "skills" / "edit-program" / "SKILL.md").read_text(encoding="utf-8") == GOOD
         assert str(home).startswith(str(tmp_path / "offered"))
     else:
         doc = json.loads(out)
         (skills,) = doc["skills"]
-        assert (Path(skills) / "edit-program" / "SKILL.md").read_text() == GOOD
+        assert (Path(skills) / "edit-program" / "SKILL.md").read_text(encoding="utf-8") == GOOD
         assert doc["permissions"] == [{"action": "skill", "resource": "edit-program",
                                        "effect": "allow"}]
 
@@ -562,9 +562,9 @@ def test_its_agents_run_in_its_containers_with_haskaps_controls(tmp_path, monkey
 
     stand = tmp_path / "standin"
     stand.mkdir()
-    (stand / "claude").write_text(CLAUDE_IN_CONTAINER)
+    (stand / "claude").write_text(CLAUDE_IN_CONTAINER, encoding="utf-8")
     (stand / "claude").chmod(0o755)
-    (stand / "orchestrator.sh").write_text(CONTAINER_ORCHESTRATOR)
+    (stand / "orchestrator.sh").write_text(CONTAINER_ORCHESTRATOR, encoding="utf-8")
     # A small agent image (its Containerfile's base and what Haskap's hooks need), named as
     # the run names its own.
     ctx = stand / "image"
@@ -572,7 +572,7 @@ def test_its_agents_run_in_its_containers_with_haskaps_controls(tmp_path, monkey
     base = ("docker.io/library/python@sha256:"
             "44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64")
     (ctx / "Containerfile").write_text(
-        f"FROM {base}\nRUN ln -sf /usr/local/bin/python3 /usr/bin/python3 && mkdir -p /workspace\n")
+        f"FROM {base}\nRUN ln -sf /usr/local/bin/python3 /usr/bin/python3 && mkdir -p /workspace\n", encoding="utf-8")
     tag = "localhost/haskap/ai-scientist-v3-agent:test"
     monkeypatch.setattr(runner, "image_tag", lambda: tag)
     # Built into the entry's own image store first (the run's way out here reaches only
@@ -637,7 +637,7 @@ def test_its_agents_run_in_its_containers_with_haskaps_controls(tmp_path, monkey
     (tmp_path / "ws").mkdir()
     (tmp_path / "rec").mkdir()
     task = tmp_path / "task.md"
-    task.write_text("example: circpack\nPack circles.\n")
+    task.write_text("example: circpack\nPack circles.\n", encoding="utf-8")
     try:
         outcome = entry_run.run_entry(
             "ai-scientist-v3", "study", proxy_state=proxy.ProxyState({}, generations={}),
@@ -652,7 +652,7 @@ def test_its_agents_run_in_its_containers_with_haskaps_controls(tmp_path, monkey
         shutil.rmtree(ptmp, ignore_errors=True)
     assert outcome.status == "completed", outcome
     call = tmp_path / "scratch" / "work" / "call"
-    got = json.loads((call / "claude-call.json").read_text())
+    got = json.loads((call / "claude-call.json").read_text(encoding="utf-8"))
     # Started by its pinned Headless in the container, through Haskap's wrapper there: Headless's
     # --dangerously-skip-permissions gone, Claude Code's own adapter's controls given.
     assert got["cwd"] == "/workspace"
@@ -719,7 +719,7 @@ def test_its_reviewer_runs_through_haskaps_uv_on_the_runs_openai_route(tmp_path)
                     "d.save(sys.argv[1])"), str(pdf)], check=True, capture_output=True)
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    (bin_dir / "uv").write_text(runner.uv_stand_in(e.source_dir, python))
+    (bin_dir / "uv").write_text(runner.uv_stand_in(e.source_dir, python), encoding="utf-8")
     (bin_dir / "uv").chmod(0o755)
     other = subprocess.run([str(bin_dir / "uv"), "run", "--script", "/tmp/other.py"],
                            capture_output=True, text=True, check=False)
@@ -739,12 +739,12 @@ def test_its_reviewer_runs_through_haskaps_uv_on_the_runs_openai_route(tmp_path)
     finally:
         srv.shutdown()
     assert done.returncode == 0, (done.stdout[-3000:], done.stderr[-3000:])
-    got = json.loads((out / "review.json").read_text())
+    got = json.loads((out / "review.json").read_text(encoding="utf-8"))
     assert got.get("Decision") == "Accept" or got.get("review", {}).get("Decision") == "Accept", got
     # Its five reviews and the meta-review, each on its own model, on the run's grant.
     assert len(asked) >= 2 and {m for _p, m, _a in asked} == {"o4-mini-2025-04-16"}
     assert all(p == "/v1/chat/completions" and a == "Bearer grant-token" for p, _m, a in asked)
-    assert json.loads((out / "run.json").read_text())["phases"] == {"review": "completed"}
+    assert json.loads((out / "run.json").read_text(encoding="utf-8"))["phases"] == {"review": "completed"}
 
 
 # Its run inspector (the inspect entry point), in its real jail: its own backend serving its
@@ -766,7 +766,7 @@ def test_its_run_inspector_is_served_on_the_results_given(tmp_path):
         got = page.get(8765, "/")
         assert got.startswith(b"HTTP/1.1 200") and b"<div id=\"root\">" in got, got[:300]
     assert page.outcome.status == "stopped", page.outcome.detail
-    said = json.loads((tmp_path / "out" / "inspector.json").read_text())
+    said = json.loads((tmp_path / "out" / "inspector.json").read_text(encoding="utf-8"))
     assert said["port"] == 8765 and said["state"] == "served"
 
 
@@ -788,7 +788,7 @@ def test_its_inspector_needs_results_and_its_built_pages(tmp_path):
     with pytest.raises(ValueError, match="pages are not built"):
         runner.RUNNER.prepare(ctx)
     (tmp_path / "inst" / "inspector" / "dist").mkdir(parents=True)
-    (tmp_path / "inst" / "inspector" / "dist" / "index.html").write_text("<html></html>")
+    (tmp_path / "inst" / "inspector" / "dist" / "index.html").write_text("<html></html>", encoding="utf-8")
     with pytest.raises(ValueError, match="results you give"):
         runner.RUNNER.prepare(ctx)
     (tmp_path / "r").mkdir()

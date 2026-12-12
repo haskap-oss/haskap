@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import io
 import json
+import sys
 import threading
 import time
 
@@ -503,6 +504,8 @@ def test_haskaps_voice_is_a_setting_with_a_sample(monkeypatch):
     assert status == 200 and base64.b64decode(out["audio"])[:4] == b"RIFF"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="voice calls have no Windows "
+                    "build pinned (eSpeak NG's wheel and Japanese's reader are per platform)")
 def test_the_speech_pins_are_complete_and_apart_from_voice_inputs():
     from harness.voice import runtime
 

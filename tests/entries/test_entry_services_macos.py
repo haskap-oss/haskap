@@ -8,13 +8,13 @@
 
 from __future__ import annotations
 
-import socket
 import sys
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+from adapters._shared.injail import unix_client
 from harness.entries import (
     agent_jails,
     ask_person,
@@ -78,8 +78,7 @@ def test_linux_limits_are_as_before(tmp_path):
         socket_path.check_mac_in(parent, "hr-", "risk.sock")       # nothing to refuse
         with meter_service.serve(bound=1, parent=parent) as svc:
             assert len(str(svc.path)) == 105
-            c = socket.socket(socket.AF_UNIX)
-            c.connect(str(svc.path))
+            c = unix_client.connect(str(svc.path))
             c.close()
 
 
@@ -99,8 +98,7 @@ def test_a_vendor_signin_is_refused_on_macos(monkeypatch):
 def test_on_a_real_mac_services_bind_in_the_temporary_folder():
     with meter_service.serve(bound=1) as svc:
         assert len(str(svc.path)) <= 103
-        c = socket.socket(socket.AF_UNIX)
-        c.connect(str(svc.path))
+        c = unix_client.connect(str(svc.path))
         c.close()
     with proxy_socket.serve(1) as path:
         assert path.exists()

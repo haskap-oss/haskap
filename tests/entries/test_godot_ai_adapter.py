@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import re
 import shutil
 import socket
@@ -33,6 +34,7 @@ from types import SimpleNamespace
 import pytest
 
 from harness.entries import broker, install, packs, registry
+from harness.runtime import winsock_unix
 from tests.entries.test_blender_mcp_adapter import _hook, _Risk
 
 HERE = Path(__file__).resolve().parents[2]
@@ -73,12 +75,12 @@ def test_godot_ai_is_a_sound_pack_on_claude_code_or_codex():
         "v4.4.1", "643c64f3edf984a9668b3043f4d20ebb2bbec6b6")
     assert m.upstream.licence == "MIT"
     for f in m.upstream.licence_files:
-        assert "MIT License" in (e.source_dir / f).read_text(), f
+        assert "MIT License" in (e.source_dir / f).read_text(encoding="utf-8"), f
     assert e.source_refusal() == ""
     for f in ("plugin/addons/godot_ai/plugin.cfg", "src/godot_ai/attach/main.py",
               "pyproject.toml"):
         assert (e.source_dir / f).is_file(), f
-    assert 'version="4.4.1"' in (e.source_dir / "plugin/addons/godot_ai/plugin.cfg").read_text()
+    assert 'version="4.4.1"' in (e.source_dir / "plugin/addons/godot_ai/plugin.cfg").read_text(encoding="utf-8")
     assert m.pack.hosts == ("claude-code", "codex", "opencode") and packs.problems(e) == []
     for host in m.pack.hosts:
         assert m.controls == registry.get(host).manifest.controls
@@ -100,19 +102,19 @@ def test_its_godot_is_godogens_pinned_472_build():
 
 
 def test_its_server_environment_is_hash_locked_at_the_versions_it_demands():
-    text = (_entry().adapter_dir / "requirements.lock").read_text()
+    text = (_entry().adapter_dir / "requirements.lock").read_text(encoding="utf-8")
     reqs = [r for r in text.replace("\\\n", " ").splitlines()
             if r.strip() and not r.lstrip().startswith("#")]
     assert reqs and all("==" in r and "--hash=sha256:" in r for r in reqs)
     pinned = {r.split("==")[0].strip(): r.split("==")[1].split()[0] for r in reqs}
     # The server refuses to start on any other version of these (runtime_dependencies.py).
-    src = (_entry().source_dir / "src/godot_ai/runtime_dependencies.py").read_text()
+    src = (_entry().source_dir / "src/godot_ai/runtime_dependencies.py").read_text(encoding="utf-8")
     demanded = dict(re.findall(r'"([a-z0-9-]+)": "([0-9.]+)"', src))
     assert demanded and all(pinned.get(k) == v for k, v in demanded.items()), demanded
     # Resolved no newer than the release's own dependency cutoff.
     assert "--exclude-newer 2026-11-03T00:46:44Z" in text
     assert 'dependency_cutoff="2026-11-03T00:46:44Z"' in (
-        _entry().source_dir / "plugin/addons/godot_ai/plugin.cfg").read_text()
+        _entry().source_dir / "plugin/addons/godot_ai/plugin.cfg").read_text(encoding="utf-8")
 
 
 def _installed(tmp_path: Path, monkeypatch) -> Path:
@@ -203,7 +205,7 @@ def test_the_hook_shows_each_script_as_the_gdscript_it_is(tmp_path, allowed, cod
 def test_the_shim_writes_a_project_with_the_plugin_enabled(tmp_path):
     shim = _shim()
     shim.prepare_project(tmp_path, _entry().source_dir)
-    text = (tmp_path / "project.godot").read_text()
+    text = (tmp_path / "project.godot").read_text(encoding="utf-8")
     assert 'enabled=PackedStringArray("res://addons/godot_ai/plugin.cfg")' in text
     assert 'renderer/rendering_method="gl_compatibility"' in text
     plugin = tmp_path / "addons" / "godot_ai"
@@ -213,10 +215,10 @@ def test_the_shim_writes_a_project_with_the_plugin_enabled(tmp_path):
         p.relative_to(src) for p in src.rglob("*"))
     assert all(p.stat().st_mode & stat.S_IWUSR for p in plugin.rglob("*"))
     # A plugin the agent changed is put back as pinned on the next start.
-    (plugin / "plugin.cfg").write_text("changed")
+    (plugin / "plugin.cfg").write_text("changed", encoding="utf-8")
     shim.prepare_project(tmp_path, _entry().source_dir)
     assert (plugin / "plugin.cfg").read_bytes() == (src / "plugin.cfg").read_bytes()
-    assert (tmp_path / "project.godot").read_text() == text
+    assert (tmp_path / "project.godot").read_text(encoding="utf-8") == text
 
 
 ENABLED = 'enabled=PackedStringArray("res://addons/godot_ai/plugin.cfg")'
@@ -243,8 +245,10 @@ def test_the_shim_keeps_the_capability_record_in_private_folders(tmp_path):
     for var in ("GODOT_AI_CAPABILITY_DIR", "GODOT_AI_RUNTIME_DIR"):
         folder = Path(env[var])
         assert folder.parent == private
-        assert stat.S_IMODE(folder.stat().st_mode) == 0o700
-    assert stat.S_IMODE(private.stat().st_mode) == 0o700
+        if os.name != "nt":  # Windows has no permission bits: its access lists decide
+            assert stat.S_IMODE(folder.stat().st_mode) == 0o700
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(private.stat().st_mode) == 0o700
     assert env["PYTHONPATH"] == str(_entry().source_dir / "src")
     assert env["PYTHONSAFEPATH"] == "1"
 
@@ -365,9 +369,8 @@ def test_the_jail_serves_godot_ai_with_a_live_editor_behind_it(tmp_path):
     ws, scratch = run / "ws", run / "scratch"
     for d in (ws, scratch / "home", ptmp):
         d.mkdir(parents=True)
-    (scratch / "client.py").write_text(CLIENT)
-    relay = socket.socket(socket.AF_UNIX)
-    relay.bind(str(ptmp / "relay.sock"))
+    (scratch / "client.py").write_text(CLIENT, encoding="utf-8")
+    relay = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
     (srv,) = packs.mcp_servers(_entry()).values()
     b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
     req = {"entry": "claude-code", "pack": "godot-ai", "proxy_socket": "/tmp/relay.sock",
@@ -468,10 +471,9 @@ def test_the_jail_runs_godot_ais_tests_game_eval_and_plugin_reload(tmp_path):
     ws, scratch = run / "ws", run / "scratch"
     for d in (ws, scratch / "home", ptmp):
         d.mkdir(parents=True)
-    (scratch / "client.py").write_text(MORE_CLIENT)
-    (scratch / "calls.json").write_text(json.dumps(MORE_CALLS))
-    relay = socket.socket(socket.AF_UNIX)
-    relay.bind(str(ptmp / "relay.sock"))
+    (scratch / "client.py").write_text(MORE_CLIENT, encoding="utf-8")
+    (scratch / "calls.json").write_text(json.dumps(MORE_CALLS), encoding="utf-8")
+    relay = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
     (srv,) = packs.mcp_servers(_entry()).values()
     b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
     req = {"entry": "claude-code", "pack": "godot-ai", "proxy_socket": "/tmp/relay.sock",

@@ -39,6 +39,7 @@ import time
 from pathlib import Path
 
 from harness.entries.refusals import EntryRefused
+from harness.runtime import file_lock
 
 # The folder beside an entry's installations, the folder in it the jail sees, the record of
 # what Haskap computed, and the lock one launch holds.
@@ -119,7 +120,7 @@ def _signature(st: os.stat_result) -> list[int]:
 # Returns: (the sha256 of regular file ``path``, its stat), read without following a link.
 # Errors: OSError when it is not a regular file with one link, or cannot be read.
 def _sha256(path: Path) -> tuple[str, os.stat_result]:
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0))
+    fd = os.open(path, os.O_RDONLY | file_lock.NOFOLLOW | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0))
     try:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
@@ -281,7 +282,7 @@ def _save(where: Path, holds: str, files: dict) -> None:
     tmp = where / f".{RECORD}.{os.getpid()}.tmp"
     tmp.write_text(json.dumps({"holds": holds, "files": files}, indent=2, sort_keys=True) + "\n",
                    encoding="utf-8")
-    os.replace(tmp, where / RECORD)
+    file_lock.replace(tmp, where / RECORD)
 
 
 # Returns: The space the files of cache folder ``files`` take.
@@ -307,12 +308,12 @@ def _make(where: Path) -> Path:
 # Returns: The descriptor holding entry folder ``where``'s lock, taken without waiting.
 # Errors: Busy when another launch holds it.
 def _lock(where: Path) -> int:
-    import fcntl
+    from harness.runtime import file_lock
 
-    fd = os.open(where / LOCK, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW
+    fd = os.open(where / LOCK, os.O_RDWR | os.O_CREAT | file_lock.NOFOLLOW
                  | getattr(os, "O_CLOEXEC", 0), 0o600)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        file_lock.flock(fd, file_lock.LOCK_EX | file_lock.LOCK_NB)
     except OSError:
         os.close(fd)
         raise Busy("another run of it is using its model cache") from None

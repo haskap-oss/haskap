@@ -98,23 +98,23 @@ def test_saving_the_gateway_file_never_replaces_one_the_person_edited():
     assert not path.exists()
     signin.device_cert_header()
     r = remote_access.save_caddyfile(ORIGIN, 8765)
-    assert r["ok"] and r["state"] == "absent" and path.read_text() == remote_access.caddyfile(ORIGIN, 8765)
+    assert r["ok"] and r["state"] == "absent" and path.read_text(encoding="utf-8") == remote_access.caddyfile(ORIGIN, 8765)
     assert remote_access.save_caddyfile(ORIGIN, 8765)["state"] == "current"
     # An older generated file (another port): replaced, and the answer says to restart.
-    path.write_text(remote_access.caddyfile(ORIGIN, 9999))
+    path.write_text(remote_access.caddyfile(ORIGIN, 9999), encoding="utf-8")
     r = remote_access.save_caddyfile(ORIGIN, 8765)
     assert r["ok"] and r["state"] == "generated" and "docker restart haskap-gateway" in r["detail"]
-    assert path.read_text() == remote_access.caddyfile(ORIGIN, 8765)
+    assert path.read_text(encoding="utf-8") == remote_access.caddyfile(ORIGIN, 8765)
     # Edited after Haskap wrote it, or written by hand without the checksum line.
     edited = remote_access.caddyfile(ORIGIN, 9999).replace("health_fails 2", "health_fails 4")
     hand = edited.rsplit("# Written by Haskap", 1)[0]
     for text in (edited, hand):
-        path.write_text(text)
+        path.write_text(text, encoding="utf-8")
         assert remote_access.deployed(ORIGIN, 8765)["state"] == "customised"
         r = remote_access.save_caddyfile(ORIGIN, 8765)
         assert not r["ok"] and r["state"] == "customised"
         assert "left it as it is" in r["detail"] and "docker restart haskap-gateway" in r["detail"]
-        assert path.read_text() == text, "a customised file is never replaced"
+        assert path.read_text(encoding="utf-8") == text, "a customised file is never replaced"
 
 
 # Checks that remote access starts off, enable() stores the normalised origin in a
@@ -123,7 +123,8 @@ def test_remote_access_is_off_until_turned_on_and_off_again():
     assert remote_access.load().enabled is False
     r = remote_access.enable(ORIGIN + "/")
     assert r.enabled and r.origin == ORIGIN and r.netloc == "pc1.lan:8443"
-    assert oct(remote_access.settings_path().stat().st_mode & 0o777) == "0o600"
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert oct(remote_access.settings_path().stat().st_mode & 0o777) == "0o600"
     assert remote_access.disable().enabled is False
 
 
@@ -304,7 +305,7 @@ def _fake_docker(tmp_path, monkeypatch):
 
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    (bin_dir / "docker").write_text(FAKE_DOCKER)
+    (bin_dir / "docker").write_text(FAKE_DOCKER, encoding="utf-8")
     (bin_dir / "docker").chmod(0o755)
     root = tmp_path / "root.crt"
     root.write_bytes(device_certs.ca_pem())
@@ -335,10 +336,12 @@ def test_turn_on_sets_up_starts_and_checks_the_gateway_in_one_press(journey, tmp
     for name in ("Caddyfile", "client-ca.pem", "devices.pem", remote_access.ROOT_FILE):
         assert (folder / name).is_file(), name
     key = remote_access.ca_key_path()
-    assert key.is_file() and key.stat().st_mode & 0o777 == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert key.is_file() and key.stat().st_mode & 0o777 == 0o600
     assert not (folder / remote_access.ROOT_KEY_FILE).exists(), "the authority's key is not where the gateway reads"
-    assert (folder / remote_access.SERVER_KEY_FILE).stat().st_mode & 0o777 == 0o600
-    calls = fake["log"].read_text().splitlines()
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert (folder / remote_access.SERVER_KEY_FILE).stat().st_mode & 0o777 == 0o600
+    calls = fake["log"].read_text(encoding="utf-8").splitlines()
     run = next(c for c in calls if c.startswith("run "))
     assert f"--name {remote_access.CONTAINER} " in run and "--restart unless-stopped" in run, run
     assert remote_access.CONTAINER != "haskap-gateway", "a test never touches the real gateway"
@@ -350,15 +353,15 @@ def test_turn_on_sets_up_starts_and_checks_the_gateway_in_one_press(journey, tmp
     assert root["pem"].startswith("-----BEGIN CERTIFICATE-----") and len(root["sha256"].split(":")) == 32, root
     # Pressed again: the running container is restarted; an edited Caddyfile is kept and used.
     path = folder / "Caddyfile"
-    path.write_text(path.read_text() + "# mine\n")
+    path.write_text(path.read_text(encoding="utf-8") + "# mine\n", encoding="utf-8")
     status, r = _req(journey, "POST", "/api/access/start", body={}, session=sid)
     assert r["ok"] and r["started"]["kept"] and r["origin"] == ORIGIN, r
-    assert path.read_text().endswith("# mine\n")
-    assert any(c.startswith("restart ") for c in fake["log"].read_text().splitlines())
+    assert path.read_text(encoding="utf-8").endswith("# mine\n")
+    assert any(c.startswith("restart ") for c in fake["log"].read_text(encoding="utf-8").splitlines())
     # A new authority (here: its files removed) gets a container and data volume of its own.
     (folder / remote_access.ROOT_FILE).unlink()
     status, r = _req(journey, "POST", "/api/access/start", body={}, session=sid)
-    calls = fake["log"].read_text().splitlines()
+    calls = fake["log"].read_text(encoding="utf-8").splitlines()
     assert r["ok"] and f"rm -f {remote_access.CONTAINER}" in calls and f"volume rm {volume}" in calls, calls
     assert any(c.startswith("run ") and volume not in c for c in calls), calls
     status, r = _req(journey, "POST", "/api/access/stop", session=sid)
@@ -463,7 +466,7 @@ def test_vpns_are_found_by_their_interfaces(monkeypatch, tmp_path):
         {"ifname": "wg0", "flags": [], "addr_info": [{"local": "10.8.0.1"}]},
         {"ifname": "wg1", "flags": ["UP"], "addr_info": [{"local": "203.0.113.9"}]}]
     fake = tmp_path / "ip"
-    fake.write_text("#!/bin/sh\ncat <<'EOF'\n" + json.dumps(links) + "\nEOF\n")
+    fake.write_text("#!/bin/sh\ncat <<'EOF'\n" + json.dumps(links) + "\nEOF\n", encoding="utf-8")
     fake.chmod(0o755)
     monkeypatch.setattr(remote_access.shutil, "which", lambda name: str(fake) if name == "ip" else None)
     assert remote_access.vpns() == [
@@ -501,7 +504,7 @@ def test_from_anywhere_lets_in_the_vpn_address_and_no_other(journey, tmp_path, m
                                             ("# ENABLED=yes\nENABLED=no\n", "")])
 def test_the_firewall_is_reported_only_when_ufw_is_on(tmp_path, monkeypatch, text, want):
     conf = tmp_path / "ufw.conf"
-    conf.write_text(text)
+    conf.write_text(text, encoding="utf-8")
     real = remote_access.Path
     monkeypatch.setattr(remote_access, "Path",
                         lambda p, *a: real(conf) if str(p) == "/etc/ufw/ufw.conf" else real(p, *a))
@@ -603,7 +606,7 @@ def gateway(journey, tmp_path, monkeypatch):
     text = re.sub(r"\ttls (\S+) (\S+) \{.*?\n\t\}\n", r"\ttls \1 \2\n",
                   remote_access.caddyfile(origin, journey["state"].port), flags=re.DOTALL)
     text = text.replace("{http.request.tls.client.fingerprint}", device[remote_access.CERT_HEADER])
-    (conf / "Caddyfile").write_text(text)
+    (conf / "Caddyfile").write_text(text, encoding="utf-8")
     remote_access.ensure_server_cert([origin], conf)
     name = f"haskap-gateway-test-{port}"
     subprocess.run(["docker", "run", "-d", "--rm", "--name", name, "--network", "host",
@@ -786,7 +789,7 @@ def test_the_gateway_rides_out_one_slow_check_and_marks_a_down_haskap_until_it_r
     origin = f"https://{ip}:{port}"
     conf = tmp_path / "gateway"
     conf.mkdir()
-    (conf / "Caddyfile").write_text(remote_access.caddyfile(origin, httpd.server_address[1]))
+    (conf / "Caddyfile").write_text(remote_access.caddyfile(origin, httpd.server_address[1]), encoding="utf-8")
     # The gateway's device-certificate files beside it; the requests show Haskap's own check
     # certificate, which the pinned list always holds.
     from harness.access import device_certs

@@ -131,7 +131,7 @@ def _store(config: Path, token: str, left_s: float) -> None:
     (config / ".credentials.json").write_text(json.dumps({"claudeAiOauth": {
         "accessToken": token, "refreshToken": "sk-ant-ort01-never-read",
         "expiresAt": int((time.time() + left_s) * 1000),
-        "scopes": ["user:inference", "user:profile"], "subscriptionType": "max"}}))
+        "scopes": ["user:inference", "user:profile"], "subscriptionType": "max"}}), encoding="utf-8")
 
 
 # The headers and body of a request as the pinned Claude Code sends it on a Claude sign-in
@@ -318,7 +318,7 @@ def test_its_machine_launch_holds_the_grant_as_its_oauth_token(tmp_path, monkeyp
     for d in ("ws", "out", "scratch"):
         (tmp_path / d).mkdir()
     task = tmp_path / "task.md"
-    task.write_text("Say done.")
+    task.write_text("Say done.", encoding="utf-8")
     grant = "hx-" + "g" * 32
     ctx = RunContext(entry=entry, entry_point=entry.manifest.entry_points[0],
                      install_dir=install.installed(entry), workspace=tmp_path / "ws",
@@ -370,13 +370,13 @@ def run_on_machine(tmp_path: Path, monkeypatch, transport, remote_root: str) -> 
     monkeypatch.setattr(cc, "auth_status", lambda *a, **k: {
         "loggedIn": True, "authMethod": cc.SUBSCRIPTION_METHOD, "apiKeySource": None})
     config = _signed_in(monkeypatch, tmp_path)
-    (config / "settings.json").write_text('{"marker": "this-computers-own-config"}')
+    (config / "settings.json").write_text('{"marker": "this-computers-own-config"}', encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxcc-", dir="/tmp"))
     ws, out, scratch = tmp_path / "ws", tmp_path / "out", tmp_path / "scratch"
     ws.mkdir()
-    (ws / "README.md").write_text("A project.\n")
+    (ws / "README.md").write_text("A project.\n", encoding="utf-8")
     task = tmp_path / "task.md"
-    task.write_text("Write hello.txt saying hi, then say done.")
+    task.write_text("Write hello.txt saying hi, then say done.", encoding="utf-8")
     Anthropic.write_to = str(ws / "hello.txt")
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path],
                       machines=lambda _mid: transport, remote_root=remote_root).start()
@@ -408,7 +408,7 @@ def check_machine_run(got: dict, sent: bytes) -> None:
     assert outcome.status == "completed", (outcome, events[-5:])
     assert events[0]["event"] == "adapter_started" and events[0].get("machine") == "m1"
     # It wrote the file on the machine with its own tool, brought back here.
-    assert (got["ws"] / "hello.txt").read_text() == "hi\n"
+    assert (got["ws"] / "hello.txt").read_text(encoding="utf-8") == "hi\n"
     # Its model requests went through the tunnel and the proxy, to Anthropic's stand-in, with
     # the plan's sign-in, in Claude Code's own shape; each recorded on the plan.
     assert len(Anthropic.seen) >= 2, calls
@@ -479,7 +479,7 @@ def test_in_the_macs_linux_vm_claude_code_is_relayed_as_on_a_machine(tmp_path, m
     ws, out, scratch = tmp_path / "ws", tmp_path / "out", tmp_path / "scratch"
     ws.mkdir()
     task = tmp_path / "task.md"
-    task.write_text("Say done.")
+    task.write_text("Say done.", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxvm-", dir="/tmp"))
     vm = _StandinVm()
     try:

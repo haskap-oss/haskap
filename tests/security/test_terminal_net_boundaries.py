@@ -113,7 +113,7 @@ def certs(tmp_path_factory) -> dict:
     (d / "ext.cnf").write_text(
         "subjectAltName=DNS:pypi.org,DNS:registry.npmjs.org,DNS:files.pythonhosted.org,"
         "IP:127.0.0.1\nbasicConstraints=CA:FALSE\nkeyUsage=digitalSignature\n"
-        "extendedKeyUsage=serverAuth\n")
+        "extendedKeyUsage=serverAuth\n", encoding="utf-8")
     for cmd in (["req", "-x509", *ec, "-keyout", "ca.key", "-out", "ca.pem", "-days", "2",
                  "-subj", "/CN=Haskap stand-in CA",
                  "-addext", "basicConstraints=critical,CA:TRUE",
@@ -583,7 +583,7 @@ def test_swapping_a_checked_socket_for_another_reaches_nothing(tmp_path):
     t = threading.Thread(target=serve, daemon=True)
     t.start()
     script = tmp_path / "race.py"
-    script.write_text(RACE_PROBE)
+    script.write_text(RACE_PROBE, encoding="utf-8")
     env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path)}
     try:
         got = subprocess.run([sys.executable, "-I", str(confine.CONFINE_PY),

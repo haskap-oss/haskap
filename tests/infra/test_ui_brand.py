@@ -56,9 +56,9 @@ def _fetch(url: str):
 # Returns: the local paths that index.html (href and url(...)) and site.webmanifest (src)
 #   name.
 def _referenced() -> set[str]:
-    page = PAGE.read_text()
+    page = PAGE.read_text(encoding="utf-8")
     refs = set(re.findall(r'href="(/[^"]+)"', page)) | set(re.findall(r'url\("(/[^"]+)"\)', page))
-    manifest = (ASSETS / "site.webmanifest").read_text()
+    manifest = (ASSETS / "site.webmanifest").read_text(encoding="utf-8")
     return refs | set(re.findall(r'"src": "(/[^"]+)"', manifest))
 
 

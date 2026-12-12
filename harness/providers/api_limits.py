@@ -19,12 +19,12 @@
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import os
 from pathlib import Path
 
 from harness.catalog import capabilities
 from harness.paths import api_limits_path
+from harness.runtime import file_lock
 
 # The per-token routes whose refusals are kept here: every pay-as-you-go
 # connection of the provider capability registry.
@@ -60,13 +60,13 @@ def fingerprint(route: str, cwd: Path | None = None) -> str:
 def _locked():
     p = api_limits_path().with_suffix(".lock")
     p.parent.mkdir(parents=True, exist_ok=True)
-    with open(p, "a") as fh:
+    with open(p, "a", encoding="utf-8") as fh:
         os.chmod(p, 0o600)
-        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+        file_lock.flock(fh.fileno(), file_lock.LOCK_EX)
         try:
             yield
         finally:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            file_lock.flock(fh.fileno(), file_lock.LOCK_UN)
 
 
 # Every route's record, or {} when there is none or the file is unreadable.

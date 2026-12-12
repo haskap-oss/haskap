@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from harness.runtime import confine, untrusted
+from harness.runtime import confine, untrusted, winsock_unix
 
 pytestmark = pytest.mark.skipif(confine.abi() < 6, reason="no Landlock ABI 6 here")
 
@@ -53,7 +53,7 @@ def test_no_confined_worker_inherits_a_provider_key(dummy_key, tmp_path):
 # /proc/self/fd.
 def test_no_confined_worker_inherits_a_protected_descriptor(tmp_path):
     record = tmp_path / "audit.jsonl"
-    record.write_text("PROTECTED-RECORD\n")
+    record.write_text("PROTECTED-RECORD\n", encoding="utf-8")
     fd = os.open(record, os.O_RDWR | os.O_APPEND)
     os.set_inheritable(fd, True)
     try:
@@ -101,18 +101,15 @@ _OPS = textwrap.dedent("""
 # abstract socket: every attempt must be refused, writing in its own workspace
 # is allowed, and the record is unchanged.
 def test_every_write_right_and_the_scopes_are_enforced(tmp_path):
-    import socket
 
     out, ws = tmp_path / "outside", tmp_path / "ws"
     out.mkdir()
     ws.mkdir()
-    (out / "record").write_text("the record\n")
+    (out / "record").write_text("the record\n", encoding="utf-8")
     (out / "empty").mkdir()
-    (ws / "mine").write_text("mine")
+    (ws / "mine").write_text("mine", encoding="utf-8")
     name = f"haskap-test-{os.getpid()}"
-    listener = socket.socket(socket.AF_UNIX)
-    listener.bind("\0" + name)
-    listener.listen(1)
+    listener = winsock_unix.unix_listen("\0" + name, 1)
     try:
         result = untrusted.run([sys.executable, "-c", _OPS, str(out), str(ws),
                                 str(os.getpid()), name], kind=untrusted.TESTS, cwd=ws)
@@ -121,7 +118,7 @@ def test_every_write_right_and_the_scopes_are_enforced(tmp_path):
     lines = dict(line.split(" ", 1)[::-1] for line in result.stdout.split("\n") if line)
     assert lines.pop("own_workspace") == "ALLOWED"
     assert set(lines.values()) == {"refused"}, lines
-    assert (out / "record").read_text() == "the record\n"
+    assert (out / "record").read_text(encoding="utf-8") == "the record\n"
 
 
 # Reads each path and prints "<path> read" or "<path> refused".
@@ -148,14 +145,14 @@ def test_a_confined_run_reads_neither_haskaps_folders_nor_credentials(tmp_path, 
     ws.mkdir()
     other.mkdir()
     own, near = ws / "own.txt", other / "near.txt"
-    own.write_text("mine")
-    near.write_text("near")
+    own.write_text("mine", encoding="utf-8")
+    near.write_text("near", encoding="utf-8")
     record = paths.data_dir() / "another-run" / "record.json"
     record.parent.mkdir(parents=True, exist_ok=True)
-    record.write_text("{}")
+    record.write_text("{}", encoding="utf-8")
     secret = other / ".ssh" / "id_ed25519"
     secret.parent.mkdir()
-    secret.write_text("KEY")
+    secret.write_text("KEY", encoding="utf-8")
     monkeypatch.setattr(sandbox, "secret_paths", lambda: [secret.parent])
     try:
         targets = [str(own), str(near), str(record), str(secret)]
@@ -212,8 +209,8 @@ def test_a_planted_sitecustomize_never_runs_unconfined(tmp_path):
     marker.parent.mkdir()
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "sitecustomize.py").write_text(f"open({str(marker)!r}, 'w').write('x')\n")
-    (ws / "usercustomize.py").write_text(f"open({str(marker)!r}, 'w').write('x')\n")
+    (ws / "sitecustomize.py").write_text(f"open({str(marker)!r}, 'w').write('x')\n", encoding="utf-8")
+    (ws / "usercustomize.py").write_text(f"open({str(marker)!r}, 'w').write('x')\n", encoding="utf-8")
     untrusted.run(["true"], kind=untrusted.TESTS, cwd=ws)                    # not Python at all
     untrusted.run([sys.executable, "-c", "pass"], kind=untrusted.TESTS, cwd=ws)  # Python: confined
     assert not marker.exists()
@@ -255,6 +252,7 @@ def test_a_record_made_read_only_by_an_agent_still_records(tmp_path):
     log = AuditLog(tmp_path, "run-c")
     log.record(events.IncompleteRecordDiscarded(bytes=0))
     untrusted.run(["chmod", "0400", str(log.path)], kind=untrusted.TESTS, cwd=tmp_path / "run-c")
-    assert oct(log.path.stat().st_mode & 0o777) == "0o400"
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert oct(log.path.stat().st_mode & 0o777) == "0o400"
     log.record(events.IncompleteRecordDiscarded(bytes=0))
     assert [e["event"] for e in log.entries()] == ["incomplete_record_discarded"] * 2

@@ -136,8 +136,8 @@ class StandInClient:
 
     def prepare(self, ctx):
         self.folder.mkdir(parents=True, exist_ok=True)
-        (self.folder / "client.py").write_text(CLIENT)
-        (self.folder / "plan.json").write_text(json.dumps(self.steps))
+        (self.folder / "client.py").write_text(CLIENT, encoding="utf-8")
+        (self.folder / "plan.json").write_text(json.dumps(self.steps), encoding="utf-8")
         interpreter = install.interpreter_root(ctx.install_dir)
         return LaunchPlan(argv=(str(ctx.install_dir / "venv" / "bin" / "python"), "-I",
                                 str(self.folder / "client.py"), str(self.folder / "plan.json"),
@@ -213,7 +213,7 @@ def _run(tmp_path: Path, steps: list, pages: int = 20, during=None, machine: str
             machine=machine)
 
     (tmp_path / "ws").mkdir(exist_ok=True)
-    (tmp_path / "task.md").write_text("stand-in\n")
+    (tmp_path / "task.md").write_text("stand-in\n", encoding="utf-8")
     t = threading.Thread(target=go, daemon=True)
     try:
         t.start()
@@ -226,7 +226,7 @@ def _run(tmp_path: Path, steps: list, pages: int = 20, during=None, machine: str
         shutil.rmtree(rroot, ignore_errors=True)
     assert not t.is_alive(), "the run did not end"
     said_path = tmp_path / "out" / "said.json"
-    said = json.loads(said_path.read_text()) if said_path.is_file() else []
+    said = json.loads(said_path.read_text(encoding="utf-8")) if said_path.is_file() else []
     return box["outcome"], said, browser_relay.rows(record / browser_relay.RECORD), events
 
 
@@ -369,7 +369,7 @@ def test_a_download_lands_only_in_the_runs_folder_and_is_handed_on(tmp_path, sit
     assert len(done) == 1 and done[0]["bytes"] == 8 and len(done[0]["sha256"]) == 64
     assert Path(done[0]["path"]).parent.parent.name == "browser-downloads"
     got = tmp_path / "out" / "downloads" / "file.csv"
-    assert got.read_text() == "a,b\n1,2\n"
+    assert got.read_text(encoding="utf-8") == "a,b\n1,2\n"
     assert [o.name for o in outcome.outputs] == ["downloads"]
     # The run's safety check knows it was downloaded this run, where it is now.
     assert str(got) in {d["path"] for d in browser_relay.downloads_of(tmp_path / "record")}
@@ -467,8 +467,8 @@ def test_one_approval_passes_only_that_actions_own_requests(tmp_path):
 def test_a_file_reaches_a_page_only_from_inside_the_upload_folders(tmp_path):
     up = tmp_path / "up"
     up.mkdir()
-    (up / "ok.txt").write_text("ok")
-    (tmp_path / "secret").write_text("no")
+    (up / "ok.txt").write_text("ok", encoding="utf-8")
+    (tmp_path / "secret").write_text("no", encoding="utf-8")
     (up / "link").symlink_to(tmp_path / "secret")
     svc, _sent = _service(tmp_path, uploads=(up,))
     for method, params in (("DOM.setFileInputFiles", lambda f: {"files": [f]}),

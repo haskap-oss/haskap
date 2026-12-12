@@ -79,7 +79,7 @@ def test_a_set_is_fetched_once_checked_and_laid_out(store):
     assert install.optional_ready(e, "big") is None
     where = install.fetch_optional(e, "big")
     assert (where / "Model" / "a.bin").read_bytes() == BYTES["https://example.test/a.bin"]
-    assert (where / install.OPTIONAL_MARK).read_text().startswith("A larger model.")
+    assert (where / install.OPTIONAL_MARK).read_text(encoding="utf-8").startswith("A larger model.")
     assert install.optional_ready(e, "big") == where and len(store) == 2
     # The next time: from the store, nothing fetched again.
     assert install.fetch_optional(e, "big") == where and len(store) == 2

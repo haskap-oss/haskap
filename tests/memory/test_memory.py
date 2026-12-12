@@ -39,7 +39,7 @@ def _project(tmp_path: Path, files: dict[str, str] | None = None) -> str:
     p.mkdir(exist_ok=True)
     for rel, text in (files or {"app.py": "print('hi')\n"}).items():
         (p / rel).parent.mkdir(parents=True, exist_ok=True)
-        (p / rel).write_text(text)
+        (p / rel).write_text(text, encoding="utf-8")
     return str(p.resolve())
 
 
@@ -89,7 +89,7 @@ def _host_run(tmp_path, monkeypatch, *, note: str = "keep the greeting short",
     assert status["status"] == "waiting", status
     (w.run_dir / "host" / "run.json").write_text(json.dumps({
         "run_id": w.run_id, "repo": str(w.repo), "base": w.base, "protected": ["tests/**"],
-        "test_command": TEST_COMMAND}))
+        "test_command": TEST_COMMAND}), encoding="utf-8")
     # The person's decision with their reason, as the window keeps it, then the host's.
     host_runs._decided(SimpleNamespace(host_runs_root=w.root), w.run_id, "approve", note)
     status = w.host(_wf(), **settings).resume({"decision": "approve", "note": note})
@@ -141,7 +141,7 @@ def test_a_run_started_without_memory_and_a_project_with_memory_off_keep_nothing
     w = _host_run(tmp_path, monkeypatch)
     ui = w.root / ".ui" / w.run_id
     ui.mkdir(parents=True, exist_ok=True)
-    (ui / "started.json").write_text(json.dumps({"run_id": w.run_id, "memory": False}))
+    (ui / "started.json").write_text(json.dumps({"run_id": w.run_id, "memory": False}), encoding="utf-8")
     assert memory.sync(str(w.repo), w.root) == 0 and db.facts(str(w.repo.resolve())) == []
     (ui / "started.json").unlink()
     (w.run_dir / "host" / "status.json").touch()       # read again
@@ -166,11 +166,11 @@ def test_an_approval_modes_decision_is_not_kept_as_yours(tmp_path, db):
     proj = _project(tmp_path)
     run = tmp_path / "runs" / "host-2"
     (run / "host").mkdir(parents=True)
-    (run / "host" / "run.json").write_text(json.dumps({"run_id": "host-2", "repo": proj}))
-    (run / "host" / "status.json").write_text(json.dumps({"status": "ended"}))
+    (run / "host" / "run.json").write_text(json.dumps({"run_id": "host-2", "repo": proj}), encoding="utf-8")
+    (run / "host" / "status.json").write_text(json.dumps({"status": "ended"}), encoding="utf-8")
     (run / "audit.jsonl").write_text(json.dumps({
         "event": "host_step", "node": "approve", "node_type": "person", "visit": 1,
-        "outcome": "accept", "detail": "approved by the approval mode (full_auto)"}) + "\n")
+        "outcome": "accept", "detail": "approved by the approval mode (full_auto)"}) + "\n", encoding="utf-8")
     assert memory.sync(proj, tmp_path / "runs") == 0
 
 
@@ -181,10 +181,10 @@ def test_build_files_are_read_at_the_runs_base(tmp_path, db):
     run = tmp_path / "runs" / "host-3"
     (run / "host").mkdir(parents=True)
     (run / "host" / "run.json").write_text(json.dumps({"run_id": "host-3", "repo": proj,
-                                                       "base": "b" * 40}))
-    (run / "host" / "status.json").write_text(json.dumps({"status": "ended"}))
+                                                       "base": "b" * 40}), encoding="utf-8")
+    (run / "host" / "status.json").write_text(json.dumps({"status": "ended"}), encoding="utf-8")
     (run / "host" / "baseline.json").write_text(json.dumps(
-        {"pyproject.toml": _sha(pyproject), "Makefile": _sha(make)}))
+        {"pyproject.toml": _sha(pyproject), "Makefile": _sha(make)}), encoding="utf-8")
     memory.sync(proj, tmp_path / "runs")
     (b,) = db.facts(proj)
     assert b.kind == "build" and "hatchling.build" in b.text and "targets: build, test" in b.text
@@ -202,7 +202,7 @@ def test_a_fact_is_out_of_date_once_its_files_change_and_you_can_say_it_still_ho
                      files=[{"path": "lib.py", "sha256": _sha("b\n")}]))
     h = db.put(_fact(proj, "protected_paths", "Protected paths: tests/**"))
     assert [x for x in memory.refresh(proj) if x.stale] == []
-    Path(proj, "app.py").write_text("changed\n")
+    Path(proj, "app.py").write_text("changed\n", encoding="utf-8")
     Path(proj, "lib.py").unlink()
     stale = {x.id: x.stale for x in memory.refresh(proj)}
     assert stale[f.id]["files"] == ["app.py"] and stale[g.id]["files"] == ["lib.py"]
@@ -388,12 +388,12 @@ def test_notes_never_reach_the_working_copy_the_candidate_or_the_approved_branch
     first = seen[0]
     # A host agent gets them as its notes input, a file outside the working copy.
     path = first["inputs"]["notes"]
-    assert path.read_text().strip() == notes.strip()
+    assert path.read_text(encoding="utf-8").strip() == notes.strip()
     assert not path.resolve().is_relative_to(w.workspace.resolve())
-    assert "NOTE-MARKER-42" not in Path(first["inputs"]["task"]).read_text()
+    assert "NOTE-MARKER-42" not in Path(first["inputs"]["task"]).read_text(encoding="utf-8")
     res = w.host(wf, **settings).results()["check"]
     patch = (w.run_dir / "host" / "candidates" / res["candidate"]["id"] / "change.patch"
-             ).read_text()
+             ).read_text(encoding="utf-8")
     assert "NOTE-MARKER-42" not in patch and "app.py" in patch
     changed = json.dumps(res["change"])
     assert "notes" not in changed and "CLAUDE.md" not in changed and "AGENTS.md" not in changed
@@ -446,9 +446,9 @@ def test_a_host_agent_gets_its_own_notes_file_and_your_claude_md_and_agents_md_a
         d.mkdir()
     mine = {"CLAUDE.md": "# My own Claude notes\n", "AGENTS.md": "# My own agent notes\n"}
     for name, text in mine.items():
-        (ws / name).write_text(text)
-    (inputs / "task.md").write_text("Fix the bug.")
-    (inputs / "notes.md").write_text("# Project notes from Haskap\n\n- NOTE-MARKER-9\n")
+        (ws / name).write_text(text, encoding="utf-8")
+    (inputs / "task.md").write_text("Fix the bug.", encoding="utf-8")
+    (inputs / "notes.md").write_text("# Project notes from Haskap\n\n- NOTE-MARKER-9\n", encoding="utf-8")
     model = {"claude-code": "anthropic/claude-haiku-5-5"}.get(host, "openai/gpt-5.4")
     ctx = RunContext(entry=e, entry_point=e.manifest.entry_points[0], install_dir=tmp_path / "bin",
                      workspace=ws, outputs_dir=out, scratch=scratch,
@@ -457,20 +457,20 @@ def test_a_host_agent_gets_its_own_notes_file_and_your_claude_md_and_agents_md_a
                      proxy_token="hx-" + "a" * 32)
     plan = entry_run.load_runner(e).prepare(ctx)
     # The person's own files: unchanged, and no file was added to the working copy.
-    assert {p.name: p.read_text() for p in ws.iterdir()} == mine
+    assert {p.name: p.read_text(encoding="utf-8") for p in ws.iterdir()} == mine
     if host == "claude-code":
         k = plan.argv.index("--append-system-prompt-file")
         given = Path(plan.argv[k + 1])
     elif host == "codex":
         given = Path(plan.env["CODEX_HOME"]) / "AGENTS.md"
     else:
-        conf = json.loads((Path(plan.env["OPENCODE_CONFIG_DIR"]) / "opencode.json").read_text())
+        conf = json.loads((Path(plan.env["OPENCODE_CONFIG_DIR"]) / "opencode.json").read_text(encoding="utf-8"))
         # (Its own instructions: Haskap's notes, and the working copy's AGENTS.md, which it
         # reads as without Haskap.)
         (instr,) = [i for i in conf["instructions"] if not Path(i).resolve().is_relative_to(
             ws.resolve())]
         given = Path(instr)
-    assert "NOTE-MARKER-9" in given.read_text()
+    assert "NOTE-MARKER-9" in given.read_text(encoding="utf-8")
     assert given.name == ("CLAUDE.md" if host == "claude-code" else "AGENTS.md")
     assert given.resolve().is_relative_to(scratch.resolve())
     assert not given.resolve().is_relative_to(ws.resolve())

@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 import json
-import socket
+import os
 import threading
 import urllib.error
 import urllib.request
@@ -17,6 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
+from adapters._shared.injail import unix_client
 from harness.providers import wire
 from harness.runtime import proxy, proxy_socket
 
@@ -186,8 +187,7 @@ def test_a_held_gate_waits_before_it_connects(tmp_path):
     gate = zai_gate.Gate(("api.anthropic.com",), parent=tmp_path)
     try:
         gate.held.set()
-        c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        c.connect(str(gate.path))
+        c = unix_client.connect(str(gate.path))
         c.sendall(b"CONNECT evil.example:443 HTTP/1.1\r\n\r\n")
         time.sleep(0.8)
         # Held: not yet answered (not even refused).
@@ -218,9 +218,9 @@ def test_proxy_socket_relays_to_the_loopback_port(tmp_path):
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
         with proxy_socket.serve(srv.server_address[1]) as path:
-            assert oct(path.stat().st_mode & 0o777) == "0o600"
-            c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            c.connect(str(path))
+            if os.name != "nt":  # Windows has no permission bits: its access lists decide
+                assert oct(path.stat().st_mode & 0o777) == "0o600"
+            c = unix_client.connect(str(path))
             c.sendall(b"GET / HTTP/1.0\r\nHost: x\r\n\r\n")
             data = b""
             while chunk := c.recv(4096):

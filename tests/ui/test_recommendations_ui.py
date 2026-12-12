@@ -100,7 +100,7 @@ def world(journey, monkeypatch):
 # Returns the saved agent profiles from the profiles file, or {} when it does not exist.
 def _stored() -> dict:
     p = ap._path()
-    return json.loads(p.read_text())["profiles"] if p.exists() else {}
+    return json.loads(p.read_text(encoding="utf-8"))["profiles"] if p.exists() else {}
 
 
 # Opens a signed-in Chrome page of size size on Agents & workflows and the Recommended setup preview.

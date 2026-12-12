@@ -28,13 +28,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-import shutil
 import tempfile
 import threading
 from dataclasses import dataclass
 from pathlib import Path
 
-from harness.runtime import private_json, toolchains
+from harness.runtime import file_lock, private_json, toolchains
 from harness.voice import runtime
 
 PREFIX = "voice-denoise-"
@@ -172,7 +171,7 @@ def model_file(x=None) -> Path | None:
         return None
     home = home_dir(f)
     try:
-        if (home / toolchains.MARKER).read_text().strip() != digest(f):
+        if (home / toolchains.MARKER).read_text(encoding="utf-8").strip() != digest(f):
             return None
     except OSError:
         return None
@@ -323,13 +322,13 @@ def install(fid: str | None = None, progress=None) -> str:
         info = {"format": 1, "digest": digest(f), "id": f.id,
                 "model": {"name": f.name, "kind": f.kind, "licence": f.licence,
                           "source": f.source, "revision": f.revision}}
-        (home / runtime.INFO).write_text(json.dumps(info, indent=1) + "\n")
+        (home / runtime.INFO).write_text(json.dumps(info, indent=1) + "\n", encoding="utf-8")
         heard = self_check(rt, Cleaner(kind=f.kind, model=home / runtime.MODEL / name,
                                        memory_mb=f.memory_mb, name=f.name))
         info["check"] = {"heard": heard}
-        (home / runtime.INFO).write_text(json.dumps(info, indent=1) + "\n")
-        (home / toolchains.MARKER).write_text(digest(f) + "\n")
-        shutil.rmtree(dest, ignore_errors=True)
+        (home / runtime.INFO).write_text(json.dumps(info, indent=1) + "\n", encoding="utf-8")
+        (home / toolchains.MARKER).write_text(digest(f) + "\n", encoding="utf-8")
+        file_lock.rmtree(dest, ignore_errors=True)
         home.rename(dest)
     return f"{f.name} is installed at {dest}; the check clip was heard as: {heard!r}"
 
@@ -451,11 +450,11 @@ def remove(fid: str) -> None:
         if not home.is_dir() or home.parent != root:
             continue
         try:
-            same = json.loads((home / runtime.INFO).read_text()).get("id") == f.id
+            same = json.loads((home / runtime.INFO).read_text(encoding="utf-8")).get("id") == f.id
         except (OSError, ValueError, AttributeError):
             same = False
         if home == home_dir(f) or same:
-            shutil.rmtree(home)
+            file_lock.rmtree(home)
 
 
 # Returns: One model's line in Settings: its words, size, memory, licence, state ("downloaded",

@@ -39,6 +39,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from harness.paths import config_dir
+from harness.runtime import file_lock
 
 
 # Returns the setting's path, <settings folder>/remote-access.json.
@@ -154,10 +155,10 @@ def _write(data: dict) -> None:
     os.chmod(path.parent, 0o700)
     fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=path.parent)
     try:
-        os.fchmod(fd, 0o600)
+        file_lock.fchmod(fd, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(data, fh)
-        os.replace(tmp, path)
+        file_lock.replace(tmp, path)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
@@ -393,10 +394,10 @@ def write_trust_files() -> Path:
 def _write_public(path: Path, text: str) -> None:
     fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=path.parent)
     try:
-        os.fchmod(fd, 0o644)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        file_lock.fchmod(fd, 0o644)
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:   # LF on Windows too
             fh.write(text)
-        os.replace(tmp, path)
+        file_lock.replace(tmp, path)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
@@ -430,10 +431,10 @@ def save_caddyfile(origin: str, upstream_port: int, extra: list[str] | tuple[str
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=path.parent)
     try:
-        os.fchmod(fd, 0o644)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        file_lock.fchmod(fd, 0o644)
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:   # LF on Windows too
             fh.write(caddyfile(origin, upstream_port, extra))
-        os.replace(tmp, path)
+        file_lock.replace(tmp, path)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
@@ -461,13 +462,13 @@ def reload_gateway(timeout: float = 60.0) -> dict:
     env = subprocess_env()
     try:
         got = subprocess.run([docker, "inspect", "-f", "{{.State.Running}}", CONTAINER],
-                             capture_output=True, text=True, timeout=20, env=env, check=False)
+                             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20, env=env, check=False)
         if got.returncode != 0 or got.stdout.strip() != "true":
             return {"reloaded": False, "state": "not_running",
                     "detail": "The gateway is not running. It uses the new list of device "
                               "certificates when it starts."}
         done = subprocess.run([docker, "restart", "-t", "5", CONTAINER], capture_output=True,
-                              text=True, timeout=timeout, env=env, check=False)
+                              text=True, encoding="utf-8", errors="replace", timeout=timeout, env=env, check=False)
     except (OSError, subprocess.TimeoutExpired) as exc:
         return {"reloaded": False, "state": "failed",
                 "detail": f"The gateway could not be restarted ({exc}). Run docker restart "
@@ -653,10 +654,10 @@ def _write_private(path: Path, key) -> None:
                             serialization.NoEncryption())
     fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=path.parent)
     try:
-        os.fchmod(fd, 0o600)
+        file_lock.fchmod(fd, 0o600)
         with os.fdopen(fd, "wb") as fh:
             fh.write(pem)
-        os.replace(tmp, path)
+        file_lock.replace(tmp, path)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
@@ -735,7 +736,7 @@ def _docker(args: list[str], timeout: float) -> tuple[int, str]:
     if not docker:
         return 127, "docker is not installed"
     try:
-        done = subprocess.run([docker, *args], capture_output=True, text=True, timeout=timeout,
+        done = subprocess.run([docker, *args], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
                               env=subprocess_env(), check=False)
     except subprocess.TimeoutExpired:
         return 124, f"docker {args[0]} took longer than {int(timeout)} seconds"
@@ -858,7 +859,7 @@ def vpns() -> list[dict]:
     if not ip:
         return []
     try:
-        done = subprocess.run([ip, "-j", "-4", "addr", "show"], capture_output=True, text=True,
+        done = subprocess.run([ip, "-j", "-4", "addr", "show"], capture_output=True, text=True, encoding="utf-8", errors="replace",
                               timeout=10, env=subprocess_env(), check=False)
         links = json.loads(done.stdout or "[]")
     except (OSError, subprocess.TimeoutExpired, ValueError):

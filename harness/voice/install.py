@@ -30,7 +30,7 @@ import tempfile
 import urllib.request
 from pathlib import Path
 
-from harness.runtime import toolchains
+from harness.runtime import file_lock, toolchains
 from harness.runtime.run_env import subprocess_env
 from harness.runtime.toolchain_install import CannotRun, InstallError
 from harness.voice import runtime
@@ -115,7 +115,7 @@ def licence_problems(engine: Path) -> list[str]:
         m = re.match(r"(sherpa_onnx-[\d.]+\.dist-info) declares the licence ", problem)
         text = engine / m.group(1) / "licenses" / "LICENSE" if m else None
         if text is not None and text.is_file() and re.match(
-                r"\s*Apache License\s+Version 2\.0, January 2004", text.read_text(errors="replace")):
+                r"\s*Apache License\s+Version 2\.0, January 2004", text.read_text(errors="replace", encoding="utf-8")):
             continue
         out.append(problem)
     return out
@@ -143,7 +143,7 @@ def _uv_install(uv: Path, engine: Path, requirements: Path, work: Path):
          "--no-compile", "-r", str(requirements)],
         cwd=work, env=subprocess_env({**_env(), "UV_CACHE_DIR": str(work / "uv-cache")},
                                      harness_tools=False),
-        capture_output=True, text=True, timeout=900, check=False)
+        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900, check=False)
 
 
 # Installs the engine wheels into home/engine with uv (hash-checked, wheels only). The pins
@@ -164,7 +164,7 @@ def _engine(uv: Path, home: Path, requirements: Path, work: Path) -> dict:
             raise CannotRun("Voice input is not installed: the speech engine has no build for "
                             f"this computer ({tail})")
         raise InstallError(f"refused: installing the speech engine failed: {tail or 'no output'}")
-    shutil.rmtree(engine / "bin", ignore_errors=True)
+    file_lock.rmtree(engine / "bin", ignore_errors=True)
     versions = {}
     for dist in engine.glob("*.dist-info"):
         name, _, version = dist.name.removesuffix(".dist-info").rpartition("-")
@@ -238,12 +238,12 @@ def install_voice(progress=None) -> str:
         info = {"format": 1, "digest": digest, "versions": versions,
                 "model": {k: model.get(k) for k in ("name", "licence", "source", "revision")},
                 "check": {k: (decl.get("check") or {}).get(k) for k in ("path", "licence")}}
-        (home / runtime.INFO).write_text(json.dumps(info, indent=1) + "\n")
+        (home / runtime.INFO).write_text(json.dumps(info, indent=1) + "\n", encoding="utf-8")
         said = _self_check(home, decl, transcribe)
         info["check"]["heard"] = said
-        (home / runtime.INFO).write_text(json.dumps(info, indent=1) + "\n")
-        (home / toolchains.MARKER).write_text(digest + "\n")
-        shutil.rmtree(dest, ignore_errors=True)
+        (home / runtime.INFO).write_text(json.dumps(info, indent=1) + "\n", encoding="utf-8")
+        (home / toolchains.MARKER).write_text(digest + "\n", encoding="utf-8")
+        file_lock.rmtree(dest, ignore_errors=True)
         home.rename(dest)
     return (f"Voice input installed at {dest} (sherpa-onnx {versions.get('sherpa_onnx')}, "
             f"{model.get('name')}; wheels and model files checked against their sha256; the "

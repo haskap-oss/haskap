@@ -64,7 +64,7 @@ def test_a_machine_is_checked_before_anything_starts(tmp_path, monkeypatch, caps
     assert "no machine is named" in cli.machine_refusal("nosuch")
     assert "last check" in cli.machine_refusal("m3")
     wf = tmp_path / "wf.json"
-    wf.write_text(json.dumps(WORKFLOW))
+    wf.write_text(json.dumps(WORKFLOW), encoding="utf-8")
     root = tmp_path / "host-runs"
     for machine in ("nosuch", "m3"):
         rc = main(["host", "run", str(wf), "--model", MODEL, "--machine", machine,
@@ -74,7 +74,7 @@ def test_a_machine_is_checked_before_anything_starts(tmp_path, monkeypatch, caps
     # A node's own machine is checked the same way.
     bad = {**WORKFLOW, "nodes": [{**WORKFLOW["nodes"][0], "machine": "nosuch"},
                                  *WORKFLOW["nodes"][1:]]}
-    wf.write_text(json.dumps(bad))
+    wf.write_text(json.dumps(bad), encoding="utf-8")
     rc = main(["host", "run", str(wf), "--model", MODEL, "--runs-root", str(root),
                "--run-id", "no-node"])
     assert rc == 2 and "nosuch" in capsys.readouterr().err and seen == []
@@ -88,25 +88,25 @@ def test_the_run_and_its_nodes_choose_and_resume_moves_what_is_left(tmp_path, mo
     _w, seen = _world(tmp_path, monkeypatch)
     wf = tmp_path / "wf.json"
     wf.write_text(json.dumps({**WORKFLOW, "nodes": [
-        {**WORKFLOW["nodes"][0], "machine": "local"}, *WORKFLOW["nodes"][1:]]}))
+        {**WORKFLOW["nodes"][0], "machine": "local"}, *WORKFLOW["nodes"][1:]]}), encoding="utf-8")
     root = tmp_path / "host-runs"
     rc = main(["host", "run", str(wf), "--model", MODEL, "--machine", "m1",
                "--runs-root", str(root), "--run-id", "moved"])
     capsys.readouterr()
     assert rc == 0 and seen == [("researcher", "")]          # its own: this computer
-    settings = json.loads((root / "moved" / "host" / "run.json").read_text())
+    settings = json.loads((root / "moved" / "host" / "run.json").read_text(encoding="utf-8"))
     assert settings["machine"] == "m1"
     # Resumed on another machine: the step still to run goes there; the history is kept.
     rc = main(["host", "resume", "moved", "--decision", "approve", "--machine", "m2",
                "--runs-root", str(root)])
     capsys.readouterr()
     assert rc == 0 and seen == [("researcher", ""), ("reviewers", "m2")]
-    settings = json.loads((root / "moved" / "host" / "run.json").read_text())
+    settings = json.loads((root / "moved" / "host" / "run.json").read_text(encoding="utf-8"))
     assert settings["machine"] == "m2" and [m["machine"] for m in settings["machines"]] == ["m2"]
     # A machine that cannot take entries now is refused, and nothing is changed.
     rc = main(["host", "resume", "moved", "--machine", "m3", "--runs-root", str(root)])
     assert rc == 2 and "last check" in capsys.readouterr().err
-    assert json.loads((root / "moved" / "host" / "run.json").read_text())["machine"] == "m2"
+    assert json.loads((root / "moved" / "host" / "run.json").read_text(encoding="utf-8"))["machine"] == "m2"
 
 
 def test_a_nodes_machine_left_out_keeps_the_workflows_hash():

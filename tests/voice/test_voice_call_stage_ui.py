@@ -431,7 +431,7 @@ def test_slides_show_the_real_card_and_graph_and_ink_finds_their_steps(auth, rea
 def test_the_deck_frame_cleans_the_graph_it_shows(tmp_path):
     # The deck frame's own cleaning (deck.js cleanSvg), run on an SVG with a script, event
     # handlers, links and references outside it: only the drawing is kept.
-    src = (FRAME / "deck.js").read_text()
+    src = (FRAME / "deck.js").read_text(encoding="utf-8")
     body = src[src.index("  const SVGNS"):src.index("  // Returns: this frame's own address")]
     page = browser.Page(tmp_path / "profile", width=800, height=600)
     try:

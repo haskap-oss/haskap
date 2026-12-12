@@ -24,6 +24,7 @@ from typing import ClassVar
 import pytest
 
 from harness.entries import broker, install, manifest, packs, registry
+from harness.runtime import winsock_unix
 
 HERE = Path(__file__).resolve().parents[2]
 VIEWER_TOOLS = ("cad_show", "cad_view", "cad_screenshot")
@@ -52,10 +53,10 @@ def test_text_to_cad_is_a_sound_pack_on_claude_code_or_codex():
     assert m.kind == "skill-pack" and m.outcome == "Design a part"
     assert m.upstream.repo == "https://github.com/earthtojake/text-to-cad"
     assert m.upstream.commit == "337ac4e3c820d37b14eff30f337f82fbf75343c6"
-    assert m.upstream.tag == "v0.11.10" and (e.source_dir / "VERSION").read_text().strip() \
+    assert m.upstream.tag == "v0.11.10" and (e.source_dir / "VERSION").read_text(encoding="utf-8").strip() \
         == "0.11.10"
     assert m.upstream.licence == "MIT" and "Thompson Labs LLC" in (
-        e.source_dir / "LICENSE").read_text()
+        e.source_dir / "LICENSE").read_text(encoding="utf-8")
     assert e.source_refusal() == ""
     assert packs.problems(e) == []
     assert m.pack.hosts == ("claude-code", "codex", "opencode")
@@ -75,7 +76,7 @@ def test_its_engine_is_hash_locked_wheels_of_the_release():
     i = e.manifest.install
     assert (i.method, i.lockfile, i.python, i.source_use) == (
         "pip-venv", "requirements.lock", "3.13", "path")
-    text = (e.adapter_dir / "requirements.lock").read_text()
+    text = (e.adapter_dir / "requirements.lock").read_text(encoding="utf-8")
     reqs = [r.split()[0] for r in text.replace("\\\n", " ").splitlines()
             if r.strip() and not r.lstrip().startswith("#")]
     assert reqs and all("--hash=sha256:" in r for r in text.replace("\\\n", " ").splitlines()
@@ -126,7 +127,7 @@ def test_the_wheels_python_and_skills_are_the_pinned_sources():
 def test_its_programs_run_from_wherever_the_installation_is():
     found = install.installed(_entry())
     for program in ("cad", "cad-mcp"):
-        head = (found / "venv" / "bin" / program).read_text().splitlines()[:3]
+        head = (found / "venv" / "bin" / program).read_text(encoding="utf-8").splitlines()[:3]
         # A relocatable environment's scripts find their python beside them, never at the
         # temporary folder it was built in.
         assert head[0] == "#!/bin/sh" and ".tmp" not in "\n".join(head), program
@@ -283,12 +284,12 @@ def test_codex_jailed_designs_a_bracket_with_text_to_cad(tmp_path):
 
     out, ws = tmp_path / "out", tmp_path / "ws"
     ws.mkdir()
-    (ws / "bracket.py").write_text(BRACKET)
+    (ws / "bracket.py").write_text(BRACKET, encoding="utf-8")
     steps = [call("exec_command", {"cmd": BUILD.format(out=out), "yield_time_ms": 300000}),
              text("Done: the bracket is in part.step, part.glb and part.stl.")]
     stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
     task = tmp_path / "task.md"
-    task.write_text("Design a 40 x 20 x 6 mm bracket with an 8 mm hole.\n")
+    task.write_text("Design a 40 x 20 x 6 mm bracket with an 8 mm hole.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxc-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp,
                       writable=[tmp_path]).start()
@@ -363,7 +364,6 @@ CAD_MCP_TOOLS = {
 @pytest.mark.skipif(not _ready(), reason="text-to-cad, Xvfb or bubblewrap is missing")
 def test_its_mcp_server_in_the_jail_has_no_tool_that_runs_code(tmp_path):
     import json
-    import socket
     import subprocess
 
     from harness.runtime.run_env import subprocess_env
@@ -372,9 +372,8 @@ def test_its_mcp_server_in_the_jail_has_no_tool_that_runs_code(tmp_path):
     ws = run / "ws"
     ws.mkdir(parents=True)
     ptmp.mkdir()
-    (ws / "client.py").write_text(CAD_MCP_CLIENT)
-    relay = socket.socket(socket.AF_UNIX)
-    relay.bind(str(ptmp / "relay.sock"))
+    (ws / "client.py").write_text(CAD_MCP_CLIENT, encoding="utf-8")
+    relay = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
     (srv,) = packs.mcp_servers(_entry()).values()
     b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
     req = {"entry": "codex", "pack": "text-to-cad", "proxy_socket": "/tmp/relay.sock",

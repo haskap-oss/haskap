@@ -35,7 +35,6 @@ import dataclasses
 import json
 import os
 import shutil
-import socket
 import sys
 import tempfile
 import wave
@@ -50,6 +49,7 @@ from harness.entries import broker, install, registry, support
 from harness.entries import run as entry_run
 from harness.entries.contract import RunContext
 from harness.entries.manifest import CONNECTIONS
+from harness.runtime import winsock_unix
 from tests.entries.test_run_entry import _bwrap_works
 
 ENTRY = "kokoro-onnx"
@@ -105,8 +105,7 @@ def run_speak(tmp_path: Path, text: str):
     runner = entry_run.load_runner(entry)
     plan = runner.prepare(ctx)
     ptmp = Path(tempfile.mkdtemp(prefix="hxk-", dir="/tmp"))
-    dead = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    dead.bind(str(ptmp / "relay.sock"))
+    dead = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp,
                       writable=[tmp_path]).start()
     try:
@@ -148,14 +147,14 @@ def test_its_manifest_calls_no_model_runs_no_commands_and_works_on_every_connect
 def test_its_upstream_copy_is_the_pinned_commit_unchanged():
     e = _entry()
     assert e.source_refusal() == ""
-    assert (e.source_dir / "LICENSE").read_text().startswith("MIT License")
-    assert 'version = "0.6.1"' in (e.source_dir / "pyproject.toml").read_text()
+    assert (e.source_dir / "LICENSE").read_text(encoding="utf-8").startswith("MIT License")
+    assert 'version = "0.6.1"' in (e.source_dir / "pyproject.toml").read_text(encoding="utf-8")
 
 
 # Its lockfile is ONNX Runtime on the CPU and espeak-ng: no torch, no GPU runtime, no
 # Hugging Face client; every requirement hash-pinned.
 def test_its_lockfile_has_no_torch_and_every_package_is_hashed():
-    lock = (_entry().adapter_dir / "requirements.lock").read_text()
+    lock = (_entry().adapter_dir / "requirements.lock").read_text(encoding="utf-8")
     pins = [ln for ln in lock.splitlines() if ln and not ln.startswith((" ", "#"))]
     names = {ln.split("==")[0].strip().lower() for ln in pins}
     assert not names & {"torch", "onnxruntime-gpu", "huggingface-hub", "transformers",
@@ -223,7 +222,7 @@ def test_its_japanese_is_a_linux_layer_and_its_dictionary_optional_data():
     m = e.manifest.install
     ja = m.environments["ja"]
     assert ja.layered and set(ja.platforms) == {"linux-x64", "linux-arm64"}
-    lock = (e.adapter_dir / ja.lockfile).read_text()
+    lock = (e.adapter_dir / ja.lockfile).read_text(encoding="utf-8")
     names = {ln.split("==")[0] for ln in lock.splitlines() if ln and ln[0].isalpha()}
     assert {"misaki-fork", "fugashi", "jaconv", "mojimoji", "requests", "wasabi",
             "plac", "tqdm"} <= names
@@ -234,7 +233,7 @@ def test_its_japanese_is_a_linux_layer_and_its_dictionary_optional_data():
     built = py_source_build.read_builds(e.adapter_dir / ja.builds)
     assert [a.filename for a in built] == ["unidic-1.1.0.tar.gz", "pyopenjtalk-0.4.1.tar.gz"]
     assert all(a.url.startswith("https://files.pythonhosted.org/") for a in built)
-    build = (e.adapter_dir / ja.build_requirements).read_text()
+    build = (e.adapter_dir / ja.build_requirements).read_text(encoding="utf-8")
     assert "cython==" in build and "setuptools-scm==" in build and "cmake==" not in build
     (dic,) = m.optional_data[kokoro.UNIDIC].files
     assert dic.url == "https://cotonoha-dic.s3-ap-northeast-1.amazonaws.com/unidic-3.1.0.zip"
@@ -262,11 +261,11 @@ def test_unidic_is_laid_out_in_scratch_and_fetched_only_for_japanese(tmp_path, m
     dic = tmp_path / "dic"
     dic.mkdir()
     (dic / "sys.dic").write_bytes(b"x")
-    (dic / "dicrc").write_text("; rc")
+    (dic / "dicrc").write_text("; rc", encoding="utf-8")
     out = speak.unidic_folder(dic, tmp_path)
     assert (out / "sys.dic").resolve() == (dic / "sys.dic").resolve()
-    assert (out / "mecabrc").read_text() == speak.UNIDIC_MECABRC
-    assert (out / "version").read_text() == speak.UNIDIC_VERSION
+    assert (out / "mecabrc").read_text(encoding="utf-8") == speak.UNIDIC_MECABRC
+    assert (out / "version").read_text(encoding="utf-8") == speak.UNIDIC_VERSION
     asked = []
     monkeypatch.setattr(install, "optional_ready", lambda e, n: asked.append(n) or tmp_path)
     ctx = _ctx(tmp_path, "x", tmp_path / "inst")
@@ -299,7 +298,7 @@ def test_its_hebrew_is_a_layer_and_its_noncommercial_model_optional_data():
     m = e.manifest.install
     he = m.environments["he"]
     assert he.layered and he.platforms == () and not he.builds
-    lock = (e.adapter_dir / he.lockfile).read_text()
+    lock = (e.adapter_dir / he.lockfile).read_text(encoding="utf-8")
     names = {ln.split("==")[0] for ln in lock.splitlines() if ln and ln[0].isalpha()}
     assert {"renikud-onnx", "huggingface-hub"} <= names
     assert "renikud-onnx==0.1.1 \\" in lock
@@ -448,7 +447,7 @@ def test_its_launch_holds_no_token_and_reaches_nothing(tmp_path):
     assert not any(k.endswith(("_KEY", "_TOKEN", "_URL")) for k in plan.env)
     assert plan.env["ONNX_PROVIDER"] == "CPUExecutionProvider"
     assert plan.rw == (ctx.outputs_dir, ctx.scratch) and ctx.workspace not in plan.ro
-    assert (ctx.scratch / "text.txt").read_text() == "Hello."
+    assert (ctx.scratch / "text.txt").read_text(encoding="utf-8") == "Hello."
 
 
 # Its NVIDIA GPU: onnxruntime-gpu at the main onnxruntime's version (kokoro-onnx's gpu extra)
@@ -458,8 +457,8 @@ def test_its_gpu_is_a_hash_locked_onnxruntime_gpu_layer_on_linux():
     e = _entry()
     env = e.manifest.install.environments["cuda"]
     assert env.layered and set(env.platforms) == {"linux-x64", "linux-arm64"}
-    lock = (e.adapter_dir / env.lockfile).read_text()
-    main = (e.adapter_dir / "requirements.lock").read_text()
+    lock = (e.adapter_dir / env.lockfile).read_text(encoding="utf-8")
+    main = (e.adapter_dir / "requirements.lock").read_text(encoding="utf-8")
     pins = [ln for ln in lock.splitlines() if ln and not ln.startswith((" ", "#"))]
     names = {ln.split("==")[0].strip().lower() for ln in pins}
     assert all("==" in ln and ln.rstrip().endswith("\\") for ln in pins)
@@ -494,7 +493,7 @@ def _gpu_ctx(tmp_path, monkeypatch, nodes, layer=True, compute="local"):
         site = install_dir / "envs" / "cuda" / "lib" / "python3.12" / "site-packages"
         site.mkdir(parents=True)
         (install_dir / "envs" / "cuda" / install.GPU_MARK).write_text(
-            install._gpu_pin(_entry(), "cuda"))
+            install._gpu_pin(_entry(), "cuda"), encoding="utf-8")
     _no_gpu_install(monkeypatch)
     monkeypatch.setattr(gpu, "devices", lambda: gpu.Devices(
         nodes=tuple(Path("/dev") / n for n in nodes)))
@@ -546,7 +545,7 @@ def test_it_reads_a_script_aloud_with_a_voice_per_character_in_its_jail(tmp_path
     assert outcome.status == "completed", outcome
     rate, seconds = _wav(ctx.outputs_dir / "speech.wav")
     assert rate == 24000 and 3.0 < seconds < 15.0
-    summary = json.loads((ctx.outputs_dir / "speech.json").read_text())
+    summary = json.loads((ctx.outputs_dir / "speech.json").read_text(encoding="utf-8"))
     assert summary["voices"] == {"Ada": "af_heart", "Bo": "am_michael"}
     assert [r["speaker"] for r in summary["lines"]] == ["Ada", "Bo"]
     assert summary["lines"][1]["start_s"] > summary["lines"][0]["end_s"]
@@ -597,7 +596,7 @@ def test_it_reads_a_japanese_line_aloud_in_its_jail(tmp_path):
     if sys.byteorder == "big":
         pcm.byteswap()
     assert math.sqrt(sum(s * s for s in pcm) / len(pcm)) > 300  # sound, not silence
-    summary = json.loads((ctx.outputs_dir / "speech.json").read_text())
+    summary = json.loads((ctx.outputs_dir / "speech.json").read_text(encoding="utf-8"))
     assert summary["language"] == "ja" and summary["model"] == kokoro.MODEL
     assert [r["voice"] for r in summary["lines"]] == ["jf_alpha"]
     from harness.voice import runtime, transcribe
@@ -682,7 +681,7 @@ def test_it_reads_a_hebrew_line_aloud_in_its_jail(tmp_path):
     rate, seconds = _wav(ctx.outputs_dir / "speech.wav")
     assert rate == 24000 and 2.0 < seconds < 15.0
     assert _rms(ctx.outputs_dir / "speech.wav") > 300  # sound, not silence
-    summary = json.loads((ctx.outputs_dir / "speech.json").read_text())
+    summary = json.loads((ctx.outputs_dir / "speech.json").read_text(encoding="utf-8"))
     assert summary["language"] == "he" and summary["non_commercial"] is True
     assert summary["model"].startswith("kokoro.onnx") and summary["precision"] == "fp32"
     assert [r["voice"] for r in summary["lines"]] == ["he_shaul"]
@@ -702,7 +701,7 @@ def test_it_reads_with_its_fp32_export_in_its_jail(tmp_path):
     assert outcome.status == "completed", outcome
     rate, seconds = _wav(ctx.outputs_dir / "speech.wav")
     assert rate == 24000 and 1.0 < seconds < 10.0 and _rms(ctx.outputs_dir / "speech.wav") > 300
-    summary = json.loads((ctx.outputs_dir / "speech.json").read_text())
+    summary = json.loads((ctx.outputs_dir / "speech.json").read_text(encoding="utf-8"))
     assert summary["model"] == "kokoro-v1.0.onnx" and summary["precision"] == "fp32"
 
 
@@ -753,7 +752,7 @@ def test_timed_speech_in_every_language_in_its_jail(tmp_path, language, text, vo
     outcome, ctx = run_speak(tmp_path, f"language: {language}\n{extra}timing: on\n{text}\n")
     assert outcome.status == "completed", outcome
     assert _rms(ctx.outputs_dir / "speech.wav") > 300
-    summary = json.loads((ctx.outputs_dir / "speech.json").read_text())
+    summary = json.loads((ctx.outputs_dir / "speech.json").read_text(encoding="utf-8"))
     assert summary["model"] == model and [r["voice"] for r in summary["lines"]] == [voice]
     assert _timing_problem(summary) == ""
 
@@ -770,7 +769,7 @@ def test_continuous_speech_runs_across_windows_in_its_jail(tmp_path):
     assert outcome.status == "completed", outcome
     rate, seconds = _wav(ctx.outputs_dir / "speech.wav")
     assert rate == 24000 and 20.0 < seconds < 90.0 and _rms(ctx.outputs_dir / "speech.wav") > 300
-    summary = json.loads((ctx.outputs_dir / "speech.json").read_text())
+    summary = json.loads((ctx.outputs_dir / "speech.json").read_text(encoding="utf-8"))
     assert summary["continuous"] is True and summary["model"] == kokoro.MODEL
     assert _timing_problem(summary) == ""
     assert len(summary["lines"][0]["phonemes"]) > 400  # more than one window's tokens
@@ -778,7 +777,7 @@ def test_continuous_speech_runs_across_windows_in_its_jail(tmp_path):
     (tmp_path / "plain").mkdir()
     plain, ctx2 = run_speak(tmp_path / "plain", "continuous: on\nThe berries ripen early.\n")
     assert plain.status == "completed", plain
-    assert json.loads((ctx2.outputs_dir / "speech.json").read_text())["continuous"] is True
+    assert json.loads((ctx2.outputs_dir / "speech.json").read_text(encoding="utf-8"))["continuous"] is True
 
 
 # The v1.1-zh model's English voices (af_maple), read on that model without timing too.
@@ -786,7 +785,7 @@ def test_continuous_speech_runs_across_windows_in_its_jail(tmp_path):
 def test_its_v11_zh_english_voices_are_read_on_that_model_in_its_jail(tmp_path):
     outcome, ctx = run_speak(tmp_path, "voice: af_maple\nThe haskap berries ripen early.\n")
     assert outcome.status == "completed", outcome
-    summary = json.loads((ctx.outputs_dir / "speech.json").read_text())
+    summary = json.loads((ctx.outputs_dir / "speech.json").read_text(encoding="utf-8"))
     assert summary["model"] == kokoro.ZH_MODEL and summary["lines"][0]["voice"] == "af_maple"
 
 
@@ -797,7 +796,7 @@ def test_a_hebrew_script_names_its_speakers_in_its_jail(tmp_path):
     outcome, ctx = run_speak(tmp_path, "language: he\nnon-commercial: yes\ntiming: on\n"
                                        "שרה: שלום, מה שלומך?\nדוד: בסדר גמור, תודה.\n")
     assert outcome.status == "completed", outcome
-    summary = json.loads((ctx.outputs_dir / "speech.json").read_text())
+    summary = json.loads((ctx.outputs_dir / "speech.json").read_text(encoding="utf-8"))
     assert [(r["speaker"], r["text"]) for r in summary["lines"]] == [
         ("שרה", "שלום, מה שלומך?"), ("דוד", "בסדר גמור, תודה.")]
     assert summary["voices"] == {"שרה": "he_shaul", "דוד": "he_shaul"}

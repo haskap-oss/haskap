@@ -4,12 +4,19 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from harness.subscription import claude_code as cc
 from harness.subscription import native_claude as native
+
+# Mac or Linux only: Windows has none of it.
+pytestmark = pytest.mark.skipif(sys.platform == "win32",
+                                reason="the native Mac app's Claude Code (POSIX paths, /usr/bin/env)")
 
 
 class NativeClaudeWorkflowTests(unittest.TestCase):

@@ -73,8 +73,8 @@ def test_each_forwarder_and_the_command_it_becomes_has_no_core_dumps(tmp_path, f
     finally:
         # The forwarder it forked serves until it is killed.
         subprocess.run(["pkill", "-f", str(sock)], check=False)
-    assert code == 0, err.read_text()
-    assert _core(out.read_text()) == NOTHING
+    assert code == 0, err.read_text(encoding="utf-8")
+    assert _core(out.read_text(encoding="utf-8")) == NOTHING
 
 
 @pytest.mark.skipif(not _bwrap_works(), reason="bubblewrap cannot start a sandbox here")
@@ -85,7 +85,7 @@ def test_the_brokers_jail_here_has_no_core_dumps(tmp_path, monkeypatch):
     finally:
         close()
     assert outcome.status == "completed", outcome
-    assert (w["run"] / "out" / "core.txt").read_text() == NOTHING
+    assert (w["run"] / "out" / "core.txt").read_text(encoding="utf-8") == NOTHING
 
 
 @pytest.fixture(autouse=True)
@@ -116,7 +116,7 @@ def test_the_jail_and_the_agent_on_a_saved_machine_have_no_core_dumps(tmp_path, 
     finally:
         close()
     assert outcome.status == "completed", outcome
-    assert (w["run"] / "out" / "core.txt").read_text() == NOTHING
+    assert (w["run"] / "out" / "core.txt").read_text(encoding="utf-8") == NOTHING
     # The agent there ended its run with exit 0, not an abort at shutdown.
     assert t.sessions
     for s in t.sessions:
@@ -139,7 +139,7 @@ def test_the_agent_sets_the_limit_on_itself(tmp_path):
 def test_the_x_servers_jail_has_no_core_dumps(tmp_path):
     d = display.Display(display.server(), parent=tmp_path).start()
     try:
-        limits = Path(f"/proc/{d.proc.pid}/limits").read_text()
+        limits = Path(f"/proc/{d.proc.pid}/limits").read_text(encoding="utf-8")
     finally:
         d.close()
     assert _core(limits) == NOTHING

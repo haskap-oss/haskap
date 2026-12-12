@@ -22,7 +22,6 @@ from __future__ import annotations
 import fnmatch
 import json
 import os
-import pty
 import random
 import re
 import shutil
@@ -350,6 +349,8 @@ class UnifiedExec:
         # Each command in a Landlock domain of its own (confined), as the original's run through
         # its confined login shell.
         if tty:
+            import pty  # POSIX only; imported here so this module imports on Windows too
+
             master, slave = pty.openpty()
             proc = subprocess.Popen(argv, cwd=cwd, env=self.env, stdin=slave, stdout=slave,
                                     stderr=slave, start_new_session=True, close_fds=True,
@@ -436,7 +437,7 @@ def run_hooks(hooks: list, event: str, tool: str, aliases: list, payload: dict, 
             command = h["command"].replace("{adapters}", str(ADAPTERS))
             try:
                 r = subprocess.run(["/bin/sh", "-c", command], input=json.dumps(payload),
-                                   capture_output=True, text=True, cwd=cwd, env=env,
+                                   capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=cwd, env=env,
                                    timeout=int(h.get("timeout") or 600), check=False,
                                    preexec_fn=confined_child())
             except subprocess.TimeoutExpired:
@@ -983,7 +984,7 @@ class ResponsesExecutor(Executor):
         if not program:
             raise SpecError("apply_patch needs the pinned binary (apply_patch_program)")
         r = subprocess.run([program, self.meta["tools_runtime"]["apply_patch"]["argv1"], patch],
-                           cwd=cwd, capture_output=True, text=True, check=False, timeout=120,
+                           cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=120,
                            env=self.command_env, preexec_fn=confined_child())
         if r.returncode == 0:
             return True, r.stdout

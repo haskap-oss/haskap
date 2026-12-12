@@ -107,7 +107,7 @@ def _ctx(tmp_path: Path, model: str = "openai/gpt-5.5") -> RunContext:
     folder = tmp_path / "node"
     for d in ("workspace", "outputs", "scratch", "inputs"):
         (folder / d).mkdir(parents=True)
-    (folder / "inputs" / "task.md").write_text(TASK)
+    (folder / "inputs" / "task.md").write_text(TASK, encoding="utf-8")
     point = next(p for p in e.manifest.entry_points if p.id == "change")
     return RunContext(entry=e, entry_point=point, install_dir=tmp_path / "inst",
                       workspace=folder / "workspace", outputs_dir=folder / "outputs",
@@ -146,7 +146,7 @@ def test_the_runner_launches_codexs_own_plan_on_the_system_python(tmp_path):
     assert not list(staged.rglob("*.so")) and not list(staged.rglob("__pycache__"))
     assert hx.staged_hashes(agent) == {p.relative_to(staged).as_posix(): hx._sha256(
         p.read_bytes()) for p in staged.rglob("*") if p.is_file() and p.name != "request.json"}
-    req = json.loads((staged / "request.json").read_text())
+    req = json.loads((staged / "request.json").read_text(encoding="utf-8"))
     binary = toolchains.codex()["binary"]
     assert req["inputs"] == {"task": TASK}
     assert req["settings"] == {"model": "openai/gpt-5.5", "cwd": str(ctx.workspace),
@@ -278,7 +278,7 @@ def test_codexs_extracted_agent_runs_in_its_entrys_jail_under_the_runs_controls(
     run_dir = root / "host-codex"
     ws = run_dir / graph.HOST_DIR / "workspace"
     ws.mkdir(parents=True)
-    (ws / "app.py").write_text("def greet():\n    return 'hello'\n")
+    (ws / "app.py").write_text("def greet():\n    return 'hello'\n", encoding="utf-8")
     audit = AuditLog(root, "host-codex")
     b = broker.Broker(Path(tempfile.mkdtemp(prefix="hxb-", dir="/tmp")) / broker.SOCKET_NAME,
                       private_tmp=Path("/tmp"), writable=[run_dir]).start()
@@ -318,7 +318,7 @@ def test_codexs_extracted_agent_runs_in_its_entrys_jail_under_the_runs_controls(
     assert status["outcome"] == "completed", (status, result)
     assert result["status"] == "completed" and result["shared"] is True
     # The change, made in the run's copy by the pinned binary's apply_patch in the jail.
-    assert (ws / "app.py").read_text() == "def greet():\n    return 'hello, world'\n"
+    assert (ws / "app.py").read_text(encoding="utf-8") == "def greet():\n    return 'hello, world'\n"
     # Its requests went out on a grant of the run's proxy minted for Codex (not re-hosted),
     # revoked when it ended.
     assert len(requests) == len(SCRIPT)
@@ -338,7 +338,7 @@ def test_codexs_extracted_agent_runs_in_its_entrys_jail_under_the_runs_controls(
     assert [e["grant_id"] for e in ended] == [minted[1]["grant_id"]]
     # The refused command: decided by Haskap's real risk check (through the PreToolUse
     # hook), recorded, never run, the model told why.
-    checks = [json.loads(line) for line in (run_dir / "risk-checks.jsonl").read_text()
+    checks = [json.loads(line) for line in (run_dir / "risk-checks.jsonl").read_text(encoding="utf-8")
               .splitlines()]
     assert [c["action"]["command"] for c in checks] == ["cat app.py", REFUSED_COMMAND]
     assert [c["decision"] == "allow" for c in checks] == [True, False], checks
@@ -348,7 +348,7 @@ def test_codexs_extracted_agent_runs_in_its_entrys_jail_under_the_runs_controls(
         "Haskap's safety check did not allow this command" in told["output"]
     # The summary output (as Codex's -o writes it), typed outputs, credit, provenance.
     summary = next(o for o in result["outputs"] if o["name"] == "summary")
-    assert (run_dir / summary["path"]).read_text() == SCRIPT[-1]["say"]
+    assert (run_dir / summary["path"]).read_text(encoding="utf-8") == SCRIPT[-1]["say"]
     assert result["agent_outputs"] == {"exit_status": "completed", "summary": SCRIPT[-1]["say"]}
     assert result["credit"]["commit"] == "ccf9be8cc458bd6b8336fe84d68d8893f2691a5e"
     assert result["credit"]["tag"] == "rust-v0.171.0"
@@ -368,11 +368,11 @@ def test_codexs_extracted_agent_runs_in_its_entrys_jail_under_the_runs_controls(
     # Every request the same as the reference executor's for the same script and refusal.
     reason = next(c for c in checks if c["decision"] != "allow")["reason"]
     folder = next((run_dir / graph.HOST_DIR / "nodes").iterdir())
-    traj = json.loads((folder / hx.RECORD / hx.RECORD_FILE).read_text())
+    traj = json.loads((folder / hx.RECORD / hx.RECORD_FILE).read_text(encoding="utf-8"))
     assert traj["info"]["exit_status"] == "completed" and traj["info"]["requests"] == 4
     ref_ws = tmp_path / "ref"
     ref_ws.mkdir()
-    (ref_ws / "app.py").write_text("def greet():\n    return 'hello'\n")
+    (ref_ws / "app.py").write_text("def greet():\n    return 'hello'\n", encoding="utf-8")
     ref = responses_standin.ScriptedResponses(SCRIPT)
     server = wire.RiskServer(wire.Refusal(contains=REFUSED_COMMAND, reason=reason),
                              Path(tempfile.mkdtemp(prefix="hxr-", dir="/tmp")))
@@ -394,7 +394,7 @@ def test_codexs_extracted_agent_runs_in_its_entrys_jail_under_the_runs_controls(
     assert mine == theirs
     assert [[bp, arm, n] for (bp, arm), n in sorted(r.decisions.items())] == \
         traj["info"]["decisions"]
-    assert (ref_ws / "app.py").read_text() == (ws / "app.py").read_text()
+    assert (ref_ws / "app.py").read_text(encoding="utf-8") == (ws / "app.py").read_text(encoding="utf-8")
 
 
 @pytest.mark.slow

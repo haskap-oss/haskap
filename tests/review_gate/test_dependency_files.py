@@ -29,7 +29,7 @@ PY = FIX / "pyproject"
 
 # Parses the fixture pnpm-lock.yaml of `name`. Returns: the PnpmLock.
 def _lock(name: str) -> dep_files.PnpmLock:
-    return dep_files.pnpm_lock((PNPM / name / "pnpm-lock.yaml").read_text())
+    return dep_files.pnpm_lock((PNPM / name / "pnpm-lock.yaml").read_text(encoding="utf-8"))
 
 
 # Returns the lock's direct dependencies as (importer, section, name, specifier,
@@ -103,7 +103,7 @@ def test_a_9x_lockfile_reads_importers_packages_and_snapshots_not_patches():
 # version and status undetermined.
 @pytest.mark.parametrize("version", ["7.0", "4.0", "10.0", "'9.0-pre'", "3"])
 def test_an_unsupported_lockfile_version_is_said_never_guessed(version):
-    text = (PNPM / "v9-single" / "pnpm-lock.yaml").read_text().replace(
+    text = (PNPM / "v9-single" / "pnpm-lock.yaml").read_text(encoding="utf-8").replace(
         "lockfileVersion: '9.0'", f"lockfileVersion: {version}")
     with pytest.raises(dep_files.Unreadable) as got:
         dep_files.pnpm_lock(text)
@@ -174,7 +174,7 @@ def test_a_lockfile_out_of_sync_with_package_json_is_said():
 # Checks that each pyproject.toml section's requirements are read, an include-group
 # entry is not a package, and metadata keys and the version are not dependencies.
 def test_pyproject_sections_are_told_apart_and_the_version_is_not_a_dependency():
-    pp = dep_files.pyproject((PY / "base.toml").read_text())
+    pp = dep_files.pyproject((PY / "base.toml").read_text(encoding="utf-8"))
     assert pp.version == "0.3.0"
     got = {(r.section, r.name, r.spec) for r in pp.requirements}
     assert got == {("project.dependencies", "httpx", ">=0.27"),
@@ -193,7 +193,7 @@ def test_pyproject_sections_are_told_apart_and_the_version_is_not_a_dependency()
 # Checks that Poetry and PDM tables declare packages (including a git source) and
 # `python` is not a package.
 def test_poetry_and_pdm_tables_declare_packages_and_python_is_not_one():
-    poetry = dep_files.pyproject((PY / "poetry.toml").read_text())
+    poetry = dep_files.pyproject((PY / "poetry.toml").read_text(encoding="utf-8"))
     assert poetry.version == "1.2.0"
     got = {(r.section, r.name, r.spec) for r in poetry.requirements}
     assert ("tool.poetry.dependencies", "sqlalchemy", "^2.0.30") in got
@@ -202,7 +202,7 @@ def test_poetry_and_pdm_tables_declare_packages_and_python_is_not_one():
     assert ("tool.poetry.group.test.dependencies", "pytest", "^8.2.0") in got
     assert ("tool.poetry.dev-dependencies", "black", "^24.4.2") in got
     assert "python" not in {r.name for r in poetry.requirements}
-    pdm = dep_files.pyproject((PY / "pdm.toml").read_text())
+    pdm = dep_files.pyproject((PY / "pdm.toml").read_text(encoding="utf-8"))
     assert {(r.section, r.name) for r in pdm.requirements} >= {
         ("tool.pdm.dev-dependencies.lint", "flake8"), ("project.dependencies", "click")}
 
@@ -210,7 +210,7 @@ def test_poetry_and_pdm_tables_declare_packages_and_python_is_not_one():
 # Checks that invalid TOML raises Unreadable saying so.
 def test_invalid_toml_is_said():
     with pytest.raises(dep_files.Unreadable, match=r"^pyproject.toml is not valid TOML \("):
-        dep_files.pyproject((PY / "invalid.toml").read_text())
+        dep_files.pyproject((PY / "invalid.toml").read_text(encoding="utf-8"))
 
 
 # ------------------------------------------------------------------ the change's view
@@ -229,7 +229,7 @@ def _change(tmp: Path, before: dict[str, str], after: dict[str, str | None]):
     _git(repo, "init", "-q", "-b", "main")
     for rel, text in before.items():
         (repo / rel).parent.mkdir(parents=True, exist_ok=True)
-        (repo / rel).write_text(text)
+        (repo / rel).write_text(text, encoding="utf-8")
     _git(repo, "add", "-A")
     _git(repo, "-c", "user.email=t@example.org", "-c", "user.name=t", "commit", "-qm", "base")
     for rel, text in after.items():
@@ -237,7 +237,7 @@ def _change(tmp: Path, before: dict[str, str], after: dict[str, str | None]):
             (repo / rel).unlink()
         else:
             (repo / rel).parent.mkdir(parents=True, exist_ok=True)
-            (repo / rel).write_text(text)
+            (repo / rel).write_text(text, encoding="utf-8")
     _git(repo, "add", "-A")
     patch = _git(repo, "diff", "--cached", "--no-color", "--no-renames", "HEAD")
     return patch, _text_reader(repo)
@@ -248,7 +248,7 @@ def _rows(view) -> list[tuple[str, str, str]]:
     return [("+" if c.added else "-", c.name, c.spec) for c in view.changes]
 
 
-BASE = (PY / "base.toml").read_text()
+BASE = (PY / "base.toml").read_text(encoding="utf-8")
 
 
 # Clears the dependency view cache before and after every test in this module
@@ -305,7 +305,7 @@ def test_each_section_s_change_is_read_by_its_table(tmp_path, with_file, name, e
 
 # Checks that a Poetry dependency added beside a version bump is the only change.
 def test_a_poetry_change_and_its_version_bump(tmp_path):
-    text = (PY / "poetry.toml").read_text()
+    text = (PY / "poetry.toml").read_text(encoding="utf-8")
     after = text.replace('version = "1.2.0"', 'version = "1.3.0"').replace(
         'fastapi = "^0.111.0"', 'fastapi = "^0.111.0"\nhttpx = "^0.27.0"')
     patch, read = _change(tmp_path, {"pyproject.toml": text}, {"pyproject.toml": after})
@@ -331,7 +331,7 @@ def test_a_new_and_a_deleted_pyproject_are_read_whole_from_the_diff(tmp_path):
 # Checks that a candidate pyproject.toml that is not valid TOML is a failed problem
 # naming its path, with no changes read.
 def test_invalid_toml_in_the_candidate_is_a_problem_that_names_the_file(tmp_path):
-    bad = (PY / "invalid.toml").read_text()
+    bad = (PY / "invalid.toml").read_text(encoding="utf-8")
     patch, read = _change(tmp_path, {"api/pyproject.toml": BASE}, {"api/pyproject.toml": bad})
     view = deps.dependency_view(patch, read)
     [p] = view.problems
@@ -419,7 +419,7 @@ def test_a_new_workspace_link_is_not_a_package_change(tmp_path):
 # Returns every file of the pnpm fixture `name` as {relative path: text}.
 def _pnpm_tree(name: str) -> dict[str, str]:
     root = PNPM / name
-    return {str(p.relative_to(root)): p.read_text() for p in root.rglob("*") if p.is_file()}
+    return {str(p.relative_to(root)): p.read_text(encoding="utf-8") for p in root.rglob("*") if p.is_file()}
 
 
 # Checks, per lockfile version, that a lockfile-only bump is its version changes.
@@ -515,7 +515,7 @@ def test_a_contradiction_the_change_did_not_make_is_not_its_problem(tmp_path):
 # Checks that a pyproject.toml dependency its uv.lock does not lock is a problem on
 # uv.lock, and the base files agree.
 def test_a_pyproject_dependency_its_uv_lock_does_not_lock(tmp_path):
-    lock = (PY / "uv.lock").read_text()
+    lock = (PY / "uv.lock").read_text(encoding="utf-8")
     after = BASE.replace('    "httpx>=0.27",\n', '    "httpx>=0.27",\n    "orjson>=3.10",\n')
     patch, read = _change(tmp_path, {"pyproject.toml": BASE, "uv.lock": lock},
                           {"pyproject.toml": after})

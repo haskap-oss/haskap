@@ -48,7 +48,7 @@ def test_it_is_a_sound_pack_of_the_pinned_cli():
 
 
 def test_its_lockfile_pins_only_open_source_packages():
-    lock = json.loads((_entry().adapter_dir / "package-lock.json").read_text())
+    lock = json.loads((_entry().adapter_dir / "package-lock.json").read_text(encoding="utf-8"))
     pkgs = {k: v for k, v in lock["packages"].items() if k}
     assert pkgs["node_modules/@marp-team/marp-cli"]["version"] == "4.5.1"
     assert all(v.get("integrity", "").startswith("sha512-") for v in pkgs.values())
@@ -92,7 +92,7 @@ def test_codex_converts_a_deck_in_the_jail(tmp_path):
     steps = [call("exec_command", {"cmd": cmd}), text("Done: a two-slide deck.")]
     stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
     task = tmp_path / "task.md"
-    task.write_text("Make two slides about the haskap berry.\n")
+    task.write_text("Make two slides about the haskap berry.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxe-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     Checker.asked = []
@@ -114,7 +114,7 @@ def test_codex_converts_a_deck_in_the_jail(tmp_path):
     assert drawn.get("count") == 2, drawn
     pictures = sorted(out.glob("slides.*.png"))
     assert len(pictures) == 2 and all(artifacts.check_file("image", p) == "" for p in pictures)
-    html = (ws / "slides.html").read_text()
+    html = (ws / "slides.html").read_text(encoding="utf-8")
     assert "Haskap Berries" in html and "<svg" in html
     assert any("marp slides.md" in c for c in Checker.asked)
     assert _entry().source_refusal() == ""

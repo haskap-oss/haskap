@@ -267,7 +267,7 @@ def test_a_runs_record_says_what_its_searches_were_billed(journey, tmp_path):
              "why": "the spending cap would be passed", "searches": 0, "cost_usd": 0.0}]
     folder = tmp_path / "run"
     folder.mkdir()
-    (folder / search_service.LOG).write_text("".join(json.dumps(r) + "\n" for r in rows))
+    (folder / search_service.LOG).write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
     total = host_runs.paid_search_of(folder)
     assert total["usd"] == pytest.approx(sum(
         r["cost_usd"] for r in host_runs.searches_of(folder) if r["cost_usd"]))

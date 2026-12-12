@@ -245,7 +245,7 @@ _SIGN_IN_LINKS = [
 # `code`; no stand-in is named, as in production.
 def _fake_login(monkeypatch, tmp_path, link: str, code: str, given: dict) -> None:
     script = tmp_path / "login.py"
-    script.write_text(_FAKE_LOGIN)
+    script.write_text(_FAKE_LOGIN, encoding="utf-8")
     for name in (cc.STANDIN_ENV, cc.STANDIN_CA_ENV):
         monkeypatch.delenv(name, raising=False)
 
@@ -332,15 +332,17 @@ def test_sign_in_is_claude_codes_own_exchange_and_haskap_keeps_no_token_or_code(
     tokens = set(world.access) | set(world.refresh)
     assert tokens
     record = si._account_path()
-    assert stat.S_IMODE(record.stat().st_mode) == 0o600
-    text = record.read_text()
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(record.stat().st_mode) == 0o600
+    text = record.read_text(encoding="utf-8")
     assert "sk-ant-" not in text and not any(t in text for t in tokens)
     # The tokens are in Claude Code's own directory, private, and nowhere
     # else Haskap writes.
     holders = {f for t in tokens for f in _holding(t, *_state_dirs())}
     assert holders and all(Path(f).is_relative_to(cc.config_dir()) for f in holders), holders
     for f in holders:
-        assert stat.S_IMODE(Path(f).stat().st_mode) == 0o600, f
+        if os.name != "nt":  # Windows has no permission bits: its access lists decide
+            assert stat.S_IMODE(Path(f).stat().st_mode) == 0o600, f
     # The code: in no file, not in what Claude Code printed, not in the
     # attempt.
     assert _holding(code, *_state_dirs()) == []
@@ -425,10 +427,12 @@ def test_cancel_ends_claude_codes_sign_in(claude):
 @REAL
 @pytest.mark.toolchain
 def test_a_sign_in_left_waiting_expires(claude, monkeypatch):
-    monkeypatch.setattr(si, "ATTEMPT_SECONDS", 1)
+    # (Longer on Windows, where starting the sandbox alone takes about a second.)
+    seconds = 3 if sys.platform == "win32" else 1
+    monkeypatch.setattr(si, "ATTEMPT_SECONDS", seconds)
     a = si.start()
     proc = si._proc
-    time.sleep(1.3)
+    time.sleep(seconds + 0.3)
     v = si.view()
     assert (v["id"], v["status"], v["message"]) == (a["id"], "expired", si.MESSAGES["expired"])
     assert proc.poll() is not None
@@ -519,7 +523,7 @@ def test_a_sign_out_in_a_terminal_is_noticed_by_status(claude):
 def test_claude_code_signed_in_another_way_is_not_the_subscription(claude):
     cc.prepare()
     settings = cc.config_dir() / "settings.json"
-    settings.write_text(json.dumps({"apiKeyHelper": "echo sk-ant-api03-standin"}))
+    settings.write_text(json.dumps({"apiKeyHelper": "echo sk-ant-api03-standin"}), encoding="utf-8")
     pub = si.status()
     assert (pub["auth_state"], pub["auth_method"]) == ("other_method", "api_key_helper")
     r = _route()
@@ -541,8 +545,12 @@ def test_claude_code_signed_in_another_way_is_not_the_subscription(claude):
 @pytest.mark.toolchain
 def test_status_after_a_sign_in_from_a_terminal_shows_the_account(claude):
     cmd = si.terminal_command()
-    assert cmd == (f"CLAUDE_CONFIG_DIR={cc.config_dir()} {claude_fixture.real_claude()['binary']} "
-                   "auth login --claudeai")
+    binary = claude_fixture.real_claude()["binary"]
+    if sys.platform == "win32":     # PowerShell's form
+        assert cmd == (f"$env:CLAUDE_CONFIG_DIR = '{cc.config_dir()}'; & '{binary}' "
+                       "auth login --claudeai")
+    else:
+        assert cmd == f"CLAUDE_CONFIG_DIR={cc.config_dir()} {binary} auth login --claudeai"
     claude.sign_in()
     si._save_account(None)                 # as if it had been signed in from a terminal
     assert si.status()["email"] == "owner@example.org" and si.account()["state"] == "connected"

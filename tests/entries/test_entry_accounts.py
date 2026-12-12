@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import json
+import os
 import stat
 from types import SimpleNamespace
 
@@ -35,8 +36,10 @@ def test_an_account_is_saved_privately_and_connected_only_when_complete(store):
     assert not accounts.connected("telegram")
     accounts.save("telegram", {"TELEGRAM_ALLOWED_USERS": "12345"})
     assert accounts.connected("telegram")
-    assert stat.S_IMODE(store.stat().st_mode) == 0o600
-    assert stat.S_IMODE(store.parent.stat().st_mode) == 0o700
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(store.stat().st_mode) == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(store.parent.stat().st_mode) == 0o700
     (tg,) = accounts.status(["telegram"])
     text = json.dumps(tg, ensure_ascii=False)
     assert tg["connected"] and STANDIN not in text and "…6789" in text
@@ -133,7 +136,7 @@ def test_a_database_servers_certificate_is_trusted_for_its_host_and_port_alone(s
     # Another port: not that server's certificate any more.
     accounts.save("postgres", {"PGPORT": "5433"})
     assert accounts.tls_pin("postgres") == ()
-    assert "_tls_pin" not in json.loads(store.read_text())["accounts"]["postgres"]
+    assert "_tls_pin" not in json.loads(store.read_text(encoding="utf-8"))["accounts"]["postgres"]
     accounts.trust_certificate("postgres", "db.example.org:5433", FP)
     assert accounts.forget_certificate("postgres") and accounts.tls_pin("postgres") == ()
     accounts.trust_certificate("postgres", "db.example.org:5433", FP)

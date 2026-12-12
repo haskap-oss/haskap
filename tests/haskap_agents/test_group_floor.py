@@ -276,7 +276,7 @@ def test_an_agent_joins_in_at_most_once_per_event(tmp_path):
     (run / "audit.jsonl").write_text(
         '{"event": "adapter_started", "state": "s1-superpowers", "entry_id": "superpowers"}\n'
         '{"event": "adapter_finished", "state": "s1-superpowers", "entry_id": "superpowers",'
-        ' "status": "completed"}\n')
+        ' "status": "completed"}\n', encoding="utf-8")
     assert groupchat.finished_steps(run) == [{"node": "s1-superpowers", "entry": "superpowers",
                                               "status": "completed"}]
     assert groupchat.watch_run(cid, run, root=tmp_path, opener=op, wait=True) == [

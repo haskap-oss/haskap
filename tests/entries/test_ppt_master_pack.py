@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import sys
 import tempfile
@@ -43,7 +44,7 @@ def test_ppt_master_is_a_sound_pack_on_claude_code_or_codex():
     assert m.upstream.commit == "ce92fb43e4ade9c701f4c869e286f13fce743c72"
     assert m.upstream.tag == "v6.9.0" and m.upstream.licence == "MIT"
     for f in ("LICENSE", "skills/ppt-master/LICENSE"):
-        assert "Hugo He" in (e.source_dir / f).read_text()
+        assert "Hugo He" in (e.source_dir / f).read_text(encoding="utf-8")
     assert e.source_refusal() == ""
     assert packs.problems(e) == []
     for host in m.pack.hosts:
@@ -59,7 +60,7 @@ def test_ppt_master_is_a_sound_pack_on_claude_code_or_codex():
 def test_its_environment_is_hash_locked_with_its_converters_and_its_network_features():
     e = _entry()
     assert (e.manifest.install.method, e.manifest.install.python) == ("pip-venv", "3.12")
-    text = (e.adapter_dir / "requirements.lock").read_text().replace("\\\n", " ")
+    text = (e.adapter_dir / "requirements.lock").read_text(encoding="utf-8").replace("\\\n", " ")
     reqs = [r for r in text.splitlines() if r.strip() and not r.lstrip().startswith("#")]
     assert reqs and all("==" in r and "--hash=sha256:" in r for r in reqs)
     names = {r.split("==")[0] for r in reqs}
@@ -95,7 +96,7 @@ def test_its_pdf_converter_runs_offline(tmp_path):
                           env={"PATH": f"{python.parent}:/usr/bin:/bin", "HOME": str(tmp_path)})
     assert proc.returncode == 0, proc.stderr[-1500:]
     made = [p for p in tmp_path.rglob("*.md")]
-    assert made and "Haskap berries" in made[0].read_text(), (made, proc.stdout[-500:])
+    assert made and "Haskap berries" in made[0].read_text(encoding="utf-8"), (made, proc.stdout[-500:])
 
 
 @pytest.mark.parametrize("change,error", [
@@ -121,7 +122,7 @@ def _installed(tmp_path: Path, monkeypatch) -> Path:
     (inst / "venv" / "bin" / "python3").write_bytes(b"")
     interp = tmp_path / "interp"
     (interp / "bin").mkdir(parents=True)
-    (inst / "venv" / "pyvenv.cfg").write_text(f"home = {interp / 'bin'}\n")
+    (inst / "venv" / "pyvenv.cfg").write_text(f"home = {interp / 'bin'}\n", encoding="utf-8")
     monkeypatch.setattr(install, "installed", lambda entry: inst)
     return inst
 
@@ -211,7 +212,7 @@ def test_codex_jailed_makes_a_deck_with_ppt_masters_own_scripts(tmp_path):
 
     out, ws = tmp_path / "out", tmp_path / "ws"
     ws.mkdir()
-    (ws / "slide.svg").write_text(SLIDE)
+    (ws / "slide.svg").write_text(SLIDE, encoding="utf-8")
     sd = f"{_entry().source_dir}/skills/ppt-master"
     build = (f'S="{sd}"; command -v python3; python3 "$S/scripts/attribution_guard.py" '
              f'&& echo guard-ok; python3 "$S/scripts/project_manager.py" init demo '
@@ -224,7 +225,7 @@ def test_codex_jailed_makes_a_deck_with_ppt_masters_own_scripts(tmp_path):
              text("Done: one slide, deck.pptx.")]
     stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
     task = tmp_path / "task.md"
-    task.write_text("Make a one-slide deck titled Haskap berries.\n")
+    task.write_text("Make a one-slide deck titled Haskap berries.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxc-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp,
                       writable=[tmp_path]).start()
@@ -290,8 +291,9 @@ def test_its_picture_backends_and_accounts_are_wired(tmp_path, monkeypatch):
                                                          "FAL_KEY": "fal-standin"})
     got = entry_run._write_accounts_env(m, plan, scratch)
     assert got == scratch / "home" / ".ppt-master" / ".env"
-    assert got.read_text() == "BFL_API_KEY=bfl-standin\nFAL_KEY=fal-standin\n"
-    assert got.stat().st_mode & 0o777 == 0o600
+    assert got.read_text(encoding="utf-8") == "BFL_API_KEY=bfl-standin\nFAL_KEY=fal-standin\n"
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert got.stat().st_mode & 0o777 == 0o600
     outside = SimpleNamespace(env={"HOME": str(tmp_path / "elsewhere")})
     with pytest.raises(entry_run.EntryRefused, match="outside the run's own folder"):
         entry_run._write_accounts_env(m, outside, scratch)

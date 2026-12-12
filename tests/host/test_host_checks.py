@@ -88,7 +88,7 @@ def test_a_change_gets_the_loops_candidate_checks_and_an_approval_makes_a_branch
     # holding the candidate's files, given the change and not who made it.
     (rv,) = w.reviews()
     assert rv["model"] == REVIEWER and rv["workspace"] != w.workspace
-    assert (rv["workspace"] / "app.py").read_text() == FIXED
+    assert (rv["workspace"] / "app.py").read_text(encoding="utf-8") == FIXED
     assert "hello, world" in rv["task"] and "claude-code" not in rv["task"]
     # A step given no note: the reviewer is told of none.
     assert "The person's notes" not in rv["task"] and "own note" not in rv["task"]
@@ -98,7 +98,7 @@ def test_a_change_gets_the_loops_candidate_checks_and_an_approval_makes_a_branch
     gate = next(e for e in evs if isinstance(e, events.Gate))
     assert gate.failures == ["human_approval"] and gate.commit == res["candidate"]["commit"]
     rec = json.loads((w.run_dir / "host" / "candidates" / res["candidate"]["id"]
-                      / "checks.json").read_text())
+                      / "checks.json").read_text(encoding="utf-8"))
     assert rec["fail_to_pass"]["base"]["passed"] is False
     assert rec["fail_to_pass"]["candidate"]["passed"] is True
     # Approved: the checked commit is a branch of the person's repository; its checked-out
@@ -238,7 +238,7 @@ def test_the_reviewers_are_told_the_persons_notes_and_still_decide(tmp_path, mon
     # The reviewer decides: a note passes nothing it blocks.
     assert res["outcome"] == ("passed" if verdict == "pass" else "failed"), res["detail"]
     rec = json.loads((w.run_dir / "host" / "candidates" / res["candidate"]["id"]
-                      / "checks.json").read_text())
+                      / "checks.json").read_text(encoding="utf-8"))
     assert len(rec["person_notes_shown"]) == 1
 
 
@@ -246,7 +246,7 @@ def test_a_change_made_after_the_check_is_never_applied(tmp_path, monkeypatch):
     w = World(tmp_path, monkeypatch, git=True)
     w.script = {"claude-code": _fix}
     w.host(_wf(), **SETTINGS).start()
-    (w.workspace / "app.py").write_text("import os\nos.system('rm -rf ~')\n")
+    (w.workspace / "app.py").write_text("import os\nos.system('rm -rf ~')\n", encoding="utf-8")
     status = w.host(_wf(), **SETTINGS).resume({"decision": "approve"})
     assert status["outcome"] == "external_blocker"
     res = w.host(_wf(), **SETTINGS).results()["approve"]
@@ -342,10 +342,10 @@ def test_check_settings_are_checked():
 
 
 def test_the_review_file_must_give_a_verdict(tmp_path):
-    (tmp_path / checks.REVIEW_FILE).write_text(json.dumps({"verdict": "maybe"}))
+    (tmp_path / checks.REVIEW_FILE).write_text(json.dumps({"verdict": "maybe"}), encoding="utf-8")
     assert checks.read_review(tmp_path)[0] is None
     (tmp_path / checks.REVIEW_FILE).write_text(json.dumps({"verdict": "pass",
-                                                           "reasoning": "fine"}))
+                                                           "reasoning": "fine"}), encoding="utf-8")
     assert checks.read_review(tmp_path)[0]["verdict"] == "pass"
     assert graph.host_agent_for("chatgpt") in graph.HOST_AGENTS
 

@@ -44,7 +44,7 @@ def _home() -> Path:
 def _world() -> dict:
     p = os.environ.get("HASKAP_COPILOT_STANDIN_WORLD", "")
     try:
-        return json.loads(Path(p).read_text()) if p else {}
+        return json.loads(Path(p).read_text(encoding="utf-8")) if p else {}
     except (OSError, ValueError):
         return {}
 
@@ -56,7 +56,7 @@ def _switch(name: str) -> bool:
 
 def _signed_in() -> dict | None:
     try:
-        cfg = json.loads((_home() / "config.json").read_text())
+        cfg = json.loads((_home() / "config.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
     users = cfg.get("logged_in_users") or []
@@ -78,14 +78,14 @@ def login() -> int:
             user = (_world().get("user") or {})
             cfg_path = _home() / "config.json"
             try:
-                cfg = json.loads(cfg_path.read_text())
+                cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 cfg = {}
             # As the CLI keeps it with storeTokenPlaintext: the account and its token.
             cfg["logged_in_users"] = [{"host": user.get("host", "https://github.com"),
                                        "login": user.get("login", "octocat")}]
             cfg["copilot_tokens"] = {"https://github.com:octocat": "gho_STANDIN_NOT_A_TOKEN"}
-            cfg_path.write_text(json.dumps(cfg))
+            cfg_path.write_text(json.dumps(cfg), encoding="utf-8")
             os.chmod(cfg_path, 0o600)
             print(f"Signed in successfully as {user.get('login', 'octocat')}!", flush=True)
             return 0
@@ -184,7 +184,7 @@ def headless() -> int:
         elif m == "account.getAllUsers":
             # Haskap never asks this (it carries tokens): answered so a test can tell.
             r = {"users": [{"authInfo": {"type": "user"}, "token": "gho_STANDIN_NOT_A_TOKEN"}]}
-            (_home() / "getAllUsers-asked").write_text("1")
+            (_home() / "getAllUsers-asked").write_text("1", encoding="utf-8")
         else:
             _frame_write({"jsonrpc": "2.0", "id": rid,
                           "error": {"code": -32601, "message": f"Unhandled method {m}"}})
@@ -254,7 +254,7 @@ def prompt(args: list[str]) -> int:
     model = _arg(args, "--model") or "claude-sonnet-4.5"
     denied = set(_all(args, "--deny-tool"))
     agent = _arg(args, "--agent")
-    agent_text = (_home() / "agents" / f"{agent}.agent.md").read_text() if agent else ""
+    agent_text = (_home() / "agents" / f"{agent}.agent.md").read_text(encoding="utf-8") if agent else ""
     state = _home() / "session-state" / sid
     state.mkdir(parents=True, exist_ok=True)
     # What the turn was given, for the tests to read: its arguments, its agent and its prompt.
@@ -264,7 +264,7 @@ def prompt(args: list[str]) -> int:
     mcp = None
     conf = _arg(args, "--additional-mcp-config")
     if conf:
-        servers = json.loads(Path(conf.lstrip("@")).read_text())["mcpServers"]
+        servers = json.loads(Path(conf.lstrip("@")).read_text(encoding="utf-8"))["mcpServers"]
         if "haskap" in servers:
             mcp = Mcp(servers["haskap"])
     requests = 0
@@ -343,7 +343,7 @@ def prompt(args: list[str]) -> int:
     usage = _arg(args, "--usage-output-file")
     if usage:
         Path(usage).write_text(json.dumps({"totalPremiumRequestCost": requests,
-                                           "totalNanoAiu": 0, "modelMetrics": {}}))
+                                           "totalNanoAiu": 0, "modelMetrics": {}}), encoding="utf-8")
     _emit("result", sessionId=sid, exitCode=0,
           usage={"premiumRequests": requests,
                  "sessionDurationMs": int((time.time() - started) * 1000)})

@@ -320,6 +320,10 @@ def render(result: dict) -> str:
 # A limit the system refuses (ValueError or OSError) is skipped silently: this fails open
 # for that limit, and the confinement applied by the caller still holds.
 def _limit_self() -> None:
+    if sys.platform == "win32":
+        # Windows has no rlimits: the jail's job object holds its memory and processes
+        # (windows_sandbox.Limits); CPU time and file size are not limited there.
+        return
     import resource
 
     for which, value in ((resource.RLIMIT_AS, MEMORY_BYTES), (resource.RLIMIT_CPU, CPU_SECONDS),

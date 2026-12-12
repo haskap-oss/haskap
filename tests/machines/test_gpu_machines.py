@@ -14,6 +14,7 @@ import json
 import shlex
 import stat
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -23,10 +24,15 @@ from harness.machines import join, placement, setup
 
 ROOT = Path(__file__).resolve().parents[2]
 FPR = "C95B321B61E88C1809C4F759DDCAE044F796ECB0"
+# The machine's own setup block, run by a POSIX shell with this computer's paths in it: a Linux
+# machine's. On Windows a shell there (Git's) reads the paths' backslashes as escapes and the
+# block writes beside the checkout, so it is not run.
+_LINUX_SHELL = pytest.mark.skipif(sys.platform == "win32", reason="runs a Linux machine's setup "
+                                  "block in a POSIX shell with this computer's paths")
 
 
 def _nv() -> dict:
-    return yaml.safe_load((ROOT / "config" / "toolchains.yaml").read_text())["incus"][
+    return yaml.safe_load((ROOT / "config" / "toolchains.yaml").read_text(encoding="utf-8"))["incus"][
         "nvidia_toolkit"]
 
 
@@ -46,7 +52,7 @@ def test_the_container_toolkit_is_pinned_and_given_to_the_setup_script():
     assert args[5:] == [nv["repository"], nv["key"], nv["key_fingerprint"], nv["version"]]
     v = setup.playbook_vars({"id": "j-ab"}, "code", "ray")
     assert v["haskap_nvidia_fingerprint"] == FPR and v["haskap_nvidia_version"] == nv["version"]
-    book = (ROOT / setup.PLAYBOOK).read_text()
+    book = (ROOT / setup.PLAYBOOK).read_text(encoding="utf-8")
     for name in ("repository", "key", "fingerprint", "version"):
         assert f"haskap_nvidia_{name} | quote" in book
 
@@ -56,13 +62,13 @@ def test_the_container_toolkit_is_pinned_and_given_to_the_setup_script():
 
 # Returns: The script's one_key_fpr function (what both key checks read a key file with).
 def _key_check() -> str:
-    s = (ROOT / setup.SCRIPT).read_text()
+    s = (ROOT / setup.SCRIPT).read_text(encoding="utf-8")
     start = s.index("one_key_fpr() {\n")
     return s[start:s.index("\n}\n", start) + 3]
 
 
 def _block() -> str:
-    s = (ROOT / setup.SCRIPT).read_text()
+    s = (ROOT / setup.SCRIPT).read_text(encoding="utf-8")
     start = s.index("nvidia_runtime=false\n")
     end = s.index('\nif [ -z "$(incus storage list')
     return _key_check() + s[start:end]
@@ -87,7 +93,7 @@ def _run_block(tmp_path: Path, *, gpu: bool, key_fpr: str = FPR, args: bool = Tr
     }
     for name, body in fake.items():
         p = bin_ / name
-        p.write_text("#!/bin/sh\n" + body + "\n")
+        p.write_text("#!/bin/sh\n" + body + "\n", encoding="utf-8")
         p.chmod(p.stat().st_mode | stat.S_IEXEC)
     etc = tmp_path / "etc"
     (etc / "sources.list.d").mkdir(parents=True)
@@ -101,21 +107,23 @@ def _run_block(tmp_path: Path, *, gpu: bool, key_fpr: str = FPR, args: bool = Tr
     p = subprocess.run(["sh", "-c", pre + code + '\necho "nvidia_runtime=$nvidia_runtime"'],
                        capture_output=True, text=True, check=False,
                        env={"PATH": f"{bin_}:/usr/bin:/bin"})
-    return p, (log.read_text() if log.exists() else ""), etc
+    return p, (log.read_text(encoding="utf-8") if log.exists() else ""), etc
 
 
+@_LINUX_SHELL
 def test_a_host_without_an_nvidia_gpu_is_left_as_it_was(tmp_path):
     p, log, etc = _run_block(tmp_path, gpu=False)
     assert p.returncode == 0 and "nvidia_runtime=false" in p.stdout
     assert log == "" and not list(etc.rglob("*.sources")) and not list(etc.rglob("*.asc*"))
 
 
+@_LINUX_SHELL
 def test_an_nvidia_host_gets_the_toolkit_at_the_pinned_version_after_its_key_is_checked(tmp_path):
     p, log, etc = _run_block(tmp_path, gpu=True)
     assert p.returncode == 0, p.stderr
     assert "nvidia_runtime=true" in p.stdout
     nv = _nv()
-    src = (etc / "sources.list.d" / "nvidia-container-toolkit.sources").read_text()
+    src = (etc / "sources.list.d" / "nvidia-container-toolkit.sources").read_text(encoding="utf-8")
     # Its flat repository's folder for this machine's architecture, named by apt's $(ARCH).
     assert f"URIs: {nv['repository'].replace('$(ARCH)', 'amd64')}\n" in src and "Suites: /" in src
     assert "Architectures: amd64" in src
@@ -128,6 +136,7 @@ def test_an_nvidia_host_gets_the_toolkit_at_the_pinned_version_after_its_key_is_
         assert f"{pkg}={v}" in install
 
 
+@_LINUX_SHELL
 def test_a_key_that_is_not_the_pinned_one_installs_nothing(tmp_path):
     p, log, etc = _run_block(tmp_path, gpu=True, key_fpr="0" * 40)
     assert p.returncode == 6 and "not the pinned one" in p.stderr
@@ -137,6 +146,7 @@ def test_a_key_that_is_not_the_pinned_one_installs_nothing(tmp_path):
 
 # apt trusts every key in a Signed-By file: a second key beside the pinned one (the pinned one
 # first, as a check of the first key alone passed it) installs nothing either.
+@_LINUX_SHELL
 def test_a_key_file_with_another_key_beside_the_pinned_one_installs_nothing(tmp_path):
     listing = (f"pub:-:255:22:AB12:1700000000:::-:::scESC::::::23::0:\nfpr:::::::::{FPR}:\n"
                "uid:-::::1700000000::H::NVIDIA::::::::::0:\n"
@@ -150,6 +160,7 @@ def test_a_key_file_with_another_key_beside_the_pinned_one_installs_nothing(tmp_
 
 # Read with the real gpg: one key (its subkey's fingerprint not counted) gives its fingerprint;
 # two keys in one file, or none, give nothing. Zabbly's key is read the same way.
+@_LINUX_SHELL
 def test_the_key_check_reads_one_key_alone(tmp_path):
     import os
     import shutil
@@ -172,7 +183,7 @@ def test_the_key_check_reads_one_key_alone(tmp_path):
     gpg("--passphrase", "", "--quick-add-key", fprs[0], "cv25519", "encr", "never")
     (tmp_path / "one.asc").write_bytes(gpg("--armor", "--export", fprs[0]))
     (tmp_path / "two.asc").write_bytes(gpg("--armor", "--export", *fprs))
-    (tmp_path / "none.asc").write_text("")
+    (tmp_path / "none.asc").write_text("", encoding="utf-8")
 
     def check(name):
         return subprocess.run(["sh", "-c", _key_check() + f'one_key_fpr "{tmp_path / name}"'],
@@ -180,12 +191,13 @@ def test_the_key_check_reads_one_key_alone(tmp_path):
 
     assert check("one.asc") == fprs[0]
     assert check("two.asc") == "" and check("none.asc") == ""
-    s = (ROOT / setup.SCRIPT).read_text()
+    s = (ROOT / setup.SCRIPT).read_text(encoding="utf-8")
     assert 'got="$(one_key_fpr /etc/apt/keyrings/zabbly.asc.new)"' in s
     assert 'got="$(one_key_fpr /etc/apt/keyrings/nvidia-container-toolkit.asc.new)"' in s
     assert "exit}" not in s.replace(" ", "")
 
 
+@_LINUX_SHELL
 def test_an_nvidia_host_with_no_pinned_toolkit_is_left_alone_and_says_so(tmp_path):
     p, log, _etc = _run_block(tmp_path, gpu=True, args=False)
     assert p.returncode == 0 and "nvidia_runtime=false" in p.stdout
@@ -193,7 +205,7 @@ def test_an_nvidia_host_with_no_pinned_toolkit_is_left_alone_and_says_so(tmp_pat
 
 
 def test_the_script_says_in_the_join_file_whether_the_toolkit_is_there():
-    s = (ROOT / setup.SCRIPT).read_text()
+    s = (ROOT / setup.SCRIPT).read_text(encoding="utf-8")
     subprocess.run(["sh", "-n", str(ROOT / setup.SCRIPT)], check=True)
     assert '"nvidia_runtime": %s' in s and '"$gpu" "$nvidia_runtime"' in s
 
@@ -210,9 +222,10 @@ def test_the_toolkits_presence_is_a_fact_from_the_join_file_and_from_a_check():
     assert "command -v nvidia-ctk" in join.FACTS and "nvidia_runtime" in join.FACTS
 
 
+@_LINUX_SHELL
 def test_the_facts_command_reports_the_toolkit_only_when_nvidia_ctk_is_there(tmp_path):
     ctk = tmp_path / "nvidia-ctk"
-    ctk.write_text("#!/bin/sh\nexit 0\n")
+    ctk.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     ctk.chmod(0o755)
     for path, want in ((f"{tmp_path}:/usr/bin:/bin", True), ("/usr/bin:/bin", False)):
         out = subprocess.run(["sh", "-c", join.FACTS], capture_output=True, text=True,

@@ -23,7 +23,6 @@ import contextlib
 import json
 import os
 import re
-import shutil
 import socket
 import tempfile
 import threading
@@ -31,7 +30,7 @@ import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
-from harness.runtime import sock_compat
+from harness.runtime import file_lock, sock_compat
 
 SOCKET_INSIDE = "/run/haskap-meter.sock"
 RECORD = "meter.json"
@@ -160,7 +159,7 @@ class MeterService:
         with contextlib.suppress(OSError):
             tmp = self.record.with_name(f".{self.record.name}.tmp")
             tmp.write_text(json.dumps(self.total(), indent=1), encoding="utf-8")
-            os.replace(tmp, self.record)
+            file_lock.replace(tmp, self.record)
 
 
 # A meter service for one entry run, in a new folder under ``parent``.
@@ -179,4 +178,4 @@ def serve(*, bound: int, record: Path | None = None,
         yield svc
     finally:
         svc.close()
-        shutil.rmtree(d, ignore_errors=True)
+        file_lock.rmtree(d, ignore_errors=True)

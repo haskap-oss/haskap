@@ -83,6 +83,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pi_filter
 import project_config
 
+# Haskap's sockets through socket.AF_UNIX, or Winsock's on Windows (unix_client.py).
+try:
+    from . import unix_client
+except ImportError:
+    sys.path.append(os.path.dirname(os.path.abspath(__file__)))     # python -I leaves it out
+    import unix_client
+
 MARK = "--haskap-project-session"
 SWAP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "file_swap.mjs")
 REFUSED = 64
@@ -326,15 +333,11 @@ def _copilot_plugins(spec: dict, folder: Path) -> tuple[list[dict], list[str]]:
 #   None where there is none (its socket is not in the jail, or it says it writes nothing here).
 # Errors: Refused when it refuses, or does not answer as it should.
 def _ask_seal(spec: dict, req: dict) -> dict | None:
-    import socket
-
     where = spec.get("seal") or ""
     if not where or not os.path.exists(where):
         return None
     try:
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-            s.settimeout(300)
-            s.connect(where)
+        with unix_client.connect(where, 300) as s:
             s.sendall(json.dumps({"copilot": req}).encode("utf-8") + b"\n")
             data = b""
             while b"\n" not in data:

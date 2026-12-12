@@ -40,19 +40,19 @@ def test_generated_files_stay_out_and_tracked_ones_stay_in(tmp_path):
     (repo / "legacy").mkdir()
     (repo / "legacy" / "compiled.pyc").write_bytes(b"\x00tracked")
     (repo / "node_modules" / "pinned").mkdir(parents=True)
-    (repo / "node_modules" / "pinned" / "index.js").write_text("module.exports = 1\n")
+    (repo / "node_modules" / "pinned" / "index.js").write_text("module.exports = 1\n", encoding="utf-8")
     _git(repo, "add", "-A")
     _git(repo, "commit", "-qm", "base")
     wt = git_ops.Worktree(path=repo, branch="", base_ref=_git(repo, "rev-parse", "HEAD"),
                           git_dir=git_ops.copy_git_dir(repo))
     w = wt.path
-    (w / "app.py").write_text("print('the work')\n")
+    (w / "app.py").write_text("print('the work')\n", encoding="utf-8")
     (w / "node_modules" / "left").mkdir(parents=True)
-    (w / "node_modules" / "left" / "index.js").write_text("x\n")
+    (w / "node_modules" / "left" / "index.js").write_text("x\n", encoding="utf-8")
     (w / "app.egg-info").mkdir()
-    (w / "app.egg-info" / "PKG-INFO").write_text("Name: app\n")
+    (w / "app.egg-info" / "PKG-INFO").write_text("Name: app\n", encoding="utf-8")
     (w / ".ruff_cache").mkdir()
-    (w / ".ruff_cache" / "data").write_text("x\n")
+    (w / ".ruff_cache" / "data").write_text("x\n", encoding="utf-8")
     (w / "top.pyc").write_bytes(b"\x00")
     (w / "pkg" / "__pycache__").mkdir(parents=True)
     (w / "pkg" / "__pycache__" / "m.cpython-312.pyc").write_bytes(b"\x00")
@@ -91,7 +91,7 @@ def test_the_predicate_matches_the_excludes(tmp_path):
     _git(repo, "init", "-q", "-b", "main")
     for rel in _PATHS:
         (repo / rel).parent.mkdir(parents=True, exist_ok=True)
-        (repo / rel).write_text("x\n")
+        (repo / rel).write_text("x\n", encoding="utf-8")
     _git(repo, "add", "-A", "--", ".", *git_ops._ARTIFACT_EXCLUDES)
     staged = set(_git(repo, "diff", "--cached", "--name-only").split())
     disagree = {rel: git_ops.is_generated(rel) for rel in _PATHS

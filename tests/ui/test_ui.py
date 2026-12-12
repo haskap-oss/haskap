@@ -177,7 +177,7 @@ def test_every_write_server_py_causes_goes_through_a_named_module():
     calls = _server_write_calls()
     assert calls - set(sanctioned) - set(not_writes) == set(), "a write no one sanctioned"
     assert set(sanctioned) <= calls, set(sanctioned) - calls
-    text = (UI_DIR / "server.py").read_text()
+    text = (UI_DIR / "server.py").read_text(encoding="utf-8")
 
     # The token is stored only after GitHub accepted it.
     connect = text[text.index("def github_connect("):text.index("def github_disconnect(")]
@@ -199,7 +199,7 @@ def test_every_write_server_py_causes_goes_through_a_named_module():
 def test_the_reader_makes_no_model_calls(rel):
     forbidden = {"openhands", "litellm", "anthropic", "openai", "httpx",
                  "requests", "urllib", "socket"}
-    tree = ast.parse((ROOT / rel).read_text())
+    tree = ast.parse((ROOT / rel).read_text(encoding="utf-8"))
     roots = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -352,7 +352,7 @@ def test_an_unknown_run_is_a_404_not_a_crash(live):
 # removed, so a comment cannot fail the page tests.
 def _page_code() -> str:
     import re
-    page = (UI_DIR / "index.html").read_text()
+    page = (UI_DIR / "index.html").read_text(encoding="utf-8")
     page = re.sub(r"/\*.*?\*/", "", page, flags=re.DOTALL)      # css + js block
     return re.sub(r"^\s*//.*$", "", page, flags=re.MULTILINE)       # js line
 
