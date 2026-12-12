@@ -427,3 +427,19 @@ def test_api_keys_only_say_so_on_a_guests_card():
     assert agents_page._guest_model([], True, True) == agents_page.GUEST_API_ONLY
     assert agents_page._guest_model([], True, False) == agents_page.GUEST_NONE
     assert agents_page._guest_model([], False, True) == agents_page.GUEST_MODEL
+
+
+# Opening How agents work together draws the Spread models switch in its state at once: it never
+# flips (and slides) as the panel opens.
+def test_the_switch_is_drawn_in_its_state_as_the_panel_opens(six, tmp_path):  # noqa: F811
+    page = Page(tmp_path / "chrome", width=1280, height=900)
+    try:
+        _open(page, six)
+        got = page.js("""const seen = [];
+          new MutationObserver(ms => { for (const m of ms) if (m.target.id === 'aw-spread-all') seen.push(m.target.getAttribute('aria-checked')); })
+            .observe(document.body, {attributes: true, subtree: true, attributeFilter: ['aria-checked']});
+          document.getElementById('aw-together').click(); await new Promise(r => setTimeout(r, 400));
+          return {seen, now: document.getElementById('aw-spread-all').getAttribute('aria-checked')}""")
+        assert got == {"seen": [], "now": "true"}, got
+    finally:
+        page.close()

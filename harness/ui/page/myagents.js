@@ -637,8 +637,9 @@ function awTogether(){
     const said = el('p', 'aw-tg-d'); said.dataset.part = 'acting-all-said';
     gc.append(gt, el('p', 'aw-tg-d', T('Whether agents speak on their own in a group chat, or ask you first. An agent you @mention always answers.')), seg, said);
     panel.append(sp, gc, el('p', 'aw-tg-foot', T('Each agent’s own is in its View agent.')));
-    wrap.append(panel); b.setAttribute('aria-expanded', 'true'); uiMenuOpen(panel, b);
+    // Drawn in its state before it is shown, so the switch does not slide as it opens.
     draw();
+    wrap.append(panel); b.setAttribute('aria-expanded', 'true'); uiMenuOpen(panel, b);
     sw.focus();
     panel.addEventListener('keydown', e => { if (e.key === 'Escape') { shut(); b.focus(); } });
   };
