@@ -307,7 +307,7 @@ const AW_CSS = `
 [dir=rtl] .aw-mark-sm{margin:-4px 0 0 8px}
 .aw-mark-sm::before{content:attr(data-letter)}
 .aw-mark-sm[data-avatar]::before{content:none}
-.aw-mark.aw-mark-logo{border:1px solid var(--line);background:var(--raised) url("/assets/haskap-oss.svg") center/55% auto no-repeat}
+.aw-mark.aw-mark-logo{border:1px solid var(--line);background:var(--raised) url("/assets/haskap-oss.svg") center/90% auto no-repeat}
 .aw-mark-sm.aw-mark-logo::before{content:none}
 .aw-roster .aw-spread-pill{display:inline-flex;align-items:center;gap:6px;height:28px;min-height:28px;margin:0;padding:0 11px;border:1px solid var(--line);
   border-radius:min(999px,var(--r-cap));background:transparent;color:var(--dim);font:inherit;font-size:12.5px;font-weight:500;white-space:nowrap;cursor:pointer;box-shadow:none}
