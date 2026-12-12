@@ -5,7 +5,7 @@
 #
 # The sidebar keeps to the history, the Catalog, Agents and workflows, Library and Help pages,
 # a compact repository switcher and one Settings entry.
-# Settings has eight sections (Models, Machines, Memory, Voice and look, Notifications, Access & devices, Crews,
+# Settings has eight sections (Models, Machines and keys, Memory, Voice and look, Notifications, Access & devices, Crews,
 # System), each
 # a few cards of rows, long parts under a chevron.
 # Agents and workflows is a page of its own, never inside the Settings layout,
@@ -190,7 +190,7 @@ def test_settings_has_a_section_per_purpose_and_returns_to_where_you_were(journe
     # (The one of catalog runs, page/request_limit.js; the old engine's row of that name is gone.)
     assert ai["text"].count("Model requests per run") == 1
     # Settings holds settings only: no Library in its section list.
-    assert ai["nav"] == ai["titles"] == ["Models", "Machines", "Memory", "Voice and look", "Notifications",
+    assert ai["nav"] == ai["titles"] == ["Models", "Machines and keys", "Memory", "Voice and look", "Notifications",
                                          "Access & devices", "Crews", "System"]
     assert "Approval" not in ai["nav"] and "Appearance" not in ai["nav"]
     assert ai["current"] == "Models"

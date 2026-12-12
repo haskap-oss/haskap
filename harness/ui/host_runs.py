@@ -2421,39 +2421,51 @@ def hold(state, run_id: str, body: dict) -> tuple[int, dict]:
     return 200, {"ok": True, "held": on}
 
 
+# Returns: (status, payload) with secrets removed from the payload's text as every run page's
+#   is (harness.ui.server.UIState.page_cleaned: the secret scan's shapes and every value Haskap
+#   holds, the person's keys for runs included), so what a step printed (a key it showed from
+#   .env, say) reaches Activity, the graph and the change as "[redacted]". Only strings change.
+def _cleaned(handler, status: int, payload) -> tuple[int, object]:
+    clean = getattr(handler.state, "page_cleaned", None)
+    if clean is None:
+        return status, payload
+    session = getattr(handler, "_session_header", lambda: "")() or ""
+    return status, clean(payload, session=session)
+
+
 # Answers the GETs this module owns. Returns: True when it answered.
 def get(handler, path: str, query: dict) -> bool:
     if path == "/api/entry-runs":
-        handler._json(200, listing(handler.state))
+        handler._json(*_cleaned(handler, 200, listing(handler.state)))
         return True
     m = _RUN.match(path)
     if m and not m.group(2):
-        handler._json(*view(handler.state, m.group(1)))
+        handler._json(*_cleaned(handler, *view(handler.state, m.group(1))))
         return True
     if m and m.group(2) == "live":
         got = query.get("after") if isinstance(query, dict) else ""
         after = (got[0] if isinstance(got, list) and got else got) or ""
-        handler._json(*live(handler.state, m.group(1), str(after)[:400]))
+        handler._json(*_cleaned(handler, *live(handler.state, m.group(1), str(after)[:400])))
         return True
     if m and m.group(2) == "deliverables":
-        handler._json(*deliverables(handler.state, m.group(1)))
+        handler._json(*_cleaned(handler, *deliverables(handler.state, m.group(1))))
         return True
     if m and m.group(2) == "change":
-        handler._json(*change(handler.state, m.group(1)))
+        handler._json(*_cleaned(handler, *change(handler.state, m.group(1))))
         return True
     if m and m.group(2) == "graph":
-        handler._json(*run_graph(handler.state, m.group(1)))
+        handler._json(*_cleaned(handler, *run_graph(handler.state, m.group(1))))
         return True
     if m and m.group(2) in ("propose", "proposal"):
         folder = run_dir(handler.state, m.group(1))
-        handler._json(*((200, {"proposals": _proposals(folder)}) if folder is not None
-                        else (404, {"error": tr("There is no such run.")})))
+        handler._json(*_cleaned(handler, *((200, {"proposals": _proposals(folder)}) if folder is not None
+                        else (404, {"error": tr("There is no such run.")}))))
         return True
     if m and m.group(2) == "publish":
         got = query.get("method") if isinstance(query, dict) else ""
         method = (got[0] if isinstance(got, list) and got else got) or ""
-        handler._json(*publish_status(handler.state, m.group(1),
-                                      method if method in ("merge", "squash", "rebase") else ""))
+        handler._json(*_cleaned(handler, *publish_status(handler.state, m.group(1),
+                                      method if method in ("merge", "squash", "rebase") else "")))
         return True
     return False
 

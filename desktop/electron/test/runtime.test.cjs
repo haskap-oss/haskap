@@ -75,6 +75,24 @@ test('the packing hook compiles Haskap\'s source to hash-checked bytecode, stale
  fs.unlinkSync(path.join(bin,'python3.12'));assert.throws(()=>afterPack.compileSource(path.join(res,'runtime')),/could not compile/);
 });
 
+// A copy an earlier version's backend still runs from (busy when this version started, so the app
+// reconnected to it) is kept until nothing runs from it; then it goes like the others.
+test('a copy a process still runs from is kept, and removed once nothing does',{skip:process.platform!=='linux'&&'reads /proc'},async()=>{
+ const {removeOldCopies,inUse}=require('../runtime.cjs');const {spawn}=require('node:child_process');
+ const data=fs.mkdtempSync(path.join(os.tmpdir(),'haskap-copies-test-'));
+ const keep=path.join(data,'native-1111111111111111'),old=path.join(data,'native-2222222222222222');
+ for(const d of [keep,old])fs.mkdirSync(d,{recursive:true});
+ const child=spawn('/bin/sleep',['30'],{cwd:old,stdio:'ignore'});
+ try{
+  await new Promise(r=>child.once('spawn',r));
+  assert.ok(inUse(fs.realpathSync(old)));assert.ok(!inUse(fs.realpathSync(keep)));
+  assert.deepEqual(await removeOldCopies(fs.realpathSync(data),fs.realpathSync(keep)),[]);
+  assert.ok(fs.existsSync(old));
+ }finally{child.kill();await new Promise(r=>child.once('exit',r));}
+ assert.deepEqual((await removeOldCopies(fs.realpathSync(data),fs.realpathSync(keep))).map(p=>path.basename(p)),['native-2222222222222222']);
+ fs.rmSync(data,{recursive:true,force:true});
+});
+
 test('once the backend runs from the new copy, earlier versions\' copies are removed, nothing else',async()=>{
  const {removeOldCopies}=require('../runtime.cjs');
  const data=fs.mkdtempSync(path.join(os.tmpdir(),'haskap-copies-test-'));
@@ -83,7 +101,7 @@ test('once the backend runs from the new copy, earlier versions\' copies are rem
  make('native-1111111111111111');make('native-2222222222222222');make('native-3333333333333333.abcdefabcdef');
  make('backend-data');make('native-notacopy');fs.writeFileSync(path.join(data,'native-4444444444444444'),'a file');
  fs.symlinkSync(path.join(data,'backend-data'),path.join(data,'native-5555555555555555'));
- const removed=await removeOldCopies(data,keep);
+ const removed=await removeOldCopies(data,keep,fs,()=>false);
  assert.deepEqual(removed.map(p=>path.basename(p)).sort(),['native-2222222222222222','native-3333333333333333.abcdefabcdef']);
  assert.deepEqual(fs.readdirSync(data).sort(),['backend-data','native-1111111111111111','native-4444444444444444','native-5555555555555555','native-notacopy']);
  assert.ok(fs.existsSync(path.join(data,'backend-data','setup.sh')));

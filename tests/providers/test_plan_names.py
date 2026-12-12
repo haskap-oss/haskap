@@ -131,3 +131,20 @@ def test_the_chatgpt_plan_choice_offers_every_plan():
     assert [plan_names.choice_name("chatgpt", c) for c in got] == [
         "Free", "Go ($8)", "Plus ($20)", "Pro $100", "Pro $200", "Pro $500", "Business",
         "Enterprise or Edu"]
+
+
+# The Claude card's plan (accounts.plan_tier, from the sign-in record) is named as the picker
+# names it: Claude Code reports Ultra as subscriptionType "max" with planTier "max_20x", and the
+# subscription type alone showed Max.
+@pytest.mark.parametrize("subscription,plan_tier,name", [
+    ("max", "max_20x", "Ultra"), ("max", "max_5x", "Max 5x"), ("max", "max_other", "Max"),
+    ("max", "", "Max"), ("pro", "pro", "Pro"), ("team", "other", "Team")])
+def test_the_claude_card_names_the_plan_with_its_tier(subscription, plan_tier, name):
+    from harness.providers import accounts
+    from harness.subscription import claude_signin
+
+    claude_signin._save_account({"version": 1, "state": "connected", "auth_method": "claude.ai",
+                                 "email": "owner@example.org", "org": "0123456789abcdef",
+                                 "subscription": subscription, "plan_tier": plan_tier,
+                                 "connected_at": 1.0, "verified": {}, "limit": None})
+    assert accounts.plan_tier("claude-code")["name"] == name

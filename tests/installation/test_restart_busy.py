@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import shutil
 import signal
@@ -71,6 +72,38 @@ def test_busy_ignores_the_idle_kimi_server_but_counts_a_real_child(process_table
         assert install.busy(parent.pid) is False
     finally:
         for pid in (helper, other):
+            if pid:
+                with contextlib.suppress(OSError):
+                    os.kill(pid, signal.SIGKILL)
+        parent.kill()
+        parent.wait()
+        parent.stdout.close()
+
+
+# The tool search's worker (kept loaded between searches) is an idle helper too, recorded as
+#   harness.tool_search.worker records it: a UI whose only live children are it and the Kimi
+#   Code server is not busy, so an upgrade replaces it; a record of another UI's worker, or of a
+#   process that has since ended, counts for nothing.
+def test_busy_ignores_the_idle_tool_search_worker(process_table):
+    from harness.tool_search import worker
+
+    parent = subprocess.Popen([sys.executable, "-c", PARENT], stdout=subprocess.PIPE, text=True,
+                              start_new_session=True)
+    search = kimi = 0
+    try:
+        search, kimi = (int(x) for x in parent.stdout.readline().split())
+        _record_helper(parent.pid, kimi)
+        assert install.busy(parent.pid) is True
+        worker.Worker._record(search)
+        rec = json.loads(worker.record_path().read_text())
+        # (Written by this test process: owned by the stand-in UI instead.)
+        worker.record_path().write_text(json.dumps({**rec, "owner": parent.pid}))
+        assert worker.idle_helper(parent.pid) == search and worker.idle_helper(1) is None
+        assert install.busy(parent.pid) is False
+        worker.Worker._record(None, search)
+        assert not worker.record_path().exists() and install.busy(parent.pid) is True
+    finally:
+        for pid in (search, kimi):
             if pid:
                 with contextlib.suppress(OSError):
                     os.kill(pid, signal.SIGKILL)

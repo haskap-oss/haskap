@@ -477,7 +477,7 @@ def test_the_cli_and_the_page_make_a_snippet_and_add_a_prepared_machine(monkeypa
     assert got["ok"] and got["machine"]["machine_kind"] == "ssh"
     assert asked[-1] == ("Lab", "", "box.example.org", 22, True)
     js = (ROOT / "harness/ui/page/machines.js").read_text()
-    assert "'new-ssh'" in js and "'add-prepared'" in js and "New VM or server, without Incus" in js
+    assert "'new-ssh'" in js and "'add-prepared'" in js and "Lighter sandbox, without Incus" in js
 
 
 # ---------------------------------------------------------------- a paused step

@@ -25,6 +25,10 @@ pytestmark = [pytest.mark.browser,
               pytest.mark.skipif(confine.abi() < 6, reason="no Landlock ABI 6")]
 
 SHOTS = shots_folder("request-limit")
+# The Saved line's words (notifySaved), and a script that takes away one still shown, so the next
+# wait reads the next save's.
+SAVED = "((document.querySelector('.saved-line .saved-words') || {}).textContent || '')"
+FRESH = "document.querySelectorAll('.saved-line').forEach(x => x.remove());"
 
 
 @pytest.fixture(autouse=True)
@@ -108,7 +112,10 @@ def test_every_entrys_limit_in_settings(journey, tmp_path):
         _number(page, f, 0)
         assert "1 to 1,000,000." in _shows(page, f)["status"]
         _number(page, f, 120)
-        assert _shows(page, f)["status"] == "Saved."
+        # Saved is said in the Saved line above the message box; beside the menu, nothing.
+        page.js(f"await until(() => /Saved/.test({SAVED}), 8000); return 1")
+        assert _shows(page, f)["status"] == ""
+        assert page.js(f"return {SAVED}") == "Saved: Model requests per run."
         assert request_limit.current().all == 120
         _fits(page, "settings-number")
         # No limit asks first; Escape and Cancel put the number back.
@@ -125,8 +132,8 @@ def test_every_entrys_limit_in_settings(journey, tmp_path):
             assert request_limit.current().all == 120
         _choose(page, f, "none")
         _fits(page, "confirm")
-        page.js("document.querySelector('[data-part=request-limit-yes]').click();"
-                " await until(() => /Saved/.test(document.querySelector('#request-limit-all-status').textContent), 8000); return 1")
+        page.js(f"{FRESH} document.querySelector('[data-part=request-limit-yes]').click();"
+                f" await until(() => /Saved/.test({SAVED}), 8000); return 1")
         assert request_limit.current().all == "none"
         _open_settings(page)
         got = _shows(page, f)
@@ -159,11 +166,12 @@ def test_one_entrys_limit_in_its_view_workflow(journey, tmp_path):
         _choose(page, f, "none")
         assert "A run of goose may then ask" in page.js(
             "return document.querySelector('[data-part=request-limit-confirm]').textContent")
-        page.js("document.querySelector('[data-part=request-limit-yes]').click();"
-                f" await until(() => /Saved/.test(document.querySelector('#{f}-status').textContent), 8000); return 1")
+        page.js(f"{FRESH} document.querySelector('[data-part=request-limit-yes]').click();"
+                f" await until(() => /Saved/.test({SAVED}), 8000); return 1")
         assert request_limit.current().entries == {"goose": "none"}
+        page.js(f"{FRESH} return 1")
         _choose(page, f, "follow")
-        page.js(f"await until(() => /Saved/.test(document.querySelector('#{f}-status').textContent), 8000); return 1")
+        page.js(f"await until(() => /Saved/.test({SAVED}), 8000); return 1")
         assert request_limit.current().entries == {}
         # What Recommended is, in words when it is more than a number; none for one that calls no model.
         _open_entry(page, "ralph-orchestrator")
@@ -198,7 +206,7 @@ def test_the_default_is_whole_on_a_phone(journey, tmp_path, every, words):
             const want = c.offsetWidth; c.remove();
             const st = document.querySelector('#{f}-status'), box = s.closest('[data-part=catalog-request-limit]').getBoundingClientRect();
             const before = [s.getBoundingClientRect().left, s.getBoundingClientRect().top, box.height];
-            st.textContent = 'Saved.';
+            st.textContent = '1 to 1,000,000.';
             const after = [s.getBoundingClientRect().left, s.getBoundingClientRect().top, s.closest('[data-part=catalog-request-limit]').getBoundingClientRect().height];
             const line = Math.abs((st.getBoundingClientRect().top + st.getBoundingClientRect().bottom) / 2 - (s.getBoundingClientRect().top + s.getBoundingClientRect().bottom) / 2);
             return {{want, has: s.offsetWidth, before, after, line}}""")

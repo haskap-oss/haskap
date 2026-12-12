@@ -3,11 +3,11 @@
 //   Haskap, harness.machines) with its CPUs, memory, GPU and free disk; Details opens a pop-up with
 //   its full facts (harness.machines.inventory's reading: architecture, GPU memory, disk, and
 //   Haskap's share of it, the "haskap" Incus project's limits with what is free of them now) and,
-//   for a machine added, Check now and Remove. Add machine opens a guide: a computer reached over
-//   SSH (Haskap sets Incus up on it with Ansible), a new VM or server (a one-time setup snippet
-//   to paste into its cloud-init, then its address), or a computer over SSH without Incus (its
-//   steps in Haskap's bubblewrap sandbox there; container-style rentals said to be unsupported),
-//   what Haskap checks, and the real join flow.
+//   for a machine added, Check now and Remove. Add machine opens a guide asking two things: where
+//   it is (a computer reached over SSH, or a new VM or server: a one-time setup snippet to paste
+//   into its cloud-init, then its address) and how steps are kept apart there (Incus, set up by
+//   Haskap with Ansible and recommended, or Haskap's lighter bubblewrap sandbox without Incus;
+//   container-style rentals said to be unsupported), then what Haskap checks and the join flow.
 //   Then the Safety checks switch and "When you approve, open a pull request" (page/run_cards.js).
 // Used by: index.html renderSettings (drawMachinesSettings); reads GET /api/machines and changes
 //   machines with POST /api/machines/... (harness.ui.machines_routes). Works at 390px wide.
@@ -16,12 +16,26 @@ const MACHINES_CSS = `
 .mach-dialog .mach-error{color:var(--st-failed);overflow-wrap:anywhere;margin:0}
 .mach-dialog .mach-error:empty{display:none}
 .mach-dialog label{display:flex;flex-direction:column;gap:4px;font-size:12.5px;min-width:0}
+.mach-dialog fieldset{border:0;margin:0;padding:0;min-width:0}
+.mach-dialog legend{padding:0;margin-bottom:8px;font-size:13px;font-weight:600;color:var(--dim)}
+.mach-where{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.mach-dialog label.mach-card{border:1px solid var(--line);border-radius:min(12px,var(--r-cap));padding:14px;gap:6px;cursor:pointer;font-size:14.5px;font-weight:600}
+.mach-dialog label.mach-card:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}
+.mach-dialog label.mach-card:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:2px}
+.mach-dialog .mach-card input{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+.mach-card span{font-size:12.5px;font-weight:400;color:var(--dim);line-height:1.4}
+.mach-iso{display:grid;gap:10px}
+.mach-dialog label.mach-opt{flex-direction:row;align-items:flex-start;gap:10px;font-size:13.5px;cursor:pointer}
+.mach-dialog .mach-opt input{width:auto;margin:3px 0 0;flex:none}
+.mach-opt small{display:block;color:var(--dim);font-size:12.5px;margin-top:2px;line-height:1.4}
+.mach-opt .set-tag{margin-inline-start:6px}
 .mach-dialog input{min-width:0;width:100%;box-sizing:border-box}
 .mach-dialog .mach-fields{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:10px}
 .mach-dialog pre.mach-snippet{max-height:40vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11.5px;margin:0;padding:8px;border:1px solid var(--line);border-radius:min(8px,var(--r-cap))}
 .mach-dialog p{margin:0}
 .mach-limits input{width:64px}
 @media(max-width:520px){.mach-dialog .mach-fields{grid-template-columns:1fr}}
+@media(max-width:420px){.mach-where{grid-template-columns:1fr}}
 `;
 (() => { const s = document.createElement('style'); s.id = 'machines-css'; s.textContent = MACHINES_CSS; document.head.append(s); })();
 
@@ -142,29 +156,33 @@ function machineRentals(){
   return el('p', 'dim', T('Not supported: container-style GPU rentals (RunPod pods, Vast.ai, Modal and the like). They give a Docker container, not a machine: no systemd, and usually no user namespaces for the sandbox. Rent a VM or a bare-metal machine instead.'));
 }
 
-// Add machine: one guide with the three kinds (a computer reached over SSH, a new VM or server,
-// or a computer over SSH without Incus),
-// each with its steps, what Haskap needs, what it checks, and its button.
+// Add machine: one guide asking where the machine is (a computer reached over SSH, or a new VM or
+// server) and how steps are kept apart there (Incus, recommended, or the lighter sandbox without
+// it); the two answers make one of four kinds (ssh, new, bare, newbare), each with its steps, what
+// Haskap needs, what it checks, and its button.
 function addMachineDialog(redraw){
   const s = setPop(T('Add a machine'), {part: 'machine-add', cls: 'mach-dialog'});
-  const kinds = el('fieldset', 'set-choice'); kinds.append(el('legend', null, T('What kind')));
+  const choice = (cls, legend) => { const f = el('fieldset', cls); f.append(el('legend', null, legend)); return f; };
+  const radio = (name, id, on) => { const r = el('input'); r.type = 'radio'; r.name = name; r.id = id; r.checked = on;
+    r.onchange = () => draw(); return r; };
+  // Where it is: two cards, each a radio with its one line.
+  const where = choice('mach-where-set', T('Where is it?')), cards = el('div', 'mach-where'); where.append(cards);
+  const card = (id, title, line, on) => { const lab = el('label', 'mach-card'); const r = radio('machine-where', id, on);
+    lab.append(r, title, el('span', null, line)); cards.append(lab); return r; };
+  const there = card('machine-kind-ssh', T('A computer I can SSH into'), T('A server, desktop or VM that is already running.'), true);
+  card('machine-kind-new', T('A new VM or server'), T('Haskap makes a setup snippet to paste when you create it.'), false);
+  // How steps are kept apart there: Incus (recommended) or the lighter sandbox.
+  const iso = choice('mach-iso', T('How steps are kept apart there'));
+  const opt = (id, title, line, tag, on) => { const lab = el('label', 'mach-opt'); const r = radio('machine-iso', id, on);
+    const words = el('span', null, title); if (tag) words.append(setTag(tag, 'ok')); words.append(el('small', null, line));
+    lab.append(r, words); iso.append(lab); return r; };
+  const incus = opt('machine-iso-incus', 'Incus', T('Each step in a container of its own. Haskap installs Incus.'), T('Recommended'), true);
+  opt('machine-iso-bare', T('Lighter sandbox, without Incus'), T('For a machine where you can’t or don’t want to install Incus: each step runs in Haskap’s bubblewrap sandbox as a user of its own.'), '', false);
   const pane = el('div'); pane.style.display = 'grid'; pane.style.gap = '12px';
-  const pick = (value, words, on) => { const lab = el('label'); const r = el('input'); r.type = 'radio'; r.name = 'machine-kind'; r.value = value; r.id = 'machine-kind-' + value;
-    r.checked = on; r.onchange = () => { if (r.checked) draw(value); }; lab.append(r, ' ' + words); kinds.append(lab); };
-  pick('ssh', T('Computer over SSH'), true);
-  pick('new', T('New VM or server'), false);
-  pick('bare', T('Computer over SSH, without Incus'), false);
-  pick('newbare', T('New VM or server, without Incus'), false);
-  const intro = el('p');
-  s.body.append(kinds, intro, pane);
-  const draw = kind => {
+  s.body.append(where, iso, el('p', 'dim', T('Results come back here and are checked. Haskap reaches it through SSH with your own SSH agent; it never stores a private key or a cloud sign-in.')), pane);
+  const draw = () => {
+    const kind = there.checked ? (incus.checked ? 'ssh' : 'bare') : (incus.checked ? 'new' : 'newbare');
     pane.replaceChildren(); s.foot.replaceChildren();
-    intro.textContent = (kind === 'bare'
-      ? T('Each step runs in Haskap’s bubblewrap sandbox on the machine, as a user of its own, with the same controls as here.')
-      : kind === 'newbare'
-      ? T('A new machine set up on its first boot for Haskap’s bubblewrap sandbox, without Incus: each step runs there as a user of its own, with the same controls as here.')
-      : T('Each step runs in an Incus instance of its own on the machine, with the same controls as here.'))
-      + ' ' + T('Results come back here and are checked. Haskap reaches it through SSH with your own SSH agent; it never stores a private key or a cloud sign-in.');
     const error = el('p', 'mach-error'); error.setAttribute('role', 'status');
     const cancel = el('button', 'ghost', T('Cancel')); cancel.type = 'button'; cancel.onclick = s.close;
     if (kind === 'bare') {
@@ -248,7 +266,7 @@ function addMachineDialog(redraw){
       finishMachinePane(s, pane, r, label.value, redraw); };
     s.foot.append(cancel, make);
   };
-  draw('ssh');
+  draw();
 }
 
 // The new machine's snippet (copy it into the cloud's form), then its address once it is up, to
@@ -349,7 +367,8 @@ function linuxVmCard(vm, redraw){
       if (!m.checkValidity() || !c.checkValidity()) { said.textContent = T('Memory is from {min} to {max} GB and cores from {cmin} to {cmax} on {where}.', {min: gb(mem.min), max: gb(mem.max), cmin: cpu.min, cmax: cpu.max, where}); return; }
       said.textContent = T('Saving…');
       const r = await machinePost(id, 'settings', {memory_mb: Math.round(Number(m.value) * 1024), cpus: Number(c.value)});
-      said.textContent = r.ok ? (vm.running ? T('Saved. The VM is running: this applies the next time it starts.') : T('Saved. It applies the next time the VM starts.')) : (r.error || T('Not saved.')); };
+      if (r.ok) setSaved(said, vm.running ? T('Saved. The VM is running: this applies the next time it starts.') : T('Saved. It applies the next time the VM starts.'));
+      else said.textContent = r.error || T('Not saved.'); };
     m.onchange = save; c.onchange = save;
     const reset = setLink(T('Use the defaults')); reset.id = 'linux-vm-defaults';
     reset.onclick = async () => { const r = await machinePost(id, 'settings', {memory_mb: null, cpus: null}); if (r.ok) redraw(); else said.textContent = r.error || T('Not saved.'); };
@@ -380,6 +399,12 @@ async function drawMachinesSettings(page, mine){
   add.onclick = () => addMachineDialog(redraw);
   list.append(setRow(null, null, add));
   if (data.linux_vm) page.append(linuxVmCard(data.linux_vm, redraw));
+  // The keys a run's own code may be given at its Start (page/run_keys.js).
+  if (typeof runKeysCard === 'function') {
+    const keys = await runKeysCard();
+    if (mine !== renderSeq) return;
+    page.append(keys);
+  }
   const more = setCard(null, null, 'settings-group-checker'); page.append(more);
   more.append(await riskCheckerRow());
   // When you approve, open a pull request (page/run_cards.js).

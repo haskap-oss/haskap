@@ -91,6 +91,8 @@
 # GET/POST /api/entry-accounts..., /api/entry-signin/<id>...   catalog entries' own accounts,
 #                                           and a pack's sign-in with its vendor
 #                                           (harness.ui.entry_accounts_routes)
+# GET/POST /api/run-keys, POST /api/run-keys/remove   the person's keys for runs
+#                                           (harness.ui.run_keys_routes)
 # GET  /api/entry-setup, /api/entry-memory, /api/entry-services, /api/entries/<id>/...,
 #      POST ...                             an installed
 #                                           entry's Setup (harness.ui.entry_setup_routes)
@@ -401,12 +403,14 @@ def get(handler, path: str, query: dict) -> bool:
         memory_routes,
         model_picker,
         plan_runs,
+        run_keys_routes,
     )
 
     if plan_runs.get(handler, path, query) or memory_routes.get(handler, path, query) \
             or model_picker.get(handler, path, query) \
             or entry_accounts_routes.get(handler, path, query) \
             or entry_setup_routes.get(handler, path, query) \
+            or run_keys_routes.get(handler, path, query) \
             or agent_views_get(handler, path, query):
         return True
     # A proposed workflow's graph (harness.ui.saved_workflow_routes).
@@ -649,6 +653,7 @@ def post(handler, path: str, body: dict) -> bool:
         memory_routes,
         model_picker,
         plan_runs,
+        run_keys_routes,
     )
 
     body = body if isinstance(body, dict) else {}
@@ -659,7 +664,8 @@ def post(handler, path: str, body: dict) -> bool:
     if plan_runs.post(handler, path, body) or memory_routes.post(handler, path, body) \
             or model_picker.post(handler, path, body) \
             or entry_accounts_routes.post(handler, path, body) \
-            or entry_setup_routes.post(handler, path, body):
+            or entry_setup_routes.post(handler, path, body) \
+            or run_keys_routes.post(handler, path, body):
         return True
     # Save workflow, and a plan's Save as workflow (harness.ui.saved_workflow_routes).
     from harness.ui import saved_workflow_routes

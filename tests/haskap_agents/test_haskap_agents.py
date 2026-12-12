@@ -49,6 +49,33 @@ TASK = {"title": "Fix the login bug", "goal": "Users can log in again",
                                     "does": "fix it"}]}]}
 
 
+_KEY_BILLED = planner._key_billed
+
+
+# These tests ask a spending limit: a pay-per-use key is taken as connected unless a test says
+# otherwise.
+@pytest.fixture(autouse=True)
+def _a_key_is_connected(monkeypatch):
+    monkeypatch.setattr(planner, "_key_billed", lambda: True)
+
+
+# With plans alone (no pay-per-use API key among the connected models) a spending-limit
+# question is refused with its reason: a plan's usage is the plan's own, so the run has no
+# spending limit to set. With a key connected it is asked.
+@pytest.mark.parametrize("offered,asked", [
+    ([CLAUDE, CHATGPT], False), ([CLAUDE, CHATGPT, "anthropic/claude-haiku-5-5"], True)])
+def test_a_spending_limit_is_asked_only_with_a_key_connected(tmp_path, monkeypatch, offered, asked):
+    monkeypatch.setattr(planner, "_key_billed", _KEY_BILLED)
+    monkeypatch.setattr(hosting, "offered_refs", lambda: offered)
+    op, made = opener([[("call", "ask_questions", SURVEY), ("text", "A few questions first.")]])
+    view = planner.start("Write a CLI", CLAUDE, root=tmp_path, opener=op)
+    bad, why = _error(made[0].results[0])
+    assert bad is not asked, why
+    if not asked:
+        assert why.startswith("Question 3 asks for a spending limit, but no pay-per-use API key")
+    assert (view["state"] == "asking") is asked
+
+
 # A host session that follows a script of turns; each turn is a list of steps: ("call",
 # name, arguments) calls a tool over the MCP socket (results kept), ("text", s) ends the
 # turn with s, ("fail", detail) ends it failed, ("names",) keeps the tools listed now,
@@ -158,11 +185,13 @@ def test_the_planner_runs_on_the_plans_own_client_with_only_haskaps_tools(tmp_pa
 
 
 def test_the_catalog_tools_read_listed_entries_and_where_they_work(tmp_path):
-    op, made = opener([[("call", "list_entries", {}), ("call", "read_entry", {"id": "premortem"}),
+    op, made = opener([[("call", "list_entries", {"query": "mini-swe-agent"}), ("call", "read_entry", {"id": "premortem"}),
                         ("call", "read_entry", {"id": "nope"}), ("text", "ok")]])
     planner.start("x", CLAUDE, root=tmp_path, opener=op)
-    rows = json.loads(made[0].results[0]["content"][0]["text"])
+    listed = json.loads(made[0].results[0]["content"][0]["text"])
+    rows = listed["entries"]
     ids = {r["id"]: r for r in rows}
+    assert listed["total"] >= len(rows) and listed["from"] == 1 and listed["to"] == len(rows)
     assert "mini-swe-agent" in ids and all(r["works_here"] for r in rows)
     page = json.loads(made[0].results[1]["content"][0]["text"])
     assert page["credit"]["licence"] == "MIT" and page["skills"][0]["name"] == "premortem"
@@ -853,3 +882,37 @@ def test_a_first_message_without_a_mention_is_left_as_it_is(tmp_path):
     conv = planner.create("make a snake game", CLAUDE, root=tmp_path)
     v = planner.first_turn(conv, op)
     assert groupchat.first_mentions(conv.id, v, root=tmp_path, opener=op) is v
+
+
+# Mix (a model question's value "mix"): offered with more than one model connected and refused
+# with one, since there is nothing to mix; chosen, the run has no single model and each step that
+# calls a model must name its own, while a step that calls none needs none.
+MIX_SURVEY = {"questions": [{"question": "Which model?", "sets": "model", "options": [
+    {"label": "Mix", "detail": "Haskap picks each step's model", "value": "mix"},
+    {"label": "Claude Haiku 5.5", "value": CLAUDE}]}]}
+
+
+@pytest.mark.parametrize("offered,asked", [([CLAUDE, CHATGPT], True), ([CLAUDE], False)])
+def test_mix_is_offered_only_with_more_than_one_model(tmp_path, monkeypatch, offered, asked):
+    monkeypatch.setattr(hosting, "offered_refs", lambda: offered)
+    op, made = opener([[("call", "ask_questions", MIX_SURVEY), ("text", "A question first.")]])
+    planner.start("Write a CLI", CLAUDE, root=tmp_path, opener=op)
+    bad, why = _error(made[0].results[0])
+    assert bad is not asked, why
+    if not asked:
+        assert "with more than one model connected" in why
+
+
+def test_mix_leaves_each_step_its_own_model():
+    setup = {"model": CLAUDE}
+    planner._set(setup, "model", "mix", "Which model?", "Mix")
+    assert setup.get("model_mix") and "model" not in setup and setup["words"]["model"] == "Mix"
+    steps = [{"n": 1, "entry": "superpowers"}, {"n": 2, "entry": "gitleaks"}]
+    why = planner.mix_problems(setup, steps, connected=[CLAUDE, CHATGPT])
+    assert len(why) == 1 and why[0].startswith("step 1: the person chose Mix"), why
+    assert planner.mix_problems(setup, [{**steps[0], "model": CHATGPT}, steps[1]],
+                                connected=[CLAUDE, CHATGPT]) == []
+    # A model chosen afterwards is the run's again.
+    planner._set(setup, "model", CHATGPT, "Which model?", "GPT-6 Luna")
+    assert setup["model"] == CHATGPT and "model_mix" not in setup
+    assert planner.mix_problems(setup, steps, connected=[CLAUDE, CHATGPT]) == []

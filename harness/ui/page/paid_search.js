@@ -137,7 +137,8 @@ async function paidSearchRow(tab){
     if (!r.ok) { paint(); tell(T('Not saved: {error}', {error: r.error || T('try again.')})); return false; }
     d = r.paid_search; paint();
     const using = d.keys.find(k => k.id === d.using);
-    tell(!d.on ? '' : using ? T('Saved: searches bill your {name} key when no plan can search.', {name: using.name})
+    tell('');
+    if (d.on) notifySaved(using ? T('Saved: searches bill your {name} key when no plan can search.', {name: using.name})
       : T('Saved: on, but no connected key can search now.'));
     if (typeof announce === 'function') announce(d.on ? T('Paid web search is on.') : T('Paid web search is off.'));
     dispatchEvent(new Event('haskap-search-changed'));

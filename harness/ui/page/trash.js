@@ -273,12 +273,10 @@ function trashDay(ts){ const d = new Date(ts); return isNaN(d) ? '' : dayText(d,
 // Draws Trash into page (GET /api/trash): each conversation with when it was deleted, by whom, when it
 // is deleted permanently, Restore and Delete permanently; or "Trash is empty".
 async function drawTrash(page){
-  const back = el('button', 'ghost back', T('← System')); back.type = 'button'; back.id = 'trash-back';
-  back.onclick = () => open('settings', 'system');
   const h = el('h3', null, T('Trash')); h.id = 'trash-heading'; h.tabIndex = -1;
   const box = el('section', 'pcard'); box.setAttribute('aria-labelledby', 'trash-heading'); box.dataset.part = 'trash';
   box.append(h);
-  page.append(back, box);
+  page.append(box);
   let r, ag, wf; try { [r, ag, wf] = await Promise.all([api('/api/trash'), api('/api/agents/trash').catch(() => ({items: []})),
     api('/api/agents/workflows/trash').catch(() => ({items: []}))]); }
   catch (e) { box.append(el('p', 'problem', T('Trash could not be read.'))); return; }

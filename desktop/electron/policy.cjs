@@ -25,6 +25,9 @@ function appAction(raw){
     // The page names no version, file or address: the host acts only on what it verified.
     if(url.pathname==='/update'&&!url.search)return{name:'update'};
     if(url.pathname==='/update-check'&&!url.search)return{name:'update-check'};
+    // The Claude card's Sign in with Claude: the Account menu's terminal on Claude Code's own
+    // sign-in (signin.cjs), whose script the host writes itself; the page sends nothing else.
+    if(url.pathname==='/claude-signin'&&!url.search)return{name:'claude-signin'};
     // A notification for the desktop to show (validated by notificationPayload), and the tray choice.
     if(url.pathname==='/notify'){
       const params=[...url.searchParams],keys=params.map(p=>p[0]);

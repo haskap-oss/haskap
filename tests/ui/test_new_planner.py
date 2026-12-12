@@ -56,7 +56,11 @@ def _needs_sources(*entry_ids: str) -> None:
 # Puts the fake sessions in place of the session broker for every agent and guest.
 @pytest.fixture
 def scripted(monkeypatch):
+    from harness.haskap_agents import planner
     from harness.subscription import broker
+
+    # SURVEY asks a spending limit, asked only with a pay-per-use key connected.
+    monkeypatch.setattr(planner, "_key_billed", lambda: True)
 
     def use(*scripts):
         op, made = opener(*scripts)

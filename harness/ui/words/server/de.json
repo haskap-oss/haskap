@@ -2447,5 +2447,21 @@
  "That is not a SHA-256 fingerprint.": "Das ist kein SHA-256-Fingerabdruck.",
  "Its server changed since its certificate was looked up: look it up again.": "Sein Server hat sich geändert, seit sein Zertifikat abgerufen wurde: Ruf es erneut ab.",
  "{where} does not take TLS: it has no certificate to trust.": "{where} nimmt kein TLS an: Es gibt kein Zertifikat, dem vertraut werden kann.",
- "Could not reach {where}: {error}": "{where} war nicht erreichbar: {error}"
+ "Could not reach {where}: {error}": "{where} war nicht erreichbar: {error}",
+ "A key can name at most {n} addresses.": "Ein Schlüssel kann höchstens {n} Adressen nennen.",
+ "A key has at least {n} characters.": "Ein Schlüssel hat mindestens {n} Zeichen.",
+ "A key is one line of at most {n} characters.": "Ein Schlüssel ist eine Zeile mit höchstens {n} Zeichen.",
+ "A key's name is the one its code reads it by: capital letters, digits and _, such as OPENAI_API_KEY.": "Der Name eines Schlüssels ist der, unter dem sein Code ihn liest: Großbuchstaben, Ziffern und _, etwa OPENAI_API_KEY.",
+ "Give the address of the service the key is for, such as api.stripe.com.": "Gib die Adresse des Dienstes an, für den der Schlüssel ist, etwa api.stripe.com.",
+ "Haskap keeps at most {n} keys for runs.": "Haskap speichert höchstens {n} Schlüssel für Läufe.",
+ "Keys for runs are given only to runs on this computer, and a step of this plan runs on a machine.": "Schlüssel für Läufe gibt es nur für Läufe auf diesem Computer, und ein Schritt dieses Plans läuft auf einer Maschine.",
+ "Keys for runs are given only to runs on this computer. Run it here, or untick the keys.": "Schlüssel für Läufe gibt es nur für Läufe auf diesem Computer. Starte ihn hier oder entferne die Haken bei den Schlüsseln.",
+ "Keys for runs are not given to a plan with steps a teammate's Haskap runs.": "Schlüssel für Läufe gibt es nicht für einen Plan mit Schritten, die das Haskap eines Teammitglieds ausführt.",
+ "Keys for runs are not given to runs on macOS yet.": "Schlüssel für Läufe gibt es für Läufe auf macOS noch nicht.",
+ "There is no key for runs named {name}.": "Es gibt keinen Schlüssel für Läufe namens {name}.",
+ "There is no such key.": "Diesen Schlüssel gibt es nicht.",
+ "keys for runs are given only to steps on this computer, and {name} runs on a machine": "Schlüssel für Läufe gibt es nur für Schritte auf diesem Computer, und {name} läuft auf einer Maschine",
+ "{host} is not a service's address, such as api.stripe.com.": "{host} ist keine Adresse eines Dienstes, etwa api.stripe.com.",
+ "Say what a key is for in at most {n} characters.": "Sag in höchstens {n} Zeichen, wofür ein Schlüssel ist.",
+ "What a key is for is read by Haskap's agents: leave any key or password out of it.": "Wofür ein Schlüssel ist, lesen Haskaps Agenten: lass jeden Schlüssel und jedes Passwort weg."
 }

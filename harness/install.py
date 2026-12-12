@@ -30,6 +30,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import platform
@@ -802,21 +803,27 @@ def running(port: int) -> dict | None:
     return rec
 
 
-# Returns: pids of the UI's long-lived idle service helpers (now the Kimi Code
-#   server), which it keeps as direct children after use with no run or
-#   conversation under way, so busy() does not count them. Empty when none is
-#   recorded for this UI or the record cannot be read.
+# Returns: pids of the UI's long-lived idle service helpers, which it keeps as direct children
+#   after use with no run or conversation under way, so busy() does not count them: the Kimi Code
+#   server and the tool search's worker (harness.tool_search.worker, kept loaded between
+#   searches). Empty when none is recorded for this UI or a record cannot be read.
 def _idle_helpers(ui_pid: int) -> set[int]:
-    try:
+    found: set[int] = set()
+    # (A record that is missing or cannot load is no helper to skip.)
+    with contextlib.suppress(Exception):
         from harness.subscription import kimi_server
 
         rec = kimi_server._record()
         helper = int(rec.get("pid") or 0)
         if helper > 1 and rec.get("owner") == ui_pid and kimi_server._alive(rec):
-            return {helper}
-    except Exception:  # noqa: BLE001 - no record or it cannot load: none to skip
-        return set()
-    return set()
+            found.add(helper)
+    with contextlib.suppress(Exception):
+        from harness.tool_search import worker
+
+        search = worker.idle_helper(ui_pid)
+        if search:
+            found.add(search)
+    return found
 
 
 # Returns: True when the UI process has a child that is not a zombie and is not

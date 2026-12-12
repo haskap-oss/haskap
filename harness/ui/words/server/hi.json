@@ -2447,5 +2447,21 @@
  "That is not a SHA-256 fingerprint.": "यह SHA-256 फ़िंगरप्रिंट नहीं है।",
  "Its server changed since its certificate was looked up: look it up again.": "उसका प्रमाणपत्र देखे जाने के बाद उसका सर्वर बदल गया: उसे फिर से देखें।",
  "{where} does not take TLS: it has no certificate to trust.": "{where} TLS नहीं लेता: भरोसा करने के लिए उसका कोई प्रमाणपत्र नहीं है।",
- "Could not reach {where}: {error}": "{where} तक नहीं पहुँचा जा सका: {error}"
+ "Could not reach {where}: {error}": "{where} तक नहीं पहुँचा जा सका: {error}",
+ "A key can name at most {n} addresses.": "एक कुंजी अधिक से अधिक {n} पते बता सकती है।",
+ "A key has at least {n} characters.": "कुंजी में कम से कम {n} अक्षर होते हैं।",
+ "A key is one line of at most {n} characters.": "कुंजी अधिक से अधिक {n} अक्षरों की एक पंक्ति होती है।",
+ "A key's name is the one its code reads it by: capital letters, digits and _, such as OPENAI_API_KEY.": "कुंजी का नाम वही है जिससे उसका कोड उसे पढ़ता है: बड़े अक्षर, अंक और _, जैसे OPENAI_API_KEY।",
+ "Give the address of the service the key is for, such as api.stripe.com.": "उस सेवा का पता दें जिसके लिए कुंजी है, जैसे api.stripe.com।",
+ "Haskap keeps at most {n} keys for runs.": "Haskap रन के लिए अधिक से अधिक {n} कुंजियाँ रखता है।",
+ "Keys for runs are given only to runs on this computer, and a step of this plan runs on a machine.": "रन के लिए कुंजियाँ सिर्फ़ इस कंप्यूटर पर चलने वाले रन को मिलती हैं, और इस योजना का एक चरण किसी मशीन पर चलता है।",
+ "Keys for runs are given only to runs on this computer. Run it here, or untick the keys.": "रन के लिए कुंजियाँ सिर्फ़ इस कंप्यूटर पर चलने वाले रन को मिलती हैं। इसे यहीं चलाएँ, या कुंजियों से निशान हटा दें।",
+ "Keys for runs are not given to a plan with steps a teammate's Haskap runs.": "रन के लिए कुंजियाँ ऐसी योजना को नहीं मिलतीं जिसके चरण किसी साथी का Haskap चलाता है।",
+ "Keys for runs are not given to runs on macOS yet.": "रन के लिए कुंजियाँ अभी macOS पर चलने वाले रन को नहीं मिलतीं।",
+ "There is no key for runs named {name}.": "{name} नाम की रन वाली कोई कुंजी नहीं है।",
+ "There is no such key.": "ऐसी कोई कुंजी नहीं है।",
+ "keys for runs are given only to steps on this computer, and {name} runs on a machine": "रन के लिए कुंजियाँ सिर्फ़ इस कंप्यूटर के चरणों को मिलती हैं, और {name} किसी मशीन पर चलता है",
+ "{host} is not a service's address, such as api.stripe.com.": "{host} किसी सेवा का पता नहीं है, जैसे api.stripe.com।",
+ "Say what a key is for in at most {n} characters.": "कुंजी किस काम के लिए है, यह ज़्यादा से ज़्यादा {n} अक्षरों में बताएँ।",
+ "What a key is for is read by Haskap's agents: leave any key or password out of it.": "कुंजी किस काम के लिए है, यह Haskap के एजेंट पढ़ते हैं: इसमें कोई कुंजी या पासवर्ड न लिखें।"
 }

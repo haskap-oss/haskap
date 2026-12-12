@@ -596,11 +596,14 @@ its tree hash, every dependency and download against its pinned hash):
   that is not installed is recorded only after the person answered Haskap's install question
   in the questions panel: "Godogen isn't installed yet (about 2.1 GB). Install it?", with
   **Install it**, **Plan with what's installed** and a typed answer (no skipping; × rejects
-  the questions). **Install it** starts the same install as the Catalog's, and the plan card's
-  step shows its progress ("Installing Godogen… 40%"); Start run waits until it is installed,
-  and starting it before then is refused with that reason. **Plan with what's installed** has
-  Haskap plan again with entries that are installed. An entry whose install is already under
-  way needs no question.
+  the questions). **Install it** starts the same install as the Catalog's, and Haskap waits
+  for it before it plans: its working box says "Waiting for Godogen to install 40%", no model
+  is asked meanwhile, and Stop ends the wait (Retry waits again). Once it is installed Haskap
+  proposes the plan with it; if the install fails, Haskap says why and plans without it.
+  **Plan with what's installed** has Haskap plan again with entries that are installed. An
+  entry whose install is already under way needs no question: the plan is proposed at once,
+  its step shows the install's progress ("Installing Godogen… 40%"), and Start run waits until
+  it is installed.
 * **A terminal.** `./setup.sh install entry:<id>` installs one entry; `./setup.sh install
   entries:all` installs every entry not installed yet, one after another, each only when there
   is room. `harness entries install <id>` installs one too.

@@ -605,8 +605,41 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
             "signins": signins, "signin_blockers": signing,
             # What the person confirms for this run of a dual-use entry ([{"entry",
             # "name", "text"}]); Start sends {"confirmed": [entry ids]}.
-            "confirm": confirms}
+            "confirm": confirms,
+            # The person's keys for runs ({"name", "hosts", "ai", "masked"}: never a value),
+            # each for the person to tick for this run; Start sends {"run_keys": [names]}.
+            # "" or why none can be given to this plan's run (run_keys_refusal).
+            "run_keys": run_keys_offered(), "run_keys_why": run_keys_refusal(v)}
     return 200, _read_only(form, v) if earlier else form
+
+
+# Returns: The person's keys for runs as the Start offers them (harness.runtime.run_keys.listing:
+#   never a value); [] when they cannot be read.
+def run_keys_offered() -> list[dict]:
+    try:
+        from harness.runtime import run_keys
+
+        return run_keys.listing()
+    except Exception:  # noqa: BLE001 - keys that cannot be read are not offered
+        return []
+
+
+# Returns: Why no key for runs can be given to a run of conversation ``v``'s plan, or "": a step
+#   placed on a machine or run by a teammate's Haskap would carry the working folder, and its
+#   .env, off this computer; on macOS a step may run in this Mac's Linux VM, which keys are not
+#   given to yet.
+def run_keys_refusal(v: dict) -> str:
+    import sys
+
+    if sys.platform == "darwin":
+        return tr("Keys for runs are not given to runs on macOS yet.")
+    steps = [s for s in (v or {}).get("plan") or [] if isinstance(s, dict)]
+    if any(s.get("owner") for s in steps):
+        return tr("Keys for runs are not given to a plan with steps a teammate's Haskap runs.")
+    if any(s.get("machine") for s in steps):
+        return tr("Keys for runs are given only to runs on this computer, and a step of this "
+                  "plan runs on a machine.")
+    return ""
 
 
 # Returns: Start form ``form`` of an earlier version of a plan (conversation view ``v`` as it stood
@@ -619,7 +652,8 @@ def _read_only(form: dict, v: dict) -> dict:
     return {**form, "read_only": True, "task": v.get("task"), "plan": v.get("plan") or [],
             "alternatives": v.get("alternatives") or [], "workflows": [shown],
             "saved_as": None, "blockers": [], "install_blockers": {}, "accounts_missing": [],
-            "accounts_optional": [], "signins": [], "signin_blockers": {}, "confirm": []}
+            "accounts_optional": [], "signins": [], "signin_blockers": {}, "confirm": [],
+            "run_keys": [], "run_keys_why": ""}
 
 
 # Returns: The name entry ``old_id`` was listed under before it was replaced, or its id.
@@ -919,6 +953,17 @@ def _start(state, cid: str, body: dict) -> tuple[int, dict]:
         return 409, {"error": tr("Tick the confirmation for {name} first: {text}",
                                  name=unconfirmed[0]["name"], text=unconfirmed[0]["text"]),
                      "kind": "confirm"}
+    # The keys for runs ticked for this run (names only): each saved, none for a plan whose
+    # steps could carry them off this computer.
+    keys = body.get("run_keys") if isinstance(body.get("run_keys"), list) else []
+    keys = list(dict.fromkeys(str(k) for k in keys))
+    if keys:
+        saved = {k["name"] for k in form["run_keys"]}
+        unknown = [k for k in keys if k not in saved]
+        if unknown:
+            return 400, {"error": tr("There is no key for runs named {name}.", name=unknown[0])}
+        if form["run_keys_why"]:
+            return 409, {"error": form["run_keys_why"], "kind": "run_keys"}
     # What Haskap's questions set up (form["setup"]) unless the request says otherwise.
     setup = form["setup"]
     body = {"model": setup["model"], "second_model": setup["second_model"],
@@ -948,6 +993,9 @@ def _start(state, cid: str, body: dict) -> tuple[int, dict]:
     where = next((c for c in form["compute"] if c["id"] == compute), None)
     if where is None or not where["startable"]:
         return 400, {"error": (where or {}).get("why") or tr("Choose where it runs.")}
+    if keys and where["kind"] == "machine":
+        return 409, {"error": tr("Keys for runs are given only to runs on this computer. "
+                                 "Run it here, or untick the keys."), "kind": "run_keys"}
     works = str(body.get("works_on") or "")
     option = next((o for o in form["works_on"] if o["id"] == works), None)
     if option is None or not option["available"]:
@@ -991,6 +1039,9 @@ def _start(state, cid: str, body: dict) -> tuple[int, dict]:
     if form["confirm"]:
         # What the person confirmed for this run, in the words they were shown.
         record["confirmed"] = {c["entry"]: c["text"] for c in form["confirm"]}
+    if keys:
+        # The keys for runs given to it, by name (never a value).
+        record["run_keys"] = keys
     repo = ""
     try:
         host_runs._write(ui / "started.json", {**record, "at": time.time(), "prepared": False})
@@ -1047,7 +1098,8 @@ def _start(state, cid: str, body: dict) -> tuple[int, dict]:
     code, out = host_runs.launch(state, run_id, record, model=model, usd=usd, goal=goal,
                                  repo=repo, second=second, modifiers=record["modifiers"],
                                  machine=compute if where["kind"] == "machine" else "",
-                                 test_command=tests)
+                                 test_command=tests,
+                                 extra=(f"--run-keys={','.join(keys)}",) if keys else ())
     if code == 202:
         planner.record_run(cid, {"run_id": run_id, "at": time.time(),
                                  "folder": str(host_runs.root_of(state) / run_id),

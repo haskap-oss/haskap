@@ -156,7 +156,7 @@ def test_off_on_and_one_key_several_keys_or_a_plan(journey, tmp_path):
         before = page.js("""const b = e => { const x = document.querySelector(e).getBoundingClientRect(); return [x.x, x.y, x.width, x.height].map(Math.round); };
           return {sw: b('#paid-search-on'), sel: b('#paid-search-key'), cap: b('#key-cap-usd'), row: b('#paid-search')}""")
         page.js("""const s = document.getElementById('paid-search-key'); s.value = 'anthropic'; s.dispatchEvent(new Event('change'));
-          await until(() => /Saved/.test(document.querySelector('[data-part=paid-search-status]').textContent), 8000); return 1""")
+          await until(() => /Saved/.test(((document.querySelector('.saved-line .saved-words') || {}).textContent || '')), 8000); return 1""")
         after = page.js("""const b = e => { const x = document.querySelector(e).getBoundingClientRect(); return [x.x, x.y, x.width, x.height].map(Math.round); };
           return {sw: b('#paid-search-on'), sel: b('#paid-search-key'), cap: b('#key-cap-usd'), row: b('#paid-search')}""")
         assert before == after

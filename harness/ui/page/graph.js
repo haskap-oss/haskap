@@ -225,6 +225,8 @@
 .g-panel dt{color:var(--dim);font-size:12.5px} .g-panel dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .g-panel .g-sub{color:var(--dim);font-size:12.5px;margin-top:3px}
 .g-panel .g-note{margin-top:10px;padding:8px 10px;border-radius:var(--r-box);background:var(--panel);border-inline-start:3px solid var(--pend);font-size:13px;white-space:pre-line}
+.g-panel .g-stops{margin:0;padding-inline-start:18px}
+.g-panel .g-stops li{margin:2px 0}
 .g-panel .g-note.t-err{border-inline-start-color:var(--st-failed)} .g-panel .g-note.t-warn{border-inline-start-color:var(--st-warning)}
 .g-panel .g-why{color:var(--dim);font-size:12.5px}
 .g-panel .g-step-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
@@ -2588,6 +2590,8 @@ body.g-full-open{overflow:hidden}
     if (s) stepFacts(s, n, runsWho, fact);
     else if (runsWho) fact(T('Agent'), runsWho, 'graph-step-agent');
     if (n.assignment) fact(T('Assignment'), n.assignment, 'graph-assignment');
+    // A planned task's decision: its reasons to stop, one a line (harness/ui/plan_graph.py stops).
+    if ((n.stops || []).length) { const ul = h('ul', 'g-stops'); for (const k of n.stops) ul.append(h('li', null, k)); fact(T('Stop if'), ul, 'graph-stops'); }
     if (!s && (n.takes || []).length) fact(T('Takes'), n.takes.join('; '), 'graph-takes');
     if (n.result) fact(T('Result'), n.result, 'graph-result');
     // Completion apart from outcome: a step that finished and blocked, or whose result is no pass.

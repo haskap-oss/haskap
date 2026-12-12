@@ -378,14 +378,6 @@ def topic_of(conv, aid: str) -> str:
     return next((c["topic"] for c in claims(conv) if c["id"] == aid), "")
 
 
-# Returns: "Who's on what: Critic → failure modes · Reviewer → the API" ("" when no one has a
-#   topic).
-def on_what(conv) -> str:
-    cs = claims(conv)
-    return ("Who's on what: " + " · ".join(f"{c['name']} → {c['topic']}" for c in cs)) if cs \
-        else ""
-
-
 # Returns: The topic agent ``aid`` had when it last left ``conv`` ("" when none), and whether it
 #   was here before.
 def knew(conv, aid: str) -> tuple[str, bool]:

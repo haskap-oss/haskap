@@ -43,6 +43,22 @@ def _card(**fields) -> dict:
     return {**base, **fields}
 
 
+# Returns: The task's reasons to stop (its kill criteria) behind person node ``n``'s question when
+#   it is a planned task's ("Is this what you asked for? Stop if: ..."): the workflow's check node's
+#   own list, else the question's, split where the plan joined them; [] for any other question.
+def _stops(wf: dict, n: dict) -> list[str]:
+    import re
+
+    m = re.fullmatch(r"Is this what you asked for\? Stop if: (.+)\.", str(n.get("question") or ""),
+                     re.DOTALL)
+    if not m:
+        return []
+    for x in wf.get("nodes") or []:
+        if x.get("type") == "check" and x.get("kill_criteria"):
+            return [str(k) for k in x["kill_criteria"]]
+    return [k.strip() for k in m.group(1).split("; ") if k.strip()]
+
+
 # Returns: The node ids of workflow ``wf`` in the order they are first reached from its start
 #   (ends left out).
 def _order(wf: dict) -> list[str]:
@@ -229,6 +245,11 @@ def of_workflow(wf: dict, states: dict | None = None) -> dict:
             from harness.ui.host_runs import question_words
 
             line = question_words(n.get("question") or "")
+            stops = _stops(wf, n)
+            if stops:
+                # A planned task's decision: the card asks the question alone; its reasons to
+                # stop are a list in the side panel (graph.js), not one run-on line.
+                line, extra["stops"] = tr("Is this what you asked for?"), stops
         cid = "wf:" + nid
         from harness.record import library_inputs
 

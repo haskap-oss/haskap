@@ -24,7 +24,8 @@
 //   one shows Haskap and opens the item. And Settings > Notifications (drawNotificationSettings).
 // Used by: inlined into the page by harness.ui.server.page_bytes; index.html (the bell in the
 //   sidebar's foot, syncDocTitle, Settings' section list), page/trash.js,
-//   page/myagents.js, page/projects.js, page/projctx.js and index.html renamedToast (notifySaved),
+//   page/myagents.js, page/projects.js, page/projctx.js, index.html renamedToast and the
+//   provider cards, and every Settings row through setSaved (page/settings_kit.js) (notifySaved),
 //   page/new_planner.js (notifSeen).
 //
 // Nothing here sends anything outside this computer: no outside push service is used.

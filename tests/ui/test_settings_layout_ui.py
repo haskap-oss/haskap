@@ -185,14 +185,19 @@ def test_machines_details_and_add_machine_pop_ups(journey, tmp_path):
         assert det["title"] == "This PC" and det["role"] == "dialog" and "CPUs" in det["text"] and "Memory" in det["text"], det
         assert _close(page) == "machine-details-this-pc"
         add = _pop(page, "#machine-add", "machine-add")
-        assert add["title"] == "Add a machine" and "Computer over SSH" in add["text"] and "New VM or server" in add["text"], add
+        assert add["title"] == "Add a machine" and "A computer I can SSH into" in add["text"] and "A new VM or server" in add["text"], add
+        assert "How steps are kept apart there" in add["text"] and "Recommended" in add["text"], add
         assert page.js("return !!document.getElementById('machine-host') && !!document.getElementById('machine-existing-go')")
         new = page.js("""document.getElementById('machine-kind-new').click();
           await until(() => document.getElementById('machine-new-make'));
           return {host: !!document.getElementById('machine-host'), text: document.querySelector('.modal').innerText}""")
         assert not new["host"] and "cloud-init" in new["text"], new
-        # Without Incus: its own fields, and container-style rentals said to be unsupported.
-        bare = page.js("""document.getElementById('machine-kind-bare').click();
+        # Without Incus, on a computer over SSH: its own fields, and container-style rentals said
+        # to be unsupported; a new one without Incus makes its own snippet.
+        page.js("document.getElementById('machine-iso-bare').click(); return 1")
+        newbare = page.js("""await until(() => document.getElementById('machine-newbare-make')); return 1""")
+        assert newbare == 1
+        bare = page.js("""document.getElementById('machine-kind-ssh').click();
           await until(() => document.getElementById('machine-bare-go'));
           return {host: !!document.getElementById('machine-bare-host'), text: document.querySelector('.modal').innerText}""")
         assert bare["host"] and "bubblewrap sandbox" in bare["text"], bare

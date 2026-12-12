@@ -62,8 +62,18 @@ def _utc(t: float) -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
 
 
-# Returns: This process's start time (UTC) from /proc, or "" when unknown.
+# Returns: This process's start time (UTC) from the kernel, or "" when unknown.
 def _process_started() -> str:
+    if sys.platform == "darwin":
+        try:
+            from harness.runtime import run_control
+
+            start = (run_control.proc_stat(os.getpid()) or {}).get("start") or ""
+            if not start:
+                return ""
+            return _utc(int(start) / 1_000_000)
+        except (OSError, ValueError, ImportError):
+            return ""
     try:
         fields = Path("/proc/self/stat").read_text().rsplit(")", 1)[1].split()
         boot = next(float(line.split()[1]) for line in Path("/proc/stat").read_text().splitlines()

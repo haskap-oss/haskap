@@ -2447,5 +2447,21 @@
  "That is not a SHA-256 fingerprint.": "Itu bukan sidik jari SHA-256.",
  "Its server changed since its certificate was looked up: look it up again.": "Servernya berubah sejak sertifikatnya dilihat: lihat lagi.",
  "{where} does not take TLS: it has no certificate to trust.": "{where} tidak menerima TLS: tidak ada sertifikat untuk dipercayai.",
- "Could not reach {where}: {error}": "Tidak dapat menjangkau {where}: {error}"
+ "Could not reach {where}: {error}": "Tidak dapat menjangkau {where}: {error}",
+ "A key can name at most {n} addresses.": "Sebuah kunci dapat menyebut paling banyak {n} alamat.",
+ "A key has at least {n} characters.": "Sebuah kunci memiliki paling sedikit {n} karakter.",
+ "A key is one line of at most {n} characters.": "Sebuah kunci adalah satu baris paling banyak {n} karakter.",
+ "A key's name is the one its code reads it by: capital letters, digits and _, such as OPENAI_API_KEY.": "Nama kunci adalah nama yang dipakai kodenya untuk membacanya: huruf kapital, angka, dan _, misalnya OPENAI_API_KEY.",
+ "Give the address of the service the key is for, such as api.stripe.com.": "Berikan alamat layanan tempat kunci itu dipakai, misalnya api.stripe.com.",
+ "Haskap keeps at most {n} keys for runs.": "Haskap menyimpan paling banyak {n} kunci untuk eksekusi.",
+ "Keys for runs are given only to runs on this computer, and a step of this plan runs on a machine.": "Kunci untuk eksekusi hanya diberikan ke eksekusi di komputer ini, dan satu langkah rencana ini berjalan di sebuah mesin.",
+ "Keys for runs are given only to runs on this computer. Run it here, or untick the keys.": "Kunci untuk eksekusi hanya diberikan ke eksekusi di komputer ini. Jalankan di sini, atau hapus centang kuncinya.",
+ "Keys for runs are not given to a plan with steps a teammate's Haskap runs.": "Kunci untuk eksekusi tidak diberikan ke rencana yang langkahnya dijalankan Haskap milik rekan tim.",
+ "Keys for runs are not given to runs on macOS yet.": "Kunci untuk eksekusi belum diberikan ke eksekusi di macOS.",
+ "There is no key for runs named {name}.": "Tidak ada kunci untuk eksekusi bernama {name}.",
+ "There is no such key.": "Kunci itu tidak ada.",
+ "keys for runs are given only to steps on this computer, and {name} runs on a machine": "kunci untuk eksekusi hanya diberikan ke langkah di komputer ini, dan {name} berjalan di sebuah mesin",
+ "{host} is not a service's address, such as api.stripe.com.": "{host} bukan alamat sebuah layanan, misalnya api.stripe.com.",
+ "Say what a key is for in at most {n} characters.": "Tulis kegunaan kunci dalam paling banyak {n} karakter.",
+ "What a key is for is read by Haskap's agents: leave any key or password out of it.": "Kegunaan kunci dibaca oleh agen Haskap: jangan masukkan kunci atau kata sandi apa pun ke dalamnya."
 }

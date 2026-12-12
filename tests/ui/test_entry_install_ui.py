@@ -6,8 +6,8 @@
 #   "Installed"; an install that fails says why in plain words with Try again, which installs it;
 #   no room on this computer is said with the numbers. In a conversation, Haskap's questions panel
 #   asks "Godogen isn't installed yet (about 2.1 GB). Install it?" ("Install it", "Plan with
-#   what's installed", a typed Other, ×); "Install it" starts the install, the plan card's step
-#   shows "Installing Godogen… 40%" and Start run waits until it is installed. Uninstall, quiet on
+#   what's installed", a typed Other, ×); "Install it" starts the install, Haskap's working box
+#   says "Waiting for Godogen to install 40%", and the plan comes once it is installed. Uninstall, quiet on
 #   an installed card and in View workflow's footer, asks inline first ("Uninstall Godogen? It
 #   frees about 2.1 GB. You can install it again any time."), is refused while a run uses it
 #   (naming the run), and leaves the card Not installed with Install again, which installs it.
@@ -150,7 +150,7 @@ PLAN = """const c = document.getElementById('plan-card'), st = c.querySelector('
           wide: document.documentElement.scrollWidth, win: innerWidth}"""
 
 
-def test_haskap_asks_to_install_and_start_waits_for_it(world, tmp_path, monkeypatch):  # noqa: F811
+def test_haskap_asks_to_install_and_waits_for_it_before_it_plans(world, tmp_path, monkeypatch):  # noqa: F811
     from tests.support.browser import Page
 
     made = _stand_in(world, tmp_path, monkeypatch,
@@ -168,19 +168,18 @@ def test_haskap_asks_to_install_and_start_waits_for_it(world, tmp_path, monkeypa
                     reject: !!p.querySelector('[data-part=np-survey-reject]')}""")
         _shot(page, "question-desktop.png")
         page.js("document.querySelector('#np-survey .np-survey-opt[data-n=\"1\"]').click();"
-                " await until(() => document.querySelector('#plan-card [data-part=plan-step-install]')"
-                "   && /40%/.test(document.querySelector('#plan-card [data-part=plan-step-install]').innerText), 60000);"
-                " document.getElementById('plan-card').scrollIntoView({block: 'start'});"
-                " await new Promise(r => setTimeout(r, 500)); return 1", timeout=120)
-        waiting = page.js(PLAN)
-        _shot(page, "plan-installing-desktop.png")
+                " await until(() => [...document.querySelectorAll('.np-line')].some(l =>"
+                "   /Waiting for Godogen to install 40%/.test(l.innerText)), 60000); return 1", timeout=120)
+        waiting = page.js("return {line: [...document.querySelectorAll('.np-line')].map(l => l.innerText)"
+                          "  .find(t => /Waiting for Godogen to install/.test(t)) || '',"
+                          "  plan: !!document.querySelector('#plan-card [data-part=plan-steps]')}")
+        _shot(page, "waiting-for-install-desktop.png")
         page.size(390, 844)
-        phone = page.js(PLAN)
-        _shot(page, "plan-installing-phone.png")
+        phone = page.js("return {wide: document.documentElement.scrollWidth, win: innerWidth}")
         page.size(1280, 900)
         s.release("godogen")
-        page.js("await until(() => document.querySelector('#plan-card [data-part=plan-steps]')"
-                "   && !document.querySelector('#plan-card [data-part=plan-step-install]'), 30000);"
+        page.js("await until(() => document.querySelector('#plan-card [data-part=plan-steps]'), 30000);"
+                " document.getElementById('plan-card').scrollIntoView({block: 'start'});"
                 " await new Promise(r => setTimeout(r, 500)); return 1", timeout=60)
         after = page.js(PLAN)
         assert not page.errors, page.errors
@@ -191,12 +190,13 @@ def test_haskap_asks_to_install_and_start_waits_for_it(world, tmp_path, monkeypa
     assert [o.split("\n")[1] for o in panel["opts"]] == ["Install it", "Plan with what's installed"]
     assert panel["other"] and panel["reject"] and "Skip" not in panel["text"]
     assert s.started == ["godogen"]
-    assert "Installing Godogen… 40%" in waiting["step"] and waiting["start"] is True, waiting
-    assert "Installing Godogen… 40%. Start run waits for it." in waiting["blocked"], waiting
+    # Haskap waits for the install, saying so in its working box, and plans only once it is in.
+    assert waiting["line"].startswith("Waiting for Godogen to install 40%") and not waiting["plan"], \
+        waiting
     assert phone["wide"] <= phone["win"] + 1, phone
-    assert "Godogen" not in after["blocked"], after
+    assert "Godogen" not in after["blocked"] and not after["step"], after
     assert after["start"] is bool(after["blocked"]), after
-    assert "Haskap is installing godogen now" in made[0].texts[1]
+    assert "godogen is installed now: propose the plan with it." in made[0].texts[1]
 
 
 # Godogen's measured size (config/entry-sizes.json), for the stand-in: what uninstalling it frees.

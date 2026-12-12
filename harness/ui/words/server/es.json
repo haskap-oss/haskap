@@ -2447,5 +2447,21 @@
  "That is not a SHA-256 fingerprint.": "Eso no es una huella SHA-256.",
  "Its server changed since its certificate was looked up: look it up again.": "Su servidor cambió desde que se consultó su certificado: vuelve a consultarlo.",
  "{where} does not take TLS: it has no certificate to trust.": "{where} no acepta TLS: no tiene ningún certificado en el que confiar.",
- "Could not reach {where}: {error}": "No se pudo conectar con {where}: {error}"
+ "Could not reach {where}: {error}": "No se pudo conectar con {where}: {error}",
+ "A key can name at most {n} addresses.": "Una clave puede indicar como mucho {n} direcciones.",
+ "A key has at least {n} characters.": "Una clave tiene al menos {n} caracteres.",
+ "A key is one line of at most {n} characters.": "Una clave es una sola línea de como mucho {n} caracteres.",
+ "A key's name is the one its code reads it by: capital letters, digits and _, such as OPENAI_API_KEY.": "El nombre de una clave es aquel con el que su código la lee: mayúsculas, dígitos y _, como OPENAI_API_KEY.",
+ "Give the address of the service the key is for, such as api.stripe.com.": "Indica la dirección del servicio para el que es la clave, como api.stripe.com.",
+ "Haskap keeps at most {n} keys for runs.": "Haskap guarda como mucho {n} claves para ejecuciones.",
+ "Keys for runs are given only to runs on this computer, and a step of this plan runs on a machine.": "Las claves para ejecuciones solo se dan a ejecuciones en este ordenador, y un paso de este plan se ejecuta en una máquina.",
+ "Keys for runs are given only to runs on this computer. Run it here, or untick the keys.": "Las claves para ejecuciones solo se dan a ejecuciones en este ordenador. Ejecútalo aquí o desmarca las claves.",
+ "Keys for runs are not given to a plan with steps a teammate's Haskap runs.": "Las claves para ejecuciones no se dan a un plan con pasos que ejecuta el Haskap de un compañero.",
+ "Keys for runs are not given to runs on macOS yet.": "Las claves para ejecuciones aún no se dan a ejecuciones en macOS.",
+ "There is no key for runs named {name}.": "No hay ninguna clave para ejecuciones llamada {name}.",
+ "There is no such key.": "Esa clave no existe.",
+ "keys for runs are given only to steps on this computer, and {name} runs on a machine": "las claves para ejecuciones solo se dan a pasos en este ordenador, y {name} se ejecuta en una máquina",
+ "{host} is not a service's address, such as api.stripe.com.": "{host} no es la dirección de un servicio, como api.stripe.com.",
+ "Say what a key is for in at most {n} characters.": "Di para qué es una clave en {n} caracteres como máximo.",
+ "What a key is for is read by Haskap's agents: leave any key or password out of it.": "Los agentes de Haskap leen para qué es una clave: no pongas ahí ninguna clave ni contraseña."
 }

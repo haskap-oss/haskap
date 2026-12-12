@@ -20,10 +20,24 @@ const local=require('./local_backend.cjs');const localBackend=new local.LocalBac
 // no backend, VM or agent) and reports them; agent execution itself is enabled only by the
 // local API's own startup probe, which its handshake must report as verified.
 async function launch(root,action,{onOutput=()=>{},platform=process.platform,arch=process.arch,machine=os.machine(),dataHome=null,backend=backendFor(platform),backendHost=localBackend,runDoctor=local.doctor,size=null}={}){if(backend==='native-macos'||backend==='native-windows'){backendFor(platform,backend);if(action==='run'||action==='link')return backendHost.start(root,dataHome);if(action==='stop'){await backendHost.stop();return 'Local backend stopped; no VM was used.';}if(action==='doctor')return runDoctor(root,{python:backendHost.python,onOutput,platform});if(action==='status'){const note=backendHost.status();onOutput(note);return note;}throw Error('This action is unavailable for the no-VM native runtime.');}const spec=commandFor(root,action,{platform,arch,machine,backend,size});const env={...process.env,PYTHONUNBUFFERED:'1'};if(backend==='native'&&dataHome){env.HASKAP_HOME=dataHome;env.HASKAP_LINUX_DESKTOP='1';}let output=await execute(spec,root,env,onOutput);if(action==='run'&&backend==='native')output+='\n'+await execute(commandFor(root,'link',{platform,arch,machine,backend}),root,env,onOutput);return output;}
+// Returns: Whether a process this user can see runs from `folder`: its program, working folder
+//   or one of its arguments is under it (/proc; false where there is none).
+function inUse(folder,procRoot='/proc',fsApi=fs){
+  const under=value=>typeof value==='string'&&(value===folder||value.startsWith(folder+path.sep));
+  let pids=[];try{pids=fsApi.readdirSync(procRoot).filter(n=>/^\d+$/.test(n));}catch{return false;}
+  for(const pid of pids){
+    const at=path.join(procRoot,pid);
+    for(const link of ['exe','cwd']){try{if(under(fsApi.readlinkSync(path.join(at,link))))return true;}catch{}}
+    try{if(fsApi.readFileSync(path.join(at,'cmdline'),'utf8').split('\0').some(under))return true;}catch{}
+  }
+  return false;
+}
 // Removes the copies of earlier versions prepareRoot left in userData (native-<digest>, about
 // 1 GB each with its Python environment; each update makes a new one), and half-made ones
-// (native-<digest>.<random>), keeping `keep`. Called once the backend runs from `keep`, so
-// none of them is in use; the person's data is in backend-data, never in a copy. Best effort.
+// (native-<digest>.<random>), keeping `keep` and any copy a process still runs from (inUse):
+// the backend may be an earlier version's that was busy when this one started, so it was kept
+// and the app reconnected to it, and removing its folder would break it. Such a copy goes at a
+// later start. The person's data is in backend-data, never in a copy. Best effort.
 // Returns: A promise of the paths removed.
-async function removeOldCopies(userData,keep,fsApi=fs){let names=[];try{names=fsApi.readdirSync(userData,{withFileTypes:true}).filter(e=>e.isDirectory()&&!e.isSymbolicLink()&&/^native-[a-f0-9]{16}(\.[a-f0-9]{12})?$/.test(e.name)).map(e=>path.join(userData,e.name));}catch{return[];}const removed=[];for(const folder of names){if(path.resolve(folder)===path.resolve(keep))continue;try{await fsApi.promises.rm(folder,{recursive:true,force:true});removed.push(folder);}catch{}}return removed;}
-module.exports={backendFor,checkArch,findPython,prepareRoot,removeOldCopies,commandFor,launch,stopLocal:()=>localBackend.stop()};
+async function removeOldCopies(userData,keep,fsApi=fs,used=folder=>inUse(folder,'/proc',fsApi)){let names=[];try{names=fsApi.readdirSync(userData,{withFileTypes:true}).filter(e=>e.isDirectory()&&!e.isSymbolicLink()&&/^native-[a-f0-9]{16}(\.[a-f0-9]{12})?$/.test(e.name)).map(e=>path.join(userData,e.name));}catch{return[];}const removed=[];for(const folder of names){if(path.resolve(folder)===path.resolve(keep)||used(path.resolve(folder)))continue;try{await fsApi.promises.rm(folder,{recursive:true,force:true});removed.push(folder);}catch{}}return removed;}
+module.exports={backendFor,checkArch,findPython,prepareRoot,removeOldCopies,inUse,commandFor,launch,stopLocal:()=>localBackend.stop()};

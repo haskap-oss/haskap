@@ -333,7 +333,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
               steering=None, timeout_s: int | None = None, cap: dict | None = None,
               stops: tuple[str, ...] = (), watch_files: bool = True,
               capabilities: frozenset[str] | None = None, as_check: bool = False,
-              _vm=None) -> Outcome:
+              key_hosts: tuple[str, ...] = (), _vm=None) -> Outcome:
     if sys.platform == "darwin" and _vm is None and not machine:
         # On a Mac, an entry macOS cannot hold natively runs in this Mac's Linux VM
         # (harness.machines.vm_session), held for this run and released when it ends.
@@ -718,6 +718,20 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             emit({"event": "adapter_control", "control": "hosts_allowed",
                   "hosts": list(given_hosts), "grant_id": grant_id,
                   "reason": "the run's inputs name " + ", ".join(given_hosts)})
+        # The services of the keys for runs the person gave this run (harness.runtime.run_keys,
+        # in its working folder's .env): their addresses, port 443, through the same way out,
+        # recorded. Never on a machine (its working folder would carry the keys there).
+        if key_hosts:
+            if machine:
+                raise EntryRefused("keys for runs are given only to steps on this computer, "
+                                   "and {name} runs on a machine", name=m.name)
+            keyed = tuple(h for h in key_hosts if h not in pack_hosts and h not in m.network.hosts)
+            pack_hosts = tuple(dict.fromkeys((*pack_hosts, *keyed)))
+            if keyed:
+                emit({"event": "adapter_control", "control": "hosts_allowed",
+                      "hosts": list(keyed), "grant_id": grant_id,
+                      "reason": "the keys for runs the person gave this run are for "
+                                + ", ".join(keyed)})
         # Hosts its account's service makes as it runs, named only then (LaunchPlan
         # .host_patterns: a Browser Use Cloud browser's), and those a pack's MCP server's
         # account-only tools reach (pack.mcp by_account), each declared for an account of its

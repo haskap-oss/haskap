@@ -201,6 +201,11 @@ def known_secrets(extra: Iterable[str] = ()) -> tuple[str, ...]:
         saved = provider_keys.saved_keys()
         found.update(v for v in (saved.get(p.env) for p in provider_keys.PROVIDERS.values()) if v)
     with contextlib.suppress(Exception):
+        # The person's keys for runs (harness.runtime.run_keys).
+        from harness.runtime import run_keys
+
+        found.update(run_keys.all_values())
+    with contextlib.suppress(Exception):
         # The mail account's credential for sign-in codes (harness.access.config).
         from harness.access import config as access_config
 

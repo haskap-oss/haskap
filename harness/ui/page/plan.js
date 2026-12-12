@@ -827,6 +827,9 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
     ticks.push({entry: c.entry, box}); node.append(lab);
   }
   if (earlier) { hostPlanEnd(v, f, node, say, true); return; }
+  // The keys for runs (page/run_keys.js): each ticked for this run only, none at first.
+  const keys = typeof runKeysPick === 'function' ? runKeysPick(f) : null;
+  if (keys) node.append(keys.node);
   why.id = 'plan-blocked'; why.dataset.part = 'plan-blocked'; why.setAttribute('role', 'status');
   why.hidden = !(f.blockers || []).length; why.textContent = (f.blockers || []).join(' ');
   const acts = el('div', 'plan-acts');
@@ -847,7 +850,8 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
     // How it runs is what Haskap's questions set up (the start form's setup); only the version
     // read, the workflow shown and this card's request id are sent.
     const body = {task_version: f.task_version, workflow: ch.workflow || 'plan', request_id: ch.rid,
-      confirmed: ticks.filter(t => t.box.checked).map(t => t.entry)};
+      confirmed: ticks.filter(t => t.box.checked).map(t => t.entry),
+      ...(keys && keys.chosen().length ? {run_keys: keys.chosen()} : {})};
     const r = await post('/api/agents/c/' + encodeURIComponent(cid) + '/start', body).catch(e => reachError(e));
     // Refused (a plan revised meanwhile among the reasons): said here; nothing started.
     if (!r || r.error || !r.run_id) { go.disabled = false; out.textContent = (r && r.error) || T('It could not be started.'); return; }

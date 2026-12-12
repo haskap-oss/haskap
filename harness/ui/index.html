@@ -903,6 +903,8 @@ button.switch[aria-checked=true] .switch-thumb{inset-inline-start:18px;backgroun
 .pmsg{font-size:13.5px;color:var(--dim);min-height:1em}
 .claude-attempt{border:1px solid var(--line);border-radius:var(--r-box,8px);padding:12px;display:flex;flex-direction:column;gap:10px;min-width:0}
 .claude-attempt > a.button{align-self:flex-start;max-width:100%}
+.claude-own summary{cursor:pointer;color:var(--dim);width:fit-content}
+.claude-own > :not(summary){margin:10px 0 0}
 .claude-attempt form{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end}
 .claude-attempt form .field{flex:1 1 240px}
 .specialists{display:flex;flex-direction:column;gap:10px}
@@ -1260,7 +1262,7 @@ textarea,input{caret-color:var(--accent)}
 /* (Its Settings menu beside the page only while there is room: from 760px down, the menu runs above the page as a row, and the page has the whole width.) */
 @media (min-width:761px) and (max-width:860px){.settings{grid-template-columns:150px minmax(0,1fr);gap:22px}}
 @media (max-width:760px){.settings{grid-template-columns:minmax(0,1fr);gap:16px}.settings-nav{position:static}}
-@media(max-width:620px){.chat{padding-top:24px}.settings{grid-template-columns:minmax(0,1fr);gap:18px}.settings-nav ul{display:flex;flex-wrap:wrap;gap:2px}.settings-nav a{padding:7px 9px}.thread{padding:0 18px}.composer{padding:10px 18px 12px}.empty h2{font-size:48px;max-width:14ch;margin-bottom:18px}.empty .welcome-copy{font-size:13px;max-width:36ch}.empty .steps{margin-top:25px;display:flex;flex-direction:column}.empty .step{flex:none;width:100%;min-width:0;padding:10px 0;gap:10px;align-items:center}.empty .step .what{display:flex;flex-direction:column;align-items:flex-start;gap:2px}.empty .step .what .dim{font-size:11px;margin:0;flex:none;line-height:1.55}.empty .step .step-title{font-size:11px}.empty .step > button{align-self:center}.prompt-ideas{margin-top:14px;gap:8px 0}.prompt-ideas button{font-size:11px;padding:0 9px;min-height:36px}.composer .box{border-radius:min(16px,var(--r-cap));padding:12px}.composer textarea{font-size:16px;min-height:46px}input[type=text],input[type=email],input[type=password],input[type=url],input[type=search],select{font-size:16px}.composer .opts,.composer .hint{font-size:10px}.main:has([data-part=welcome]) .chat{align-items:safe center}.empty{padding:26px 0 18px}.modal.signin .sheet{border-radius:min(18px,var(--r-cap))}}
+@media(max-width:620px){.chat{padding-top:24px}.settings{grid-template-columns:minmax(0,1fr);gap:18px}.settings-nav ul{display:flex;flex-wrap:wrap;gap:2px}.settings-nav a{padding:7px 7px}.thread{padding:0 18px}.composer{padding:10px 18px 12px}.empty h2{font-size:48px;max-width:14ch;margin-bottom:18px}.empty .welcome-copy{font-size:13px;max-width:36ch}.empty .steps{margin-top:25px;display:flex;flex-direction:column}.empty .step{flex:none;width:100%;min-width:0;padding:10px 0;gap:10px;align-items:center}.empty .step .what{display:flex;flex-direction:column;align-items:flex-start;gap:2px}.empty .step .what .dim{font-size:11px;margin:0;flex:none;line-height:1.55}.empty .step .step-title{font-size:11px}.empty .step > button{align-self:center}.prompt-ideas{margin-top:14px;gap:8px 0}.prompt-ideas button{font-size:11px;padding:0 9px;min-height:36px}.composer .box{border-radius:min(16px,var(--r-cap));padding:12px}.composer textarea{font-size:16px;min-height:46px}input[type=text],input[type=email],input[type=password],input[type=url],input[type=search],select{font-size:16px}.composer .opts,.composer .hint{font-size:10px}.main:has([data-part=welcome]) .chat{align-items:safe center}.empty{padding:26px 0 18px}.modal.signin .sheet{border-radius:min(18px,var(--r-cap))}}
 @media(max-height:740px) and (min-width:861px){.empty{padding:12px 0}.empty h2{font-size:52px;margin-bottom:16px}.empty .steps{margin-top:23px}.prompt-ideas{margin-top:12px}.composer{padding-bottom:12px}}
 @media(max-height:600px) and (min-width:861px){.side .top{padding:8px 12px 2px}.brand{padding-bottom:10px}.side .mainnav{margin:6px 0 4px}.side-search{padding-top:2px;padding-bottom:2px;min-height:44px}.side .foot{margin-bottom:6px;padding-top:6px}}
 @supports not(backdrop-filter:blur(1px)){.side,.composer .box,.modal.signin .sheet{background:var(--raised)}}
@@ -3186,8 +3188,8 @@ async function openGithub(opts){
 // Three places, one per state of the work: a conversation (session), the
 // task and team before anything runs (setup), and a run with its review.
 // Pages that are not a record, by name alone: Settings, Workflows, Agent
-// profiles, Library, the Catalog and Help. Settings has eight sections: Models, Machines
-// (page/machines.js), Memory (page/memory.js), Voice and look, Notifications
+// profiles, Library, the Catalog and Help. Settings has eight sections: Models,
+// Machines and keys (page/machines.js, its Keys for runs card page/run_keys.js), Memory (page/memory.js), Voice and look, Notifications
 // (page/notifications.js), Access & devices, Crews (page/crews.js) and System (conversations,
 // storage and this installation).
 // The Catalog (#catalog; an entry's workflow in a pop-up over it at #catalog/<entry id>, its
@@ -3531,11 +3533,11 @@ function uiLoadError(message, retry){
 }
 
 // ---------------------------------------------------------------- settings
-// Eight sections, each a few cards of rows (page/settings_kit.js); only long content folds
+// Nine sections, each a few cards of rows (page/settings_kit.js); only long content folds
 // under a chevron, and connecting, adding a machine and reading memory open pop-ups.
 const SETTINGS = {
   models: {title: T('Models'), lead: T('The plans and keys Haskap can use. Haskap reads which plan you are on and which models it includes.')},
-  machines: {title: T('Machines'), lead: T('Where steps run. Haskap places each step on a machine big enough for it, or tells you why none is.')},
+  machines: {title: T('Machines and keys'), lead: T('Where steps run, and the keys a run’s own code may use. Haskap places each step on a machine big enough for it, or tells you why none is.')},
   memory: {title: T('Memory'), lead: T('What Haskap remembers between runs, project by project. Only Haskap reads it, and it stays on this computer.')},
   look: {title: T('Voice and look'), lead: T('How Haskap looks and sounds.')},
   notifications: {title: T('Notifications'), lead: T('What Haskap tells you about, and how. Inside Haskap you always see what needs you; these choose what reaches you when Haskap isn’t showing.')},
@@ -4255,9 +4257,9 @@ function keyForm(r, msg, redraw, configured, hidden){
     }
     body.key = '';
     if (!res.ok) { save.disabled = false; msg.textContent = res.error || T('Not saved.'); inp.focus(); return; }
-    const fresh = await redraw(provRunning ? T('Saved. It applies to the next conversation turn or run; runs in progress keep their key.')
-      : T('Saved. It applies to the next conversation turn or run.'));
-    announce(T('Saved the {name} key.', {name: r.name}));
+    const fresh = await redraw('');
+    notifySaved(provRunning ? T('Saved. It applies to the next conversation turn or run; runs in progress keep their key.')
+      : T('Saved. It applies to the next conversation turn or run.'), {announce: T('Saved the {name} key.', {name: r.name})});
     const nx = fresh && fresh.querySelector('#replace-' + r.id); if (nx) nx.focus(); };
   const keyExtras = keyOptionFields(r);
   form.append(...keyExtras.nodes, lab, inp, ...(hint ? [hint] : []), save);
@@ -4360,8 +4362,9 @@ function localActions(r, row, msg, redraw){
     save.disabled = false;
     if (!res.ok) { msg.textContent = sentence(res.error || T('Not saved.')); return; }
     const c = res.check || {};
-    await redraw(T('Saved.') + ' ' + (c.ok ? T('The server lists every model named.') : sentence(c.reason || T('The server could not be checked.'))));
-    announce(T('Saved the local model server.')); };
+    // Saved in the Saved line; a server that could not be checked is said on its card.
+    await redraw(c.ok ? '' : sentence(c.reason || T('The server could not be checked.')));
+    notifySaved(T('Saved.') + (c.ok ? ' ' + T('The server lists every model named.') : ''), {announce: T('Saved the local model server.')}); };
   if (r.connected) {
     const ch = el('button', null, T('Change')); ch.type = 'button'; ch.id = 'local-change';
     ch.setAttribute('aria-expanded', 'false'); ch.setAttribute('aria-controls', form.id);
@@ -4483,7 +4486,9 @@ function claudeActions(r, row, msg, redraw){
     }
     // Relay refused (Anthropic's rules): the sign-in is Claude Code's own, in a
     // terminal on the execution computer, and this page shows the command.
-    go.onclick = () => s.relay === false ? claudeTerminal(s, go, msg, redraw) : connectClaude(go, msg, redraw);
+    // In the desktop app the terminal opens itself (claudeDeskTerminal).
+    go.onclick = async () => s.relay !== false ? connectClaude(go, msg, redraw)
+      : claudeTerminal(s, go, msg, redraw, await claudeDeskTerminal());
     go.setAttribute('aria-expanded', 'false');
     row.append(go);
   } else if (!other && r.manage_url) row.append(manageLink(r));
@@ -4494,12 +4499,27 @@ function claudeActions(r, row, msg, redraw){
   };
   return {after};
 }
+// Whether this page is the desktop app's on a host whose app opens Claude Code's sign-in in a
+// terminal itself (desktop/electron/signin.cjs available(): the Linux and Mac apps' own backends,
+// Windows' Docker one), asked for with the fixed haskap://app/claude-signin (policy.appAction).
+// False in a browser, which shows the command instead.
+let claudeDeskKind;
+async function claudeDeskTerminal(){
+  const ua = navigator.userAgent || '';
+  if (!/\bElectron\//.test(ua)) return false;
+  if (claudeDeskKind === undefined) { try { claudeDeskKind = (await api('/api/meta')).desktop_host || null; } catch (e) { return false; } }
+  return claudeDeskKind === 'native-linux' || claudeDeskKind === 'native-macos' || (claudeDeskKind === 'container' && /Windows/.test(ua));
+}
 // Sign in to Claude Code itself: shows (or hides again) the command for a terminal on the execution
 // computer, and Check sign-in, which asks POST /api/providers/claude-code/signin/status what Claude
-// Code then reports (no model request) and redraws the card when it is signed in.
-function claudeTerminal(s, btn, msg, redraw){
+// Code then reports (no model request) and redraws the card when it is signed in. desk (the desktop
+// app, claudeDeskTerminal): the app opens that terminal now (again on each click), the command is
+// kept under Run it in a terminal of your own, and the card asks Claude Code every 4 s for 15
+// minutes, so it connects by itself once the sign-in is done; nothing is said while it waits.
+function claudeTerminal(s, btn, msg, redraw, desk){
   const old = document.getElementById('claude-terminal');
-  if (old) { old.remove(); btn.setAttribute('aria-expanded', 'false'); return; }
+  if (desk) requestDesktopAction('haskap://app/claude-signin');
+  if (old) { if (!desk) { old.remove(); btn.setAttribute('aria-expanded', 'false'); } return; }
   const box = el('div', 'claude-attempt'); box.id = 'claude-terminal';
   const why = el('p', 'pline'); why.id = 'claude-terminal-why';
   why.append(s.relay_reason || '', ' ', helpLink('providers', T('Why')));
@@ -4511,10 +4531,30 @@ function claudeTerminal(s, btn, msg, redraw){
     check.disabled = false;
     if (r.ok && r.connected) { await redraw(T('Signed in.')); announce(T('Signed in to Claude.')); return; }
     msg.textContent = sentence(r.error || T('Claude Code on {host} is not signed in yet.', {host: hostName()})); };
-  const foot = el('div', 'row pactions'); foot.append(copyBtn(s.terminal || '', T('Copy command')), check);
-  if (s.terminal) box.append(why, el('p', 'pline', T('{where}, run this in a terminal, sign in on Anthropic’s page, then choose Check sign-in:', {where: s.terminal_where || T('On {host}', {host: hostName()})})), cmd, foot);
-  else box.append(why, el('div', 'row pactions', check));  // No command here (the native Mac app: relay_reason says where Claude connects).
+  const foot = el('div', 'row pactions'); foot.append(copyBtn(s.terminal || '', T('Copy command')));
+  const own = [el('p', 'pline', T('{where}, run this in a terminal, sign in on Anthropic’s page, then choose Check sign-in:', {where: s.terminal_where || T('On {host}', {host: hostName()})})), cmd, foot];
+  if (desk) {
+    const again = el('button', null, T('Open the terminal again')); again.type = 'button'; again.id = 'claude-terminal-again';
+    again.onclick = () => requestDesktopAction('haskap://app/claude-signin');
+    const acts = el('div', 'row pactions'); acts.append(again, check);
+    box.append(el('p', 'pline', T('A terminal opened on Claude Code’s sign-in. Sign in on Anthropic’s page, and if it shows a code, paste it in the terminal. This card connects by itself when you are done.')), acts);
+    if (s.terminal) { const more = el('details', 'claude-own'); more.id = 'claude-terminal-own';
+      more.append(el('summary', null, T('Run it in a terminal of your own')), why, ...own); box.append(more); }
+  } else if (s.terminal) { foot.append(check); box.append(why, ...own); }
+  else { const row = el('div', 'row pactions'); row.append(check); box.append(why, row); }  // No command here (the native Mac app: relay_reason says where Claude connects).
   msg.before(box); btn.setAttribute('aria-expanded', 'true');
+  if (desk) {
+    // Asked quietly until signed in, the box is gone or 15 minutes have passed.
+    const until = Date.now() + 15 * 60000;
+    const ask = async () => {
+      if (!box.isConnected || Date.now() > until) return;
+      const r = await post('/api/providers/claude-code/signin/status', {connect: true}).catch(() => null);
+      if (!box.isConnected) return;
+      if (r && r.ok && r.connected) { await redraw(T('Signed in.')); announce(T('Signed in to Claude.')); return; }
+      setTimeout(ask, 4000);
+    };
+    ask(); return;
+  }
   // Claude Code may already be signed in (on a Mac its sign-in is shared with the official CLI's):
   // ask once now, so Sign in with Claude connects straight away and the command is only for a new sign-in.
   check.click();
@@ -4896,7 +4936,11 @@ async function openConnect(id){
   let d; try { d = await api('/api/providers'); } catch (e) { d = {providers: []}; }
   const r = (d.providers || []).find(x => x.id === id); if (!r) return;
   if (routeConnected(r)) { providerLists(d); return; }
-  const info = r.connect || CONNECT_INFO[r.id] || {what: '', steps: []};
+  let info = r.connect || CONNECT_INFO[r.id] || {what: '', steps: []};
+  // Claude's sign-in is in a terminal where Anthropic's rules refuse the relay: its steps say so.
+  if (r.id === 'claude-code' && (r.signin || {}).relay === false) info = {...info, steps: await claudeDeskTerminal()
+    ? [T('Choose Sign in with Claude. A terminal opens on Claude Code’s own sign-in.'), T('Sign in on Anthropic’s page. If it shows a code, paste it in the terminal.'), T('Your plan and its models appear in Connected.')]
+    : [T('Choose Sign in with Claude. Haskap shows a command for this computer.'), T('Run it in a terminal and sign in on Anthropic’s page. If it shows a code, paste it in the terminal.'), T('Choose Check sign-in. Your plan and its models appear in Connected.')]};
   const s = setPop(T('Connect {name}', {name: routeRowName(r)}), {part: 'connect-pop'});
   s.wrap.dataset.route = r.id; s.wrap.closeSettingsPop = s.close;
   if (info.what) s.body.append(el('p', null, info.what));
@@ -5080,7 +5124,7 @@ const HELP = [
     T('**Haskap** is the agent you talk to. It reads your project, asks what it needs and proposes a plan made of catalog entries, with the workflow that runs it. It changes nothing in your project: a run does the work, after you choose **Start run**.'),
     T('**Attached files.** Choose **Attach files** (the paperclip) by the message box, then **Upload files** or **From Library**. Haskap reads pictures (.png, .jpg, .webp, .gif), PDF, Word and OpenDocument text (.docx, .odt), spreadsheets (.xlsx, .ods, .csv, .tsv), SQLite databases, archives (.zip, .tar, .tar.gz, .tar.xz, .tar.bz2), and plain text, Markdown, JSON, YAML, XML, logs and source code, up to 20 MB a file and 5 files a message. Any other file is refused when you attach it, with what is supported. Haskap sees pictures itself, so its model must read images. It reads the other files with its read-only tools; a long file is read part by part, not pasted whole. Word, OpenDocument and Excel files need the document readers, which ./setup.sh installs.'),
     T('A proposed task holds its goal, **Done when** (what the finished work must do), **Stop if** (when to stop trying) and its assumptions. The plan card shows them under **The full task**. To change the task or its plan before **Start run**, say what to change in the conversation.'),
-    T('**Agents in the chat.** Type @ and an agent’s name (or /invite Critic) to bring it in, or Haskap invites one: the Critic, the Reviewer, the Researcher, the Explainer and others. Your own saved agents can be @mentioned too (see @mention an agent). It stays until you let it go, and the strip at the top shows who is here, each with its model, and who is on what. Each agent runs on a model from its own list (see Spread models).'),
+    T('**Agents in the chat.** Type @ and an agent’s name (or /invite Critic) to bring it in, or Haskap invites one: the Critic, the Reviewer, the Researcher, the Explainer and others. Your own saved agents can be @mentioned too (see @mention an agent). It stays until you let it go, and the strip at the top shows who is here, each with its model. Each agent runs on a model from its own list (see Spread models).'),
     T('**How the group takes turns.** One speaks at a time, in this order: you, then the agents you named, then an agent joining in because something landed in its area (a step finishing, a change to its topic, a message about its topic), at most once for each. At most two agents answer each message of yours, unless you ask for more (“everyone”). When you send a message, an agent still answering stops to let you speak, and the agents answer your new message instead.'),
     T('**No doubling up.** Before it works, each agent takes a topic, such as “failure modes”. Every agent sees who is on what, so another picks something else or adds to that point. Agents only suggest: a change to the run comes from Haskap as a card, and you apply it.'),
     T('**Letting an agent go.** Choose × on its chip, or say “@critic you can go” or “everyone can go”. A quiet line says it left. Typing @critic again brings it back with what it knew. An agent you haven’t used in 20 minutes gets a quiet line in the conversation, with **Remove** and **Keep**, since keeping it up to date uses your plan’s usage. The line is not a message, and nothing is told to the agents. Nothing is removed unless you choose **Remove**.'),
@@ -5126,9 +5170,9 @@ const HELP = [
    links: [[T('Library'), 'library', ''], [T('System'), 'settings', 'system']]},
   {id: 'settings', q: T('Settings'), a: [
     T('Settings has eight sections.'),
-    T('- **Models** lists what is connected under **Connected** (each opens to its models, its plan, what it bills and its actions) and what can be connected under **Connect another** (each opens a short guide with the sign-in or the key field), then the **Spending cap for pay-per-use keys** (dollars a day across every key; plans are never capped by Haskap) and **Paid web search** (off by default; a search on one of your keys, only when no connected plan can search).\n- **Machines** lists this PC and the other computers steps can run on (**Details** shows each one’s facts) and **Add machine**, then the **Safety checks** switch (on by default, for risky downloads and commands) and **When you approve, open a pull request** (see When a run finishes).\n- **Memory** has the **Remember between runs** switch, notes for every project, what Haskap remembers about each project (facts, decisions and notes you can read, edit or forget), **What’s remembered and shared** with the agents you invite, what each installed catalog entry keeps, and **Forget everything**.\n- **Voice and look** holds the themes (**Create a theme**, **Describe a theme**, and **Change a copy of this theme** for the one in use), the **Background** (**Change background**, with **Readability** to match the text to it), the **Sidebar width**, and the Voice card (see Voice).\n- **Notifications** chooses what reaches you when Haskap isn’t showing: browser (or system) notifications, a sound, quiet hours, and the list.\n- **Access & devices** is who is signed in, and opening Haskap from another device.\n- **Crews** (off unless you turn it on) lets you work with people you trust, each on their own Haskap: your people, added by a one-time link and six emoji you check together, **Ask before joining a crew** (an invite then waits for your **Join**), and the rules new crews start with (see Crews).\n- **System** holds Conversations (asking before deleting, moving inactive ones to Trash, grouping into projects, Trash), **Language** (the language Haskap’s agents answer in and voice input listens for; **Automatic** follows this browser’s, and Haskap’s page and Help follow it where they are translated), **Storage** (the Library and its optional limit), **This installation** (installation checks and **Remove Haskap**), and the installed catalog entries that have something to set up.'),
+    T('- **Models** lists what is connected under **Connected** (each opens to its models, its plan, what it bills and its actions) and what can be connected under **Connect another** (each opens a short guide with the sign-in or the key field), then the **Spending cap for pay-per-use keys** (dollars a day across every key; plans are never capped by Haskap) and **Paid web search** (off by default; a search on one of your keys, only when no connected plan can search).\n- **Machines and keys** lists this PC and the other computers steps can run on (**Details** shows each one’s facts) and **Add machine**, then the **Safety checks** switch (on by default, for risky downloads and commands) and **When you approve, open a pull request** (see When a run finishes). Its **Keys for runs** card holds API keys for any service a run’s own code calls, each with what it is for; each run gets only the ones you tick at its Start (see Runs).\n- **Memory** has the **Remember between runs** switch, notes for every project, what Haskap remembers about each project (facts, decisions and notes you can read, edit or forget), **What’s remembered and shared** with the agents you invite, what each installed catalog entry keeps, and **Forget everything**.\n- **Voice and look** holds the themes (**Create a theme**, **Describe a theme**, and **Change a copy of this theme** for the one in use), the **Background** (**Change background**, with **Readability** to match the text to it), the **Sidebar width**, and the Voice card (see Voice).\n- **Notifications** chooses what reaches you when Haskap isn’t showing: browser (or system) notifications, a sound, quiet hours, and the list.\n- **Access & devices** is who is signed in, and opening Haskap from another device.\n- **Crews** (off unless you turn it on) lets you work with people you trust, each on their own Haskap: your people, added by a one-time link and six emoji you check together, **Ask before joining a crew** (an invite then waits for your **Join**), and the rules new crews start with (see Crews).\n- **System** holds Conversations (asking before deleting, moving inactive ones to Trash, grouping into projects, Trash), **Language** (the language Haskap’s agents answer in and voice input listens for; **Automatic** follows this browser’s, and Haskap’s page and Help follow it where they are translated), **Storage** (the Library and its optional limit), **This installation** (installation checks and **Remove Haskap**), and the installed catalog entries that have something to set up.'),
     T('Your approval mode is not in Settings: choose it from the chip by the send button (see Your approval mode). Long parts open from a chevron. Addresses from earlier versions open the new section: Approval and Execution open Models, Running opens Machines, Appearance opens Voice and look.')],
-   links: [[T('Models'), 'settings', 'models'], [T('Machines'), 'settings', 'machines'],
+   links: [[T('Models'), 'settings', 'models'], [T('Machines and keys'), 'settings', 'machines'],
      [T('System'), 'settings', 'system']]},
   {id: 'crews', sub: true, q: T('Crews'), a: [
     T('A **crew** is a conversation with Haskap that people you trust share, each person on their own Haskap. Crews is off unless you turn it on in **Settings, Crews**: turning it on asks for your Haskap password and a code Haskap emails you, and the name your teammates see. Haskap then makes a key that stays on this computer.'),
@@ -5227,8 +5271,9 @@ const HELP = [
     T('Each step that ends is a short line in the chat. Where the run is now, and what you can do, is Haskap’s last card: one card for each situation, each with one clear first button (see When a run finishes).'),
     T('**When it waits for you.** A browser step stopped at a sign-in or a payment asks **Allow** or **Decline** (**Watch its screen** shows what it sees); no approval mode answers this. A run at its spending limit offers **Raise to $X and go on**, **Another amount** or **Stop here**. A plan at its usage limit offers **Go on at** its reset time, or **Finish it on** another connection now. An account a step needs offers **Connect** in place, and the run goes on by itself once it is connected. A step that failed says why, with **Fix it and try again**, **Show me what it printed** and **Stop here**.'),
     T('**Stopped or cut off.** **Resume** runs the step it stopped at again; the steps before it are kept. A run cut off when Haskap stopped offers to run that step again.'),
-    T('A run started from a catalog entry’s page, with no conversation, has a page of its own made of the same parts.')],
-   links: []},
+    T('A run started from a catalog entry’s page, with no conversation, has a page of its own made of the same parts.'),
+    T('**Keys for runs.** In Settings, **Machines and keys** keeps API keys a run’s own code calls a service with, such as an AI key for collecting data or a payment service’s test key: each with the name its code reads it by and the service’s address. At a plan’s Start you tick the ones that run gets. It finds them in a .env file in its working folder while it runs, kept out of Git and removed when it ends, and its steps may reach those addresses. Haskap sees only their names, never their values. The run’s agents can read them, so use test or limited keys. A change that holds a key’s value fails Haskap’s checks and is never published. Keys are not given to steps on another machine, nor yet to runs on macOS. You can say what each key is for, in your own words: Haskap’s agents are told that with its name.')],
+   links: [[T('Model providers'), 'settings', 'models']]},
   {id: 'approving', q: T('When a run finishes'), a: [
     T('When a run that changed code finishes, Haskap’s last card says it is done and whether everything passed, then what changed (the files, with lines added and removed), its checks and its review. It has **Approve**, **Ask for changes** and **See the change** (the change in Deliverables); its **⋯** holds **Reject** and **Explain this**.'),
     T('**Approve** keeps the change. For a project on GitHub, it pushes the change to a branch and opens a pull request, unless **When you approve, open a pull request** is off (Settings, Machines): then the change stays on a branch on this computer, and a pull request can be opened later from Deliverables. Nothing is pushed to your default branch.'),
@@ -5236,7 +5281,7 @@ const HELP = [
     T('**Merge** is offered only when GitHub reports the pull request ready. When GitHub doesn’t show which checks or reviews its rules require, the card says so before you merge. If you asked Haskap to merge it when it is green, it merges by itself and says so.'),
     T('**Reject** ends the run and keeps nothing: no branch, no pull request. The run’s record stays in Activity. **Explain this** explains the result in plain words, with a small model on the run’s connection, within its spending limit.'),
     T('A run that changed no code ends with **Look at what it made**, which opens its Deliverables.')],
-   links: [[T('Machines'), 'settings', 'machines']]},
+   links: [[T('Machines and keys'), 'settings', 'machines']]},
   {id: 'approval-mode', sub: true, q: T('Your approval mode'), a: [
     T('Your approval mode decides what happens when a run reaches your decision and Haskap’s checks before it have finished. Choose it from the chip by the send button (**Ask**, **Checks pass** or **Full auto**); a choice is saved at once and is the same for every run. When it asks, the card says **Go on** (or **Approve** at the end) and **Ask for changes**.'),
     T('- **Ask** (the default): I ask you before I keep anything.\n- **Checks pass**: I keep it for you when all my checks pass. If one fails, I ask.\n- **Full auto**: I keep everything for you and tell you what the checks found. What the checks found and the approval are recorded with the run.'),
@@ -5337,7 +5382,7 @@ const HELP = [
     T('**Owner sign-in.** Every device and every way in asks for the owner’s email address and password, then a 6-digit code emailed to that address. A code works once, for 10 minutes, in the browser that asked for it. There is one owner: `./setup.sh` on the execution computer sets it up, and `./setup.sh recover-owner` there resets a forgotten password.'),
     T('**Another device.** In Settings, Access & devices, press **Turn on**, then **Add a device**: install its one file on the device and open the address shown. You still sign in as usual.'),
     T('**Machines** in Settings are other computers a step can run on, each step in an Incus instance there with the same controls; its results come back here, checked. Haskap reaches them through SSH with your own SSH agent and keeps no private key. Everything else runs on the execution computer, and only while it is on.')],
-   links: [[T('Access & devices'), 'settings', 'access'], [T('Machines'), 'settings', 'machines']]},
+   links: [[T('Access & devices'), 'settings', 'access'], [T('Machines and keys'), 'settings', 'machines']]},
   {id: 'terminal', q: T('Using a terminal'), a: [
     T('These steps are for Haskap installed from its source: cloned from GitHub and started with `./setup.sh`. Open a terminal on the execution computer (on Ubuntu, Ctrl+Alt+T), go to the Haskap folder, and run each command there. If you cloned it somewhere else, use that folder instead:\n```\ncd ~/haskap\n```'),
     T('**Start Haskap.** Installs what is missing, starts Haskap in the background and opens it in the browser. Run it again at any time: finished steps are kept, and an interrupted run continues where it stopped.\n```\n./setup.sh\n```\nWhen Haskap is already running and the owner is set up, it ends like this:\n```\nHaskap is already running for this checkout at http://127.0.0.1:8765.\n\nHaskap is ready: opened http://127.0.0.1:8765/ and sign in with the owner’s email address, password and the code emailed to it.\n```'),

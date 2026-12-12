@@ -115,7 +115,7 @@ def _three(cid):
 # ("Critic stopped to let you speak"), and the Critic answers the new message instead; × on the
 # Reviewer's chip makes it leave with a quiet line.
 @pytest.mark.parametrize("width,height", SIZES)
-def test_three_agents_the_strip_who_is_on_what_and_the_quiet_lines(chat, tmp_path, width, height):
+def test_three_agents_the_strip_and_the_quiet_lines(chat, tmp_path, width, height):
     page = Page(tmp_path / f"chrome-{width}", width=width, height=height)
     ctl = chat["ctl"]
     try:
@@ -128,8 +128,8 @@ def test_three_agents_the_strip_who_is_on_what_and_the_quiet_lines(chat, tmp_pat
         assert got["words"][1].startswith("C Critic ·") and got["words"][1].endswith("×"), got
         assert got["x"][1:] == ["Remove Critic from this chat", "Remove Reviewer from this chat",
                                 "Remove Red team from this chat"], got
-        assert got["onWhat"] == ("Who's on what: Critic → failure modes · Reviewer → the API · "
-                                 "Red team → security risks"), got
+        # No "who's on what" line: each agent's own messages say its topic.
+        assert got["onWhat"] == "", got
         assert got["label"] == "In this chat" and got["firstInPage"] and not got["side"], got
         assert page.js("return document.getElementById('input').placeholder") == \
             "Message Haskap and the agents here, or type @ to bring one in"
@@ -173,7 +173,7 @@ def test_three_agents_the_strip_who_is_on_what_and_the_quiet_lines(chat, tmp_pat
         assert ["Reviewer left · you removed it", "np-notice", "status"] in notices, notices
         got = page.js(STRIP % 3)
         assert got["agents"] == ["haskap", "critic", "red-team"], got
-        assert "Reviewer" not in got["onWhat"] and not got["side"], got
+        assert not got["onWhat"] and not got["side"], got
         _shots(page, "left-line", width)
         assert not page.errors, page.errors
     finally:

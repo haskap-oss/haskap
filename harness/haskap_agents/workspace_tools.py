@@ -22,7 +22,7 @@ import time
 
 from harness.haskap_agents import activity
 from harness.haskap_agents import workspace as ws_mod
-from harness.haskap_agents.tools import Spec, _obj
+from harness.haskap_agents.tools import READ_CHARS, Spec, _obj
 
 _STR = {"type": "string"}
 # The most rows a listing gives the model; the Workspace panel shows them all.
@@ -36,7 +36,9 @@ READ_SCHEMA = _obj({"path": {**_STR, "description": "A text file in your workspa
                              "notes/totals.md"},
                     "offset": {"type": "integer", "minimum": 0,
                                "description": "Start at this character (to read on)"},
-                    "max_chars": {"type": "integer", "minimum": 200, "maximum": ws_mod.READ_MAX}},
+                    # (At most what one tool answer may hold on every connection: tools.READ_CHARS.)
+                    "max_chars": {"type": "integer", "minimum": 200,
+                                  "maximum": min(ws_mod.READ_MAX, READ_CHARS)}},
                    ["path"])
 SEARCH_SCHEMA = _obj({"text": {**_STR, "description": "The words to find (case does not "
                                "matter)"},
@@ -167,7 +169,7 @@ def specs(conv) -> list[Spec]:
     def workspace_read(a: dict):
         return act("workspace_read", a, lambda: (space.read(
             a.get("path"), int(a.get("offset") or 0),
-            int(a.get("max_chars") or ws_mod.READ_CHARS)), ""), writes=False)
+            min(int(a.get("max_chars") or ws_mod.READ_CHARS), READ_CHARS)), ""), writes=False)
 
     def workspace_search(a: dict):
         return act("workspace_search", a, lambda: (space.search(

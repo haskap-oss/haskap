@@ -426,7 +426,23 @@ def _ancestor_under_test() -> bool:
     if _ANCESTRY[0]:                    # worked out in this process (a fork forgets it)
         return _ANCESTRY[1]
     mark = TEST_MODE_ENV.encode() + b"="
-    found, pid, seen = False, os.getppid(), 0
+    found, seen = False, 0
+    if sys.platform == "darwin":
+        from harness.runtime import macos_process
+
+        pid = os.getppid()
+        while pid > 1 and seen < 64 and not found:
+            seen += 1
+            argv, environ = macos_process.args_environment(pid)
+            found = (any(e.startswith(mark) and len(e) > len(mark) for e in environ)
+                     or _runs_pytest(argv))
+            row = macos_process.stat(pid)
+            if not row:
+                break
+            pid = int(row["ppid"])
+        _ANCESTRY[:] = [os.getpid(), found]
+        return found
+    found, pid = False, os.getppid()
     while pid > 1 and seen < 64 and not found:
         seen += 1
         try:
@@ -449,7 +465,8 @@ def _ancestor_under_test() -> bool:
 
 
 # A forked child is another process with other ancestors: it works the answer out again.
-os.register_at_fork(after_in_child=lambda: _ANCESTRY.__setitem__(slice(None), [0, False]))
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=lambda: _ANCESTRY.__setitem__(slice(None), [0, False]))
 
 
 # Returns: True when this process runs under a test: HASKAP_TEST_MODE is set

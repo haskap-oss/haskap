@@ -33,7 +33,7 @@ async function drawStorageSettings(page){
     if (!input.checkValidity()) { status.textContent = T('Enter a positive number of GB, or leave it empty for no limit.'); return; }
     input.disabled = true; status.textContent = T('Saving…');
     const out = await post('/api/library/storage', {limit_gb: Number(input.value || 0)}).catch(e => ({ok: false, error: String(e)}));
-    if (out.ok) { data.limit_gb = Number(input.value || 0); paint(); status.textContent = T('Storage limit saved.'); }
+    if (out.ok) { data.limit_gb = Number(input.value || 0); paint(); setSaved(status, T('Storage limit saved.')); }
     else status.textContent = out.error ? T('Not saved: {error}', {error: out.error}) : T('Not saved: try again.');
     input.disabled = false;
   };
@@ -51,7 +51,7 @@ async function drawStorageSettings(page){
     said.textContent = T('Saving…');
     const out = await post('/api/uploads/settings', {ask_same_name: on}).catch(e => ({error: String(e)}));
     if (out.error) { said.textContent = T('Not saved: {error}', {error: out.error}); return false; }
-    said.textContent = T('Saved.'); sameSays.say(on);
+    setSaved(said, T('Saved: {name}.', {name: T('Files with the same name')})); sameSays.say(on);
     return true;
   }, 'same-name-switch');
   const upRow = setRow(T('Files with the same name'), sameSays, sw, said);

@@ -99,7 +99,9 @@ def test_saved_and_imported_workflows_are_listed_found_and_counted():
 # steps' tasks without this task's goal, its inputs from the questions Haskap asked about the work
 # (their answers the defaults) and the repository; the conversation says it was saved and where,
 # and the plan's version must be the one read.
-def test_a_plan_saved_as_a_workflow_keeps_its_steps_and_asks_for_its_answers(tmp_path):
+def test_a_plan_saved_as_a_workflow_keeps_its_steps_and_asks_for_its_answers(tmp_path, monkeypatch):
+    # SURVEY asks a spending limit, asked only with a pay-per-use key connected.
+    monkeypatch.setattr(planner, "_key_billed", lambda: True)
     op, _made = opener([[("call", "ask_questions", SURVEY), ("text", "Questions.")],
                         [("call", "propose_task", TASK), ("text", "Here is the plan.")]])
     v = planner.start("Fix my login bug", CLAUDE, root=tmp_path, opener=op)

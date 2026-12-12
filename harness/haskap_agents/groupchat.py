@@ -1416,8 +1416,8 @@ def _entry_name(eid: str) -> str:
 
 # Returns: The chips strip of conversation view ``v``: {"haskap": {"name", "model"}, "agents":
 #   [{"id", "name", "model" (its model's name, "Opus 5.5"), "connection", "topic", "kind"}] in
-#   the order they joined, "on_what" ("Who's on what: Critic → failure modes", "" when no one has
-#   a topic), "idle" (the agents to ask about in the corner notification: floor.idle)}.
+#   the order they joined, "idle" (the agents to ask about in the corner notification:
+#   floor.idle)}. (Each agent's topic is said on its own messages: "Critic · takes ...".)
 def here(v: dict, *, root: Path | None = None) -> dict:
     from types import SimpleNamespace
 
@@ -1435,7 +1435,7 @@ def here(v: dict, *, root: Path | None = None) -> dict:
                        "kind": str(g.get("kind") or getattr(GUESTS.get(gid), "kind", "critic"))})
     conn = str(v.get("connection") or "")
     return {"haskap": {"name": "Haskap", "model": spread.name_of(conn) if conn else ""},
-            "agents": agents, "on_what": floor.on_what(conv), "idle": floor.idle(v)}
+            "agents": agents, "idle": floor.idle(v)}
 
 
 # The person's answer to the corner notification about idle agent ``gid`` of ``cid``: "shown" (it

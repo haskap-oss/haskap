@@ -222,11 +222,11 @@ def _ask(alternative=""):
 
 
 def test_a_plan_using_a_non_commercial_entry_needs_the_person_s_answer(tmp_path, nc_entry):
-    op, made = opener([[("call", "list_entries", {}), ("call", "propose_task", PLAN),
+    op, made = opener([[("call", "list_entries", {"query": NC}), ("call", "propose_task", PLAN),
                         ("call", "ask_questions", _ask()), ("text", "One question first.")],
                        [("call", "propose_task", PLAN), ("text", "Here is the plan.")]])
     view = planner.start("Review my thesis plan", CLAUDE, root=tmp_path, opener=op)
-    rows = {r["id"]: r for r in json.loads(made[0].results[0]["content"][0]["text"])}
+    rows = {r["id"]: r for r in json.loads(made[0].results[0]["content"][0]["text"])["entries"]}
     assert rows[NC]["licence_line"] == "CC BY-NC 4.0 · non-free"
     assert rows[NC]["allows"] == "Free for non-commercial use only."
     bad, why = _error(made[0].results[1])
