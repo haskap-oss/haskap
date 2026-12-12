@@ -374,10 +374,11 @@ def cli_argv(found: dict, *args: str) -> tuple[list[str], list[Path]]:
             [Path(found["node_home"]), Path(found["home"])])
 
 
-# A process's start time (/proc/<pid>/stat field 22; on macOS libproc's, through
-# run_control.proc_stat), so a reused pid is not taken for ours; "" when gone.
+# A process's start time (/proc/<pid>/stat field 22; on macOS libproc's and on Windows its
+# creation time, through run_control.proc_stat), so a reused pid is not taken for ours; ""
+# when gone.
 def _start_time(pid: int) -> str:
-    if sys.platform == "darwin":
+    if sys.platform in ("darwin", "win32"):
         return str((run_control.proc_stat(pid) or {}).get("start") or "")
     try:
         raw = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
@@ -532,10 +533,10 @@ def _save_record(rec: dict) -> None:
     _write_private(kimi_code_runtime_path(), rec)
 
 
-# A process's state letter from ``/proc/<pid>/stat`` (on macOS run_control.proc_stat's),
+# A process's state letter from ``/proc/<pid>/stat`` (on macOS and Windows run_control.proc_stat's),
 # or "" when gone.
 def _state_of(pid: int) -> str:
-    if sys.platform == "darwin":
+    if sys.platform in ("darwin", "win32"):
         return str((run_control.proc_stat(pid) or {}).get("state") or "")
     try:
         raw = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")

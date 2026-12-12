@@ -75,8 +75,13 @@ def record_path() -> Path:
     return state_dir() / "tool-search-worker.json"
 
 
-# Returns: The start time of process ``pid`` (/proc's field 22), or "" when it cannot be read.
+# Returns: The start time of process ``pid`` (/proc's field 22; on macOS and Windows what
+#   run_control.proc_stat reads there), or "" when it cannot be read.
 def _start_time(pid: int) -> str:
+    if sys.platform in ("darwin", "win32"):
+        from harness.runtime import run_control
+
+        return str((run_control.proc_stat(pid) or {}).get("start") or "")
     try:
         raw = Path(f"/proc/{pid}/stat").read_text()
     except OSError:
