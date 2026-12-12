@@ -101,6 +101,9 @@ def test_a_teammates_patch_is_checked_before_it_is_applied():
 @pytest.mark.parametrize("own_repo", [False, True])
 def test_a_teammates_change_applies_to_a_working_copy_inside_another_repository(tmp_path,
                                                                                 own_repo):
+    from tests.host.host_world import needs_sandboxed_git
+
+    needs_sandboxed_git(tmp_path)
     subprocess.run([*GIT, "init", "-q", str(tmp_path)], check=True)
     ws = tmp_path / "haskap-data" / "host-runs" / "r" / "workspace"
     ws.mkdir(parents=True)

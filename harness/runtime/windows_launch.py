@@ -25,6 +25,8 @@ import sys
 import time
 from pathlib import Path
 
+from harness.runtime import file_lock
+
 if __name__ == "__main__":
     # Run as a script with -I: the checkout this file is in is the one imported.
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -70,7 +72,7 @@ class Ledger:
     def _save(self) -> None:
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(self.data), encoding="utf-8")
-        os.replace(tmp, self.path)
+        file_lock.replace(tmp, self.path)
 
     def container(self, name: str) -> None:
         self.data["container"] = name

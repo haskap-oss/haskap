@@ -149,7 +149,7 @@ def _save(**change) -> dict:
         tmp = _state_path().with_name("vm.json.new")
         tmp.write_text(json.dumps(s, indent=1, sort_keys=True), encoding="utf-8")
         os.chmod(tmp, 0o600)
-        os.replace(tmp, _state_path())
+        file_lock.replace(tmp, _state_path())
         return s
 
 
@@ -250,7 +250,7 @@ def save_settings(values: dict, facts: dict | None = None, *, path: Path | None 
     tmp.write_text(json.dumps({k: saved[k] for k in ("memory_mb", "cpus") if k in saved}),
                    encoding="utf-8")
     os.chmod(tmp, 0o600)
-    os.replace(tmp, path)
+    file_lock.replace(tmp, path)
     return settings(facts, path=path)
 
 
@@ -313,7 +313,7 @@ def download(url: str, sha256: str, size: int, dest: Path, *, opener=urllib.requ
                                "pinned {sha256} and {size}; nothing was kept", url=str(url),
                                got_sha256=h.hexdigest(), got=str(got), sha256=str(sha256),
                                size=str(size))
-        os.replace(part, dest)
+        file_lock.replace(part, dest)
     finally:
         with contextlib.suppress(OSError):
             part.unlink()
@@ -436,7 +436,7 @@ def write_disk(archive: Path, dest: Path, *, member: str = "disk.raw",
                         out.write(chunk)
                 out.truncate(max(info.size, int(size_gb) << 30))
         os.chmod(part, 0o600)
-        os.replace(part, dest)
+        file_lock.replace(part, dest)
     finally:
         with contextlib.suppress(OSError):
             part.unlink()

@@ -24,9 +24,10 @@ from __future__ import annotations
 
 import contextlib
 import json
-import os
 import time
 from pathlib import Path
+
+from harness.runtime import file_lock
 
 FILE = "agent-trash.json"
 DIR = "agent-trash"
@@ -119,7 +120,7 @@ def trash(aid: str) -> dict:
                 raise TrashRefused("There is no such agent.")
             trash_dir().mkdir(parents=True, exist_ok=True)
             with private_json.locked(custom.LOCK):
-                os.replace(custom.store_dir() / f"{aid}.json", trash_dir() / f"{aid}.json")
+                file_lock.replace(custom.store_dir() / f"{aid}.json", trash_dir() / f"{aid}.json")
             rec = {"id": aid, "kind": "custom", "name": a.name, "trashed_at": time.time()}
         have[aid] = rec
         _write(have)
@@ -145,7 +146,7 @@ def restore(aid: str) -> dict:
                 raise TrashRefused(f"Another agent is named {rec['name']} now. Rename that "
                                    "one first, then restore this one.")
             with private_json.locked(custom.LOCK):
-                os.replace(src, custom.store_dir() / src.name)
+                file_lock.replace(src, custom.store_dir() / src.name)
         del have[rec["id"]]
         _write(have)
     return rec

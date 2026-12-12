@@ -746,7 +746,7 @@ class Broker:
                 made = Path(d) / "b.sock"
                 srv.bind(str(made))
                 os.chmod(made, 0o600)
-                os.replace(made, self.path)
+                file_lock.replace(made, self.path)
             srv.listen(16)
         self._srv = srv
         threading.Thread(target=self._accept, daemon=True, name="entry-broker").start()

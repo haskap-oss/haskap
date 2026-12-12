@@ -435,7 +435,7 @@ def _unzstd(blob: Path) -> None:
     except zstandard.ZstdError as exc:
         plain.unlink(missing_ok=True)
         raise ImageError(f"refused: a zstd layer could not be read ({exc})") from exc
-    os.replace(plain, blob)
+    file_lock.replace(plain, blob)
 
 
 # Applies one layer to ``rootfs``: first its whiteouts (what it deletes from the layers

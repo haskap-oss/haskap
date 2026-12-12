@@ -210,7 +210,7 @@ def write_json(path: Path, data: Any) -> None:
         json.dump(data, f, indent=1, sort_keys=True)
         f.flush()
         os.fsync(f.fileno())
-    os.replace(tmp, path)
+    file_lock.replace(tmp, path)
 
 
 # Takes the claim at path: creates it, empty, only if nothing is there (O_EXCL, never through
@@ -246,7 +246,7 @@ def copy_folder(src: Path, dest: Path) -> None:
 # Returns: The JSON at path, or None when it is missing or unreadable.
 def read_json(path: Path) -> Any:
     try:
-        return json.loads(Path(path).read_text(encoding="utf-8"))
+        return json.loads(file_lock.read_text(Path(path), encoding="utf-8"))
     except (OSError, ValueError):
         return None
 

@@ -23,6 +23,7 @@ import time
 from pathlib import Path
 
 from harness.machines.registry import MachineError
+from harness.runtime import file_lock
 from harness.runtime.language import kept
 from harness.ui.words import saying
 
@@ -86,7 +87,7 @@ def pin(host: str, port: int, lines: list[str]) -> None:
     tmp = f.with_name(f.name + ".new")
     tmp.write_text("".join(f"{ln}\n" for ln in [*keep, *lines]), encoding="utf-8")
     os.chmod(tmp, 0o600)
-    os.replace(tmp, f)
+    file_lock.replace(tmp, f)
 
 
 # Removes the pinned keys of ``host``/``port``.

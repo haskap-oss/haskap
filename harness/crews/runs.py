@@ -1641,7 +1641,7 @@ def crew_step_base() -> str:
 
 def _read(path: Path):
     try:
-        return json.loads(Path(path).read_text(encoding="utf-8"))
+        return json.loads(file_lock.read_text(Path(path), encoding="utf-8"))
     except (OSError, ValueError, UnicodeDecodeError):
         return None
 

@@ -439,7 +439,7 @@ def _swap(obj: str, path: str, st: os.stat_result, clones: dict) -> str:
                 (st.st_ino, st.st_size, st.st_mtime_ns, 1):
             os.unlink(tmp)
             return "changed"
-        os.replace(tmp, path)
+        file_lock.replace(tmp, path)
     except OSError:
         with contextlib.suppress(OSError):
             os.unlink(tmp)

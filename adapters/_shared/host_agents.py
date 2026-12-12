@@ -1903,6 +1903,7 @@ from adapters._shared.injail.claude_settings import (  # noqa: F401
     with_permissions,
     with_settings,
 )
+from harness.runtime import file_lock
 
 # Options an orchestrator may not pass to a host agent, because they would replace a control
 # its adapter set (a host takes a repeated option's last value, so passing them after the
@@ -2705,7 +2706,7 @@ def safe_write_program(path: Path, text: str) -> Path:
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o700)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(text)
-    os.replace(tmp, path)
+    file_lock.replace(tmp, path)
     return path
 
 

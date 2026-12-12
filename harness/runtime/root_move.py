@@ -78,7 +78,7 @@ def _write_durable(path: Path, data: bytes, mode: int = 0o600) -> None:
         os.fsync(fd)
     finally:
         os.close(fd)
-    os.replace(tmp, path)
+    file_lock.replace(tmp, path)
     _fsync_dir(path.parent)
 
 

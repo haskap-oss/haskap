@@ -132,7 +132,7 @@ class Worker:
             tmp = path.with_suffix(".tmp")
             tmp.write_text(json.dumps({"pid": pid, "owner": os.getpid(),
                                        "start_time": _start_time(pid)}))
-            os.replace(tmp, path)
+            file_lock.replace(tmp, path)
         except (OSError, ValueError, AttributeError):
             pass
 

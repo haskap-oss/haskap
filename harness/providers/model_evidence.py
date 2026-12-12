@@ -95,7 +95,7 @@ def _save(data: dict) -> None:
         file_lock.fchmod(fd, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(data, fh, sort_keys=True, separators=(",", ":"))
-        os.replace(tmp, p)
+        file_lock.replace(tmp, p)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise

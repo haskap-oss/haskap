@@ -455,7 +455,7 @@ def check_pulled(tar_path: Path, prints: dict, into: Path,
                 raise remote.RemoteRefused(f"{name} of what the step wrote is not the file the "
                                            "instance fingerprinted, so none of it was kept")
         for child in work.iterdir():
-            os.replace(child, into / child.name)
+            file_lock.replace(child, into / child.name)
     finally:
 
         file_lock.rmtree(work, ignore_errors=True)

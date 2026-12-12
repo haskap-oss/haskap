@@ -135,7 +135,7 @@ class Place:
 
     def _read(self, name: str) -> dict:
         try:
-            doc = json.loads((self.root / name).read_text(encoding="utf-8"))
+            doc = json.loads(file_lock.read_text(self.root / name, encoding="utf-8"))
         except (OSError, ValueError, UnicodeDecodeError):
             return {}
         return doc if isinstance(doc, dict) else {}
@@ -161,7 +161,7 @@ class Place:
         path = self.root / "key"
         with _MU:
             try:
-                raw = path.read_bytes()
+                raw = file_lock.read_bytes(path)
             except FileNotFoundError:
                 raw = b""
             if len(raw) == 32:
@@ -187,7 +187,7 @@ class Place:
     #   Crews cannot run here.
     def my_id(self) -> str:
         try:
-            raw = (self.root / "key").read_bytes()
+            raw = file_lock.read_bytes(self.root / "key")
         except OSError:
             return ""
         if len(raw) != 32:
@@ -360,7 +360,7 @@ class Place:
     # Returns: The record of crew ``cid``, or None when this Haskap has none.
     def crew_doc(self, cid: str) -> dict | None:
         try:
-            doc = json.loads(self.crew_path(cid).read_text(encoding="utf-8"))
+            doc = json.loads(file_lock.read_text(self.crew_path(cid), encoding="utf-8"))
         except (OSError, ValueError, UnicodeDecodeError):
             return None
         return doc if isinstance(doc, dict) else None

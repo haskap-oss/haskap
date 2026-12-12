@@ -71,7 +71,7 @@ def _write(rows: dict) -> None:
         file_lock.fchmod(fd, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump({"version": 1, "routes": rows}, fh, indent=1, sort_keys=True)
-        os.replace(tmp, p)
+        file_lock.replace(tmp, p)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise

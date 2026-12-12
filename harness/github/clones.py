@@ -17,7 +17,6 @@
 
 from __future__ import annotations
 
-import os
 import subprocess
 import tempfile
 from pathlib import Path
@@ -166,7 +165,7 @@ def ensure_clone(full_name: str, default_branch: str, *, token: str | None,
                     _git(tmp / "repo", "symbolic-ref", "HEAD", f"refs/heads/{default_branch}")
             if proc.returncode != 0:
                 raise explain("clone", full_name, default_branch, url, proc, token)
-            os.replace(tmp / "repo", dest)
+            file_lock.replace(tmp / "repo", dest)
         finally:
             file_lock.rmtree(tmp, ignore_errors=True)
         return dest

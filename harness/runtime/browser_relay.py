@@ -1111,7 +1111,7 @@ class BrowserService:
                                 os.write(fd, base64.b64decode(data))
                             finally:
                                 os.close(fd)
-                            os.replace(tmp, folder / f"{aid}.png")
+                            file_lock.replace(tmp, folder / f"{aid}.png")
                 self._closed.wait(SCREEN_EVERY)
 
         threading.Thread(target=loop, name=f"browser-screen-{aid}", daemon=True).start()

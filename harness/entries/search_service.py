@@ -61,6 +61,8 @@ import threading
 from datetime import UTC, datetime
 from pathlib import Path
 
+from harness.runtime import file_lock
+
 SEARCH_ADAPTER = "haskap-search"
 PATH = "/haskap/search"
 FETCH_PATH = "/haskap/fetch"
@@ -691,7 +693,7 @@ def _save_page(state, text_sha: str, text: str, suffix: str = ".txt") -> str:
         if not target.is_file() or target.is_symlink():
             tmp = folder / f".{text_sha}.tmp"
             tmp.write_text(text, encoding="utf-8")
-            os.replace(tmp, target)
+            file_lock.replace(tmp, target)
     return rel
 
 

@@ -150,7 +150,7 @@ def _save(**change) -> dict:
         tmp = _state_path().with_name("vm.json.new")
         tmp.write_text(json.dumps(s, indent=1, sort_keys=True), encoding="utf-8")
         os.chmod(tmp, 0o600)
-        os.replace(tmp, _state_path())
+        file_lock.replace(tmp, _state_path())
         return s
 
 
@@ -615,7 +615,7 @@ def create(*, progress=None, opener=urllib.request.urlopen, call=subprocess.run,
             raise MachineError("The Linux VM's disk could not be made: {why}",
                                why=str(r.stderr or "").strip()[-300:])
         os.chmod(part, 0o600)
-        os.replace(part, p["disk"])
+        file_lock.replace(part, p["disk"])
         _save(created=time.time(), booted=False, ready=False, port=_port(),
               image=str(pin().get("url") or ""))
     return state()

@@ -132,7 +132,7 @@ def save_token(token: str) -> Path:
         file_lock.fchmod(fd, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(token + "\n")
-        os.replace(tmp, p)
+        file_lock.replace(tmp, p)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
@@ -193,7 +193,7 @@ def forget_token() -> bool:
         file_lock.fchmod(fd, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(json.dumps({"at": datetime.now(UTC).isoformat(timespec="seconds")}))
-        os.replace(tmp, marker)
+        file_lock.replace(tmp, marker)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise

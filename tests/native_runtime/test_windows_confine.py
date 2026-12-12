@@ -90,11 +90,9 @@ def test_git_runs_confined_in_a_copy_and_reads_nothing_else(tmp_path):
 
     repo, outside = tmp_path / "repo", tmp_path / "outside.txt"
     repo.mkdir()
-    why = host_git._unlookable(repo)
-    if why:
-        # A setting of this PC that an administrator makes once; Haskap says which (the
-        # refusal itself is checked in test_windows_sandbox).
-        pytest.skip(why)
+    from tests.host.host_world import needs_sandboxed_git
+
+    needs_sandboxed_git(repo)
     outside.write_text("not for it\n", encoding="utf-8")
     host_git.run(repo, "init", "-q")
     (repo / "a.txt").write_text("hello\n", encoding="utf-8")

@@ -356,7 +356,7 @@ def _write(profiles: dict, settings: dict | None = None) -> None:
             json.dump(doc, fh, indent=1, sort_keys=True)
             fh.flush()
             os.fsync(fh.fileno())
-        os.replace(tmp, p)
+        file_lock.replace(tmp, p)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise

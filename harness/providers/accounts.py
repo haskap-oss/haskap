@@ -142,7 +142,7 @@ def _write(data: dict) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump({"version": 1, **data}, fh, indent=1, sort_keys=True)
-        os.replace(tmp, p)
+        file_lock.replace(tmp, p)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise

@@ -108,7 +108,7 @@ def _locked():
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
                 json.dump(data, fh, indent=1, sort_keys=True)
             os.chmod(tmp, 0o600)
-            os.replace(tmp, p)
+            file_lock.replace(tmp, p)
         except BaseException:
             with contextlib.suppress(OSError):
                 os.unlink(tmp)

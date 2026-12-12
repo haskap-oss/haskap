@@ -327,7 +327,6 @@ def _not_plain_or_link(folder: str, names: list[str]) -> list[str]:
 #   tree may hold one, and following it would copy a host file into the jail's skill).
 def derived_skill(pack: registry.Entry, name: str, folder: Path) -> Path | None:
     import hashlib
-    import os
     import secrets
     import shutil
 
@@ -371,9 +370,9 @@ def derived_skill(pack: registry.Entry, name: str, folder: Path) -> Path | None:
     (tmp / "SKILL.md").write_text(body, encoding="utf-8")
     old = where.with_name(f".{where.name}.{secrets.token_hex(4)}.old")
     if where.exists():
-        os.replace(where, old)
+        file_lock.replace(where, old)
     try:
-        os.replace(tmp, where)
+        file_lock.replace(tmp, where)
     except OSError:
         # Another process made it first: its copy is the same.
         file_lock.rmtree(tmp, ignore_errors=True)

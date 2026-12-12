@@ -62,6 +62,41 @@ def replace(src, dst) -> None:
             time.sleep(RETRY_EVERY)
 
 
+# Returns: What ``opened`` (a function opening ``path`` for reading) reads. On Windows a file
+#   being replaced (replace, os.replace) cannot be opened for that instant (the rename holds it
+#   open to delete it, and Python opens files without sharing that): it is tried again for up
+#   to RETRY_SECONDS before that error is raised. Elsewhere it is read once.
+def _read(path, opened):
+    if sys.platform != "win32":
+        with opened() as f:
+            return f.read()
+    import time
+
+    deadline = time.monotonic() + RETRY_SECONDS
+    while True:
+        try:
+            with opened() as f:
+                return f.read()
+        except PermissionError:
+            if time.monotonic() >= deadline or os.path.isdir(path):
+                raise
+            time.sleep(RETRY_EVERY)
+
+
+# Returns: The bytes of the file ``path`` (Path.read_bytes; on Windows tried again while it is
+#   being replaced, _read).
+# Errors: OSError as Path.read_bytes.
+def read_bytes(path) -> bytes:
+    return _read(path, lambda: open(path, "rb"))
+
+
+# Returns: The text of the file ``path`` (Path.read_text; on Windows tried again while it is
+#   being replaced, _read).
+# Errors: OSError and UnicodeDecodeError as Path.read_text.
+def read_text(path, encoding: str = "utf-8", errors: str | None = None) -> str:
+    return _read(path, lambda: open(path, encoding=encoding, errors=errors))
+
+
 # Removes the folder ``path`` and everything in it (shutil.rmtree), ``ignore_errors`` as there.
 #   On Windows a read-only file (git keeps its objects read-only) cannot be deleted, which
 #   rmtree there reports as access denied: such a file or folder is made writable and

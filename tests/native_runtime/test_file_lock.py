@@ -127,3 +127,40 @@ def test_disk_bytes_is_blocks_or_size():
 
     assert file_lock.disk_bytes(SimpleNamespace(st_size=10, st_blocks=8)) == 4096
     assert file_lock.disk_bytes(SimpleNamespace(st_size=10)) == 10
+
+
+def test_a_file_replaced_over_and_over_is_always_read_whole(tmp_path):
+    import json
+    import threading
+
+    # One thread writes a JSON file atomically (a temporary file renamed over it) again and
+    # again while another reads it: on Windows a read at the instant of a rename, or a rename
+    # while it is being read, is refused for that moment (both are tried again), and neither
+    # side ever sees an error or half a file.
+    path = tmp_path / "doc.json"
+    path.write_text(json.dumps({"n": 0, "pad": "x" * 4096}), encoding="utf-8")
+    errors: list[BaseException] = []
+    done = threading.Event()
+
+    def write():
+        try:
+            for n in range(1, 301):
+                tmp = tmp_path / f".tmp-{n}"
+                tmp.write_text(json.dumps({"n": n, "pad": "x" * 4096}), encoding="utf-8")
+                file_lock.replace(tmp, path)
+        except BaseException as exc:  # noqa: BLE001 - reported below
+            errors.append(exc)
+        finally:
+            done.set()
+
+    seen = []
+    writer = threading.Thread(target=write)
+    writer.start()
+    try:
+        while not done.is_set():
+            seen.append(json.loads(file_lock.read_text(path, encoding="utf-8"))["n"])
+            assert file_lock.read_bytes(path).startswith(b'{"n": ')
+    finally:
+        writer.join()
+    assert not errors and seen == sorted(seen)
+    assert json.loads(file_lock.read_text(path))["n"] == 300

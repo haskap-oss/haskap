@@ -310,7 +310,7 @@ class Index:
             src = Path(str(self.path) + suffix)
             if src.exists():
                 with contextlib.suppress(OSError):
-                    os.replace(src, Path(f"{self.path}.damaged-{stamp}{suffix}"))
+                    file_lock.replace(src, Path(f"{self.path}.damaged-{stamp}{suffix}"))
         olds = sorted(self.path.parent.glob(f"{FILE}.damaged-*"), key=lambda p: p.name)
         stamps = sorted({p.name.split(".damaged-", 1)[1].split("-")[0] for p in olds})
         for p in olds:

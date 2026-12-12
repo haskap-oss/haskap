@@ -47,6 +47,7 @@ from pathlib import Path
 
 from harness import paths as _paths
 from harness.paths import config_dir, harness_root
+from harness.runtime import file_lock
 from harness.runtime.run_env import subprocess_env
 
 DEFAULT_PORT = 8765
@@ -1013,7 +1014,7 @@ LOG_KEEP_BYTES = 20 * 1024 * 1024
 def keep_log_size(path: Path) -> None:
     try:
         if path.stat().st_size > LOG_KEEP_BYTES:
-            os.replace(path, path.with_name(path.name + ".1"))
+            file_lock.replace(path, path.with_name(path.name + ".1"))
     except FileNotFoundError:
         pass
 

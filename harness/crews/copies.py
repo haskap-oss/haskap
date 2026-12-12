@@ -20,6 +20,7 @@ import tarfile
 from pathlib import Path
 
 from harness.crews import wire
+from harness.runtime import file_lock
 
 # The most files a working copy or a result may hold.
 MAX_FILES = 50_000
@@ -195,7 +196,7 @@ def _plain(name: str) -> str:
 def unpack_result(src: Path, dest: Path) -> tuple[dict, list[dict], bool]:
     unpack(src, dest)
     try:
-        meta = json.loads((dest / RESULT_JSON).read_text(encoding="utf-8"))
+        meta = json.loads(file_lock.read_text(dest / RESULT_JSON, encoding="utf-8"))
     except (OSError, ValueError, UnicodeDecodeError):
         raise CopyError("the result has no result.json") from None
     if not isinstance(meta, dict):

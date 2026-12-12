@@ -93,7 +93,7 @@ def _write(route: str, data: dict) -> None:
         file_lock.fchmod(fd, 0o600)
         with os.fdopen(fd, "w") as fh:
             json.dump({**data, "version": 1}, fh, indent=1, sort_keys=True)
-        os.replace(tmp, _path(route))
+        file_lock.replace(tmp, _path(route))
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
@@ -364,7 +364,7 @@ def set_tier(route: str, tier: str, cwd: Path | None = None) -> dict | None:
         with os.fdopen(fd, "w") as fh:
             json.dump(data, fh, indent=1, sort_keys=True)
         os.chmod(tmp, 0o600)
-        os.replace(tmp, _tiers_path())
+        file_lock.replace(tmp, _tiers_path())
     return chosen_tier(route, cwd)
 
 

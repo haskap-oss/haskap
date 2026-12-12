@@ -282,7 +282,7 @@ def _save(where: Path, holds: str, files: dict) -> None:
     tmp = where / f".{RECORD}.{os.getpid()}.tmp"
     tmp.write_text(json.dumps({"holds": holds, "files": files}, indent=2, sort_keys=True) + "\n",
                    encoding="utf-8")
-    os.replace(tmp, where / RECORD)
+    file_lock.replace(tmp, where / RECORD)
 
 
 # Returns: The space the files of cache folder ``files`` take.

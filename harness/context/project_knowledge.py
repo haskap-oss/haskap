@@ -129,7 +129,7 @@ def _change(tickets_root: Path | str, fn):
         try:
             doc = _load(tickets_root)
         except KnowledgeError:
-            os.replace(path, path.with_name(f"{STORE_NAME}.damaged-{now().replace(':', '')}"))
+            file_lock.replace(path, path.with_name(f"{STORE_NAME}.damaged-{now().replace(':', '')}"))
             doc = {"v": FORMAT_VERSION, "overrides": {}}
         out = fn(doc)
         private_json.write_json(path, doc)

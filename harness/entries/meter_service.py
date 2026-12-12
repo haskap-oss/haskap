@@ -159,7 +159,7 @@ class MeterService:
         with contextlib.suppress(OSError):
             tmp = self.record.with_name(f".{self.record.name}.tmp")
             tmp.write_text(json.dumps(self.total(), indent=1), encoding="utf-8")
-            os.replace(tmp, self.record)
+            file_lock.replace(tmp, self.record)
 
 
 # A meter service for one entry run, in a new folder under ``parent``.

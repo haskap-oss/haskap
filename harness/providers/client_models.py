@@ -50,6 +50,7 @@ import time
 from pathlib import Path
 
 from harness import providers
+from harness.runtime import file_lock
 
 FILE = "client-models.json"
 # How long a list is used before the client is asked again (while it can be asked).
@@ -114,7 +115,7 @@ def keep_name(route: str, model: str, name: str) -> None:
         tmp = path.with_suffix(".tmp")
         tmp.write_text(json.dumps(names), encoding="utf-8")
         os.chmod(tmp, 0o600)
-        os.replace(tmp, path)
+        file_lock.replace(tmp, path)
 
 
 # Returns: The cache file's path.

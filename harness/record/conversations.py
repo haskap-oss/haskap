@@ -156,7 +156,7 @@ def _project(pid: str, raw: object) -> dict:
 def _load(tickets_root: Path | str) -> dict:
     path = store_path(tickets_root)
     try:
-        text = path.read_text(encoding="utf-8")
+        text = file_lock.read_text(path, encoding="utf-8")
     except FileNotFoundError:
         return _blank()
     except OSError as exc:
@@ -214,7 +214,7 @@ def _change(tickets_root: Path | str, fn):
         try:
             doc = _load(tickets_root)
         except ConversationError:
-            os.replace(path, path.with_name(f"{STORE_NAME}.damaged-{now().replace(':', '')}"))
+            file_lock.replace(path, path.with_name(f"{STORE_NAME}.damaged-{now().replace(':', '')}"))
             doc = _blank()
         out = fn(doc)
         _prune(doc)

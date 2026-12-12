@@ -56,6 +56,8 @@ import os
 import sys
 from pathlib import Path
 
+from harness.runtime import file_lock
+
 
 # Returns: The XDG base directory named by the variable, else ~/<default>.
 def _xdg(name: str, default: str) -> Path:
@@ -698,7 +700,7 @@ def mark_scratch_root(root: str | os.PathLike) -> Path:
         tmp = os.path.join(real, f"{TEST_OWNER_FILE}.{os.getpid()}.tmp")
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump({"uuid": uuid.uuid4().hex, "root": real, "kind": "scratch"}, fh)
-        os.replace(tmp, os.path.join(real, TEST_OWNER_FILE))
+        file_lock.replace(tmp, os.path.join(real, TEST_OWNER_FILE))
     return Path(real)
 
 

@@ -152,7 +152,7 @@ def save_index(index: dict, path: Path | None = None) -> None:
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         json.dump({"format": INDEX_FORMAT, "model": index["model"], "dim": index["dim"],
                    "rows": rows}, fh)
-    os.replace(tmp, path)
+    file_lock.replace(tmp, path)
 
 
 # Returns: The skills of skills whose index row is missing or out of date in index (another

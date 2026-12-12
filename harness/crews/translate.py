@@ -27,6 +27,8 @@ import re
 import threading
 from pathlib import Path
 
+from harness.runtime import file_lock
+
 _log = logging.getLogger(__name__)
 
 # Who a message may be by to be translated: a person, or Haskap, a guest or a card's agent.
@@ -69,7 +71,7 @@ def _path(root: Path, cid: str) -> Path:
 # Returns: {key: translation ("" when already in it)} kept for conversation ``cid`` in ``lang``.
 def kept(root: Path, cid: str, lang: str) -> dict[str, str]:
     try:
-        doc = json.loads(_path(root, cid).read_text(encoding="utf-8"))
+        doc = json.loads(file_lock.read_text(_path(root, cid), encoding="utf-8"))
     except (OSError, ValueError):
         return {}
     got = (doc.get("langs") or {}).get(lang) if isinstance(doc, dict) else None
@@ -83,7 +85,7 @@ def _keep(root: Path, cid: str, lang: str, found: dict[str, str]) -> None:
     with _MU:
         path = _path(root, cid)
         try:
-            doc = json.loads(path.read_text(encoding="utf-8"))
+            doc = json.loads(file_lock.read_text(path, encoding="utf-8"))
         except (OSError, ValueError):
             doc = {}
         if not isinstance(doc, dict) or not isinstance(doc.get("langs"), dict):
@@ -208,7 +210,7 @@ def run_once(root: Path, cid: str, me: str, ask=None) -> int:
     if not on or not lang:
         return 0
     try:
-        doc = json.loads((Path(root) / f"{cid}.json").read_text(encoding="utf-8"))
+        doc = json.loads(file_lock.read_text(Path(root) / f"{cid}.json", encoding="utf-8"))
     except (OSError, ValueError):
         return 0
     have = kept(root, cid, lang)
@@ -301,7 +303,7 @@ def _own_connection(root: Path) -> str:
                    reverse=True)[:40] if folder.is_dir() else []
     for f in files:
         try:
-            d = json.loads(f.read_text(encoding="utf-8"))
+            d = json.loads(file_lock.read_text(f, encoding="utf-8"))
         except (OSError, ValueError):
             continue
         if not isinstance(d, dict) or (d.get("crew") or {}).get("role") == "member":

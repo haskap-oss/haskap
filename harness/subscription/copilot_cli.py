@@ -179,7 +179,7 @@ def prepare_home() -> Path:
     tmp = settings.with_name(".settings.json.tmp")
     tmp.write_text(json.dumps(SETTINGS, indent=1) + "\n", encoding="utf-8")
     os.chmod(tmp, 0o600)
-    os.replace(tmp, settings)
+    file_lock.replace(tmp, settings)
     return config_home()
 
 

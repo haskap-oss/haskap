@@ -158,7 +158,7 @@ def _write(data: dict) -> None:
         file_lock.fchmod(fd, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(data, fh)
-        os.replace(tmp, path)
+        file_lock.replace(tmp, path)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
@@ -397,7 +397,7 @@ def _write_public(path: Path, text: str) -> None:
         file_lock.fchmod(fd, 0o644)
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:   # LF on Windows too
             fh.write(text)
-        os.replace(tmp, path)
+        file_lock.replace(tmp, path)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
@@ -434,7 +434,7 @@ def save_caddyfile(origin: str, upstream_port: int, extra: list[str] | tuple[str
         file_lock.fchmod(fd, 0o644)
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:   # LF on Windows too
             fh.write(caddyfile(origin, upstream_port, extra))
-        os.replace(tmp, path)
+        file_lock.replace(tmp, path)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
@@ -657,7 +657,7 @@ def _write_private(path: Path, key) -> None:
         file_lock.fchmod(fd, 0o600)
         with os.fdopen(fd, "wb") as fh:
             fh.write(pem)
-        os.replace(tmp, path)
+        file_lock.replace(tmp, path)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise

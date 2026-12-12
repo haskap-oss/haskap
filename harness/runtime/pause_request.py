@@ -8,9 +8,10 @@
 from __future__ import annotations
 
 import json
-import os
 from datetime import UTC, datetime
 from pathlib import Path
+
+from harness.runtime import file_lock
 
 PAUSE_FILE = "pause.json"
 
@@ -25,7 +26,7 @@ def request_pause(run_dir: Path, by: str = "owner") -> Path:
     tmp = path.with_name(f".{PAUSE_FILE}.tmp")
     tmp.write_text(json.dumps({"requested_at": datetime.now(UTC).isoformat(timespec="seconds"),
                                "by": by}), encoding="utf-8")
-    os.replace(tmp, path)
+    file_lock.replace(tmp, path)
     return path
 
 
