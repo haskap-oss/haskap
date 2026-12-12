@@ -242,6 +242,13 @@ def delete(cid: str, root: Path | None = None) -> dict:
         return {"conversation": False, "workspace": had}
 
 
+# Returns: Whether session ``s`` was ended for good (its ``cut``: its connection was turned off
+#   or disconnected, or a Stop it missed), itself or the plan session it runs through.
+def _was_cut(s) -> bool:
+    return any(getattr(x, "cut_at", None) is not None
+               for x in (s, getattr(s, "runtime", None)) if x is not None)
+
+
 # One conversation: its record (``doc``) and, while open, its session and tool server.
 class Conversation:
     KIND = ""          # "planner"
@@ -480,6 +487,10 @@ class Conversation:
     # ---- one turn
 
     def _open(self, opener) -> bool:
+        if self.session is not None and _was_cut(self.session):
+            # Ended while it was idle (its connection turned off, even if on again now, or a
+            # Stop it missed): never used again; a new one opens, on the switch as it is now.
+            self.close()
         if self.session is not None:
             return False
         self.server = tools.Server(self.specs(), recorder=activity.Recorder(

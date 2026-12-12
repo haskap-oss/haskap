@@ -308,7 +308,7 @@ def test_the_strip_coming_going_wrapping_waiting_and_in_this_chat(pw, tmp_path):
     cid = long_one(pw)
     page = Page(tmp_path / "chrome", width=1280, height=860)
     where = "[...document.querySelectorAll('[data-part=np-messages] > .np-msg')].find(m => m.innerText.includes('Part 1.')).getBoundingClientRect().top"
-    here = f"""document.querySelector('[data-part=agent-conversation] > .np-page').prepend(npHere('{cid}', {{here: {{haskap: {{model: 'Opus'}}, agents: [{{id: 'critic', name: 'Critic', model: 'Opus'}}], on_what: 'Critic is on failure modes'}}}}, () => {{}}));"""
+    here = f"""document.querySelector('[data-part=agent-conversation] > .np-page').prepend(npHere('{cid}', {{here: {{haskap: {{model: 'Opus'}}, agents: [{{id: 'critic', name: 'Critic', model: 'Opus'}}]}}}}, () => {{}}));"""
     out: dict = {}
     try:
         media(page)

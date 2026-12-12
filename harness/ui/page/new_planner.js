@@ -13,7 +13,7 @@
 //   steps, the workflow and its graph, one line of how it runs from your answers, the modifiers
 //   for this run and Start run), agents brought in by @mention or Haskap and their replies (they
 //   stay: the "In this chat" strip at the top has a chip for Haskap and each agent with its model
-//   and ×, and who's on what from their claimed topics, npHere; an agent's words say the topic it
+//   and ×, npHere; an agent's words say the topic it
 //   takes or that it joined in; quiet lines say when one stopped to let you speak or left; one not
 //   used in a while is asked about in a quiet line in the conversation, with Remove and Keep,
 //   npIdleLines), a chat box that takes voice (with Stop
@@ -86,9 +86,8 @@ const NEWPLAN_CSS = `
 .np-chip-model{color:var(--dim);font-size:12px}
 .np-chip-x{display:inline-grid;place-items:center;min-width:24px;min-height:24px;width:24px;height:24px;padding:0;border:0;border-radius:min(50%,var(--r-cap));background:transparent;color:var(--dim);font-size:15px;line-height:1;cursor:pointer}
 .np-chip-x:hover,.np-chip-x:focus-visible{background:var(--accent-soft);color:var(--ink)}
-.np-on-what{margin-inline-start:auto;font-size:12.5px;color:var(--dim);min-width:0;overflow-wrap:anywhere}
 /* At phone width it scrolls with the chat: kept in view it would take a quarter of the screen. */
-@media (max-width:640px){.np-on-what{margin-inline-start:0;flex-basis:100%}.np-here{position:static}}
+@media (max-width:640px){.np-here{position:static}}
 /* The quiet line about an agent not used in a while: its words, then Remove and Keep. Not a
    message: nothing in it is told to Haskap or the agents. */
 .np-idle-line{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;margin:4px 0;padding:8px 12px;border:1px dashed var(--line);
@@ -1123,8 +1122,7 @@ document.addEventListener('keydown', e => { if (npSurveyKeys) npSurveyKeys(e); }
 // Who's here (v.here, harness.haskap_agents.groupchat.here): the strip at the top of a conversation
 // with agents in it: "In this chat", a chip for Haskap and one for each agent with its model and ×
 // (POST /api/agents/c/<id>/dismiss: it leaves, said as a quiet line "Critic left · you removed
-// it"), and the "who's on what" line from the topics the agents claimed. Returns the element, or
-// null when no agent is here.
+// it"). Returns the element, or null when no agent is here.
 function npHere(cid, v, refresh){
   const h = v.here || {}, agents = h.agents || [];
   if (!agents.length) return null;
@@ -1153,7 +1151,6 @@ function npHere(cid, v, refresh){
     c.append(x); chips.append(c);
   }
   bar.append(chips);
-  if (h.on_what) { const w = el('span', 'np-on-what', h.on_what); w.dataset.part = 'np-on-what'; bar.append(w); }
   return bar;
 }
 

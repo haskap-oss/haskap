@@ -220,12 +220,12 @@ def test_claims_are_in_the_other_agents_briefs_and_a_repeat_is_refused(tmp_path)
     assert "Who's on what in this chat" in brief
     assert 'Critic has "failure modes"; its last point: Callers that seek break.' in brief
     assert "You have no topic yet" in brief and "claim_topic" in brief
-    # The claims are the ledger's (Workstream 1), and the chips strip says who is on what.
+    # The claims are the ledger's (Workstream 1); each agent's row in the chips strip has its topic.
     rows = {a["id"]: a for a in ledger.of(cid, root=tmp_path)["chat"]}
     assert rows["critic"]["claim"]["topic"] == "failure modes"
     assert rows["reviewer"]["claim"]["topic"] == "the API"
     here = groupchat.here(v, root=tmp_path)
-    assert here["on_what"] == "Who's on what: Critic → failure modes · Reviewer → the API"
+    assert "on_what" not in here
     assert [(a["id"], a["topic"]) for a in here["agents"]] == [("critic", "failure modes"),
                                                                 ("reviewer", "the API")]
     assert here["haskap"]["name"] == "Haskap" and here["agents"][1]["model"]
@@ -332,7 +332,7 @@ def test_at_critic_brings_it_back_with_what_it_knew(tmp_path):
     _haskap(made, "Noted.", "Noted again.")
     groupchat.post(cid, "@critic what could break?", root=tmp_path, opener=op)
     groupchat.dismiss_now(cid, "critic", root=tmp_path)
-    assert floor.on_what(_conv(tmp_path, cid)) == ""
+    assert floor.claims(_conv(tmp_path, cid)) == []
     v = groupchat.post(cid, "@critic anything else?", root=tmp_path, opener=op)
     assert ("system", "Critic is back with what it knew") in _said(tmp_path, cid)
     assert [g["id"] for g in v["guests"]] == ["critic"]
