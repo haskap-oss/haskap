@@ -64,3 +64,20 @@ def test_a_plans_own_workflow_draws_and_a_live_run_colours_its_steps():
     states = [n["state"] for n in live["nodes"] if n["id"].startswith("s1-superpowers/")]
     assert "working" in states and live["groups"][0]["state"] == "working"
     assert not live["run"].get("preview") and live["run"]["running"]
+
+
+# A planned task's decision card asks the question alone; its reasons to stop are a list of their
+# own (the side panel's Stop if), never one run-on line in the card. A workflow's own question is
+# shown as it is, with no list.
+def test_the_decision_card_asks_the_question_and_lists_its_reasons_to_stop():
+    kill = ["The project folder is not a Next.js project",
+            "The site cannot build or its tests cannot pass", "It needs real brand logos"]
+    wf = planner.plan_to_workflow({"title": "T", "goal": "G", "kill_criteria": kill},
+                                  [{"n": 1, "entry": "superpowers", "entry_point": "plan-and-build",
+                                    "does": "build"}])
+    card = next(n for n in plan_graph.of_workflow(wf)["nodes"] if n["id"] == "wf:approve")
+    assert card["line"] == "Is this what you asked for?" and card["stops"] == kill
+    own = {**wf, "nodes": [{**n, "question": "Ship it?"} if n["id"] == "approve" else n
+                           for n in wf["nodes"]]}
+    card = next(n for n in plan_graph.of_workflow(own)["nodes"] if n["id"] == "wf:approve")
+    assert card["line"] == "Ship it?" and "stops" not in card

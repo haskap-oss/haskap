@@ -55,20 +55,23 @@ def test_haskap_knows_what_is_installed_and_how_large_the_rest_is(tmp_path, monk
           "score": 0.9},
          {"entry": "typst", "skill": "typst", "description": "type", "area": "main",
           "score": 0.5}], "keyword"))
-    op, made = opener([[("call", "list_entries", {}), ("call", "read_entry", {"id": "godogen"}),
+    op, made = opener([[("call", "list_entries", {"query": "godogen"}),
+                        ("call", "list_entries", {"query": "typst"}),
+                        ("call", "read_entry", {"id": "godogen"}),
                         ("call", "search_tools", {"query": "make a game"}),
                         ("call", "list_agents", {}), ("text", "ok")]])
     planner.start("Make a game", CLAUDE, root=tmp_path, opener=op)
-    rows = {r["id"]: r for r in json.loads(made[0].results[0]["content"][0]["text"])}
+    rows = {r["id"]: r for k in (0, 1)
+            for r in json.loads(made[0].results[k]["content"][0]["text"])["entries"]}
     assert rows["godogen"]["installed"] is False and rows["godogen"]["size"] == "about 2.1 GB"
     assert rows["typst"]["installed"] is True and "size" not in rows["typst"]
-    page = json.loads(made[0].results[1]["content"][0]["text"])
+    page = json.loads(made[0].results[2]["content"][0]["text"])
     assert page["installed"] is False and page["size"] == "about 2.1 GB"
-    found = json.loads(made[0].results[2]["content"][0]["text"])
+    found = json.loads(made[0].results[3]["content"][0]["text"])
     assert [(r["entry"], r["installed"]) for r in found["results"]] == [("godogen", False),
                                                                         ("typst", True)]
     assert found["results"][0]["size"] == "about 2.1 GB" and "sets: install" in found["install"]
-    agents = json.loads(made[0].results[3]["content"][0]["text"])
+    agents = json.loads(made[0].results[4]["content"][0]["text"])
     assert agents and all("installed" in a for a in agents)
 
 

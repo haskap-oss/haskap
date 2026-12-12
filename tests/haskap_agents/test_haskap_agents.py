@@ -185,11 +185,13 @@ def test_the_planner_runs_on_the_plans_own_client_with_only_haskaps_tools(tmp_pa
 
 
 def test_the_catalog_tools_read_listed_entries_and_where_they_work(tmp_path):
-    op, made = opener([[("call", "list_entries", {}), ("call", "read_entry", {"id": "premortem"}),
+    op, made = opener([[("call", "list_entries", {"query": "mini-swe-agent"}), ("call", "read_entry", {"id": "premortem"}),
                         ("call", "read_entry", {"id": "nope"}), ("text", "ok")]])
     planner.start("x", CLAUDE, root=tmp_path, opener=op)
-    rows = json.loads(made[0].results[0]["content"][0]["text"])
+    listed = json.loads(made[0].results[0]["content"][0]["text"])
+    rows = listed["entries"]
     ids = {r["id"]: r for r in rows}
+    assert listed["total"] >= len(rows) and listed["from"] == 1 and listed["to"] == len(rows)
     assert "mini-swe-agent" in ids and all(r["works_here"] for r in rows)
     page = json.loads(made[0].results[1]["content"][0]["text"])
     assert page["credit"]["licence"] == "MIT" and page["skills"][0]["name"] == "premortem"

@@ -85,7 +85,8 @@ class Server(rehost_tools.Tools):
                 except Exception:  # noqa: BLE001, S110 - recording never stops a call
                     pass
         self.calls.append({"tool": name, "error": bool(error)})
-        return {"content": [{"type": "text", "text": text}], "isError": bool(error)}
+        return {"content": [{"type": "text", "text": fit_result(str(text))}],
+                "isError": bool(error)}
 
 
 def _obj(props: dict, required=()) -> dict:
@@ -99,10 +100,80 @@ _STRS = {"type": "array", "items": {"type": "string"}}
 
 # ----------------------------------------------------------------- reading the catalog
 
+# The most one tool answer may hold, in estimated tokens (result_tokens), on every connection a
+# Haskap agent runs on. Each client handles a larger answer its own way, and none of them well:
+# Codex keeps the first and last of a tool's output past 10,000 tokens and drops the middle
+# without telling the agent (its bundled models' truncation_policy, Codex 0.171.0); Claude Code
+# saves one past about 25,000 tokens to a file in its own folder, which a Haskap agent cannot
+# read (it has no file tools, and its commands are confined away from that folder). So every
+# answer is kept under the smallest, with room to spare, and one past it is cut where it is
+# Haskap's to say so (fit_result).
+RESULT_TOKENS = 7500
+# The most characters one list_entries page holds (compact JSON, about 7,000 tokens): the whole
+# catalog is about four times that. Past it, the answer is a page that says where the next starts.
+LIST_CHARS = 24000
+# The most characters a document read may ask for at once (read_document's max_chars).
+READ_CHARS = 25000
+
+
+# Returns: About how many tokens ``text`` is: a character outside ASCII (Chinese, Japanese,
+#   Korean and the like) about one each, ASCII about one in 3.5. Errs high, never low.
+def result_tokens(text: str) -> float:
+    ascii_chars = sum(1 for c in text if ord(c) < 128)
+    return ascii_chars / 3.5 + (len(text) - ascii_chars)
+
+
+# Returns: ``text`` as it is when it is within RESULT_TOKENS; else its start up to that, and a
+#   line saying it was cut, how much of it is shown, and to ask for less.
+def fit_result(text: str) -> str:
+    if result_tokens(text) <= RESULT_TOKENS:
+        return text
+    cost, cut = 0.0, 0
+    for i, c in enumerate(text):
+        cost += 1 / 3.5 if ord(c) < 128 else 1
+        if cost > RESULT_TOKENS:
+            cut = i
+            break
+    return (text[:cut] + f"\n\n[Cut here: this answer was {len(text):,} characters and you are "
+            f"given its first {cut:,}. Ask for less at once: a query, an offset, a page or range, "
+            "or a smaller max_chars.]")
+
+
+# Returns: The page of ``rows`` (catalog_view.listing) from ``offset`` whose rows match every
+#   word of ``query`` (in id, name, kind, outcome or summary; all rows when empty), as
+#   {"entries", "total", "from", "to"} and, when rows are left, "more" saying how to read them;
+#   at most LIST_CHARS characters, never fewer than one row.
+def entries_page(rows: list[dict], query: str = "", offset: int = 0) -> dict:
+    words = str(query or "").lower().split()
+    if words:
+        rows = [r for r in rows if all(w in " ".join(str(r.get(k) or "") for k in (
+            "id", "name", "kind", "outcome", "summary")).lower() for w in words)]
+    total, start = len(rows), max(0, int(offset or 0))
+    page, size = [], 0
+    for r in rows[start:]:
+        cost = len(json.dumps(r, ensure_ascii=False, separators=(",", ":"))) + 1
+        if page and size + cost > LIST_CHARS:
+            break
+        page.append(r)
+        size += cost
+    out = {"entries": page, "total": total, "from": start + 1 if page else 0,
+           "to": start + len(page)}
+    if start + len(page) < total:
+        out["more"] = (f"{total - start - len(page)} more: call list_entries with offset "
+                       f"{start + len(page)}" + (f" and the same query" if words else "")
+                       + ", or narrow it with a query")
+    return out
+
+
 # Returns: The tools that read the catalog, judged for ``connection`` (a connection kind).
 def catalog_tools(connection: str | None) -> list[Spec]:
-    def list_entries(_a: dict) -> tuple[str, bool]:
-        return json.dumps(catalog_view.listing(connection), indent=1), False
+    def list_entries(a: dict) -> tuple[str, bool]:
+        try:
+            offset = int(a.get("offset") or 0)
+        except (TypeError, ValueError):
+            return "offset is a whole number: where the page starts (0 for the first).", True
+        got = entries_page(catalog_view.listing(connection), str(a.get("query") or ""), offset)
+        return json.dumps(got, ensure_ascii=False, separators=(",", ":")), False
 
     def read_entry(a: dict) -> tuple[str, bool]:
         p = catalog_view.page(str(a.get("id") or ""))
@@ -111,11 +182,18 @@ def catalog_tools(connection: str | None) -> list[Spec]:
         return json.dumps(p, indent=1), False
 
     return [
-        Spec("list_entries", "List every catalog entry: id, name, what it is for, its entry "
+        Spec("list_entries", "List the catalog's entries: id, name, what it is for, its entry "
              "points, whether it is installed on this computer (with its size when not), and "
-             "whether it works on this conversation's connection. The person's own saved "
-             "agents, which can do a step too, are listed by list_saved_agents.",
-             _obj({}), list_entries),
+             "whether it works on this conversation's connection. A page at a time: the answer "
+             "says how many there are and, when more are left, the offset of the next page. "
+             "query narrows it to entries whose id, name or description has every word of it. "
+             "The person's own saved agents, which can do a step too, are listed by "
+             "list_saved_agents.",
+             _obj({"query": {**_STR, "description": "Words every listed entry has (in its id, "
+                             "name or description); leave out to list them all"},
+                   "offset": {"type": "integer", "minimum": 0, "description": "Where the page "
+                              "starts (the last answer's \"to\"); 0, the default, is the "
+                              "first page"}}), list_entries),
         Spec("read_entry", "Read one catalog entry's page: credit (repository, pinned version, "
              "licence), entry points with their inputs and outputs, skills, risk, whether it is "
              "installed here (and its size when not), and where it works.",
@@ -283,7 +361,9 @@ TASK_SCHEMA = _obj({
     "title": _STR, "goal": _STR,
     "done_when": {**_STRS, "description": "What a finished result must show"},
     "kill_criteria": {**_STRS, "minItems": 1,
-                      "description": "Results that mean stop, not ship"},
+                      "description": "Results that mean stop, not ship: each a short "
+                      "phrase of its own (a dozen words or so), shown as a list where the "
+                      "person decides"},
     "assumptions": {**_STRS, "description": "What you assumed instead of asking"},
     "documentation_only": {**_STRS, "description": (
         "Only when the task changes documentation and nothing else (a README, docs/ pages, a "
@@ -532,7 +612,7 @@ READ_SCHEMA = _obj({
     "range": {**_STR, "description": "Spreadsheets and CSV: cells such as A1:D20"},
     "offset": {"type": "integer", "minimum": 0,
                "description": "PDF and Word: start at this character (to read on)"},
-    "max_chars": {"type": "integer", "minimum": 200, "maximum": 100000}}, ["path"])
+    "max_chars": {"type": "integer", "minimum": 200, "maximum": READ_CHARS}}, ["path"])
 QUERY_SCHEMA = _obj({
     "sources": {"type": "array", "minItems": 1, "maxItems": 10, "items": _obj(
         {"path": _STR, "name": _STR}, ["path"]),
@@ -623,7 +703,7 @@ def file_tools(folder, workspace=None) -> list[Spec]:
         res = ask({"op": "read", "path": str(full), "pages": str(a.get("pages") or ""),
                    "sheet": str(a.get("sheet") or ""), "range": str(a.get("range") or ""),
                    "offset": int(a.get("offset") or 0),
-                   "max_chars": min(max(int(a.get("max_chars") or 20000), 200), 100000)})
+                   "max_chars": min(max(int(a.get("max_chars") or 20000), 200), READ_CHARS)})
         if not res.get("ok"):
             return f"{a.get('path')}: {dt._failure(res)}", True
         return dt.read_text(str(a.get("path")), res), False

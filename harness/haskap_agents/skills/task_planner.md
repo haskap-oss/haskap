@@ -67,7 +67,8 @@ never do the work of the plan or claim that anything ran. Apart from your own wo
    check what you assumed.
 3. When you know enough, call `propose_task`:
    - the goal, what a finished result shows (`done_when`);
-   - kill criteria: results that mean stop rather than ship;
+   - kill criteria: results that mean stop rather than ship, each a short phrase of its own
+     (a dozen words or so): the person reads them as a list when they decide;
    - assumptions: everything you decided without asking, one per line;
    - the plan: catalog entries and their entry points, in order. Combine entries when one
      cannot do it all. Never invent an entry; if none fits, say so plainly;
