@@ -68,6 +68,8 @@ def _ws2():
     lib.connect.restype = ctypes.c_int
     lib.listen.argtypes = [sock_t, ctypes.c_int]
     lib.listen.restype = ctypes.c_int
+    lib.accept.argtypes = [sock_t, ctypes.c_void_p, ctypes.c_void_p]
+    lib.accept.restype = sock_t
     lib.closesocket.argtypes = [sock_t]
     lib.closesocket.restype = ctypes.c_int
     lib.ioctlsocket.argtypes = [sock_t, ctypes.c_long, ctypes.POINTER(ctypes.c_ulong)]
@@ -154,6 +156,29 @@ def _is_socket_file(path: str) -> bool:
     return bool(attrs & _FILE_ATTRIBUTE_REPARSE_POINT) and not stat.S_ISLNK(info.st_mode)
 
 
+# A Winsock AF_UNIX socket as a Python socket whose accept works: CPython's own accept asks the
+# size of the peer's address by family, and it knows no family 1 on Windows ("getsockaddrlen:
+# bad family"), so accept is ws2_32's here. Everything else is socket.socket's.
+class UnixSocket(socket.socket):
+    # Returns: (the accepted connection, "") as socket.socket.accept returns, waiting as this
+    #   listener's timeout says (TimeoutError when it passes; blocking without one).
+    # Errors: OSError from Winsock (the listener closed meanwhile, among others).
+    def accept(self):
+        timeout = self.gettimeout()
+        if timeout is not None:
+            ready, _, _ = select.select([self], [], [], timeout)
+            if not ready:
+                raise TimeoutError("timed out")
+        lib = _ws2()
+        handle = lib.accept(self.fileno(), None, None)
+        if handle == ctypes.c_size_t(-1).value:
+            raise ctypes.WinError(ctypes.get_last_error())
+        conn = UnixSocket(family=AF_UNIX, type=socket.SOCK_STREAM, proto=0, fileno=handle)
+        conn.set_inheritable(False)
+        conn.settimeout(socket.getdefaulttimeout())
+        return conn, ""
+
+
 # Returns: a listening Python socket.socket (family 1, SOCK_STREAM) bound to the path. A stale
 #   socket file at the path (and only a socket file) is removed first.
 # Errors: OSError (path too long, path held by a non-socket file, bind/listen refused);
@@ -173,7 +198,7 @@ def listen(path: str, backlog: int = 64) -> socket.socket:
             raise ctypes.WinError(ctypes.get_last_error())
         if lib.listen(handle, backlog) != 0:
             raise ctypes.WinError(ctypes.get_last_error())
-        return socket.socket(family=AF_UNIX, type=socket.SOCK_STREAM, proto=0, fileno=handle)
+        return UnixSocket(family=AF_UNIX, type=socket.SOCK_STREAM, proto=0, fileno=handle)
     except BaseException:
         lib.closesocket(handle)
         raise
