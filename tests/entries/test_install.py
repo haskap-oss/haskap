@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import subprocess
 
 import pytest
@@ -200,7 +201,8 @@ def test_a_data_file_two_installations_pin_is_stored_once(entry_with_index, serv
     stored = install.data_store() / hashlib.sha256(MODEL).hexdigest()
     for dest in (first, second):
         f = dest / "assets" / "model.onnx"
-        assert f.stat().st_ino == stored.stat().st_ino and not f.stat().st_mode & 0o222
+        if os.name != "nt":  # Windows has no permission bits: its access lists decide
+            assert f.stat().st_ino == stored.stat().st_ino and not f.stat().st_mode & 0o222
 
 
 def test_a_damaged_stored_file_is_fetched_again(entry_with_index, served):

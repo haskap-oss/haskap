@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import tempfile
@@ -142,8 +143,10 @@ def test_its_hosts_run_it_with_every_program_checked_at_the_kernel(tmp_path):
 def test_its_helpers_are_executable_and_its_data_is_not():
     root = install.installed(_entry())
     for rel in _entry().manifest.pack.tools.values():
-        assert (root / rel).stat().st_mode & 0o111, rel
-    assert not (root / "ffmpeg" / "package.json").stat().st_mode & 0o111
+        if os.name != "nt":  # Windows has no permission bits: its access lists decide
+            assert (root / rel).stat().st_mode & 0o111, rel
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert not (root / "ffmpeg" / "package.json").stat().st_mode & 0o111
 
 
 # Returns: The brief's fenced blocks of ``lang``, in order.

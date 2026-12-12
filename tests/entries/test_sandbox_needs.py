@@ -326,8 +326,10 @@ def test_layers_unpack_rootless_with_whiteouts_and_nothing_outside_the_root(tmp_
     assert (rootfs / "usr" / "bin" / "through-link").read_bytes() == b"l"
     # No setuid; the owner can always change what a later layer replaces; no devices.
     mode = (rootfs / "usr" / "bin" / "tool").stat().st_mode
-    assert mode & 0o7000 == 0 and mode & 0o600 == 0o600
-    assert (rootfs / "usr" / "bin").stat().st_mode & 0o700 == 0o700
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert mode & 0o7000 == 0 and mode & 0o600 == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert (rootfs / "usr" / "bin").stat().st_mode & 0o700 == 0o700
     assert not (rootfs / "dev" / "null").exists()
     assert os.path.samefile(rootfs / "etc" / "hl", rootfs / "usr" / "bin" / "tool")
 
@@ -503,7 +505,8 @@ def test_the_display_server_runs_in_a_jail_of_its_own_on_a_private_socket(host, 
                          "-nolisten", "tcp", "-nolisten", "local", "-noreset"]
         assert d.mounts() == (("--bind", str(d.dir), "/tmp/.X11-unix"),)
         assert d.env() == {"DISPLAY": ":99"}
-        assert d.dir.stat().st_mode & 0o777 == 0o700
+        if os.name != "nt":  # Windows has no permission bits: its access lists decide
+            assert d.dir.stat().st_mode & 0o777 == 0o700
     finally:
         d.close()
     assert not d.dir.exists()

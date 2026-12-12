@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import os
 import stat
 import time
 
@@ -95,7 +96,8 @@ def test_only_hashes_are_stored_owner_only(clock):
     sid, _ = store.issue(label="Firefox on macOS", client="198.51.100.4")
     text = config.sessions_path().read_text(encoding="utf-8")
     assert sid not in text and sessions._key(sid) in text
-    assert stat.S_IMODE(config.sessions_path().stat().st_mode) == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(config.sessions_path().stat().st_mode) == 0o600
     assert store.check(sid).label == "Firefox on macOS"
 
 
@@ -253,7 +255,8 @@ def test_each_write_of_the_sessions_file_says_when_which_process_and_why(clock, 
     text = log.read_text(encoding="utf-8")
     assert sid not in text and sessions._key(sid) not in text
     assert sessions.handle(sessions._key(sid)) not in text
-    assert log.name == "access-sessions.writers.log" and stat.S_IMODE(log.stat().st_mode) == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert log.name == "access-sessions.writers.log" and stat.S_IMODE(log.stat().st_mode) == 0o600
 
 
 # Checks that the writers log stays within WRITERS_MAX bytes, keeps whole lines and

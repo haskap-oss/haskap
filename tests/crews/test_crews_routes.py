@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import json
+import os
 import secrets
 import time
 
@@ -143,7 +144,8 @@ def test_turning_crews_on_needs_the_password_and_the_emailed_code(auth):
     assert done["running"] is True and len(done["me"]["id"]) == 64
     # The key stays on this computer, readable by its owner only.
     key = node_mod.current().place.root / "key"
-    assert key.exists() and key.stat().st_mode & 0o077 == 0
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert key.exists() and key.stat().st_mode & 0o077 == 0
     # Ask before joining a crew: off until turned on; no invites wait.
     assert done["invites"] == []
     st, out = _post(w, sid, "/api/crews/ask-first", {"on": True})

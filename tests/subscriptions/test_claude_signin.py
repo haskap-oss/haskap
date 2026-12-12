@@ -332,7 +332,8 @@ def test_sign_in_is_claude_codes_own_exchange_and_haskap_keeps_no_token_or_code(
     tokens = set(world.access) | set(world.refresh)
     assert tokens
     record = si._account_path()
-    assert stat.S_IMODE(record.stat().st_mode) == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(record.stat().st_mode) == 0o600
     text = record.read_text(encoding="utf-8")
     assert "sk-ant-" not in text and not any(t in text for t in tokens)
     # The tokens are in Claude Code's own directory, private, and nowhere
@@ -340,7 +341,8 @@ def test_sign_in_is_claude_codes_own_exchange_and_haskap_keeps_no_token_or_code(
     holders = {f for t in tokens for f in _holding(t, *_state_dirs())}
     assert holders and all(Path(f).is_relative_to(cc.config_dir()) for f in holders), holders
     for f in holders:
-        assert stat.S_IMODE(Path(f).stat().st_mode) == 0o600, f
+        if os.name != "nt":  # Windows has no permission bits: its access lists decide
+            assert stat.S_IMODE(Path(f).stat().st_mode) == 0o600, f
     # The code: in no file, not in what Claude Code printed, not in the
     # attempt.
     assert _holding(code, *_state_dirs()) == []

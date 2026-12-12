@@ -29,6 +29,7 @@
 
 from __future__ import annotations
 
+import os
 import time
 from pathlib import Path
 
@@ -432,7 +433,8 @@ def test_the_membership_key_keeps_its_own_limit_record_by_fingerprint_beside_the
     connect(monkeypatch, "kimi-code:key")
     hit_limit("kimi-code:key")
     path = _key_account_file()
-    assert path.exists() and stat.S_IMODE(path.stat().st_mode) == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert path.exists() and stat.S_IMODE(path.stat().st_mode) == 0o600
     assert path != kimi_signin._account_path() and not kimi_signin._account_path().exists()
     text = path.read_text(encoding="utf-8")
     assert KIMI_KEY not in text and provider_keys.fingerprint(KIMI_KEY) in text

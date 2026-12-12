@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import json
+import os
 import signal
 import time
 from pathlib import Path
@@ -115,8 +116,10 @@ def test_the_sign_in_was_claude_code_s_own_and_haskap_keeps_no_token(world, tmp_
             if b"sk-ant-oat01-standin" in data or b"sk-ant-ort01-standin" in data:
                 holders.append(f.relative_to(tmp_path))
     assert holders == [Path("claude-code/config/.credentials.json")], holders
-    assert oct((cc.config_dir() / ".credentials.json").stat().st_mode & 0o777) == "0o600"
-    assert oct(cc.home().stat().st_mode & 0o777) == "0o700"
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert oct((cc.config_dir() / ".credentials.json").stat().st_mode & 0o777) == "0o600"
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert oct(cc.home().stat().st_mode & 0o777) == "0o700"
 
 
 # Checks that API keys in this process's environment or saved on the page never reach

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
 import socket
 import ssl
 import threading
@@ -255,8 +256,10 @@ def test_a_header_that_never_ends_or_a_connection_that_says_nothing_is_dropped(g
 def test_the_gate_is_private_and_is_gone_when_closed():
     g = zai_gate.Gate(("api.z.ai",))
     path = Path(g.path)
-    assert path.exists() and oct(path.stat().st_mode & 0o777) == "0o600"
-    assert oct(path.parent.stat().st_mode & 0o777) == "0o700"
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert path.exists() and oct(path.stat().st_mode & 0o777) == "0o600"
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert oct(path.parent.stat().st_mode & 0o777) == "0o700"
     g.close()
     assert not path.exists()
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)

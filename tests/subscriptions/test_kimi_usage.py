@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import json
+import os
 import stat
 import time
 from datetime import UTC, datetime
@@ -383,4 +384,5 @@ def test_the_providers_api_carries_the_sign_in_usage_the_setting_and_the_count(j
     text = json.dumps(listing)
     assert ks.token() not in text and "standin-access" not in text and "standin-refresh" not in text
     f = ks.cli_home() / "server.token"
-    assert stat.S_IMODE(f.stat().st_mode) == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(f.stat().st_mode) == 0o600

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import re
 import shutil
 import tempfile
@@ -278,7 +279,8 @@ def test_it_sets_up_the_working_copy_for_spec_driven_development(tmp_path, integ
     assert json.loads((ws / ".specify" / "integration.json").read_text(encoding="utf-8"))
     assert (ws / "README.md").read_text(encoding="utf-8") == "# My project\n"
     # Its POSIX scripts are executable, as specify makes them.
-    assert (ws / ".specify/scripts/bash/create-new-feature.sh").stat().st_mode & 0o111
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert (ws / ".specify/scripts/bash/create-new-feature.sh").stat().st_mode & 0o111
     # It started no program of its own: the exec record holds only Haskap's launch, and the
     # safety check was asked nothing.
     rows = execve_guard.read_record(tmp_path / execve_guard.RECORD_NAME)

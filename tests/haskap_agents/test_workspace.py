@@ -82,7 +82,8 @@ def test_a_workspace_lives_beside_its_conversation_and_is_made_on_first_use(spac
     assert space.dir == home / "convs" / f"{CID}.workspace"
     assert not space.dir.exists() and space.listing()["rows"] == []
     space.write("notes/totals.md", "# Totals\n", about="totals by month")
-    assert space.dir.is_dir() and stat.S_IMODE(space.dir.stat().st_mode) == 0o700
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert space.dir.is_dir() and stat.S_IMODE(space.dir.stat().st_mode) == 0o700
     assert (space.dir / "notes" / "totals.md").read_text(encoding="utf-8") == "# Totals\n"
     with pytest.raises(ValueError):
         ws_mod.folder("../elsewhere", home / "convs")

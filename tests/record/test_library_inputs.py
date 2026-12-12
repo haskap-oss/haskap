@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import stat
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -120,7 +121,8 @@ def test_the_run_and_its_step_get_read_only_copies_checked_against_the_item(lib,
     run_copies = tmp_path / "host-runs" / ".ui" / "host-1" / "library"
     library_inputs.copy_for_run([item], run_copies)
     copy = run_copies / item["id"] / "weekly-report.pdf"
-    assert copy.read_bytes() == PDF and stat.S_IMODE(copy.stat().st_mode) == 0o444
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert copy.read_bytes() == PDF and stat.S_IMODE(copy.stat().st_mode) == 0o444
     assert hashlib.sha256(copy.read_bytes()).hexdigest() == item["id"]
     # The Library's own file is never the run's: a copy, not a link.
     assert not copy.is_symlink() and copy.stat().st_ino != Path(lib["weekly-report.pdf"]["path"]).stat().st_ino
@@ -128,7 +130,8 @@ def test_the_run_and_its_step_get_read_only_copies_checked_against_the_item(lib,
     node = [{"item": item["id"], "name": "weekly-report.pdf", "kind": "pdf", "port": "documents"}]
     got = library_inputs.stage(node, run_copies, tmp_path / "step" / "inputs-library")
     staged = got["documents"] / "weekly-report.pdf"
-    assert staged.read_bytes() == PDF and stat.S_IMODE(staged.stat().st_mode) == 0o444
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert staged.read_bytes() == PDF and stat.S_IMODE(staged.stat().st_mode) == 0o444
     # A name outside the run's copies, or a copy that is not the item's bytes, is refused.
     with pytest.raises(ValueError, match="not one"):
         library_inputs.stage([{**node[0], "name": "../../etc/passwd"}], run_copies,
@@ -291,7 +294,8 @@ def test_library_items_are_copied_for_haskaps_readers_under_an_attachments_limit
     assert row["id"] == "lib-" + costs["id"][:16] and row["library"] == costs["id"]
     assert row["path"] == f"@attachments/{row['id']}/costs.csv" and row["picture"] == ""
     copy = tmp_path / "conv.files" / row["id"] / "costs.csv"
-    assert copy.read_bytes() == COSTS and stat.S_IMODE(copy.stat().st_mode) == 0o444
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert copy.read_bytes() == COSTS and stat.S_IMODE(copy.stat().st_mode) == 0o444
     assert refused == [("chart.png", "the readers read no picture")]
     # The size limit of an attached file holds too.
     real = attachments.Limits

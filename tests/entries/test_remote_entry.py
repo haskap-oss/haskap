@@ -1682,7 +1682,8 @@ def test_a_persons_own_program_is_the_machines_folder_at_its_path(tmp_path, monk
 
 def test_the_broker_socket_is_owner_only_and_needs_no_umask(world):
     mode = os.stat(world["ptmp"] / broker.SOCKET_NAME).st_mode & 0o777
-    assert mode == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert mode == 0o600
     assert json.dumps({"ok": True})
 
 

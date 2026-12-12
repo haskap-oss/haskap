@@ -260,7 +260,8 @@ def test_the_broker_binds_the_pinned_codex_for_a_pack_that_names_it(tmp_path, mo
     assert ("--symlink", str(WRAPPER.resolve()), f"{packs.TOOLS_INSIDE}/codex") in mounts
     assert ("--ro-bind", str(where.resolve()), packs.NESTED_CODEX_HOME) in mounts
     assert json.loads((where / "auth.json").read_text(encoding="utf-8"))["auth_mode"] == "chatgpt"
-    assert oct((where / "auth.json").stat().st_mode & 0o777) == "0o600"
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert oct((where / "auth.json").stat().st_mode & 0o777) == "0o600"
     assert env["HASKAP_NESTED_CODEX"] == str(binary.resolve())
     assert json.loads(env["HASKAP_NESTED_CODEX_ROUTE"]) == ["SKILLS_OPENAI_BASE_URL",
                                                             "SKILLS_OPENAI_API_KEY"]

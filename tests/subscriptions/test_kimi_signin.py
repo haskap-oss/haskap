@@ -65,9 +65,11 @@ def test_the_server_starts_on_demand_in_its_own_sandbox_with_a_fresh_token(kimi)
 
     assert kimi_code_home() in sandbox.secret_paths()
     for p in (kimi_code_home(), ks.cli_home()):
-        assert stat.S_IMODE(p.stat().st_mode) == 0o700
+        if os.name != "nt":  # Windows has no permission bits: its access lists decide
+            assert stat.S_IMODE(p.stat().st_mode) == 0o700
     tok = ks.token()
-    assert stat.S_IMODE((ks.cli_home() / "server.token").stat().st_mode) == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE((ks.cli_home() / "server.token").stat().st_mode) == 0o600
     # The schema and version were checked before anything else was asked.
     d = ks.describe()
     assert d["running"] and d["checked"]["server_version"] == "2.1.1"
@@ -313,7 +315,8 @@ def test_continue_with_kimi_from_pending_to_signed_in(kimi):
     assert si.via() == "signin" and si.status()["state"] == "authenticated"
     # The CLI keeps the credential; Haskap never read it into its own records.
     creds = list((ks.cli_home() / "credentials").glob("*.json"))
-    assert len(creds) == 1 and stat.S_IMODE(creds[0].stat().st_mode) == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert len(creds) == 1 and stat.S_IMODE(creds[0].stat().st_mode) == 0o600
     token = json.loads(creds[0].read_text(encoding="utf-8"))["access_token"]
     for f in (si._account_path(),):
         assert token not in f.read_text(encoding="utf-8")

@@ -85,7 +85,8 @@ def test_installs_the_pinned_release_into_a_folder_named_by_the_pin(world):
     assert dest.name == f"{COMMIT[:12]}-{install.lock_sha256(entry)[:12]}"
     assert "checked against its pinned sha256" in line
     prog = install.program(entry, dest)
-    assert prog.read_bytes() == PROGRAM and prog.stat().st_mode & 0o111
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert prog.read_bytes() == PROGRAM and prog.stat().st_mode & 0o111
     assert (dest / "data" / "rules.json").read_bytes() == DATA
     marker = json.loads((dest / install.MARKER).read_text(encoding="utf-8"))
     assert marker["platform"] == install.platform_key()
@@ -231,7 +232,8 @@ def test_a_program_is_never_made_executable_through_a_link_leading_out(world, tm
     (work / "bin").symlink_to(outside)
     with pytest.raises(InstallError, match="leads out"):
         install._chmod_inside(work, work / "bin" / "tool", 0o755)
-    assert (outside / "tool").stat().st_mode & 0o777 == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert (outside / "tool").stat().st_mode & 0o777 == 0o600
 
 
 def test_an_installation_waits_for_another_process_installing_the_same_entry(world):
@@ -288,8 +290,10 @@ def test_a_zip_release_keeps_its_executable_bits(world):
     install.install(entry, index_url=world["rel"].url)
     dest = install.installed(entry)
     assert dest is not None
-    assert install.program(entry, dest).stat().st_mode & 0o111
-    assert not (dest / "tool-1.0" / "README").stat().st_mode & 0o111
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert install.program(entry, dest).stat().st_mode & 0o111
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert not (dest / "tool-1.0" / "README").stat().st_mode & 0o111
 
 
 def test_a_download_without_its_program_is_refused(world):
@@ -518,7 +522,8 @@ def test_a_wheels_build_archive_is_unpacked_from_its_member(world):
     got = sorted(p.name for p in (dest / "ffmpeg" / "bin").iterdir())
     # Only the chosen members of the build, none of the wheel's own files, nothing left over.
     assert got == ["LICENSE.txt", "ffmpeg", "ffprobe"]
-    assert (dest / "ffmpeg" / "bin" / "ffprobe").stat().st_mode & 0o111
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert (dest / "ffmpeg" / "bin" / "ffprobe").stat().st_mode & 0o111
     assert not (dest / "pkg").exists() and not list(dest.glob("**/member"))
     assert not (world["tmp"] / "home" / "ran-at-install").exists()
 

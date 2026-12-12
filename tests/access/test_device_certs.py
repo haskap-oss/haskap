@@ -54,8 +54,10 @@ def test_the_authority_is_made_once_with_a_private_key():
     assert not device_certs.ca_exists()
     cert, _key = device_certs.ensure_ca()
     key_path = device_certs.ca_key_path()
-    assert stat.S_IMODE(key_path.stat().st_mode) == 0o600
-    assert stat.S_IMODE(key_path.parent.stat().st_mode) == 0o700
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(key_path.stat().st_mode) == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(key_path.parent.stat().st_mode) == 0o700
     again, _ = device_certs.ensure_ca()
     assert again == cert, "made once"
     bc = cert.extensions.get_extension_for_class(x509.BasicConstraints).value
@@ -71,7 +73,8 @@ def test_the_authority_is_made_once_with_a_private_key():
         assert secret not in text, f
         # (Only the gateway's own HTTPS key is there; the authority's key never is.)
         assert "PRIVATE KEY" not in text or f.name == remote_access.SERVER_KEY_FILE, f
-    assert stat.S_IMODE((folder / remote_access.CLIENT_CA_FILE).stat().st_mode) == 0o644
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE((folder / remote_access.CLIENT_CA_FILE).stat().st_mode) == 0o644
     assert x509.load_pem_x509_certificate((folder / "client-ca.pem").read_bytes()) == cert
 
 
@@ -193,7 +196,8 @@ def test_the_pinned_list_is_never_empty_and_admits_no_revoked_device():
     pins = device_certs.pinned_pems()
     check = x509.load_pem_x509_certificate(device_certs.check_paths()[0].read_bytes())
     assert len(pins) == 1 and x509.load_pem_x509_certificate(pins[0].encode()) == check
-    assert stat.S_IMODE(device_certs.check_paths()[1].stat().st_mode) == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(device_certs.check_paths()[1].stat().st_mode) == 0o600
 
 
 # Checks reload_gateway's answers: no Docker, no running container (nothing restarted), and a
@@ -384,7 +388,8 @@ def test_the_cli_makes_lists_and_revokes(tmp_path, capsys, monkeypatch):
     assert commands.cmd_certs_make(ns) == 0
     printed = capsys.readouterr().out
     password = printed.split("shown only now: ")[1].split()[0]
-    assert stat.S_IMODE(out.stat().st_mode) == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(out.stat().st_mode) == 0o600
     assert pkcs12.load_pkcs12(out.read_bytes(), password.encode()).key is not None
     assert commands.cmd_certs_make(ns) == 2, "never over an existing file"
     capsys.readouterr()

@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import io
+import os
 import tarfile
 from pathlib import Path
 
@@ -83,7 +84,8 @@ def test_verified_package_keeps_binary_check_marker_and_command(monkeypatch, tmp
     assert installer._install_package(declaration, dest) == declaration["sha256"]
     assert (dest / toolchains.MARKER).read_text(encoding="utf-8").strip() == declaration["sha256"]
     assert (dest / "bin/tool").resolve() == dest / declaration["binary"]
-    assert (dest / declaration["binary"]).stat().st_mode & 0o777 == 0o755
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert (dest / declaration["binary"]).stat().st_mode & 0o777 == 0o755
 
 
 def test_bad_executable_digest_preserves_previous_install(monkeypatch, tmp_path):

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import stat
 
@@ -42,7 +43,8 @@ def test_the_mail_credential_is_kept_apart_and_never_shown(capsys):
                           preset="other")
     assert CREDENTIAL not in config.config_path().read_text(encoding="utf-8")
     assert config.smtp_password_path().read_text(encoding="utf-8") == CREDENTIAL
-    assert stat.S_IMODE(config.smtp_password_path().stat().st_mode) == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(config.smtp_password_path().stat().st_mode) == 0o600
     assert harness("access", "status") == 0
     out = capsys.readouterr().out
     shown = json.loads(out)

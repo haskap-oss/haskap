@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import os
 import tarfile
 from pathlib import Path
 
@@ -104,7 +105,8 @@ def test_installs_the_program_its_licence_and_source_note_only(served):
     assert sorted(p.name for p in home.iterdir()) == sorted(
         ["ffmpeg", "FFmpeg-GPL-3.0.txt", "SOURCE.txt", toolchains.MARKER,
          toolchain_install.FETCHED_FROM])
-    assert (home / "ffmpeg").read_bytes() == PROGRAM and (home / "ffmpeg").stat().st_mode & 0o111
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert (home / "ffmpeg").read_bytes() == PROGRAM and (home / "ffmpeg").stat().st_mode & 0o111
     assert (home / toolchains.MARKER).read_text(encoding="utf-8").strip() == decl["sha256"]
     assert toolchains.ffmpeg() == home / "ffmpeg"
     assert "is installed" in toolchain_install.install_ffmpeg()

@@ -281,6 +281,9 @@ _BINDINGS = [
     ("advapi32", "InitializeAcl", BOOL, [LPVOID, DWORD, DWORD], "bool"),
     ("advapi32", "AddAce", BOOL, [PACL, DWORD, DWORD, LPVOID, DWORD], "bool"),
     ("advapi32", "AddAccessAllowedAceEx", BOOL, [PACL, DWORD, DWORD, DWORD, PSID], "bool"),
+    ("advapi32", "OpenProcessToken", BOOL, [HANDLE, DWORD, ctypes.POINTER(HANDLE)], "bool"),
+    ("advapi32", "GetTokenInformation", BOOL,
+     [HANDLE, ctypes.c_int, LPVOID, DWORD, ctypes.POINTER(DWORD)], None),
     ("advapi32", "GetLengthSid", DWORD, [PSID], None),
     ("advapi32", "ConvertSecurityDescriptorToStringSecurityDescriptorW", BOOL,
      [LPVOID, DWORD, DWORD, ctypes.POINTER(LPVOID), ctypes.POINTER(DWORD)], "bool"),
@@ -666,6 +669,45 @@ def _restore(path: str, sddl: str) -> None:
         keep = (PROTECTED_DACL_SECURITY_INFORMATION if control.value & SE_DACL_PROTECTED
                 else UNPROTECTED_DACL_SECURITY_INFORMATION)
         _set_dacl(path, dacl.value, keep)
+    finally:
+        api.LocalFree(sd)
+
+
+# Returns: This process's user's SID ("S-1-5-21-...").
+# Errors: WindowsSandboxError when the token cannot be read.
+def user_sid() -> str:
+    api = _api()
+    token = HANDLE()
+    api.OpenProcessToken(api.GetCurrentProcess(), 0x0008, ctypes.byref(token))   # TOKEN_QUERY
+    try:
+        need = DWORD()
+        api.GetTokenInformation(token, 1, None, 0, ctypes.byref(need))          # TokenUser
+        buf = ctypes.create_string_buffer(need.value)
+        if not api.GetTokenInformation(token, 1, buf, need, ctypes.byref(need)):
+            raise _error("GetTokenInformation", ctypes.get_last_error())
+        return _sid_string(ctypes.c_void_p.from_buffer(buf).value)
+    finally:
+        api.CloseHandle(token)
+
+
+# Gives the folder ``path`` an access list of its own, inherited by everything in it, that lets
+#   in only this user, SYSTEM and the Administrators (what a Windows profile folder lets in), and
+#   nothing it would inherit from where it is: Windows' form of mode 0700 for a folder anywhere
+#   (on a drive's root, every signed-in user may otherwise read and change what is made there).
+#   What is inside gets that list in place of what it inherited; entries of its own (a jail's
+#   grants) are kept.
+# Errors: WindowsSandboxError when the list cannot be set.
+def make_owner_only(path: str) -> None:
+    sddl = f"D:P(A;OICI;FA;;;{user_sid()})(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
+    api = _api()
+    sd = LPVOID()
+    api.ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, SDDL_REVISION_1,
+                                                             ctypes.byref(sd), None)
+    try:
+        present, dacl, defaulted = BOOL(), PACL(), BOOL()
+        api.GetSecurityDescriptorDacl(sd, ctypes.byref(present), ctypes.byref(dacl),
+                                      ctypes.byref(defaulted))
+        _set_dacl(os.path.abspath(path), dacl.value, PROTECTED_DACL_SECURITY_INFORMATION)
     finally:
         api.LocalFree(sd)
 

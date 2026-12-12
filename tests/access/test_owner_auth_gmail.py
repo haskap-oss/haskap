@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import json
+import os
 import stat
 import time
 
@@ -80,7 +81,8 @@ def test_the_gmail_form_enrolls_the_owner_with_one_address(gmail):
         "gmail", "smtp.gmail.com", 465, "tls", GMAIL, GMAIL)
     # The app password: only in its own 0600 file, nowhere else.
     assert config.smtp_password_path().read_text(encoding="utf-8") == APP_PASSWORD_SAVED
-    assert stat.S_IMODE(config.smtp_password_path().stat().st_mode) == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(config.smtp_password_path().stat().st_mode) == 0o600
     for path in (config.config_path(), owner.owner_path()):
         assert APP_PASSWORD_SAVED not in path.read_text(encoding="utf-8")
     assert access_setup.check(grant) == "" and not access_setup.draft_path().exists()

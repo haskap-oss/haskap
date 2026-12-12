@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import json
+import os
 import stat
 import time
 
@@ -94,7 +95,8 @@ def test_a_library_item_goes_to_the_steps_that_take_it_read_only(ui, world):  # 
     rid = out["run_id"]
     ui_dir = host_runs._ui_dir(state, rid)
     copy = ui_dir / "library" / ids["weekly-report.pdf"] / "weekly-report.pdf"
-    assert copy.read_bytes() == PDF and stat.S_IMODE(copy.stat().st_mode) == 0o444
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert copy.read_bytes() == PDF and stat.S_IMODE(copy.stat().st_mode) == 0o444
     wf = json.loads((ui_dir / "workflow.json").read_text(encoding="utf-8"))
     given = {n["id"]: n.get("library") for n in wf["nodes"]}
     first = next(n for n in wf["nodes"] if n.get("entry") == "pdf-math-translate")

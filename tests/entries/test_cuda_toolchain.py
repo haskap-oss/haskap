@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import tarfile
 import zipfile
 from pathlib import Path
@@ -92,7 +93,8 @@ def test_a_conda_package_is_unpacked_with_its_prefix_rewritten(tmp_path):
     # The same length, the C string the new prefix plus its rest, NUL-padded; the next intact.
     assert len(out) == len(binary) and out.startswith(b"\x7fELF" + str(prefix).encode() + b"/lib\0")
     assert out.endswith(b"\0next\0")
-    assert (dest / "bin/x86_64-conda-linux-gnu-gcc").stat().st_mode & 0o111
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert (dest / "bin/x86_64-conda-linux-gnu-gcc").stat().st_mode & 0o111
     cuda_toolchain._finish(dest)
     specs = (dest / f"lib/gcc/{cuda_toolchain.TRIPLE}/11.4.0/specs").read_text(encoding="utf-8")
     assert "-rpath" not in specs and specs.startswith("*link: %(linker)")

@@ -132,7 +132,8 @@ def test_apply_backs_up_first_then_writes_the_setup_and_restore_puts_it_back(mon
     out = pd.apply(rts, include=["builder"])
     assert out["backup"] and out["changes"]
     path = _cfg() / pd.BACKUP_DIR / out["backup"]
-    assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
     kept = json.loads(path.read_text(encoding="utf-8"))
     assert kept["profiles"] == before and kept["reason"] == "apply-defaults"
     assert {c["profile"] for c in kept["changes"]} == {c["profile"] for c in out["changes"]}

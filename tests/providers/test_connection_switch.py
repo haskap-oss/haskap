@@ -195,7 +195,8 @@ def test_the_switches_are_kept_in_a_private_file_and_survive_a_restart(here, mon
     accounts.set_permitted("claude-code", False)
     path = accounts._permissions_path()
     mode = stat.S_IMODE(path.stat().st_mode)
-    assert mode == 0o600, oct(mode)
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert mode == 0o600, oct(mode)
     raw = path.read_text(encoding="utf-8")
     assert KEYS["anthropic"] not in raw and "token" not in raw.lower()
     # A new process (the server started again) reads the same switches.

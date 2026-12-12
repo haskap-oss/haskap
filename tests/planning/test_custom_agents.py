@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import json
+import os
 import stat
 
 import pytest
@@ -99,7 +100,8 @@ def test_editing_raises_the_version_keeps_history_and_rename_keeps_the_id():
     a = custom.create(EXPERIMENTER)
     assert custom.ID_RE.match(a.id) and a.version == 1 and a.enabled and not a.history
     path = custom.store_dir() / f"{a.id}.json"
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
     saved = json.loads(path.read_text(encoding="utf-8"))
     assert saved["schema"] == 2 and "base" not in saved and "tools" not in saved
     assert a.project_context and a.template == ""

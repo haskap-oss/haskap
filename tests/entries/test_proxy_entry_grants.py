@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import json
+import os
 import socket
 import threading
 import urllib.error
@@ -218,7 +219,8 @@ def test_proxy_socket_relays_to_the_loopback_port(tmp_path):
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
         with proxy_socket.serve(srv.server_address[1]) as path:
-            assert oct(path.stat().st_mode & 0o777) == "0o600"
+            if os.name != "nt":  # Windows has no permission bits: its access lists decide
+                assert oct(path.stat().st_mode & 0o777) == "0o600"
             c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             c.connect(str(path))
             c.sendall(b"GET / HTTP/1.0\r\nHost: x\r\n\r\n")

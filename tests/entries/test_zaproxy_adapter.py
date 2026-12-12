@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -375,7 +376,6 @@ def test_its_proxy_exposes_zaps_proxy_port_and_reads_the_public_web(tmp_path):
 # serves, readable by its owner alone.
 def test_its_proxys_root_certificate_is_made_once_and_kept(tmp_path, monkeypatch):
     import datetime as dt
-    import os
 
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization
@@ -459,7 +459,8 @@ def test_its_proxys_root_certificate_is_made_once_and_kept(tmp_path, monkeypatch
     monkeypatch.setattr(mod, "_get", lambda c, path: c.data)
     kept.unlink()
     mod._keep_ca({"ca_keep": str(kept), "ca_new": "first"}, Box(made), served)
-    assert kept.read_bytes() == made and (os.stat(kept).st_mode & 0o777) == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert kept.read_bytes() == made and (os.stat(kept).st_mode & 0o777) == 0o600
     kept.unlink()
     mod._keep_ca({"ca_keep": str(kept)}, Box(made), ca(365).split(b"-----BEGIN PRIVATE")[0])
     assert not kept.exists()
@@ -654,7 +655,6 @@ def test_its_proxy_serves_your_browser_live(tmp_path, monkeypatch):
                     ._ready("zaproxy"), reason="ZAP is not installed here, or no sandbox")
 def test_its_proxys_root_certificate_is_the_same_on_its_next_run_live(tmp_path, monkeypatch):
     import http.client
-    import os
     import socket
     import ssl
     import threading
@@ -736,7 +736,8 @@ def test_its_proxys_root_certificate_is_the_same_on_its_next_run_live(tmp_path, 
         first, said = one("one", None)
         kept = home / runner.ROOT_CA
         assert kept.is_file(), said["log"][-2000:]
-        assert (os.stat(kept).st_mode & 0o777) == 0o600
+        if os.name != "nt":  # Windows has no permission bits: its access lists decide
+            assert (os.stat(kept).st_mode & 0o777) == 0o600
         data = kept.read_bytes()
         assert b"PRIVATE KEY-----" in data
         assert "Root CA certificate written to /tmp/haskap-ca/" in said["log"]

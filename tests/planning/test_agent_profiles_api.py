@@ -137,7 +137,8 @@ def test_a_saved_profile_persists_in_order_and_survives_a_restart(journey):
     assert again.primary == SONNET and again.backups == [GPT, OPUS]
     assert profile(journey, "builder")["saved"]["backups"] == [GPT, OPUS]
     f = store_file()
-    assert stat.S_IMODE(f.stat().st_mode) == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(f.stat().st_mode) == 0o600
     text = f.read_text(encoding="utf-8")
     assert "sk-" not in text and "key" not in text.lower().replace("keys", "")
     # Saving again replaces that profile's chain only.
@@ -490,7 +491,8 @@ def test_an_unreadable_file_is_kept_aside_before_a_save_replaces_it(journey):
     assert call(journey, "PUT", "/api/agent-profiles/research", {"primary": OPUS})[0] == 200
     aside = list(path.parent.glob("agent-profiles.json.damaged-*"))
     assert len(aside) == 1 and "builder" in aside[0].read_text(encoding="utf-8")
-    assert stat.S_IMODE(aside[0].stat().st_mode) == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(aside[0].stat().st_mode) == 0o600
     assert set(agent_profiles.saved()) == {"research"}
     # A healthy file is never copied.
     assert call(journey, "PUT", "/api/agent-profiles/builder", {"primary": SONNET})[0] == 200

@@ -421,7 +421,8 @@ def test_a_preview_of_a_run_on_a_machine_is_served_here(tmp_path, monkeypatch):
     try:
         dial = inbound.dial_socket(short / "d.sock")
         with inbound.serve_machine_bridge(dial, here):
-            assert oct((here / "bridge.sock").stat().st_mode & 0o777) == "0o600"
+            if os.name != "nt":  # Windows has no permission bits: its access lists decide
+                assert oct((here / "bridge.sock").stat().st_mode & 0o777) == "0o600"
             # (In a network of its own, as a jail on a machine is: the same port here serves
             # the preview.)
             proc = subprocess.Popen(

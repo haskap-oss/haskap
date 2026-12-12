@@ -215,7 +215,7 @@ def test_the_plan_is_written_with_the_environment_handle(place):
         plan = json.loads(path.read_text(encoding="utf-8"))
         assert plan["env_handle"] == 1234
         assert plan["argv"] == ["prog.exe"]
-        if os.name != "nt":                         # Windows has no mode bits (its ACL decides)
+        if os.name != "nt":  # Windows has no permission bits: its access lists decide
             assert oct(path.stat().st_mode & 0o777) == "0o600"
     finally:
         made.close()

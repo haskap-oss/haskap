@@ -214,7 +214,8 @@ def test_ensure_home_makes_the_root_private(tmp_path, monkeypatch):
     monkeypatch.setenv("HASKAP_HOME", str(tmp_path / "fresh"))
     home = root_move.ensure_home()
     assert home == tmp_path / "fresh"
-    assert [_mode(home), _mode(home / "config"), _mode(home / "state")] == [0o700] * 3
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert [_mode(home), _mode(home / "config"), _mode(home / "state")] == [0o700] * 3
     assert root_move.read_marker(home)["path"] == str(home)
 
 

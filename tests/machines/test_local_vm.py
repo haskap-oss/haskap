@@ -94,7 +94,8 @@ def test_settings_are_kept_and_held_to_this_macs_limits():
     assert local_vm.settings(mac)["memory_mb"] == 3 * GB
     assert local_vm.settings(_mac(4, 2)) == {"memory_mb": 2 * GB, "cpus": 2,
                                              "custom": ["memory_mb", "cpus"]}
-    assert os.stat(local_vm._settings_path()).st_mode & 0o777 == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert os.stat(local_vm._settings_path()).st_mode & 0o777 == 0o600
     # One value changed keeps the other; "default" forgets it.
     assert local_vm.save_settings({"cpus": 1}, mac)["memory_mb"] == 3 * GB
     assert local_vm.save_settings({"memory_mb": None}, mac) == {
@@ -244,7 +245,8 @@ def test_the_disk_is_written_sparse_and_grown(tmp_path):
     disk = tmp_path / "disk.raw"
     local_vm.write_disk(archive, disk, size_gb=1)
     st = disk.stat()
-    assert st.st_size == 1 << 30 and st.st_mode & 0o777 == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert st.st_size == 1 << 30 and st.st_mode & 0o777 == 0o600
     assert st.st_blocks * 512 < 2 << 20            # only what was written takes space
     with open(disk, "rb") as fh:
         assert fh.read(len(raw)) == raw

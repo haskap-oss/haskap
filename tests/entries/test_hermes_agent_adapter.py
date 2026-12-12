@@ -397,7 +397,8 @@ def test_its_launch_keeps_what_it_learns_in_its_home_and_seals_its_settings(tmp_
     env_file = hermes / ".env"
     # Its gateway never allows everyone: only each bot's allowed users.
     assert env_file.read_text(encoding="utf-8") == f'GATEWAY_ALLOW_ALL_USERS="false"\nFAL_KEY="{STANDIN_TOKEN}"\n'
-    assert oct(env_file.stat().st_mode & 0o777) == "0o600"
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert oct(env_file.stat().st_mode & 0o777) == "0o600"
     assert STANDIN_TOKEN not in json.dumps(plan.env)
     # Its package manager's store and computer use's desktop driver.
     from harness.runtime import toolchains

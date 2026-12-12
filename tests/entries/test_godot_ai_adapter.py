@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import re
 import shutil
 import socket
@@ -243,8 +244,10 @@ def test_the_shim_keeps_the_capability_record_in_private_folders(tmp_path):
     for var in ("GODOT_AI_CAPABILITY_DIR", "GODOT_AI_RUNTIME_DIR"):
         folder = Path(env[var])
         assert folder.parent == private
-        assert stat.S_IMODE(folder.stat().st_mode) == 0o700
-    assert stat.S_IMODE(private.stat().st_mode) == 0o700
+        if os.name != "nt":  # Windows has no permission bits: its access lists decide
+            assert stat.S_IMODE(folder.stat().st_mode) == 0o700
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(private.stat().st_mode) == 0o700
     assert env["PYTHONPATH"] == str(_entry().source_dir / "src")
     assert env["PYTHONSAFEPATH"] == "1"
 

@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -325,7 +326,8 @@ def test_its_config_file_and_resume_come_from_the_task(tmp_path, monkeypatch):
     argv = list(plan.argv)
     copy = Path(argv[argv.index("--config") + 1])
     assert copy.is_relative_to(tmp_path / "s") and copy.read_text(encoding="utf-8") == mine.read_text(encoding="utf-8")
-    assert copy.stat().st_mode & 0o777 == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert copy.stat().st_mode & 0o777 == 0o600
     assert plan.env["DEDUPE_LLM_API_BASE"] == plan.env["LLM_API_BASE"]
     assert plan.chdir == tmp_path / "home" / "runs" and plan.chdir in plan.rw
     ns = _strix_scan_parser().parse_args(argv[argv.index("strix.interface.main") + 1:])

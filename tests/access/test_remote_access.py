@@ -123,7 +123,8 @@ def test_remote_access_is_off_until_turned_on_and_off_again():
     assert remote_access.load().enabled is False
     r = remote_access.enable(ORIGIN + "/")
     assert r.enabled and r.origin == ORIGIN and r.netloc == "pc1.lan:8443"
-    assert oct(remote_access.settings_path().stat().st_mode & 0o777) == "0o600"
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert oct(remote_access.settings_path().stat().st_mode & 0o777) == "0o600"
     assert remote_access.disable().enabled is False
 
 
@@ -335,9 +336,11 @@ def test_turn_on_sets_up_starts_and_checks_the_gateway_in_one_press(journey, tmp
     for name in ("Caddyfile", "client-ca.pem", "devices.pem", remote_access.ROOT_FILE):
         assert (folder / name).is_file(), name
     key = remote_access.ca_key_path()
-    assert key.is_file() and key.stat().st_mode & 0o777 == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert key.is_file() and key.stat().st_mode & 0o777 == 0o600
     assert not (folder / remote_access.ROOT_KEY_FILE).exists(), "the authority's key is not where the gateway reads"
-    assert (folder / remote_access.SERVER_KEY_FILE).stat().st_mode & 0o777 == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert (folder / remote_access.SERVER_KEY_FILE).stat().st_mode & 0o777 == 0o600
     calls = fake["log"].read_text(encoding="utf-8").splitlines()
     run = next(c for c in calls if c.startswith("run "))
     assert f"--name {remote_access.CONTAINER} " in run and "--restart unless-stopped" in run, run

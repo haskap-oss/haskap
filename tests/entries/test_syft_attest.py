@@ -24,6 +24,7 @@ import http.server
 import importlib.util
 import io
 import json
+import os
 import re
 import shutil
 import socket
@@ -190,7 +191,8 @@ def test_attest_signs_with_the_library_key_on_the_persons_login_for_that_registr
     # syft finds the shim's launcher first, which runs the pinned cosign on a yes.
     launcher = Path(plan.env["PATH"].split(":")[0]) / "cosign"
     assert launcher.read_text(encoding="utf-8") == f"#!/bin/sh\nexec /usr/bin/python3 -I {SHIM} \"$@\"\n"
-    assert launcher.stat().st_mode & 0o111
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert launcher.stat().st_mode & 0o111
     assert plan.env["HASKAP_COSIGN"] == str(tmp_path / "scratch" / "cosign" / "cosign")
     assert plan.env["SYFT_ATTEST_PASSWORD"] == "pw"
     # syft's pull and cosign's push, on the person's login for this registry.
@@ -298,7 +300,8 @@ def test_cosign_is_this_platforms_pinned_build_made_runnable_in_the_scratch(
     monkeypatch.setattr(install, "platform_key", lambda: "linux-x64")
     ctx = _ctx(tmp_path, "attest")
     prog = syft.cosign_program(ctx, tmp_path / "scratch" / "cosign")
-    assert prog.read_bytes() == b"\x7fELF" and prog.stat().st_mode & 0o111
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert prog.read_bytes() == b"\x7fELF" and prog.stat().st_mode & 0o111
     monkeypatch.setattr(install, "platform_key", lambda: "windows-x64")
     with pytest.raises(ValueError, match="not available on Windows yet"):
         syft.cosign_program(ctx, tmp_path / "scratch" / "cosign")

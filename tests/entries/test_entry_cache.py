@@ -130,8 +130,10 @@ def test_its_folder_is_beside_its_installations_private_and_removed_by_uninstall
     s.begin()
     (s.files / "x").write_text("x", encoding="utf-8")
     s.finish()
-    assert (entry_cache.folder("deepspot-m").stat().st_mode & 0o777) == 0o700
-    assert (s.files.stat().st_mode & 0o777) == 0o700
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert (entry_cache.folder("deepspot-m").stat().st_mode & 0o777) == 0o700
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert (s.files.stat().st_mode & 0o777) == 0o700
     # Uninstall removes the entry's folder, its cache with it.
     install.install_dir(e).mkdir(parents=True)
     assert install.uninstall(e) == tc / "entries" / "deepspot-m"

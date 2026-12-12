@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import filecmp
 import json
+import os
 import re
 import shutil
 import tempfile
@@ -489,7 +490,8 @@ def test_its_nemotron_reader_reads_a_pdf_through_nemotron_parse(tmp_path, monkey
             keys = Path(plan.env["HASKAP_PQA_ACCOUNTS"])
             assert plan.hosts == () and json.loads(keys.read_text(encoding="utf-8")) == {
                 "NVIDIA_API_KEY": "nvapi-test"}
-            assert keys.stat().st_mode & 0o777 == 0o600
+            if os.name != "nt":  # Windows has no permission bits: its access lists decide
+                assert keys.stat().st_mode & 0o777 == 0o600
             assert "nvapi-test" not in json.dumps([plan.env, plan.argv])
             base = json.dumps({"api_base": plan.env["OPENAI_API_BASE"]})
             return replace(plan, argv=(*plan.argv,

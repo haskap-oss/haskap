@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import os
 import stat
 import sys
 import time
@@ -55,8 +56,10 @@ def test_the_browser_setup_opens_never_sees_the_token_on_its_command_line(
     assert token not in given and given.startswith("file://"), given
     page_file = access_setup.page_path()
     assert given == page_file.resolve().as_uri()
-    assert stat.S_IMODE(page_file.stat().st_mode) == 0o600
-    assert stat.S_IMODE(page_file.parent.stat().st_mode) == 0o700
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(page_file.stat().st_mode) == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(page_file.parent.stat().st_mode) == 0o700
     page = Page(tmp_path / "chrome")
     try:
         page.goto(given)

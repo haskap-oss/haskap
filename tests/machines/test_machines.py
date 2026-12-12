@@ -133,7 +133,8 @@ def test_a_join_code_expires():
 
 def test_the_registry_file_is_the_owners_alone(_own_settings):
     registry.add(_machine())
-    assert (registry.path().stat().st_mode & 0o777) == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert (registry.path().stat().st_mode & 0o777) == 0o600
     assert "s3cret" not in registry.path().read_text(encoding="utf-8")
 
 

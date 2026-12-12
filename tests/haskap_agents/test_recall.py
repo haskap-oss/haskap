@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import json
+import os
 import stat
 
 from langgraph.store.base import PutOp
@@ -56,7 +57,8 @@ def test_the_older_messages_fold_into_a_summary_kept_and_extended_with_only_new_
     assert "Message 40 about the form layout" in second
     # Kept beside the conversation (0600); its requests are the conversation's.
     path = tmp_path / "c" / f"{conv.id}.memory" / "summary.json"
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert json.loads(path.read_text(encoding="utf-8"))["text"] == s["text"]
     v = planner.get(conv.id, root=tmp_path / "c")
     assert v["usage"]["summary_requests"] == 2 and v["usage"]["requests"] >= 2
@@ -142,7 +144,8 @@ def test_the_archive_keeps_every_message_and_search_memory_finds_an_old_decision
     assert "Nothing in the archive matches" in st.results[1]["content"][0]["text"]
     # Archived beside the conversations, readable only by their owner.
     db = tmp_path / "c" / "archive.sqlite3"
-    assert stat.S_IMODE(db.stat().st_mode) == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(db.stat().st_mode) == 0o600
 
 
 def test_the_archive_store_is_a_langgraph_store(tmp_path):

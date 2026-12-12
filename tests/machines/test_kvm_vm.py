@@ -132,7 +132,8 @@ def test_settings_are_kept_apart_from_the_macs_and_held_to_this_pcs_limits():
     facts = _pc(16, 8)
     got = kvm_vm.save_settings({"memory_mb": 6 * GB, "cpus": 5}, facts)
     assert got == {"memory_mb": 6 * GB, "cpus": 5, "custom": ["memory_mb", "cpus"]}
-    assert (kvm_vm.secrets_dir() / "settings.json").stat().st_mode & 0o777 == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert (kvm_vm.secrets_dir() / "settings.json").stat().st_mode & 0o777 == 0o600
     assert not (local_vm.secrets_dir() / "settings.json").exists()
     with pytest.raises(MachineError, match="from 1 GB to 8 GB on this PC"):
         kvm_vm.save_settings({"memory_mb": 12 * GB}, facts)
@@ -226,7 +227,8 @@ def test_the_image_is_kept_only_with_its_pinned_size_sha256_and_sha512(tmp_path,
     _pin_bytes(monkeypatch, body)
     dest = tmp_path / "base.qcow2"
     kvm_vm.fetch_image(dest, opener=lambda url, timeout=0: _Resp(body))
-    assert dest.read_bytes() == body and dest.stat().st_mode & 0o777 == 0o400
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert dest.read_bytes() == body and dest.stat().st_mode & 0o777 == 0o400
     # The right size and sha256, another sha512: refused and deleted.
     _pin_bytes(monkeypatch, body, sha512="0" * 128)
     monkeypatch.setattr(kvm_vm, "_checked_image", None)
@@ -320,7 +322,8 @@ def test_the_seed_is_a_cidata_volume_kept_private(tmp_path, tool, head):
     assert seen["argv"][:len(head)] == head
     assert seen["argv"][seen["argv"].index("-volid") + 1] == "cidata"
     assert seen["modes"] == {"user-data": 0o600, "meta-data": 0o600}
-    assert iso.stat().st_mode & 0o777 == 0o600 and not (tmp_path / "seed").exists()
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert iso.stat().st_mode & 0o777 == 0o600 and not (tmp_path / "seed").exists()
     bad = lambda argv, **kw: subprocess.CompletedProcess(argv, 1, "", "no space")
     with pytest.raises(MachineError, match="no space"):
         kvm_vm.write_seed(iso, "a", "b", tool, call=bad)
@@ -393,8 +396,10 @@ def test_create_makes_an_overlay_on_the_checked_image_and_its_seed(monkeypatch):
     create = next(a for a in seen if a[1:2] == ["create"])
     assert create[:2] == [TOOLS["qemu_img"], "create"]
     assert create[create.index("-b") + 1] == str(p["base"]) and create[-1] == "48G"
-    assert p["disk"].stat().st_mode & 0o777 == 0o600
-    assert p["seed"].stat().st_mode & 0o777 == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert p["disk"].stat().st_mode & 0o777 == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert p["seed"].stat().st_mode & 0o777 == 0o600
     s = kvm_vm.state()
     assert s["created"] and s["booted"] is False and s["ready"] is False
     assert 0 < s["port"] < 65536

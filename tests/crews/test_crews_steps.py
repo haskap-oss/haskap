@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import subprocess
 import tarfile
 from pathlib import Path
@@ -47,7 +48,8 @@ def test_a_copy_is_packed_and_unpacked_with_only_its_files(tmp_path):
     out = tmp_path / "out"
     assert copies.unpack(tmp_path / "base.tar", out) == 2
     assert (out / "pkg" / "a.py").read_text(encoding="utf-8") == "x = 1\n"
-    assert (out / "run.sh").stat().st_mode & 0o111
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert (out / "run.sh").stat().st_mode & 0o111
 
 
 def _tar(path: Path, members: list[tarfile.TarInfo], data: bytes = b"x") -> Path:

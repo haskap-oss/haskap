@@ -192,7 +192,8 @@ def test_an_image_line_pulls_from_its_registry_on_the_persons_login_for_it_alone
     assert argv[1:3] == ["image", "registry.example.com/team/app:1.2"]
     assert "--input" not in argv and _after(argv, "--platform") == "linux/arm64"
     config = Path(plan.env["DOCKER_CONFIG"]) / "config.json"
-    assert config.parent.is_relative_to(ctx.scratch) and config.stat().st_mode & 0o777 == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert config.parent.is_relative_to(ctx.scratch) and config.stat().st_mode & 0o777 == 0o600
     login = json.loads(config.read_text(encoding="utf-8"))["auths"]
     assert list(login) == ["registry.example.com"]
     assert base64.b64decode(login["registry.example.com"]["auth"]) == b"me:s3cret"

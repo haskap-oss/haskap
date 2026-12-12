@@ -22,6 +22,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 import shutil
 import socket
 import subprocess
@@ -342,7 +343,8 @@ def test_the_macos_zip_unpacks_its_bin_and_lib_with_their_links(tmp_path):
            for p in work.rglob("*") if not p.is_dir()}
     assert got == {"bin/dot": "", "bin/neato": "dot", "lib/libgvc.7.0.15.dylib": "",
                    "lib/libgvc.7.dylib": "libgvc.7.0.15.dylib", "lib/graphviz/config8": ""}
-    assert (work / "bin" / "dot").stat().st_mode & 0o111
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert (work / "bin" / "dot").stat().st_mode & 0o111
 
 
 # Returns: A stand-in installation under ``root``: bin/dot and ``tools`` beside it, and a

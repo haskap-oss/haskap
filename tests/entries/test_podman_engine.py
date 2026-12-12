@@ -153,7 +153,8 @@ def test_a_kind_node_gets_the_runc_step_and_owner_changes_answered(tmp_path):
          "options": ["rbind", "ro", "rprivate"]}]
     assert got["linux"]["seccomp"] == {"defaultAction": "SCMP_ACT_ALLOW", "syscalls": [
         {"names": list(podman_one_id.CHOWN), "action": "SCMP_ACT_ERRNO", "errnoRet": 0}]}
-    assert step.stat().st_mode & 0o777 == 0o755
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert step.stat().st_mode & 0o777 == 0o755
     # Once only.
     assert len(podman_one_id.kind_node(got, str(tmp_path / "bundle"), str(step))["mounts"]) == 3
     # A node with a filter keeps it (one_id's, its owner changes already answered).

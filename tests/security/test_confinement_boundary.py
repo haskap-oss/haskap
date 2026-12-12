@@ -255,6 +255,7 @@ def test_a_record_made_read_only_by_an_agent_still_records(tmp_path):
     log = AuditLog(tmp_path, "run-c")
     log.record(events.IncompleteRecordDiscarded(bytes=0))
     untrusted.run(["chmod", "0400", str(log.path)], kind=untrusted.TESTS, cwd=tmp_path / "run-c")
-    assert oct(log.path.stat().st_mode & 0o777) == "0o400"
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert oct(log.path.stat().st_mode & 0o777) == "0o400"
     log.record(events.IncompleteRecordDiscarded(bytes=0))
     assert [e["event"] for e in log.entries()] == ["incomplete_record_discarded"] * 2

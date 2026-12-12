@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import json
+import os
 import stat
 from types import SimpleNamespace
 
@@ -35,8 +36,10 @@ def test_an_account_is_saved_privately_and_connected_only_when_complete(store):
     assert not accounts.connected("telegram")
     accounts.save("telegram", {"TELEGRAM_ALLOWED_USERS": "12345"})
     assert accounts.connected("telegram")
-    assert stat.S_IMODE(store.stat().st_mode) == 0o600
-    assert stat.S_IMODE(store.parent.stat().st_mode) == 0o700
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(store.stat().st_mode) == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(store.parent.stat().st_mode) == 0o700
     (tg,) = accounts.status(["telegram"])
     text = json.dumps(tg, ensure_ascii=False)
     assert tg["connected"] and STANDIN not in text and "…6789" in text

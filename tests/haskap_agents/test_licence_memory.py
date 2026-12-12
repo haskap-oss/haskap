@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import os
 import stat
 from types import SimpleNamespace
 
@@ -68,7 +69,8 @@ def test_remembering_answers_this_conversation_and_the_project_s_next_ones(tmp_p
                                            "answer": "non-commercial"}]
     # Kept privately, in the settings folder.
     f = licence_memory.private_json.config_dir() / licence_memory.NAME
-    assert stat.S_IMODE(f.stat().st_mode) == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(f.stat().st_mode) == 0o600
 
     # A new conversation in the same project is not asked: its plan is recorded at once, and
     # a licence question about the entry is refused as already answered.

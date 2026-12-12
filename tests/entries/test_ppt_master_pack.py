@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import sys
 import tempfile
@@ -291,7 +292,8 @@ def test_its_picture_backends_and_accounts_are_wired(tmp_path, monkeypatch):
     got = entry_run._write_accounts_env(m, plan, scratch)
     assert got == scratch / "home" / ".ppt-master" / ".env"
     assert got.read_text(encoding="utf-8") == "BFL_API_KEY=bfl-standin\nFAL_KEY=fal-standin\n"
-    assert got.stat().st_mode & 0o777 == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert got.stat().st_mode & 0o777 == 0o600
     outside = SimpleNamespace(env={"HOME": str(tmp_path / "elsewhere")})
     with pytest.raises(entry_run.EntryRefused, match="outside the run's own folder"):
         entry_run._write_accounts_env(m, outside, scratch)

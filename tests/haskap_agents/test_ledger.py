@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import json
+import os
 import stat
 from pathlib import Path
 
@@ -116,7 +117,8 @@ def test_each_kind_of_event_updates_the_ledger(tmp_path):
         CID, root=tmp_path)
     # Kept beside the conversation, readable only by its owner.
     path = tmp_path / f"{CID}.memory" / "ledger.json"
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert json.loads(path.read_text(encoding="utf-8"))["cid"] == CID == ledger.of(CID, root=tmp_path)["cid"]
 
 

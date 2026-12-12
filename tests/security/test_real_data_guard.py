@@ -482,7 +482,8 @@ def test_github_reconnects_in_a_test_root_without_the_token_in_logs_or_records(u
     answers.append(post(ui, "/api/github/connect", {"token": TOKEN}))
     assert answers[-1][1]["connected"] is True, answers[-1]
     answers.append((200, get(ui, "/api/github")))
-    assert where.read_text(encoding="utf-8").strip() == TOKEN and (where.stat().st_mode & 0o777) == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert where.read_text(encoding="utf-8").strip() == TOKEN and (where.stat().st_mode & 0o777) == 0o600
     assert auth.disconnected() is None
     assert TOKEN not in json.dumps(answers)
     said = capsys.readouterr()

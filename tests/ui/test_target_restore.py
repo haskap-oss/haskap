@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import stat
 import subprocess
@@ -108,7 +109,8 @@ def test_the_repository_chosen_last_is_chosen_again_at_the_next_start(tmp_path):
         _stop(srv)
     kept = json.loads(_kept().read_text(encoding="utf-8"))
     assert (kept["path"], kept["test_command"]) == (str(repo.resolve()), "make check")
-    assert stat.S_IMODE(_kept().stat().st_mode) == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(_kept().stat().st_mode) == 0o600
     assert set(kept) <= {"path", "test_command", "github", "chosen_at"}, kept
 
     srv, base = _serve(tmp_path)

@@ -38,7 +38,8 @@ def test_defaults_saved_and_read_back(tmp_path):
     assert got["rules"]["max_auto"] == "full_auto"
     assert got["rules"]["pause_all"] == "lead"
     mode = stat.S_IMODE(os.stat(tmp_path / rules.NAME).st_mode)
-    assert mode == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert mode == 0o600
 
 
 @pytest.mark.parametrize("change", [{"nope": "x"}, {"plan_change": "nobody"}, {}, None,
@@ -86,7 +87,8 @@ def test_turning_on_makes_a_private_key_once(tmp_path):
     assert me["on"] is True and me["name"] == "Sam Rivera"
     assert store.ID.match(me["id"])
     key = tmp_path / "crews" / "key"
-    assert stat.S_IMODE(os.stat(key).st_mode) == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(os.stat(key).st_mode) == 0o600
     raw = key.read_bytes()
     p.turn_off()
     p.turn_on("Sam")

@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -421,7 +422,8 @@ def test_lighthouse_ci_serves_its_server_with_the_checked_build(tmp_path, monkey
     assert page.outcome.status in ("stopped", "completed"), page.outcome.detail
     assert (tmp_path / "home" / "lhci.db").is_file()
     assert json.loads((tmp_path / "home" / "project.json").read_text(encoding="utf-8"))["token"]
-    assert (tmp_path / "home" / "project.json").stat().st_mode & 0o777 == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert (tmp_path / "home" / "project.json").stat().st_mode & 0o777 == 0o600
 
 
 # Returns: Whether temporary-public-storage's host answers from here, for a run allowed to

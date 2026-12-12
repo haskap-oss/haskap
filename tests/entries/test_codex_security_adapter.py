@@ -12,6 +12,8 @@
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from harness.entries import broker, install, registry
@@ -124,7 +126,8 @@ def test_its_runner_builds_a_plan_with_the_proxy_and_no_telemetry(tmp_path):
     settings = plan.env["HASKAP_CS_SETTINGS"]
     assert "hooks.PreToolUse" in settings and "pretooluse_hook.py" in settings
     assert "shell_environment_policy.exclude" in settings
-    assert (tmp_path / "s").stat().st_mode & 0o077 == 0
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert (tmp_path / "s").stat().st_mode & 0o077 == 0
     assert plan.env["DO_NOT_TRACK"] == "1"
     assert "CODEX_SECURITY_STATE_DIR" in plan.env
     assert plan.env["PATH"].startswith(str(inst / "node" / "bin"))
@@ -274,7 +277,8 @@ def test_its_integrations_use_the_persons_accounts_and_their_hosts_only(tmp_path
 
     p = plan("command: import github example/project --format json")
     assert p.hosts == ("api.github.com",) and "GH_TOKEN" not in p.env
-    assert keys() == "export GH_TOKEN=ghp-person\n" and sealed.stat().st_mode & 0o077 == 0
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert keys() == "export GH_TOKEN=ghp-person\n" and sealed.stat().st_mode & 0o077 == 0
     assert p.argv[:4] == ("/bin/sh", "-c", '. "$0" && rm -f "$0" && exec "$@"', str(sealed))
     assert "--auth" not in p.argv and "import" in p.argv
     assert str(inst / "gh" / "bin") in p.env["PATH"].split(":")
@@ -536,7 +540,8 @@ def test_its_sonar_import_uses_the_persons_sonarqube_cloud_account(tmp_path, mon
     # Its private copy, the download's bytes, which only its owner may run.
     copy = tmp_path / "s" / runner.SONAR_COPY / "sonar"
     assert str(copy.parent) in p.env["PATH"].split(":")
-    assert copy.read_bytes() == b"sonar-cli-bytes" and copy.stat().st_mode & 0o777 == 0o500
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert copy.read_bytes() == b"sonar-cli-bytes" and copy.stat().st_mode & 0o777 == 0o500
     assert any('"SONARQUBE_CLI_TOKEN"' in x for x in json.loads(p.env["HASKAP_CS_SETTINGS"]))
     # Its US region's own hosts.
     saved["SONARQUBE_CLI_SERVER"] = "https://sonarqube.us/"
@@ -962,7 +967,8 @@ def test_its_cloud_publication_is_signed_in_by_the_runs_grant_alone(tmp_path, mo
         doc = json.loads(auth.read_text(encoding="utf-8"))
         assert doc["tokens"]["access_token"] == "hx-grant"
         assert doc["tokens"]["account_id"].startswith(runner.MARKER)
-        assert auth.stat().st_mode & 0o077 == 0 and auth.parent.stat().st_mode & 0o077 == 0
+        if os.name != "nt":  # Windows has no permission bits: its access lists decide
+            assert auth.stat().st_mode & 0o077 == 0 and auth.parent.stat().st_mode & 0o077 == 0
         # Neither the person's ChatGPT token nor their account id is anywhere in the jail.
         seen = json.dumps([list(p.argv), p.env]) + auth.read_text(encoding="utf-8")
         assert token not in seen and "acct-person-1" not in seen
@@ -1526,7 +1532,8 @@ def test_its_cloud_findings_runs_codex_with_its_skill_on_the_grant_alone(tmp_pat
     assert (home / "skills" / "cloud-findings" / "SKILL.md").is_file()
     auth = json.loads((home / "auth.json").read_text(encoding="utf-8"))
     assert auth["auth_mode"] == "chatgpt" and "hx-" not in json.dumps(auth)
-    assert (home / "auth.json").stat().st_mode & 0o077 == 0
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert (home / "auth.json").stat().st_mode & 0o077 == 0
     assert ctx.workspace in plan.ro and ctx.workspace not in plan.rw
     seen = json.dumps([argv, plan.env]) + (home / "auth.json").read_text(encoding="utf-8")
     assert person not in seen and "acct-person-5" not in seen

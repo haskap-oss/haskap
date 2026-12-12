@@ -87,7 +87,8 @@ def test_the_runs_authority_signs_each_host_and_its_key_is_never_written(tmp_pat
     assert b"PRIVATE KEY" not in (where / intercept.CA_FILE).read_bytes()
     assert (where / intercept.BUNDLE).read_bytes().endswith((where / intercept.CA_FILE)
                                                             .read_bytes())
-    assert oct(where.stat().st_mode & 0o777) == "0o700"
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert oct(where.stat().st_mode & 0o777) == "0o700"
     # Each host's certificate is trusted through the run's authority, for that host.
     srv = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     srv.load_cert_chain(where / "host-openrouter.ai.pem")

@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 from types import SimpleNamespace
@@ -364,7 +365,8 @@ def test_the_record_goes_with_its_conversation(home):
                          ("text", "Done.")]])
     view = planner.first_turn(planner.create("Write", CLAUDE, root=root), op)
     path = activity.record_path(view["id"], root)
-    assert path.is_file() and oct(path.stat().st_mode & 0o777) == "0o600"
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert path.is_file() and oct(path.stat().st_mode & 0o777) == "0o600"
     assert (path.parent / activity.DIFFS).is_dir()
     conversation.delete(view["id"], root)
     assert not path.exists() and not (path.parent / activity.DIFFS).exists()

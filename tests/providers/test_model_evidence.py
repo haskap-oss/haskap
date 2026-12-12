@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -178,7 +179,8 @@ def test_each_run_counts_once_and_the_store_holds_no_text(tmp_path):
     text = path.read_text(encoding="utf-8")
     assert SECRET not in text and "secret_repo" not in text and "T-1" not in text
     assert "run-done" not in text and "builder" not in text.split("|")[0]
-    assert oct(path.stat().st_mode & 0o777) == "0o600"
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert oct(path.stat().st_mode & 0o777) == "0o600"
     data = json.loads(text)
     ident = re.compile(r"^[a-z0-9][a-z0-9._/-]*$")
     for key, counts in data["rows"].items():

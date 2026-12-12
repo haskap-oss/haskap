@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import secrets
 import stat
@@ -84,8 +85,10 @@ def test_first_sign_in_registers_and_keeps_the_issued_client(auth):
     assert rec["email"] == "owner@example.test" and rec["plan"] == "plus"
     # Owner-only, in an owner-only directory, apart from the API keys.
     p = store._path("openai")
-    assert stat.S_IMODE(p.stat().st_mode) == 0o600
-    assert stat.S_IMODE(p.parent.stat().st_mode) == 0o700
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(p.stat().st_mode) == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(p.parent.stat().st_mode) == 0o700
     pub = store.public("openai")
     assert pub["auth_state"] == "connected" and pub["models"] == ["gpt-5.6-mini", "gpt-5.6-terra"]
     assert not set(pub) & store.SECRET_FIELDS
@@ -273,7 +276,8 @@ def test_a_stored_host_id_openai_refuses_is_replaced_once_and_then_kept(auth):
     a = _sign_in(auth)
     assert openai_signin.valid_host_id(a.host) and a.host.startswith("urn:uuid:")
     assert legacy.read_text(encoding="utf-8").strip() == a.host
-    assert stat.S_IMODE(legacy.stat().st_mode) == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(legacy.stat().st_mode) == 0o600
     assert store.load("openai")["ext_agent_host_id"] == a.host
     assert openai_signin.Attempt().host == a.host == openai_signin.host_id()
 
