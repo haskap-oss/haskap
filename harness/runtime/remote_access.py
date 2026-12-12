@@ -395,7 +395,7 @@ def _write_public(path: Path, text: str) -> None:
     fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=path.parent)
     try:
         file_lock.fchmod(fd, 0o644)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:   # LF on Windows too
             fh.write(text)
         os.replace(tmp, path)
     except BaseException:
@@ -432,7 +432,7 @@ def save_caddyfile(origin: str, upstream_port: int, extra: list[str] | tuple[str
     fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=path.parent)
     try:
         file_lock.fchmod(fd, 0o644)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:   # LF on Windows too
             fh.write(caddyfile(origin, upstream_port, extra))
         os.replace(tmp, path)
     except BaseException:
