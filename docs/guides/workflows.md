@@ -199,9 +199,10 @@ calling an AI provider, or a site under test calling a payment service in test m
 keys once in **Settings > Keys**, each with the name its code reads it by
 (`OPENAI_API_KEY`) and the address of its service (`api.openai.com`). Haskap keeps them in one
 file only your user can read (`run-keys.json` in Haskap's settings folder), hidden from every
-run's sandbox, and scrubs their values from conversations as the page shows them. A step that
-prints a key (say, by showing `.env`) shows it in that run's own Activity, as any output it
-prints.
+run's sandbox, and scrubs their values from what the page shows: conversations, and a run's
+Activity, Workflow, change and page. A step that prints a key (say, by showing `.env`) shows
+`[redacted]` there. The files a run makes are kept as it made them, and a change holding a key
+is never published (below).
 
 A plan's Start lists the saved keys, none ticked. A run gets only the ones you tick:
 

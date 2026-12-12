@@ -67,3 +67,33 @@ def test_a_change_that_holds_a_key_s_value_fails_the_checks(tmp_path, monkeypatc
         assert "the value of your key STRIPE_SECRET_KEY" in said and KEY not in said
     finally:
         run_keys.remove("STRIPE_SECRET_KEY")
+
+
+def test_a_key_a_step_printed_reaches_the_run_page_as_redacted(monkeypatch):
+    from types import SimpleNamespace
+
+    from harness.ui import host_runs
+    from harness.ui.server import UIState
+
+    # A value no secret shape matches: only the saved key's exact value can remove it.
+    plain = "kettle-harbor-meadow-4417"
+    run_keys.save("DATA_SOURCE_TOKEN", plain, "data.example.com")
+    try:
+        printed = {"events": [{"id": "steps:0", "kind": "command", "text": f"cat .env\nDATA_SOURCE_TOKEN={plain}",
+                               "detail": {"output": f"token is {plain}"}}],
+                   "next": "steps:1", "more": False}
+        monkeypatch.setattr(host_runs, "live", lambda _s, _rid, _after: (200, printed))
+        monkeypatch.setattr(host_runs, "view", lambda _s, _rid: (200, {"run_id": "r1", "summary": plain}))
+        sent = []
+        handler = SimpleNamespace(
+            state=SimpleNamespace(page_cleaned=lambda p, **kw: UIState.page_cleaned(None, p, **kw)),
+            _session_header=lambda: "", _json=lambda status, body: sent.append((status, body)))
+        assert host_runs.get(handler, "/api/entry-runs/r1/live", {"after": [""]})
+        assert host_runs.get(handler, "/api/entry-runs/r1", {})
+        (s1, live), (s2, page) = sent
+        assert (s1, s2) == (200, 200)
+        assert plain not in repr(live) and plain not in repr(page)
+        assert "redacted" in live["events"][0]["detail"]["output"]
+        assert live["next"] == "steps:1" and live["events"][0]["id"] == "steps:0"
+    finally:
+        run_keys.remove("DATA_SOURCE_TOKEN")
