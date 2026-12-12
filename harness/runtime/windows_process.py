@@ -1,0 +1,398 @@
+# harness/runtime/windows_process.py
+# Purpose: What harness.runtime.run_control (and harness.install, harness.runtime.switchgate)
+#   read of processes on Linux from /proc and on macOS from harness.runtime.macos_process, read
+#   on Windows: this boot's id, every process with its parent and creation time, a process's
+#   command line, the process listening on a loopback port, and a "pin": a handle to a process
+#   checked to be the one meant (its creation time), through which it is ended, paused or
+#   resumed, never a later process given its pid.
+# Used by: harness.runtime.run_control, harness.install, harness.runtime.switchgate,
+#   tests/native_runtime/test_windows_process.py.
+#
+# A process's identity here is its pid with its creation time (100 ns ticks since 1601, which no
+# later process with the pid shares) and the boot id. Windows has no process groups or sessions
+# as Linux has; each process is reported as the leader of its own (pgrp and session are its pid),
+# so a run's tree is found by descent alone and nothing unrelated is ever taken for one of its
+# members. A pin is a C runtime descriptor wrapping the process handle (os.close closes it), as
+# run_control closes a Linux pidfd. Windows signals nothing but a process's end: SIGSTOP and
+# SIGCONT suspend and resume it (NtSuspendProcess, NtResumeProcess); every other signal ends it
+# (TerminateProcess, exit code 128 + the signal, as a shell reports a signalled process).
+# Everything Windows-only is loaded on first use, so this module imports anywhere.
+
+from __future__ import annotations
+
+import ctypes
+import os
+import signal
+import sys
+import time
+
+STOP = getattr(signal, "SIGSTOP", 19)
+CONT = getattr(signal, "SIGCONT", 18)
+
+_PROCESS_TERMINATE = 0x0001
+_PROCESS_VM_READ = 0x0010
+_PROCESS_SUSPEND_RESUME = 0x0800
+_PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+_SYNCHRONIZE = 0x00100000
+_TH32CS_SNAPPROCESS = 0x2
+_WAIT_OBJECT_0, _WAIT_TIMEOUT = 0, 0x102
+_INVALID_HANDLE = ctypes.c_void_p(-1).value
+_ProcessCommandLineInformation = 60
+_TCP_TABLE_OWNER_PID_LISTENER = 3
+_AF_INET, _AF_INET6 = 2, 23
+
+_API = None
+
+
+def _api():
+    global _API
+    if _API is not None:
+        return _API
+    if sys.platform != "win32":
+        raise OSError("Windows processes are only on Windows")
+    from ctypes import wintypes as w
+
+    class PROCESSENTRY32W(ctypes.Structure):
+        _fields_ = [("dwSize", w.DWORD), ("cntUsage", w.DWORD), ("th32ProcessID", w.DWORD),
+                    ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", w.DWORD),
+                    ("cntThreads", w.DWORD), ("th32ParentProcessID", w.DWORD),
+                    ("pcPriClassBase", ctypes.c_long), ("dwFlags", w.DWORD),
+                    ("szExeFile", ctypes.c_wchar * 260)]
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    nt = ctypes.WinDLL("ntdll")
+    ip = ctypes.WinDLL("iphlpapi")
+    k32.CreateToolhelp32Snapshot.restype = w.HANDLE
+    k32.CreateToolhelp32Snapshot.argtypes = [w.DWORD, w.DWORD]
+    k32.Process32FirstW.argtypes = [w.HANDLE, ctypes.POINTER(PROCESSENTRY32W)]
+    k32.Process32NextW.argtypes = [w.HANDLE, ctypes.POINTER(PROCESSENTRY32W)]
+    k32.OpenProcess.restype = w.HANDLE
+    k32.OpenProcess.argtypes = [w.DWORD, w.BOOL, w.DWORD]
+    k32.CloseHandle.argtypes = [w.HANDLE]
+    k32.GetProcessTimes.argtypes = [w.HANDLE] + [ctypes.POINTER(w.FILETIME)] * 4
+    k32.WaitForSingleObject.restype = w.DWORD
+    k32.WaitForSingleObject.argtypes = [w.HANDLE, w.DWORD]
+    k32.TerminateProcess.argtypes = [w.HANDLE, w.UINT]
+    k32.GetProcessId.restype = w.DWORD
+    k32.GetProcessId.argtypes = [w.HANDLE]
+    nt.NtSuspendProcess.argtypes = [w.HANDLE]
+    nt.NtResumeProcess.argtypes = [w.HANDLE]
+    nt.NtQueryInformationProcess.argtypes = [w.HANDLE, ctypes.c_int, ctypes.c_void_p, w.ULONG,
+                                             ctypes.POINTER(w.ULONG)]
+    ip.GetExtendedTcpTable.argtypes = [ctypes.c_void_p, ctypes.POINTER(w.DWORD), w.BOOL, w.ULONG,
+                                       ctypes.c_int, w.ULONG]
+    ns = type("WinProcAPI", (), {})()
+    ns.k32, ns.nt, ns.ip, ns.w, ns.Entry = k32, nt, ip, w, PROCESSENTRY32W
+    _API = ns
+    return ns
+
+
+# Returns: This boot's id: Windows' own boot counter (PrefetchParameters BootId, raised by one at
+#   every start), or "" when it cannot be read.
+def boot_id() -> str:
+    if sys.platform != "win32":
+        return ""
+    import winreg
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
+                            r"SYSTEM\CurrentControlSet\Control\Session Manager"
+                            r"\Memory Management\PrefetchParameters") as key:
+            return f"win-{int(winreg.QueryValueEx(key, 'BootId')[0])}"
+    except (OSError, ValueError):
+        return ""
+
+
+# Returns: {pid: parent pid} of every process running now.
+def parents() -> dict[int, int]:
+    api = _api()
+    snap = api.k32.CreateToolhelp32Snapshot(_TH32CS_SNAPPROCESS, 0)
+    if not snap or snap == _INVALID_HANDLE:
+        return {}
+    out: dict[int, int] = {}
+    try:
+        e = api.Entry()
+        e.dwSize = ctypes.sizeof(e)
+        ok = api.k32.Process32FirstW(snap, ctypes.byref(e))
+        while ok:
+            out[int(e.th32ProcessID)] = int(e.th32ParentProcessID)
+            ok = api.k32.Process32NextW(snap, ctypes.byref(e))
+    finally:
+        api.k32.CloseHandle(snap)
+    return out
+
+
+# Returns: The pids of every process running now.
+def pids() -> list[int]:
+    return sorted(parents())
+
+
+def _open(pid: int, access: int) -> int:
+    if int(pid) <= 0:
+        return 0
+    return _api().k32.OpenProcess(access, False, int(pid)) or 0
+
+
+# Returns: (creation time as a decimal string, whether it has ended) of the process ``handle``
+#   holds, or None when its times cannot be read.
+def _created(handle: int) -> tuple[str, bool] | None:
+    api = _api()
+    t = [api.w.FILETIME() for _ in range(4)]
+    if not api.k32.GetProcessTimes(handle, *(ctypes.byref(x) for x in t)):
+        return None
+    ended = api.k32.WaitForSingleObject(handle, 0) == _WAIT_OBJECT_0
+    return str((t[0].dwHighDateTime << 32) | t[0].dwLowDateTime), ended
+
+
+# Returns: run_control.proc_stat's dict for ``pid`` ({"state", "ppid", "pgrp", "session",
+#   "start"}: state "R", or "Z" for one that has ended while a handle keeps it; pgrp and session
+#   its own pid), or None when there is no such process or it cannot be opened. ``table``: a
+#   parents() snapshot to read the parent from (one is taken otherwise).
+def stat(pid: int, table: dict[int, int] | None = None) -> dict | None:
+    h = _open(pid, _PROCESS_QUERY_LIMITED_INFORMATION | _SYNCHRONIZE)
+    if not h:
+        return None
+    try:
+        got = _created(h)
+    finally:
+        _api().k32.CloseHandle(h)
+    if got is None:
+        return None
+    start, ended = got
+    ppid = (table if table is not None else parents()).get(int(pid), 0)
+    return {"state": "Z" if ended else "R", "ppid": ppid, "pgrp": int(pid),
+            "session": int(pid), "start": start}
+
+
+# Returns: stat() of every process, by pid, from one snapshot.
+def table() -> dict[int, dict]:
+    snap = parents()
+    out = {}
+    for pid in snap:
+        st = stat(pid, snap)
+        if st is not None:
+            out[pid] = st
+    return out
+
+
+# Returns: A pin for the process ``pid`` that is the one started at ``start`` in boot ``boot``
+#   (a C runtime descriptor holding its handle; the caller closes it with os.close), or None when
+#   the boot differs, it cannot be opened, it has another creation time, or it has ended (unless
+#   ``zombie``: one that ended while something holds it).
+def pin(pid: int, start: str, boot: str, *, zombie: bool = False) -> int | None:
+    if not boot or boot != boot_id():
+        return None
+    h = _open(pid, _PROCESS_QUERY_LIMITED_INFORMATION | _SYNCHRONIZE | _PROCESS_TERMINATE
+              | _PROCESS_SUSPEND_RESUME)
+    if not h:
+        return None
+    got = _created(h)
+    if got is None or got[0] != str(start) or (got[1] and not zombie):
+        _api().k32.CloseHandle(h)
+        return None
+    # The C runtime gives no descriptor for a process handle: the descriptor is one of the null
+    # device's, and the handle is kept beside it (as macos_process keeps its kqueue's process).
+    fd = os.open(os.devnull, os.O_RDONLY)
+    with _lock:
+        _release_closed()
+        old = _pins.pop(fd, None)
+        if old is not None:
+            _api().k32.CloseHandle(old)
+        _pins[fd] = h
+    return fd
+
+
+# Pins by descriptor: the process handle each holds.
+_pins: dict[int, int] = {}
+_lock = __import__("threading").Lock()
+
+
+# Closes the handles of pins whose descriptor the caller has closed (run_control closes a pin
+# with os.close, as a pidfd). A descriptor number opened again since is found when it is pinned
+# again (pin closes the handle it held).
+def _release_closed() -> None:
+    for fd in list(_pins):
+        try:
+            os.fstat(fd)
+        except OSError:
+            _api().k32.CloseHandle(_pins.pop(fd))
+
+
+def _handle(fd: int) -> int:
+    with _lock:
+        h = _pins.get(fd)
+    if h is None:
+        raise ProcessLookupError("no process is pinned by this descriptor")
+    return h
+
+
+# Returns: Whether the process pinned by ``fd`` has ended, waiting up to ``wait`` seconds.
+def ended(fd: int, wait: float = 0) -> bool:
+    ms = max(0, int(wait * 1000))
+    try:
+        h = _handle(fd)
+    except ProcessLookupError:
+        return True
+    return _api().k32.WaitForSingleObject(h, ms) != _WAIT_TIMEOUT
+
+
+# Returns: The pids descending from ``pid`` (started at ``start``) now: each process whose parent
+#   is ``pid`` or one of these and that was created no earlier than its parent (an older process
+#   names a parent whose pid was reused since).
+def descendants(pid: int, start: str) -> list[int]:
+    snap = parents()
+    born: dict[int, int] = {int(pid): int(start)}
+    kids: dict[int, list[int]] = {}
+    for p, pp in snap.items():
+        kids.setdefault(pp, []).append(p)
+    out, todo = [], [int(pid)]
+    while todo:
+        parent = todo.pop()
+        for c in kids.get(parent, []):
+            if c in born or c == parent:
+                continue
+            st = stat(c, snap)
+            if st is None or int(st["start"]) < born[parent]:
+                continue
+            born[c] = int(st["start"])
+            out.append(c)
+            todo.append(c)
+    return out
+
+
+# Applies ``sig`` to the process ``handle`` holds: suspended (STOP), resumed (CONT), or ended.
+# Errors: ProcessLookupError when it has ended; OSError when Windows refuses.
+def _apply(handle: int, sig: int) -> None:
+    api = _api()
+    if api.k32.WaitForSingleObject(handle, 0) == _WAIT_OBJECT_0:
+        raise ProcessLookupError("the process has ended")
+    if sig == STOP:
+        status = api.nt.NtSuspendProcess(handle)
+    elif sig == CONT:
+        status = api.nt.NtResumeProcess(handle)
+    else:
+        if not api.k32.TerminateProcess(handle, 128 + int(sig)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return
+    if status < 0:
+        raise OSError(f"Windows refused to {'suspend' if sig == STOP else 'resume'} the "
+                      f"process (status {status & 0xFFFFFFFF:#x})")
+
+
+# Applies ``sig`` (STOP, CONT, or any other: end) to the process pinned by ``fd`` and, with
+#   ``group`` or for STOP and CONT, first to every process descending from it (Windows has no
+#   process group: its descendants stand for it). Returns: True when it was applied.
+# Errors: ProcessLookupError when the pinned process has ended (and, with group, nothing
+#   descending from it is left).
+def signal_pin(fd: int, sig: int, *, group: bool = False) -> bool:
+    handle = _handle(fd)
+    did = False
+    # A pause or resume reaches what it started too: on Windows a program is often a launcher
+    # waiting on the process that does the work (a virtual environment's python.exe is one).
+    if group or sig in (STOP, CONT):
+        got = _created(handle)
+        pid = _api().k32.GetProcessId(handle)
+        if got is not None and pid:
+            for child in reversed(descendants(int(pid), got[0])):
+                h = _open(child, _PROCESS_TERMINATE | _PROCESS_SUSPEND_RESUME | _SYNCHRONIZE)
+                if h:
+                    try:
+                        _apply(h, sig)
+                        did = True
+                    except OSError:
+                        pass
+                    finally:
+                        _api().k32.CloseHandle(h)
+    try:
+        _apply(handle, sig)
+        return True
+    except ProcessLookupError:
+        if did:
+            return True
+        raise
+
+
+# Applies ``sig`` to the process ``pid`` only while it is the one started at ``start``.
+# Returns: True when it was applied; False when it is not that process or has ended.
+def send(pid: int, start: str, sig: int) -> bool:
+    fd = pin(pid, start, boot_id())
+    if fd is None:
+        return False
+    try:
+        return signal_pin(fd, sig)
+    except ProcessLookupError:
+        return False
+    finally:
+        os.close(fd)
+
+
+# Returns: The command line process ``pid`` was started with (as Windows keeps it, one string),
+#   or "" when it cannot be read (another user's process, one that ended).
+def cmdline(pid: int) -> str:
+    api = _api()
+    h = _open(pid, _PROCESS_QUERY_LIMITED_INFORMATION)
+    if not h:
+        return ""
+    try:
+        size = api.w.ULONG(0)
+        api.nt.NtQueryInformationProcess(h, _ProcessCommandLineInformation, None, 0,
+                                         ctypes.byref(size))
+        if not size.value:
+            return ""
+        buf = ctypes.create_string_buffer(size.value)
+        if api.nt.NtQueryInformationProcess(h, _ProcessCommandLineInformation, buf, size,
+                                            ctypes.byref(size)) < 0:
+            return ""
+
+        # A UNICODE_STRING: its length in bytes, then a pointer to its characters (in buf).
+        class _US(ctypes.Structure):
+            _fields_ = [("Length", ctypes.c_ushort), ("MaximumLength", ctypes.c_ushort),
+                        ("Buffer", ctypes.c_void_p)]
+
+        us = _US.from_buffer(buf)
+        return ctypes.wstring_at(us.Buffer, us.Length // 2) if us.Buffer else ""
+    finally:
+        api.k32.CloseHandle(h)
+
+
+# Returns: The pid of the process listening on TCP ``port`` of this PC's loopback (127.0.0.1,
+#   ::1 or any address), or None when nothing listens there or the table cannot be read.
+def listener(port: int) -> int | None:
+    api = _api()
+    for family in (_AF_INET, _AF_INET6):
+        size = api.w.DWORD(0)
+        api.ip.GetExtendedTcpTable(None, ctypes.byref(size), False, family,
+                                   _TCP_TABLE_OWNER_PID_LISTENER, 0)
+        if not size.value:
+            continue
+        buf = ctypes.create_string_buffer(size.value)
+        if api.ip.GetExtendedTcpTable(buf, ctypes.byref(size), False, family,
+                                      _TCP_TABLE_OWNER_PID_LISTENER, 0) != 0:
+            continue
+        count = ctypes.c_uint32.from_buffer(buf).value
+        # MIB_TCPROW_OWNER_PID: state, local addr, local port, remote addr, remote port, pid
+        # (6 DWORDs); the IPv6 row: local addr (16), scope, port, remote addr (16), scope, port,
+        # state, pid.
+        row, first = (24, 4) if family == _AF_INET else (56, 4)
+        for i in range(count):
+            at = first + i * row
+            if family == _AF_INET:
+                local_port = ctypes.c_uint32.from_buffer(buf, at + 8).value
+                pid = ctypes.c_uint32.from_buffer(buf, at + 20).value
+            else:
+                local_port = ctypes.c_uint32.from_buffer(buf, at + 20).value
+                pid = ctypes.c_uint32.from_buffer(buf, at + 52).value
+            if ((local_port & 0xFF) << 8 | (local_port >> 8) & 0xFF) == int(port):
+                return int(pid)
+    return None
+
+
+# Waits up to ``timeout`` seconds for nothing to listen on ``port``.
+# Returns: Whether the port is free.
+def wait_port_free(port: int, timeout: float) -> bool:
+    end = time.monotonic() + timeout
+    while listener(port) is not None:
+        if time.monotonic() >= end:
+            return False
+        time.sleep(0.1)
+    return True

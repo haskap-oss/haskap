@@ -358,6 +358,9 @@ def _port(args) -> int:
 
 # Prints a line and flushes stdout.
 def _say(text: str = "") -> None:
+    if sys.platform == "win32":
+        # A checkout on Windows is installed and run again with setup.ps1 (setup.sh is bash's).
+        text = text.replace("./setup.sh", ".\\setup.ps1")
     print(text, flush=True)
 
 

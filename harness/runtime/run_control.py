@@ -27,6 +27,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 TOKEN_ENV = "HASKAP_RUN_TOKEN"
+# The signal that ends a process at once (Windows has no SIGKILL: harness.runtime.windows_process
+# ends a process for any signal but its pause and resume).
+KILL = getattr(signal, "SIGKILL", signal.SIGTERM)
 _KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,200}")
 
 # Run states a person reads.
@@ -39,6 +42,9 @@ PAUSED_STATUSES = frozenset({"paused_scope", "paused_budget", "paused_limit", "p
 
 # Returns: This boot's id from /proc/sys/kernel/random/boot_id, or "" when unreadable.
 def boot_id() -> str:
+    if sys.platform == "win32":
+        from harness.runtime import windows_process
+        return windows_process.boot_id()
     if sys.platform == "darwin":
         from harness.runtime import macos_process
         return macos_process.boot_id()
@@ -52,6 +58,9 @@ def boot_id() -> str:
 # Returns: {"state", "ppid", "pgrp", "session", "start"} with start as the decimal string of
 #   field 22, or None when the process does not exist or the line cannot be parsed.
 def proc_stat(pid: int) -> dict | None:
+    if sys.platform == "win32":
+        from harness.runtime import windows_process
+        return windows_process.stat(pid)
     if sys.platform == "darwin":
         from harness.runtime import macos_process
         return macos_process.stat(pid)
@@ -67,7 +76,7 @@ def proc_stat(pid: int) -> dict | None:
 # Returns: True when /proc/<pid>/environ holds exactly TOKEN_ENV=token; False for an empty
 #   token or an unreadable environment (another user's process, an ended one).
 def carries(pid: int, token: str) -> bool:
-    if sys.platform == "darwin":
+    if sys.platform in ("darwin", "win32"):
         return _native_receipt(pid, token)
     if not token:
         return False
@@ -147,6 +156,11 @@ def _pidfd(pid: int, start: str, boot: str, token: str = "", *,
         if token and not carries(pid, token):
             return None
         return macos_process.pin(pid, start, boot, zombie=zombie)
+    if sys.platform == "win32":
+        from harness.runtime import windows_process
+        if token and not carries(pid, token):
+            return None
+        return windows_process.pin(pid, start, boot, zombie=zombie)
     try:
         fd = os.pidfd_open(pid)
     except OSError:
@@ -207,6 +221,9 @@ def find(token: str) -> Identity | None:
 
 # Returns: proc_stat of every readable process, by pid.
 def _table() -> dict[int, dict]:
+    if sys.platform == "win32":
+        from harness.runtime import windows_process
+        return windows_process.table()          # one snapshot, not one per process
     out = {}
     for name in _pid_names():
         if name.isdigit():
@@ -313,7 +330,7 @@ class Tree:
             if fd is None:
                 continue
             try:
-                signal_pin(fd, signal.SIGKILL)
+                signal_pin(fd, KILL)
                 done.append(pid)
             except ProcessLookupError:
                 pass
@@ -477,6 +494,9 @@ PIDFD_SIGNAL_PROCESS_GROUP = 1 << 2
 #   1024 or higher, which a long-running process has.
 # Errors: OSError (EBADF) when fd is not open.
 def _ended(fd: int, wait: float = 0) -> bool:
+    if sys.platform == "win32":
+        from harness.runtime import windows_process
+        return windows_process.ended(fd, wait)
     if sys.platform == "darwin":
         from harness.runtime import macos_process
         return macos_process.ended(fd, wait)
@@ -495,6 +515,11 @@ def _ended(fd: int, wait: float = 0) -> bool:
 # Errors: None raised: a group that ended, a permission error and any other OSError but EINVAL
 #   are ignored.
 def signal_group(fd: int, pid: int, sig: int) -> None:
+    if sys.platform == "win32":
+        from harness.runtime import windows_process
+        with contextlib.suppress(OSError):
+            windows_process.signal_pin(fd, sig, group=True)
+        return
     if sys.platform == "darwin":
         from harness.runtime import macos_process
         macos_process.signal_pin(fd, sig, group=True)
@@ -537,7 +562,7 @@ def end_group(root: Identity, *, grace: float, term: bool = True, poll: float = 
             tree.gather()            # what it starts while stopping, too
             _ended(fd, poll)
         tree.gather()
-        signal_group(fd, root.pid, signal.SIGKILL)
+        signal_group(fd, root.pid, KILL)
         tree.kill()
         end = time.monotonic() + 5
         while tree.running() and time.monotonic() < end:
@@ -552,11 +577,17 @@ def signal_pin(fd: int, sig: int) -> None:
     if sys.platform == "darwin":
         from harness.runtime import macos_process
         macos_process.signal_pin(fd, sig)
+    elif sys.platform == "win32":
+        from harness.runtime import windows_process
+        windows_process.signal_pin(fd, sig)
     else:
         signal.pidfd_send_signal(fd, sig)
 
 
 def _pid_names() -> list[str]:
+    if sys.platform == "win32":
+        from harness.runtime import windows_process
+        return [str(pid) for pid in windows_process.pids()]
     if sys.platform == "darwin":
         from harness.runtime import macos_process
         return [str(pid) for pid in macos_process.pids()]
@@ -571,7 +602,9 @@ def _native_receipt(pid: int, token: str) -> bool:
     try:
         fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0))
         with os.fdopen(fd) as fh:
-            if os.fstat(fh.fileno()).st_uid != os.getuid() or os.fstat(fh.fileno()).st_mode & 0o077:
+            # (Windows: no owner or mode bits; the state folder is the person's own.)
+            if sys.platform != "win32" and (os.fstat(fh.fileno()).st_uid != os.getuid()
+                                            or os.fstat(fh.fileno()).st_mode & 0o077):
                 return False
             row = json.load(fh)
         st = proc_stat(pid)

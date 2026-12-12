@@ -715,6 +715,11 @@ _LOOPBACK_REACHED = {"127.0.0.1", "0.0.0.0", "*", "[::]", "[::ffff:127.0.0.1]"}
 # Returns: The pid; -1 when the port is held but the pid is not visible (or ss
 #   failed and a connection succeeded); None when nothing listens.
 def listener(port: int) -> int | None:
+    if sys.platform == "win32":
+        # Windows: the TCP table names each listening socket's process.
+        from harness.runtime import windows_process
+
+        return windows_process.listener(int(port))
     try:
         done = subprocess.run(["ss", "-ltnpH", f"sport = :{int(port)}"], capture_output=True,
                               text=True, timeout=5, check=False, env=subprocess_env())
@@ -762,6 +767,10 @@ def _listening_inodes(port: int) -> set[str]:
 # Returns: True when process pid itself holds a socket listening on port (one of
 #   its open descriptors is that socket); False when it holds none or cannot be read.
 def _holds_port(pid: int, port: int) -> bool:
+    if sys.platform == "win32":
+        from harness.runtime import windows_process
+
+        return windows_process.listener(int(port)) == int(pid)
     want = {f"socket:[{i}]" for i in _listening_inodes(port)}
     try:
         names = os.listdir(f"/proc/{pid}/fd")
@@ -796,10 +805,35 @@ def _home_of(pid: int) -> str:
 #   desktop app unpacked into a folder of its own does (from_elsewhere).
 def is_haskap_ui(pid: int, port: int, root: Path | None = None) -> bool:
     root = Path(root or harness_root()).resolve()
+    if sys.platform == "win32":
+        return _windows_ui(pid, port, root)
     cmd = _cmdline(pid)
     if not ("harness.cli" in cmd and "ui" in cmd and str(int(port)) in cmd):
         return False
     return _cwd(pid) == str(root) or from_elsewhere(pid, root)
+
+
+# Windows: is_haskap_ui there, where another process's working directory cannot be read. True
+#   when pid's command line names harness.cli, ui and the port, and it is the process this
+#   checkout's ui-<port>.json records (its pid and creation time) or descends from it (a
+#   virtual environment's python.exe is a launcher with the interpreter as its child).
+def _windows_ui(pid: int, port: int, root: Path) -> bool:
+    from harness.runtime import run_control, windows_process
+
+    cmd = windows_process.cmdline(int(pid))
+    if not ("harness.cli" in cmd and " ui" in cmd and str(int(port)) in cmd):
+        return False
+    try:
+        rec = json.loads(service_path(port).read_text(encoding="utf-8"))
+        mine, start = int(rec["pid"]), str(rec["start"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    if Path(str(rec.get("checkout") or "")).resolve() != root:
+        return False
+    st = run_control.proc_stat(mine)
+    if st is None or st["start"] != start:
+        return False
+    return int(pid) == mine or int(pid) in windows_process.descendants(mine, start)
 
 
 # Returns: True when pid serves this process's HASKAP_HOME from a folder other than root (an
@@ -886,6 +920,13 @@ def busy(pid: int) -> bool:
 
 # Returns: The pids of ``pid``'s children that are not zombies, or None when they cannot be read.
 def _children(pid: int) -> list[int] | None:
+    if sys.platform == "win32":
+        from harness.runtime import windows_process
+
+        try:
+            return [c for c, parent in windows_process.parents().items() if parent == int(pid)]
+        except OSError:
+            return None
     rows: list[tuple[str, str, str]] = []
     if os.path.isdir("/proc/self"):
         try:
@@ -964,11 +1005,22 @@ def start(port: int, *, extra_args: list[str] = ()) -> dict:
     state_dir().mkdir(parents=True, exist_ok=True)
     keep_log_size(log_path(port))
     log = open(log_path(port), "ab")  # noqa: SIM115 - handed to the child for its life
-    proc = subprocess.Popen([sys.executable, "-m", "harness.cli", "ui", "--port", str(int(port)),
-                             *extra_args], cwd=str(root), stdin=subprocess.DEVNULL, stdout=log,
-                            stderr=subprocess.STDOUT, start_new_session=True,
-                            env=subprocess_env({**os.environ, "PYTHONUNBUFFERED": "1"},
-                                               cwd=root))
+    argv = [sys.executable, "-m", "harness.cli", "ui", "--port", str(int(port)), *extra_args]
+    kw = {"cwd": str(root), "stdin": subprocess.DEVNULL, "stdout": log,
+          "stderr": subprocess.STDOUT,
+          "env": subprocess_env({**os.environ, "PYTHONUNBUFFERED": "1"}, cwd=root)}
+    if sys.platform == "win32":
+        # Windows has no session to leave: the UI is started with no console (closing the
+        # terminal setup ran in would end it otherwise) and, where the terminal's job allows,
+        # outside that job (a terminal may end its job's processes when it closes).
+        detached = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+        try:
+            proc = subprocess.Popen(argv, creationflags=detached
+                                    | subprocess.CREATE_BREAKAWAY_FROM_JOB, **kw)
+        except PermissionError:
+            proc = subprocess.Popen(argv, creationflags=detached, **kw)
+    else:
+        proc = subprocess.Popen(argv, start_new_session=True, **kw)
     log.close()
     from harness.runtime import run_control
 

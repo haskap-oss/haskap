@@ -770,6 +770,8 @@ def _start_time(pid: int) -> str | None:
 # The signal that ends a process at once. Windows has no SIGKILL: there os.kill with SIGTERM
 # is TerminateProcess, which is the same immediate end.
 KILL = getattr(signal, "SIGKILL", signal.SIGTERM)
+# A pause (Windows has no SIGSTOP: harness.runtime.windows_process suspends the process for it).
+STOP = getattr(signal, "SIGSTOP", 19)
 
 
 # Sends sig (KILL unless given) to pid only while it is still the process that had start
@@ -857,7 +859,7 @@ def kill_tree(proc, wait: float = 5.0) -> list[int]:
         fd, root = pinned
         try:
             with contextlib.suppress(OSError):
-                run_control.signal_pin(fd, signal.SIGSTOP)
+                run_control.signal_pin(fd, STOP)
             _held(proc.pid)
             pids.append(proc.pid)
             starts = {proc.pid: root.start}
@@ -869,7 +871,7 @@ def kill_tree(proc, wait: float = 5.0) -> list[int]:
                 for k in new:
                     starts[k] = _start_time(k)
                     pids.append(k)
-                    _kill_same(k, starts[k], signal.SIGSTOP)
+                    _kill_same(k, starts[k], STOP)
                 for k in new:
                     _held(k)
             for p in reversed(pids):
