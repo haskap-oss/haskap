@@ -23,10 +23,10 @@ from tests.subscriptions.test_search_runtime_results import _serve_kimi_search
 from tests.subscriptions.test_search_runtimes import codex  # noqa: F401
 from tests.support.kimi_fixture import needs_real_cli
 from tests.support.kimi_world import reply_call, reply_text
-from tests.support.plan_standin import needs_codex
+from tests.support.plan_standin import needs_codex, reaches_its_provider
 from tests.support.standin_responses import call, text
 
-pytestmark = pytest.mark.toolchain
+pytestmark = [pytest.mark.toolchain, reaches_its_provider]
 
 # A hook that answers the start check (its made-up session) as Haskap's does,
 # and is killed by the system at a real search: Codex lets that call run.

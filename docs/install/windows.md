@@ -75,6 +75,9 @@ them be moved, so Haskap waits for them (up to a minute for a folder) rather tha
 - OpenCode: on Linux each command it runs is kept from its connection's grant by a sandbox of
   its own; inside one AppContainer a command could read OpenCode's memory, and a program in an
   AppContainer cannot make another, so it is not run on Windows yet.
+- Codex on the ChatGPT plan and Claude Code on the Claude plan: on Linux and macOS they reach
+  their providers through the host's network, but a program in Windows' sandbox has no network
+  unless Haskap gives it a way out, and only the GLM plan's (its allow-list gate) is built yet.
 - The Kimi Code plan: its server runs in Haskap's sandbox, and Windows lets nothing outside an
   AppContainer connect to it; the way in and its way out to Kimi's hosts are being built.
 - Running a command in Haskap's workspace: commands run in a POSIX shell, which Haskap's command
