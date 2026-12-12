@@ -484,13 +484,22 @@ def _build(layout: JailSpec, inner: Sequence[str], home: str, scratch: Path, nam
         if not given and not windows_sandbox.readable_by_every_container(key):
             del grants[key]
             shown.pop(key, None)
+    # Each folder above a place it is given may be looked at (its attributes, never what is in
+    # it), as Landlock and Seatbelt let a program stat anything: git, pytest and Node look at
+    # every folder above where they run, and stop at the first they cannot.
+    for key in [k for k, a in grants.items() if a != "deny"]:
+        up = os.path.dirname(key)
+        while up and os.path.dirname(up) != up:
+            if up not in grants:
+                grants[up] = "attrs"
+            up = os.path.dirname(up)
     ordered = sorted(aliases.items(), key=lambda kv: -len(kv[0]))
     # A real folder of this PC is used where it is; a place the jail makes (its /tmp) is
     # rewritten to its private folder.
     raw = _named(layout.chdir)
     made_here = any(_under(raw, r) and not os.path.isdir(r) for r in JAIL_ROOTS)
     chdir = raw if os.path.isdir(raw) and not made_here else _rewrite(raw, ordered)
-    if not any(_within(chdir, p) for p, a in grants.items() if a != "deny"):
+    if not any(_within(chdir, p) for p, a in grants.items() if a not in ("deny", "attrs")):
         raise Unsupported(f"its working directory {layout.chdir} is not one it may use")
     run = [_rewrite(_named(a) if isinstance(a, os.PathLike) else str(a), ordered) for a in inner]
     if not run:

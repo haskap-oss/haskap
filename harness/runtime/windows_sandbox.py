@@ -86,6 +86,7 @@ DACL_SECURITY_INFORMATION = 0x4
 PROTECTED_DACL_SECURITY_INFORMATION = 0x80000000
 UNPROTECTED_DACL_SECURITY_INFORMATION = 0x20000000
 SE_DACL_PROTECTED = 0x1000
+SE_DACL_AUTO_INHERITED = 0x0400
 TRUSTEE_IS_SID = 0
 ACL_SIZE_INFORMATION_CLASS = 2
 
@@ -126,6 +127,7 @@ PROCESS_TERMINATE = 0x0001
 PROCESS_SUSPEND_RESUME = 0x0800
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 SYNCHRONIZE = 0x00100000
+FILE_READ_ATTRIBUTES = 0x0080
 DUPLICATE_SAME_ACCESS = 0x2
 HANDLE_FLAG_INHERIT = 0x1
 STD_HANDLES = (-10, -11, -12)                # STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR
@@ -273,6 +275,10 @@ _BINDINGS = [
      [LPCWSTR, ctypes.c_int, DWORD, PSID, PSID, PACL, PACL], "status"),
     ("advapi32", "SetEntriesInAclW", DWORD,
      [ctypes.c_uint32, ctypes.POINTER(EXPLICIT_ACCESS_W), PACL, ctypes.POINTER(PACL)], "status"),
+    ("advapi32", "SetFileSecurityW", BOOL, [LPCWSTR, DWORD, LPVOID], "bool"),
+    ("advapi32", "InitializeSecurityDescriptor", BOOL, [LPVOID, DWORD], "bool"),
+    ("advapi32", "SetSecurityDescriptorDacl", BOOL, [LPVOID, BOOL, PACL, BOOL], "bool"),
+    ("advapi32", "SetSecurityDescriptorControl", BOOL, [LPVOID, WORD, WORD], "bool"),
     ("advapi32", "GetSecurityDescriptorControl", BOOL,
      [LPVOID, ctypes.POINTER(WORD), ctypes.POINTER(DWORD)], "bool"),
     ("advapi32", "GetAclInformation", BOOL, [PACL, LPVOID, DWORD, ctypes.c_int], "bool"),
@@ -497,12 +503,18 @@ def ace_plan(access: str, folder: bool) -> AcePlan:
         # Each file is deletable through its own inherited DELETE instead.
         return AcePlan(GRANT_ACCESS, ACCESS_ALLOWED_ACE_TYPE,
                        read | FILE_GENERIC_WRITE | DELETE, inherit)
+    if access == "attrs":
+        # A folder on the way to one given (its ancestors): its attributes and times may be
+        # read (a stat, as Landlock and Seatbelt allow everywhere: git, pytest and Node look
+        # at every folder above where they run), never what is in it. This folder alone.
+        return AcePlan(GRANT_ACCESS, ACCESS_ALLOWED_ACE_TYPE, FILE_READ_ATTRIBUTES | SYNCHRONIZE,
+                       NO_INHERITANCE)
     if access == "use":
         # A single file used in place (the way out's socket): read and write it, never delete
         # or rename it, so it cannot be swapped for another.
         return AcePlan(GRANT_ACCESS, ACCESS_ALLOWED_ACE_TYPE, read | FILE_GENERIC_WRITE,
                        NO_INHERITANCE)
-    raise ValueError(f"unknown access {access!r} (read, write, use, deny, seal or pin)")
+    raise ValueError(f"unknown access {access!r} (read, write, use, attrs, deny, seal or pin)")
 
 
 # Returns: The allow entries, as (mask, ACE flags), the container keeps on a path given
@@ -558,10 +570,31 @@ def _dacl(path: str):
         api.LocalFree(sd)
 
 
-def _set_dacl(path: str, dacl, keep: int) -> None:
+def _set_dacl(path: str, dacl, keep: int, *, here: bool = False) -> None:
+    if here:
+        _set_dacl_here(path, dacl, keep)
+        return
     try:
         _api().SetNamedSecurityInfoW(path, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION | keep,
                                      None, None, dacl, None)
+    except WindowsSandboxError as exc:
+        exc.filename = path
+        raise
+
+
+# Sets ``path``'s access list to ``dacl`` on that path alone (SetFileSecurityW: nothing is
+#   propagated to what is inside, as SetNamedSecurityInfoW does, walking every file below), its
+#   protection as ``keep`` says. For an entry that is inherited by nothing ("attrs").
+def _set_dacl_here(path: str, dacl, keep: int) -> None:
+    api = _api()
+    sd = ctypes.create_string_buffer(64)        # SECURITY_DESCRIPTOR (absolute): 40 bytes
+    api.InitializeSecurityDescriptor(sd, 1)
+    api.SetSecurityDescriptorDacl(sd, True, dacl, False)
+    protected = SE_DACL_PROTECTED if keep == PROTECTED_DACL_SECURITY_INFORMATION else 0
+    api.SetSecurityDescriptorControl(sd, SE_DACL_PROTECTED | SE_DACL_AUTO_INHERITED,
+                                     protected | SE_DACL_AUTO_INHERITED)
+    try:
+        api.SetFileSecurityW(path, DACL_SECURITY_INFORMATION, sd)
     except WindowsSandboxError as exc:
         exc.filename = path
         raise
@@ -648,7 +681,7 @@ class Grant:
             api.InitializeAcl(new, size, revision)
             for ace, n in kept:
                 api.AddAce(new, revision, 0xFFFFFFFF, ace, n)
-            _set_dacl(self.path, ctypes.addressof(new), keep)
+            _set_dacl(self.path, ctypes.addressof(new), keep, here=self.access == "attrs")
 
 
 # Puts ``sddl`` (dacl_sddl) back as ``path``'s access list: inheriting again unless it was
@@ -825,7 +858,7 @@ def grant(path: str, sid: str, access: str, *, before: str = "") -> Grant:
         new = PACL()
         api.SetEntriesInAclW(1, ctypes.byref(entry), dacl, ctypes.byref(new))
         try:
-            _set_dacl(path, new, keep)
+            _set_dacl(path, new, keep, here=access == "attrs")
         finally:
             api.LocalFree(new)
     return Grant(path=path, sid=sid, access=access)

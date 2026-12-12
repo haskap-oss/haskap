@@ -98,7 +98,7 @@ def subprocess_env(
     # interpreter and packages. Ours stays behind as the fallback, which is
     # what makes a target without a venv work at all.
     if cwd is not None:
-        local = Path(cwd) / ".venv" / "bin"
+        local = Path(cwd) / ".venv" / ("Scripts" if sys.platform == "win32" else "bin")
         if local.is_dir() and str(local) not in front:
             front = [str(local), *front]
     # A Mac app is started with only the system's PATH (/usr/bin:/bin:/usr/sbin:/sbin), not the
