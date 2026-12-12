@@ -283,6 +283,18 @@ def _experiments_on(monkeypatch, request):
     monkeypatch.setattr(experiments, "on", lambda: True)
 
 
+# The agents of a text chat write one at a time in tests (groupchat.PARALLEL 1: each wave in the
+# order named), so a test's scripted replies go to the agents as it lists them; a test of agents
+# writing at once is marked agents_at_once.
+@pytest.fixture(autouse=True)
+def _agents_one_at_a_time(monkeypatch, request):
+    if request.node.get_closest_marker("agents_at_once"):
+        return
+    from harness.haskap_agents import groupchat
+
+    monkeypatch.setattr(groupchat, "PARALLEL", 1)
+
+
 # Every agent acts on its own (its Acts on its own pill on: harness.haskap_agents.acting), for the
 # tests of agents joining in by themselves; by default each asks the person first.
 @pytest.fixture

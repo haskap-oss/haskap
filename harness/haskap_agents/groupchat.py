@@ -19,7 +19,7 @@
 #   premortem skill; the Red team and the Assumption auditor: the Plan Critique pack's
 #   red-team-review and assumption-audit; the Explainer: the Explain Simply pack's
 #   explain-simply), run on the first available model of its roster, or with its own Spread
-#   models pill on (its View agent on Agents and workflows), of a model family no other agent
+#   models pill on (its View agent on Agents & workflows), of a model family no other agent
 #   here uses (harness.haskap_agents.spread;
 #   with no roster, on a connection of another model family than the planner's where one is
 #   connected, Haskap's cross-family rule). Each turn is a new session that sees only the task,
@@ -59,7 +59,6 @@ import json
 import re
 import secrets
 import threading
-import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -212,7 +211,7 @@ def lookup(name: str) -> Guest | None:
 # Returns: Why saved agent ``name`` cannot be @mentioned, in the person's words.
 def _not_mentionable(name: str) -> str:
     return (f"{name} is not available to @mention in chats. Turn on \"Available to @mention in "
-            "chats\" in its View agent on Agents and workflows to bring it in.")
+            "chats\" in its View agent on Agents & workflows to bring it in.")
 
 
 # Returns: Guest row ``row``'s guest: a built-in guest, or the saved agent it is (as saved now,
@@ -380,7 +379,7 @@ def skill_text(g: Guest) -> str:
 
 
 # Returns: Haskap's short guest frame (skills/guest.md) with guest ``g``'s name in it: what its
-#   session is given before its skill, and what Agents and workflows shows as its instructions.
+#   session is given before its skill, and what Agents & workflows shows as its instructions.
 def frame(g: Guest) -> str:
     if g.kind == "researcher":
         return skill(g.own_skill)
@@ -443,7 +442,7 @@ def invite(cid: str, name: str, *, connection: str = "", available: list[str] | 
         guests = conv.doc.setdefault("guests", [])
         if any(x["id"] == g.id for x in guests):
             raise AgentError(f"the {g.name} is already here")
-        # Its roster, with Spread models as set on Agents and workflows (harness.haskap_agents.spread).
+        # Its roster, with Spread models as set on Agents & workflows (harness.haskap_agents.spread).
         pick = spread.choose_guest(conv.doc, g.id, available, connection)
         now = _now()
         # (A saved agent's row also keeps its kind and the @ handle it answers to.)
@@ -493,21 +492,27 @@ def dismiss(cid: str, name: str, *, why: str = "removed", root: Path | None = No
         raise Busy("Someone is speaking in this conversation; wait for them to finish.")
     try:
         conv = _load_conv(Planner, cid, root)
-        with conv.mu:
-            guests = conv.doc.get("guests") or []
-            row = _here_row(guests, name)
-            if row is None:
-                raise AgentError(f"{name!r} is not a guest here")
-            gid, gname = str(row["id"]), str(row.get("name") or row["id"])
-            # (Its row in the ledger keeps its topic: what it knew, when it comes back.)
-            conv.doc["guests"] = [x for x in guests if x["id"] != gid]
-        floor.of(cid).lower_hand(gid)
-        conv.add("system", f"{gname} left · {LEFT.get(why, LEFT['removed'])}", guest=gid,
-                 left=why if why in LEFT else "removed")
+        _leave(conv, name, why)
         conv.save()
         return conv.view()
     finally:
         lock.release()
+
+
+# Guest ``name`` leaves ``conv`` (its caller holds the lock and saves): its row goes, and a
+#   quiet line says so. Errors: AgentError when it is not here.
+def _leave(conv, name: str, why: str) -> None:
+    with conv.mu:
+        guests = conv.doc.get("guests") or []
+        row = _here_row(guests, name)
+        if row is None:
+            raise AgentError(f"{name!r} is not a guest here")
+        gid, gname = str(row["id"]), str(row.get("name") or row["id"])
+        # (Its row in the ledger keeps its topic: what it knew, when it comes back.)
+        conv.doc["guests"] = [x for x in guests if x["id"] != gid]
+    floor.of(conv.id).lower_hand(gid)
+    conv.add("system", f"{gname} left · {LEFT.get(why, LEFT['removed'])}", guest=gid,
+             left=why if why in LEFT else "removed")
 
 
 # Removes guest ``name`` from ``cid`` now, as × on its chip (or the corner notification's
@@ -527,12 +532,20 @@ def dismiss_now(cid: str, name: str, *, why: str = "removed", root: Path | None 
         with fl.mu:
             if gid in fl.queue:
                 fl.queue.remove(gid)
-            speaking = fl.speaker == gid
-            if speaking:
-                fl.cancel.set()
-        end = time.monotonic() + floor.STOP_WAIT
-        while speaking and fl.speaker == gid and time.monotonic() < end:
-            time.sleep(0.05)
+        if fl.writing():
+            # Agents write now (a wave holds the conversation): it stops if it is one of them,
+            # and the wave lets it go at once (_leave_now).
+            ev = threading.Event()
+            with _LEAVING_MU:
+                _LEAVING.setdefault(cid, {})[gid] = (why, ev)
+            fl.stop(gid)
+            if ev.wait(floor.STOP_WAIT):
+                return _load_conv(Planner, cid, root).view()
+            with _LEAVING_MU:
+                taken = (_LEAVING.get(cid) or {}).pop(gid, None) is None
+            if taken:                       # let go just now
+                ev.wait(1.0)
+                return _load_conv(Planner, cid, root).view()
     return dismiss(cid, name, why=why, root=root)
 
 
@@ -906,18 +919,30 @@ def _row(doc: dict, aid: str) -> dict | None:
     return next((x for x in doc.get("guests") or [] if x.get("id") == aid), None)
 
 
-# One agent after another takes the floor of ``cid`` and speaks (Haskap's floor control).
+# The agents of a text chat that write at once: each is a model session of its own (memory, and
+#   its plan's rate limit), so the rest of a wave wait for a free place. A voice call has one at a
+#   time (harness.voice.call).
+PARALLEL = 4
+
+
+# The agents of ``cid`` take the floor in waves and speak (Haskap's floor control): every agent
+#   queued now writes at once, each from the chat as it stands, and each reply lands as soon as
+#   it is done; what they said may bring others in (their area, or an @ of theirs), who write
+#   together in the next wave, having read the first.
 # Inputs: ``plan`` [(agent id, event key)] in order: the key is "" for an agent the person named
 #   (it answers ``text`` as asked), else the event it joins in on (each agent once per event);
 #   ``events`` {key: (label, words)} what a joining agent is given for its event; ``epoch`` the
-#   person's message this round answers: once they send another, the round gives way (the agent
-#   speaking stops, the rest wait to answer the new message); ``more`` the person asked for more
-#   than ``cap`` agent replies. What an agent says may land in another's area: that one joins in
-#   too, within the cap.
-# Returns: The cards of the agents that spoke, in order (each with ``said``).
+#   person's message this round answers: once they send another, the round gives way (the agents
+#   writing stop, the rest wait to answer the new message); ``more`` the person asked for more
+#   than ``cap`` agent replies. An agent of "Works with others" may ask another by name, who
+#   answers it (again, if it spoke already), up to TEAM_ASKS in the round.
+# Returns: The cards of the agents that spoke, in the order they finished.
+# Errors: Busy while someone else speaks.
 def _turns(cid: str, plan: list[tuple[str, str]], text: str, opener, *,
            root: Path | None, epoch: int, more: bool = False, cap: int = floor.REPLY_CAP,
            events: dict | None = None, asked: str = "person", allowed=()) -> list[dict]:
+    from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+
     fl = floor.of(cid)
     events = dict(events or {})
     queue = [(a, k) for a, k in plan if a]
@@ -926,89 +951,133 @@ def _turns(cid: str, plan: list[tuple[str, str]], text: str, opener, *,
     asked_by_agents = 0
     try:
         while queue:
-            aid, key = queue.pop(0)
-            # (An agent another agent asked by name answers past the cap, up to TEAM_ASKS.)
-            by_agent = key.startswith("agent:")
-            if fl.epoch != epoch or _stop_asked(cid) or (not more and len(done) >= cap
-                                                         and not by_agent):
+            if fl.epoch != epoch or _stop_asked(cid):
                 break
+            # This wave: every agent queued now, each once, within the cap (an agent another
+            #   asked by name answers past it).
+            wave: list[tuple[str, str]] = []
+            rest: list[tuple[str, str]] = []
+            for aid, key in queue:
+                by_agent = key.startswith("agent:")
+                if any(a == aid for a, _ in wave):
+                    rest.append((aid, key))
+                elif by_agent or more or len(done) + len(wave) < cap:
+                    wave.append((aid, key))
+            queue = rest
             lock = _lock(cid)
             if not lock.acquire(timeout=floor.STOP_WAIT):
                 raise Busy("Someone is speaking in this conversation; wait for them to finish.")
-            card, joining = None, []
+            stop_all = False
             try:
                 conv = _load_conv(Planner, cid, root)
-                row = _row(conv.doc, aid)
-                if row is None or fl.epoch != epoch:
-                    continue
-                if key and not key.endswith(":again") and not by_agent \
-                        and aid not in allowed and not acting.on(aid):
-                    # Its Acts on its own pill is off: it asks the person instead of joining in.
-                    label, words = events.get(key) or ("", text)
-                    with conv.mu:
-                        floor.mark_joined(conv.doc, aid, key)
-                    _ask(conv, {"kind": "guest", "agent": aid, "name": row["name"], "key": key,
-                                "label": label, "words": str(words)[:1500]},
-                         f"{row['name']} has something to add")
-                    conv.save()
-                    continue
-                cancel = fl.begin(aid)
-                if key:
-                    with conv.mu:
-                        floor.mark_joined(conv.doc, aid, key)
-                label, words = (events.get(key) or ("", text)) if key else ("", text)
-                # (One the person's message stopped answers it as asked, not as joining in.)
-                card = _speak(conv, row, words, opener, asked=asked,
-                              joined=bool(key) and not key.endswith(":again") and not by_agent,
-                              label=label,
-                              cancelled=lambda c=cancel: c.is_set() or _stop_asked(cid))
-                if card.get("stopped") and fl.epoch == epoch and _stop_asked(cid):
-                    conv.add("system", f"You stopped {row['name']}", guest=aid, floor="stopped")
-                if not card.get("stopped") and not card.get("failed"):
-                    # What it said may be about another agent's topic: that one joins in.
-                    said = " ".join([str(card.get("said") or ""), str(card.get("summary") or ""),
-                                     *[str(p) for p in card.get("points") or []]])
-                    k = f"msg:{card.get('id')}"
-                    taken = {a for a, _ in queue} | {str(c.get("guest")) for c in done} | {aid}
-                    joining = floor.area(conv, said, k, but=taken)
-                    with conv.mu:
-                        for a in joining:
-                            floor.touch(conv.doc, a)
-                    events[k] = (JOIN_LABEL, f"{row['name']} said: {said[:1500]}")
-                    joining = [(a, k) for a in joining]
-                    if acting.team(aid):
-                        # It works with the others: the agents it @mentioned answer it, and an
-                        # @you reaches the person as a "needs you" notification.
-                        reply = str(card.get("said") or "")
-                        for r in mentioned(conv.doc, reply):
-                            if r["id"] in taken or asked_by_agents >= TEAM_ASKS:
-                                continue
-                            asked_by_agents += 1
-                            ka = f"agent:{card.get('id')}:{r['id']}"
-                            events[ka] = (f"{row['name']} asks you, by name:",
-                                          f"{row['name']} said: {reply[:1500]}")
-                            joining = [(a, x) for a, x in joining if a != r["id"]]
-                            joining.insert(0, (r["id"], ka))
-                            taken.add(r["id"])
-                        if _ASKS_YOU.search(reply):
-                            _needs_you(conv, row["name"], reply, str(card.get("id") or ""))
+                jobs = []
+                for aid, key in wave:
+                    row = _row(conv.doc, aid)
+                    if row is None or fl.epoch != epoch:
+                        continue
+                    by_agent = key.startswith("agent:")
+                    if key and not key.endswith(":again") and not by_agent \
+                            and aid not in allowed and not acting.on(aid):
+                        # Its level is Asks first: it asks the person instead of joining in.
+                        label, words = events.get(key) or ("", text)
+                        with conv.mu:
+                            floor.mark_joined(conv.doc, aid, key)
+                        _ask(conv, {"kind": "guest", "agent": aid, "name": row["name"], "key": key,
+                                    "label": label, "words": str(words)[:1500]},
+                             f"{row['name']} has something to add")
+                        continue
+                    if key:
+                        with conv.mu:
+                            floor.mark_joined(conv.doc, aid, key)
+                    label, words = (events.get(key) or ("", text)) if key else ("", text)
+                    # (One the person's message stopped answers it as asked, not as joining in.)
+                    joined = bool(key) and not key.endswith(":again") and not by_agent
+                    jobs.append((aid, row, words, label, joined))
                 conv.save()
+
+                def one(job, conv=conv):
+                    aid, row, words, label, joined = job
+                    if fl.epoch != epoch or _stop_asked(cid):
+                        return None
+                    cancel = fl.begin(aid)
+                    try:
+                        return _speak(conv, row, words, opener, asked=asked, joined=joined,
+                                      label=label,
+                                      cancelled=lambda: cancel.is_set() or _stop_asked(cid))
+                    finally:
+                        fl.end(aid)
+
+                writing = {j[0] for j in jobs}
+                with ThreadPoolExecutor(max_workers=max(1, min(PARALLEL, len(jobs)))) as pool:
+                    futures = {pool.submit(one, j): j for j in jobs}
+                    pending = set(futures)
+                    while pending:
+                        finished, pending = wait(pending, timeout=0.2,
+                                                 return_when=FIRST_COMPLETED)
+                        # (× on a chip while the wave runs: the agent leaves now, here.)
+                        _leave_now(conv, cid)
+                        for f in finished:
+                            aid, row = futures[f][0], futures[f][1]
+                            writing.discard(aid)
+                            card = f.result()
+                            if card is None:
+                                continue
+                            if card.get("stopped"):
+                                if fl.epoch != epoch:
+                                    fl.note_stopped(aid)   # said with the person's new message
+                                    stop_all = True
+                                elif _stop_asked(cid):
+                                    conv.add("system", f"You stopped {row['name']}", guest=aid,
+                                             floor="stopped")
+                                    stop_all = True
+                                conv.save()
+                                continue                   # removed while it spoke: the others go on
+                            done.append(card)
+                            joining: list[tuple[str, str]] = []
+                            if not card.get("failed"):
+                                # What it said may be about another agent's topic: that one joins in.
+                                said = " ".join([str(card.get("said") or ""),
+                                                 str(card.get("summary") or ""),
+                                                 *[str(p) for p in card.get("points") or []]])
+                                k = f"msg:{card.get('id')}"
+                                taken = {a for a, _ in queue} | {str(c.get("guest")) for c in done} \
+                                    | writing | {aid}
+                                with conv.mu:
+                                    ids = floor.area(conv, said, k, but=taken)
+                                    for a in ids:
+                                        floor.touch(conv.doc, a)
+                                events[k] = (JOIN_LABEL, f"{row['name']} said: {said[:1500]}")
+                                joining = [(a, k) for a in ids]
+                                if acting.team(aid):
+                                    # It works with the others: the agents it @mentioned answer
+                                    # it (again, if they spoke already), and an @you reaches the
+                                    # person as a "needs you" notification.
+                                    reply = str(card.get("said") or "")
+                                    with conv.mu:
+                                        named = mentioned(conv.doc, reply)
+                                    for r in named:
+                                        if r["id"] == aid or r["id"] in writing \
+                                                or any(a == r["id"] for a, _ in queue) \
+                                                or asked_by_agents >= TEAM_ASKS:
+                                            continue
+                                        asked_by_agents += 1
+                                        ka = f"agent:{card.get('id')}:{r['id']}"
+                                        events[ka] = (f"{row['name']} asks you, by name:",
+                                                      f"{row['name']} said: {reply[:1500]}")
+                                        joining = [(a, x) for a, x in joining if a != r["id"]]
+                                        joining.insert(0, (r["id"], ka))
+                                    if _ASKS_YOU.search(reply):
+                                        _needs_you(conv, row["name"], reply,
+                                                   str(card.get("id") or ""))
+                            conv.save()
+                            for a, k in joining:
+                                queue.append((a, k))
+                                fl.wait([a])
+                    _leave_now(conv, cid)
             finally:
-                fl.end(aid)
                 lock.release()
-            if card is None:
-                continue
-            if card.get("stopped"):
-                if fl.epoch != epoch:
-                    fl.note_stopped(aid)        # said with the person's new message
-                    break
-                if _stop_asked(cid):
-                    break
-                continue                         # removed while it spoke: the others go on
-            done.append(card)
-            for a, k in joining:
-                queue.append((a, k))
-                fl.wait([a])
+            if stop_all:
+                break
     finally:
         with fl.mu:
             if fl.epoch == epoch:
@@ -1016,6 +1085,23 @@ def _turns(cid: str, plan: list[tuple[str, str]], text: str, opener, *,
                     if a in fl.queue:
                         fl.queue.remove(a)
     return done
+
+
+# Agents to remove from a conversation while its agents write ({cid: {agent id: (why, done)}}):
+#   dismiss_now asks, and the wave that holds the conversation lets them go (_leave_now).
+_LEAVING: dict[str, dict[str, tuple[str, threading.Event]]] = {}
+_LEAVING_MU = threading.Lock()
+
+
+# Lets every agent asked to leave ``cid`` go, in ``conv`` (its wave holds the lock).
+def _leave_now(conv, cid: str) -> None:
+    with _LEAVING_MU:
+        asked = _LEAVING.pop(cid, {})
+    for gid, (why, ev) in asked.items():
+        with contextlib.suppress(AgentError):
+            _leave(conv, gid, why)
+            conv.save()
+        ev.set()
 
 
 # The person @mentions one or more agents in ``cid``: each joins (one not here yet is invited by
@@ -1119,8 +1205,9 @@ def reply_to_guests(cid: str, names: list[str], *, root: Path | None = None,
         fl.end(floor.HASKAP)
 
 
-# The most agents other agents may ask by name in one round (each answers once).
-TEAM_ASKS = 3
+# The most answers agents of "Works with others" may ask of each other by name in one round (an
+#   agent may be asked again, so they can go back and forth).
+TEAM_ASKS = 6
 # An agent asking for the person's attention in what it said ("@you").
 _ASKS_YOU = re.compile(r"(?<![\w@])@you(?![\w-])", re.IGNORECASE)
 

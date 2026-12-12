@@ -73,7 +73,7 @@ const NEWPLAN_CSS = `
   --ac-orange:color-mix(in oklab,#ea580c 72%,var(--ink));--ac-fuchsia:color-mix(in oklab,#c026d3 72%,var(--ink))}
 .np-msgs > .np-msg[data-who=guest],.np-msgs > .np-msg[data-who=card]{border-inline-start:3px solid var(--agent-color,var(--st-warning))}
 .np-msgs > .np-msg[data-mark]::before{content:attr(data-mark);position:absolute;inset-inline-start:-40px;top:0;width:30px;height:30px;box-sizing:border-box;border-radius:min(50%,var(--r-cap));display:grid;place-items:center;font-size:11.5px;font-weight:700;background:var(--accent-fill);color:var(--on-accent)}
-.np-msgs > .np-msg[data-logo]::before{background:var(--raised) url("/assets/haskap-oss.svg") center/18px auto no-repeat;box-shadow:inset 0 0 0 1px var(--line)}
+.np-msgs > .np-msg[data-logo]::before{background:var(--raised) url("/assets/haskap-oss.svg") center/90% auto no-repeat;box-shadow:inset 0 0 0 1px var(--line)}
 .np-msgs > .np-msg[data-who=guest]::before,.np-msgs > .np-msg[data-who=card]::before{background:var(--panel);color:var(--agent-color,var(--st-warning));border:1.5px solid var(--agent-color,var(--st-warning))}
 /* An agent's picture in its mark, in place of its letter; its color stays as the ring. */
 .np-msgs > .np-msg[data-avatar]::before{content:'';background:var(--agent-avatar) center/cover no-repeat,var(--panel);border-width:2px}
@@ -243,7 +243,7 @@ let npNewPack = '';
 // null (GET /api/agents/opening; npOpeningInto).
 let npOpening = null;
 
-// New agent (Agents and workflows): agents are made through Haskap, never in a form. Opens a new
+// New agent (Agents & workflows): agents are made through Haskap, never in a form. Opens a new
 // conversation with Haskap's own first message (npOpeningInto); the person's first message
 // describes the agent; Haskap asks what it needs and proposes it. With an agent of the person's
 // ({id, name}: Edit with Haskap in its View agent), the conversation starts from that agent as
@@ -258,7 +258,7 @@ function npStartAgent(agent){
   const box = $('#input'); if (box) box.focus();
 }
 
-// New workflow (Agents and workflows' Workflows tab, or a skill pack's "Add to a workflow" with
+// New workflow (Agents & workflows' Workflows tab, or a skill pack's "Add to a workflow" with
 // {pack}): a new conversation with Haskap's own first message about workflows; Haskap plans one
 // from catalog entries and skills, kept on the Workflows tab.
 function npStartWorkflow(opts){
@@ -319,9 +319,9 @@ function npOpeningInto(box){
 }
 
 // The agent Haskap proposed (v.agent: {version, fields, tools, skills, saved, edit_of}): the same
-// card as on Agents and workflows, without its maker, with Save agent and Change it while it is
+// card as on Agents & workflows, without its maker, with Save agent and Change it while it is
 // proposed and View agent and View details working here (page/myagents.js awProposedCard); once
-// saved, "✓ Saved · Open in Agents and workflows". Changes to an agent of the person's (edit_of:
+// saved, "✓ Saved · Open in Agents & workflows". Changes to an agent of the person's (edit_of:
 // Edit with Haskap) are "Proposed changes", saved as its new version, its limits kept as they
 // are. Returns the element.
 function npAgent(cid, v, refresh){
@@ -987,7 +987,7 @@ function npStop(cid, v, refresh){
   }
   if (t.kind === 'plan_limit') {
     const prof = el('button', 'ghost', T('Change its models')); prof.type = 'button'; prof.id = 'open-planner-profile';
-    // Its View agent in Agents and workflows, with its model menu open (page/myagents.js).
+    // Its View agent in Agents & workflows, with its model menu open (page/myagents.js).
     prof.onclick = () => awOpenAgent('haskap', {model: true}); row.append(prof);
   }
   let retry;
@@ -1390,18 +1390,18 @@ async function renderAgentConversation(cid){
     });
     // A turn not drawn in a message: the one running now (at the end), or one whose message is not
     // shown, where it happened.
-    let running = null;
+    const running = [];
     for (const t of turns.values()) {
       if (placed.has(t.id)) continue;
-      if (t.state === 'working') { running = t; continue; }
+      if (t.state === 'working') { running.push(t); continue; }
       if (!(t.actions || []).length || !npTimeline(cid, t)) continue;
       const b = npTurnBubble(cid, t); npTint(b, t.who, v);
       const after = [...msgs.children].find(k => Number(k.dataset.at) > Number(t.t1 || t.t0));
       if (after) msgs.insertBefore(b, after); else msgs.append(b);
     }
-    // The running turn is its agent's own bubble from its start (its mark, its name, and Working
-    // with its timer), never a line with no one's name.
-    if (running) { const rb = npTurnBubble(cid, running); npTint(rb, running.who, v); msgs.append(rb); }
+    // Each running turn is its agent's own bubble from its start (its mark, its name, and Working
+    // with its timer), never a line with no one's name; agents writing at once each have theirs.
+    for (const t of running) { const rb = npTurnBubble(cid, t); npTint(rb, t.who, v); msgs.append(rb); }
     body.append(msgs);
     // Haskap's task and plan: the Proposed plan card (page/plan.js) with the workflow that runs
     // it, to start on the host, where it was proposed; each earlier version's, read only, where it
@@ -1411,8 +1411,9 @@ async function renderAgentConversation(cid){
     let planRows = [], planLast = null;
     // In order: a first plan is drawn once the running turn shows it proposing it, never before.
     // (Only a plan that came during the running turn: v.plan_at, after it began.)
-    const holdPlan = !!(running && v.task && !(v.plan_versions || []).length && Number(v.plan_at || 0) >= Number(running.t0 || 0)
-      && !(running.actions || []).some(a => a.kind === 'propose_task'));
+    const mine = running.find(t => t.who === 'haskap');
+    const holdPlan = !!(mine && v.task && !(v.plan_versions || []).length && Number(v.plan_at || 0) >= Number(mine.t0 || 0)
+      && !(mine.actions || []).some(a => a.kind === 'propose_task'));
     if (v.task && plans && !holdPlan) {
       const version = v.task.version || 0;
       planRows = hostPlanChat(v, {live: planDrawn !== null && version > planDrawn,
@@ -1423,7 +1424,7 @@ async function renderAgentConversation(cid){
     // An agent not used in a while: a quiet line here, with Remove and Keep (npIdleLines).
     const idle = npIdleLines(cid, v, refresh); if (idle) body.append(idle);
     // Working, before its turn has begun (the running turn's own bubble says it after).
-    if (v.speaking && !running) { const w = uiWorkingLine('p', T('Working…')); w.dataset.part = 'np-working'; body.append(w); }
+    if (v.speaking && !running.length) { const w = uiWorkingLine('p', T('Working…')); w.dataset.part = 'np-working'; body.append(w); }
     // A turn that did not finish (a plan's limit, the request allowance, your Stop, a failure):
     // said plainly where the reply would have been, with what to do and a retry of the saved message.
     if (v.stop && !v.speaking) body.append(npStop(cid, v, refresh));

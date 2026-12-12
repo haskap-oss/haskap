@@ -116,7 +116,8 @@ def test_the_floor_order_is_the_person_then_the_named_then_joining_agents(tmp_pa
     assert guests[1]["topic"] == "failure modes"
     # Both stay.
     assert [g["id"] for g in v["guests"]] == ["critic", "reviewer"]
-    assert floor.of(cid).view() == {"speaker": "", "queue": [], "hands": [], "busy": False}
+    assert floor.of(cid).view() == {"speaker": "", "speakers": [], "queue": [], "hands": [],
+                                    "busy": False}
 
 
 def test_at_most_two_agent_replies_unless_the_person_asks_for_more(tmp_path):

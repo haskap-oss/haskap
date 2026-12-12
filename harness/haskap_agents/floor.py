@@ -131,6 +131,10 @@ def _now() -> float:
 class Floor:
     def __init__(self):
         self.mu = threading.Lock()
+        # The agents writing now, each with the stop of its reply (several at once in a text
+        #   chat: groupchat._turns); ``speaker`` and ``cancel`` the latest of them (a voice
+        #   call has one at a time).
+        self.speakers: dict[str, threading.Event] = {}
         self.speaker = ""
         self.cancel = threading.Event()
         self.epoch = 0
@@ -181,7 +185,7 @@ class Floor:
     def begin(self, aid: str) -> threading.Event:
         with self.mu:
             self.speaker = aid
-            self.cancel = threading.Event()
+            self.cancel = self.speakers[aid] = threading.Event()
             if aid in self.queue:
                 self.queue.remove(aid)
             return self.cancel
@@ -189,8 +193,24 @@ class Floor:
     # The speaker ``aid`` is done.
     def end(self, aid: str) -> None:
         with self.mu:
+            self.speakers.pop(aid, None)
             if self.speaker == aid:
-                self.speaker = ""
+                self.speaker = next(reversed(self.speakers), "")
+                self.cancel = self.speakers.get(self.speaker) or threading.Event()
+
+    # Stops agent ``aid``'s reply if it writes one now. Returns: whether it was writing.
+    def stop(self, aid: str) -> bool:
+        with self.mu:
+            ev = self.speakers.get(aid)
+            if ev is None:
+                return False
+            ev.set()
+            return True
+
+    # Returns: The agents writing now (not Haskap).
+    def writing(self) -> list[str]:
+        with self.mu:
+            return [a for a in self.speakers if a != HASKAP]
 
     # Puts ``aids`` in the queue, in order (once each).
     def wait(self, aids) -> None:
@@ -202,23 +222,21 @@ class Floor:
     # Whether an agent (not Haskap) speaks now or waits for the floor.
     def agents_busy(self) -> bool:
         with self.mu:
-            return bool(self.queue) or (bool(self.speaker) and self.speaker != HASKAP)
+            return bool(self.queue) or any(a != HASKAP for a in self.speakers)
 
-    # The person spoke (a message, or their voice on a call): the agent reply being written is
-    #   stopped, the queue gives way (those agents answer the new message instead), and the
+    # The person spoke (a message, or their voice on a call): the agent replies being written
+    #   are stopped, the queue gives way (those agents answer the new message instead), and the
     #   person's message starts a new round.
-    # Returns: (the new epoch, the agent stopped mid-reply or "").
+    # Returns: (the new epoch, the first agent stopped mid-reply or "").
     def person_speaks(self) -> tuple[int, str]:
         with self.mu:
             self.epoch += 1
-            stopped = ""
-            if self.speaker and self.speaker != HASKAP:
-                stopped = self.speaker
-                self.cancel.set()
-            self.carried = [a for a in ([stopped] if stopped else []) + list(self.queue)
-                            if a]
+            stopped = [a for a in self.speakers if a != HASKAP]
+            for a in stopped:
+                self.speakers[a].set()
+            self.carried = [a for a in [*stopped, *self.queue] if a]
             self.queue.clear()
-            return self.epoch, stopped
+            return self.epoch, (stopped[0] if stopped else "")
 
     # Returns: The agents the last person's message stopped or left waiting (once: taken).
     def take_carried(self) -> list[str]:
@@ -237,11 +255,14 @@ class Floor:
             if aid in self.hands:
                 self.hands.remove(aid)
 
-    # Returns: What the page is told: {"speaker", "queue", "hands", "busy"}.
+    # Returns: What the page is told: {"speaker", "speakers" (every agent writing now), "queue",
+    #   "hands", "busy"}.
     def view(self) -> dict:
         with self.mu:
-            return {"speaker": self.speaker, "queue": list(self.queue), "hands": list(self.hands),
-                    "busy": bool(self.queue) or (bool(self.speaker) and self.speaker != HASKAP)}
+            writing = [a for a in self.speakers if a != HASKAP]
+            return {"speaker": self.speaker, "speakers": list(self.speakers),
+                    "queue": list(self.queue), "hands": list(self.hands),
+                    "busy": bool(self.queue) or bool(writing)}
 
 
 _FLOORS: dict[str, Floor] = {}

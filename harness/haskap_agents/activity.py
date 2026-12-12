@@ -29,8 +29,9 @@
 #                        starts; {"e": "act", ...the action} when a call ends; {"e": "end", "turn",
 #                        "t1", "state"} when the turn ends
 #   activity-diffs/<id>.diff   an edit's whole diff (a unified diff, at most DIFF_FILE_BYTES)
-# The running turn and its calls under way are held in this process (one speaker at a time, under
-# the conversation's lock), so the view shows them while the turn runs.
+# The running turns and their calls under way are held in this process (several agents may write
+# at once in a text chat: harness.haskap_agents.groupchat._turns), so the view shows them while
+# they run.
 #
 # An action: {"id", "turn", "who" (agent id: "haskap" or a guest's), "name", "tool", "kind" (what
 # the page words it by: read, run, edit, web_search, look, ...), "group" (like actions in a row
@@ -74,8 +75,9 @@ READ_BYTES = 3_000_000
 WEB_RESULTS = 8
 
 _MU = threading.RLock()
-# The running turn of each conversation: {"id", "who", "name", "t0", "actions": [...]}.
-_TURNS: dict[str, dict] = {}
+# The running turns of each conversation, oldest first: [{"id", "who", "name", "t0",
+#   "actions": [...]}].
+_TURNS: dict[str, list[dict]] = {}
 # The call under way in this thread: (conversation id, action).
 _LOCAL = threading.local()
 # The actions waiting for the person's yes now (wait_for_yes), in this process: action id ->
@@ -239,7 +241,9 @@ def begin_turn(cid: str, root: Path | None, who: str, name: str) -> dict:
     t = {"id": "t" + secrets.token_hex(6), "who": str(who), "name": str(name), "t0": _now(),
          "actions": [], "root": root}
     with _MU:
-        _TURNS[cid] = t
+        _TURNS.setdefault(cid, []).append(t)
+    # (What this thread says from now is said in this turn: running_turn.)
+    _LOCAL.turn = (cid, t)
     _append(cid, root, {"e": "turn", "turn": t["id"], "who": t["who"], "name": t["name"],
                         "t0": t["t0"]})
     return t
@@ -249,14 +253,31 @@ def begin_turn(cid: str, root: Path | None, who: str, name: str) -> dict:
 #   (its result never came) ends as failed.
 def end_turn(cid: str, root: Path | None, t: dict, state: str = "done") -> None:
     with _MU:
-        if _TURNS.get(cid) is t:
+        live = _TURNS.get(cid) or []
+        live[:] = [x for x in live if x is not t]
+        if not live:
             _TURNS.pop(cid, None)
         left = [a for a in t["actions"] if a.get("state") == "running"]
     for a in left:
         a.update(state="failed", t1=_now(), why="The turn ended before this call answered.")
         a.pop("live", None)
         _append(cid, root, {"e": "act", **a})
+    if getattr(_LOCAL, "turn", None) and _LOCAL.turn[1] is t:
+        _LOCAL.turn = None
     _append(cid, root, {"e": "end", "turn": t["id"], "t1": _now(), "state": str(state)})
+
+
+# Returns: Conversation ``cid``'s running turn of agent ``who`` (the latest), else its latest
+#   running turn of anyone (a call made for the turn under way: the researcher Haskap asked),
+#   or None. Hold _MU.
+def _turn_of(cid: str, who: str = "") -> dict | None:
+    live = _TURNS.get(cid) or []
+    return next((t for t in reversed(live) if t["who"] == who), None) or (live[-1] if live else None)
+
+
+# Returns: Conversation ``cid``'s running turn with id ``tid``, or None. Hold _MU.
+def _turn_id(cid: str, tid) -> dict | None:
+    return next((t for t in _TURNS.get(cid) or [] if t["id"] == tid), None)
 
 
 # A turn of ``who`` in ``cid`` for a with-block: its state is ``t["state"]`` when the block set
@@ -279,10 +300,14 @@ def turn(cid: str, root: Path | None, who: str, name: str):
         end_turn(cid, root, t, t.get("state") or "done")
 
 
-# Returns: The id of conversation ``cid``'s running turn, or "".
+# Returns: The id of conversation ``cid``'s running turn this thread speaks in (else its latest),
+#   or "".
 def running_turn(cid: str) -> str:
+    mine = getattr(_LOCAL, "turn", None)
     with _MU:
-        t = _TURNS.get(cid)
+        if mine and mine[0] == cid and any(x is mine[1] for x in _TURNS.get(cid) or []):
+            return mine[1]["id"]
+        t = _turn_of(cid)
         return t["id"] if t else ""
 
 
@@ -299,7 +324,7 @@ class Recorder:
     #   its own). Returns: The action.
     def start(self, tool: str, args) -> dict:
         with _MU:
-            t = _TURNS.get(self.cid)
+            t = _turn_of(self.cid, self.who)
         own = None
         if t is None:
             t = own = begin_turn(self.cid, self.root, self.who, self.name)
@@ -371,8 +396,8 @@ def wait_for_yes(what: str) -> str:
         return ""
     cid, a = cur[0], cur[1]
     with _MU:
-        t = _TURNS.get(cid)
-        root = t.get("root") if t is not None and t["id"] == a.get("turn") else None
+        t = _turn_id(cid, a.get("turn"))
+        root = t.get("root") if t is not None else None
         _WAITING[a["id"]] = {"cid": cid, "turn": a.get("turn"), "root": root}
     note(state="waiting", target=safe(what, 200))
     return a["id"]
@@ -394,9 +419,8 @@ def answered(aid: str, state: str, meta: str = "", why: str = "") -> None:
         fields["why"] = safe(why, WHY_CHARS)
     rec = None
     with _MU:
-        t = _TURNS.get(cid)
-        a = next((x for x in t["actions"] if x.get("id") == aid), None) \
-            if t is not None and t["id"] == w["turn"] else None
+        t = _turn_id(cid, w["turn"])
+        a = next((x for x in t["actions"] if x.get("id") == aid), None) if t is not None else None
         if a is not None:
             if a.get("state") == "running":         # its tool has not answered yet
                 a.setdefault("noted", {}).update(fields)
@@ -791,12 +815,13 @@ def _lines(cid: str, root: Path | None) -> list[dict]:
 #   something, and the running one), "working" (a turn runs now), "now" (this computer's time,
 #   so the page's timers agree with it)}.
 def view(cid: str, root: Path | None = None, *, turns: int = VIEW_TURNS) -> dict:
-    live = running(cid)
+    live = running_all(cid)
+    now = {t["id"] for t in live}
     by: dict[str, dict] = {}
     order: list[str] = []
     for d in _lines(cid, root):
         e, tid = d.get("e"), str(d.get("turn") or "")
-        if not tid or (live and tid == live["id"]):
+        if not tid or tid in now:
             continue
         if e == "turn":
             by[tid] = {"id": tid, "who": d.get("who") or "", "name": d.get("name") or "",
@@ -818,10 +843,8 @@ def view(cid: str, root: Path | None = None, *, turns: int = VIEW_TURNS) -> dict
             for a in t["actions"]:
                 _settled(a)
             out.append(t)
-    out = out[-turns:]
-    if live:
-        out.append(live)
-    return {"turns": out, "working": live is not None, "now": _now()}
+    out = out[-turns:] + live
+    return {"turns": out, "working": bool(live), "now": _now()}
 
 
 # Returns: Conversation ``cid``'s running turn as view gives it ({"id", "who", "name", "t0",
@@ -829,11 +852,22 @@ def view(cid: str, root: Path | None = None, *, turns: int = VIEW_TURNS) -> dict
 #   or None. Read from this process only, so it is cheap to read often (a voice call's poll).
 #   brief: each action without its diff, output, results and arguments (what a call tile needs).
 def running(cid: str, *, brief: bool = False) -> dict | None:
+    with _MU:
+        t = _turn_of(cid)
+    return _shown(t, brief) if t is not None else None
+
+
+# Returns: Every running turn of conversation ``cid`` as running gives one, oldest first.
+def running_all(cid: str, *, brief: bool = False) -> list[dict]:
+    with _MU:
+        live = list(_TURNS.get(cid) or [])
+    return [_shown(t, brief) for t in live]
+
+
+# Returns: Running turn ``t`` as running gives it.
+def _shown(t: dict, brief: bool) -> dict:
     heavy = ("diff", "out", "results", "args", "live", "noted")
     with _MU:
-        t = _TURNS.get(cid)
-        if t is None:
-            return None
         head = {k: t[k] for k in ("id", "who", "name", "t0")}
         acts = [{k: v for k, v in a.items() if k not in heavy} for a in t["actions"]] if brief \
             else copy.deepcopy(t["actions"])
@@ -858,5 +892,5 @@ def remove(cid: str, root: Path | None = None) -> None:
 
 
 __all__ = ("KINDS", "Recorder", "answered", "begin_turn", "diff", "diff_of", "end_turn",
-           "keep_diff", "note", "record_path", "refuse", "remove", "running", "running_turn", "safe",
+           "keep_diff", "note", "record_path", "refuse", "remove", "running", "running_all", "running_turn", "safe",
            "summarize_args", "tail", "turn", "view", "wait_for_yes")

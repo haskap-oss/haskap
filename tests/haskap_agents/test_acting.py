@@ -94,3 +94,67 @@ def test_working_with_others_an_agent_asks_another_and_you(tmp_path):
     [need] = [i for i in notifications.view()["items"] if i["title"] == "Critic needs you"]
     assert need["kind"] == "needs" and need["open"] == {"kind": "planner", "id": cid}
     assert "decide on retries" in need["words"] and "@you" not in need["words"]
+
+
+# Works with others: two agents go back and forth, each asking the other by name, and one asked
+# again answers again (it spoke already), up to groupchat.TEAM_ASKS in the round.
+def test_working_with_others_agents_go_back_and_forth(tmp_path):
+    cid, op, made = _world(
+        tmp_path,
+        [[verdict("concerns", "Streams may drop."), ("text", "@reviewer, does the API retry?")]],
+        [[verdict(), ("text", "Twice. @critic, is twice enough?")]],
+        [[verdict(), ("text", "Twice is enough.")]])
+    groupchat.invite(cid, "critic", available=BOTH, root=tmp_path)
+    groupchat.invite(cid, "reviewer", available=BOTH, root=tmp_path)
+    acting.set_all("team")
+    _haskap(made, "Noted.")
+    groupchat.post(cid, "@critic what can go wrong?", root=tmp_path, opener=op)
+    said = [t for w, t in _said(tmp_path, cid) if w in ("guest", "planner")]
+    assert said[-4:] == ["@reviewer, does the API retry?", "Twice. @critic, is twice enough?",
+                         "Twice is enough.", "Noted."]
+
+
+# Agents named together write at once (groupchat.PARALLEL as shipped): neither waits for the
+# other, each reply lands as soon as it is done (the faster first, though named second), and
+# Haskap replies once both are in.
+@pytest.mark.agents_at_once
+def test_agents_named_together_write_at_once_and_land_as_each_is_done(tmp_path):
+    import threading
+    import time
+
+    cid, op, made = _world(tmp_path)
+    groupchat.invite(cid, "critic", available=BOTH, root=tmp_path)
+    groupchat.invite(cid, "reviewer", available=BOTH, root=tmp_path)
+    acting.set_level("haskap", "join")
+    _haskap(made, "Noted both.")
+    together = threading.Barrier(2, timeout=10)
+    opened: list = []
+
+    class Session:
+        def __init__(self, kw):
+            self.kw, self.n = kw, len(opened)
+            opened.append(self)
+
+        def turn(self, **kw):
+            together.wait()             # each waits for the other: they write at once
+            if self.n == 0:
+                time.sleep(0.3)         # the first one opened is the slower
+            return {"status": "completed", "text": "slow" if self.n == 0 else "fast",
+                    "requests": 1}
+
+        def close(self):
+            pass
+
+    def guests(**kw):
+        if "# Haskap" in kw["instructions"]:
+            return op(**kw)
+        return Session(kw), {}
+
+    groupchat.post(cid, "@critic @reviewer what do you both think?", root=tmp_path,
+                   opener=guests)
+    msgs = planner.get(cid, root=tmp_path)["messages"]
+    said = [(m["who"], m["text"], m.get("guest")) for m in msgs if m["who"] in ("guest", "planner")]
+    assert [(w, t) for w, t, _ in said[-3:]] == [("guest", "fast"), ("guest", "slow"),
+                                                 ("planner", "Noted both.")]
+    assert {g for _, _, g in said[-3:-1]} == {"critic", "reviewer"}
+    assert len(opened) == 2

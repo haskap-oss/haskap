@@ -749,9 +749,10 @@ def speak(conv, row: dict, text: str, opener, *, asked: str = "person") -> dict:
             session = hosting.open_session(connection, groupchat.instructions(g), server.path,
                                            opener, place=conv.place(),
                                            limit=conv.spend_allowance(), agent=f"guest-{ID}")
-            r = session.turn(text=call_tools.note(conv.id, NAME) + brief(conv.doc, question,
-                                                                         asked),
-                             images=[], output_schema=None, timeout=TURN_SECONDS)
+            # (Read under the conversation's lock: other agents may write it at the same time.)
+            with conv.mu:
+                told = call_tools.note(conv.id, NAME) + brief(conv.doc, question, asked)
+            r = session.turn(text=told, images=[], output_schema=None, timeout=TURN_SECONDS)
         except Exception as exc:  # noqa: BLE001 - a guest's failure is said, never hidden
             r = {"status": "failed", "failure": {"detail": f"{type(exc).__name__}: {exc}"}}
         finally:
