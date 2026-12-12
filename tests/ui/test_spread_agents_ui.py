@@ -139,6 +139,9 @@ def test_the_toolbar_button_for_all_and_no_pills_on_the_cards(six, tmp_path, wid
         page.js("await until(() => document.getElementById('aw-spread-all').innerText.trim() === 'Spread models: Off for all', 10000); return 1")
         assert not any(spread.state()["agents"].values())
         assert page.js("return document.getElementById('aw-spread-all').getAttribute('aria-pressed')") == "false"
+        # Said in the Saved line, as other changes on the page are.
+        assert page.js("return (await until(() => document.querySelector('[data-part=custom-note] .saved-words'), 5000)).innerText") \
+            == "Spread models is off for all agents."
         # All off: on for all.
         page.click("#aw-spread-all")
         page.js("await until(() => document.getElementById('aw-spread-all').innerText.trim() === 'Spread models: On for all', 10000); return 1")

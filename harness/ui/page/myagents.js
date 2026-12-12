@@ -455,7 +455,8 @@ function awSpreadAll(){
     busy = false;
     if (!r || !r.ok) { customNote(T('Not changed: {error}', {error: customWhy(r) || T('try again.')})); return; }
     awSpreadSet((r.spread && r.spread.agents) || {});
-    if (typeof announce === 'function') announce(on ? T('Spread models is on for all agents.') : T('Spread models is off for all agents.'));
+    // Said in the Saved line (customNote: notifySaved, announced too).
+    customNote(on ? T('Spread models is on for all agents.') : T('Spread models is off for all agents.'));
   };
   b.awRedraw = draw;
   draw();
