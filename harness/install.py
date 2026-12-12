@@ -503,12 +503,12 @@ def install_component(cid: str, *, wait: float = 0) -> tuple[bool, str]:
             ok, line = install_component("node")
             if not ok:
                 return False, f"{cid}: needs Node first, which did not install ({line})"
-    if cid == "documents" and platform.system() == "Darwin":
+    if cid == "documents" and platform.system() in ("Darwin", "Windows"):
         from harness.runtime import toolchains
 
         if toolchains.pinned_uv() is None:
-            # The Mac has no setup.sh to install the pinned uv they are installed with; an
-            # unpinned uv on PATH (Homebrew's) is not used for them there.
+            # The Mac and Windows have no setup.sh to install the pinned uv they are installed
+            # with; an unpinned uv on PATH (Homebrew's) is not used for them there.
             ok, line = install_component("uv")
             if not ok:
                 return False, f"{cid}: needs the pinned uv first, which did not install ({line})"

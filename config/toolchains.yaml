@@ -76,6 +76,16 @@ uv:
     sha256: 617a3211261b0fc739562f0071aa34e9739797c510208ede8e2977c30903d041
     binary: uv-x86_64-apple-darwin/uv
     checked: "2026-11-22"        # against the release's uv-x86_64-apple-darwin.tar.gz.sha256
+  win32-x64:
+    url: https://github.com/astral-sh/uv/releases/download/0.13.9/uv-x86_64-pc-windows-msvc.zip
+    sha256: edd61f7f5728a56cc62455386661860bdfc7bab65872f39b0c25bdcc1d8e1beb
+    binary: uv.exe
+    checked: "2026-12-11"        # against the release's uv-x86_64-pc-windows-msvc.zip.sha256
+  win32-arm64:
+    url: https://github.com/astral-sh/uv/releases/download/0.13.9/uv-aarch64-pc-windows-msvc.zip
+    sha256: 72eed595983a4d7d22d79f21065b0f4479cc7e5c7a89104bb410c8f47559a878
+    binary: uv.exe
+    checked: "2026-12-11"        # against the release's uv-aarch64-pc-windows-msvc.zip.sha256
 node:
   version: "26.13.1"            # LTS "Lithium", released 2026-11-10 (a security release), npm 11.20.0
   npm: "11.20.0"
@@ -94,6 +104,14 @@ node:
     url: https://nodejs.org/dist/v26.13.1/node-v26.13.1-darwin-x64.tar.xz
     sha256: 2693310b2820f9350d29524f21344e1c623875bab773457d55b2aceb9670716f
     checked: "2026-11-22"        # against https://nodejs.org/dist/v26.13.1/SHASUMS256.txt (signature verified)
+  win32-x64:
+    url: https://nodejs.org/dist/v26.13.1/node-v26.13.1-win-x64.zip
+    sha256: e2edda75bfb089654705cf65a13b58933bfd5f57148e8ebda916f58a2474f1f7
+    checked: "2026-12-11"        # against https://nodejs.org/dist/v26.13.1/SHASUMS256.txt (signature verified: release key 5BE8A3F6C8A5C01D106C0AD820B1A390B168D356, nodejs/release-keys)
+  win32-arm64:
+    url: https://nodejs.org/dist/v26.13.1/node-v26.13.1-win-arm64.zip
+    sha256: 181ebe431b90787113a9e4fc80d38ce86d37888a353a0386de44d2872e48cb97
+    checked: "2026-12-11"        # against https://nodejs.org/dist/v26.13.1/SHASUMS256.txt (signature verified: release key 5BE8A3F6C8A5C01D106C0AD820B1A390B168D356, nodejs/release-keys)
 codex:
   version: "0.171.0"            # released 2026-11-20
   url: https://registry.npmjs.org/@openai/codex/-/codex-0.171.0-linux-x64.tgz
@@ -119,6 +137,18 @@ codex:
     sha256: 05f9cf2fb4a88938df609759b73d8d649d5318a2088e78575888d480d63dd5f0
     binary: package/vendor/x86_64-apple-darwin/bin/codex
     checked: "2026-11-20"        # sha512 against the registry's dist.integrity, sha1 against dist.shasum
+  win32-x64:
+    url: https://registry.npmjs.org/@openai/codex/-/codex-0.171.0-win32-x64.tgz
+    sha512: "HKWBK25tLQxdEg6svw0CrBf+v0bQhRyF8EBVdNqeRxErqpfFa/dfSar6r3sJt6tyPqozOtgz2BH8B2G3n/+gnQ=="
+    sha256: a58fc449075317821ac2895cd9b525af9c77c14585fe4e4f9bb5c18b475eaf99
+    binary: package/vendor/x86_64-pc-windows-msvc/bin/codex.exe
+    checked: "2026-12-11"        # sha512 against the registry's dist.integrity, sha1 against dist.shasum
+  win32-arm64:
+    url: https://registry.npmjs.org/@openai/codex/-/codex-0.171.0-win32-arm64.tgz
+    sha512: "kkavDHtAkkNaYtO7eBw4IdBbE/PsWP+Ezp9JXcr/mBu/Cc7EevzFVIVC3sZYvWsF9xuvyjIUv9CKeN0LU0+N9Q=="
+    sha256: f2ad5ad932b7f738c720568419d1e61587de58b95bca0984fc5ed049b2dda1f0
+    binary: package/vendor/aarch64-pc-windows-msvc/bin/codex.exe
+    checked: "2026-12-11"        # sha512 against the registry's dist.integrity, sha1 against dist.shasum
 kimi_code:
   # Held at 2.1.1 on 2026-11-22. 2.7.2 (npm "latest") and 2.6.3 often send model requests
   # without Haskap's MCP tools. The session's journal lists them (mcp.tools_discovered,
@@ -177,6 +207,22 @@ claude_code:
     sha256: c4ca1282b0d7bf9cc550268e37fa5d4c2bd19e39c61715cc7466eb5c41d5015a
     binary_sha256: 3ceb285194091d45b150561ac5d58ab5a58cddcdc6d086f883039a652c037cfa
     checked: "2026-12-02"        # sha512 and shasum against the registry's dist; binary_sha256 against the signed manifest's darwin-x64 (signature checked)
+  win32-x64:
+    package: "@anthropic-ai/claude-code-win32-x64"
+    url: https://registry.npmjs.org/@anthropic-ai/claude-code-win32-x64/-/claude-code-win32-x64-2.1.332.tgz
+    sha512: "BqPm3Fqw8LqRooC8QZUVAfaepl+jNb7JV1yp1atCyoU6kpm1CZ7z/6+IUHsrD8ljq/K2yb13obMw0mo3BA5dzw=="
+    sha256: 69362d15b1d9817a1b346b65be57e901ce581a1119a2cf1cf9ca448b62ed1f66
+    binary: package/claude.exe
+    binary_sha256: e6652f9170a07df45f1db3e0520f1df0f7b385181ff74f70f49398a67b5fd320
+    checked: "2026-12-11"        # sha512 and shasum against the registry's dist; binary_sha256 and size against the signed manifest's win32-x64 (good signature, key 31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE)
+  win32-arm64:
+    package: "@anthropic-ai/claude-code-win32-arm64"
+    url: https://registry.npmjs.org/@anthropic-ai/claude-code-win32-arm64/-/claude-code-win32-arm64-2.1.332.tgz
+    sha512: "rd2vER0bvylh1FHmXH/xC0SjoSF6RCsP+ezmDPR6qJLn+Mm4qfmBNC2JYfAH6KmrYq6u0O8m8YL/R95yAMgNvA=="
+    sha256: 570f78856f4c3dc5479ef1259c0028c808496901004b7f6d70872902b9be185a
+    binary: package/claude.exe
+    binary_sha256: 3e5f5a60279364592f2be7b35a7812f8474e5c8ac809203ceb0a4b12bcd02f32
+    checked: "2026-12-11"        # sha512 and shasum against the registry's dist; binary_sha256 and size against the signed manifest's win32-arm64 (good signature, key 31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE)
 # Google Chrome for the browser roles: the current google-chrome-stable from
 # Google's apt repository, taken only after the repository's signed index
 # verifies against Google's Linux package signing key, whose fingerprint is
@@ -1511,6 +1557,17 @@ copilot:
     unavailable: "GitHub Copilot is not built for macOS in Haskap yet"
   darwin-x64:
     unavailable: "GitHub Copilot is not built for macOS in Haskap yet"
+  # Windows: its runtime's bridge (harness.subscription.copilot_runtime) has no Windows form yet.
+  # Checked 2026-12-11 for when it does: @github/copilot-win32-x64 1.0.119 (sha512
+  # 86/Po1e3INAezL994WhHpL50pzKzPQqxLR262UgZZQOUmC5ryQSPJt2Yuugxc027gKw59hY9kmwYiRfTwc0u8g==,
+  # package/copilot.exe sha256 919215f03373b5c03fda173216e821036cc585adb8f2e79e59b5ec055a6cb2af,
+  # the same program as the release's copilot-win32-x64.zip in its SHA256SUMS.txt) and
+  # @github/copilot-win32-arm64 1.0.119 (copilot.exe sha256
+  # 36771fd2bef1a6f9c35b0019291ef86fbd39324ae3e8fda7bf55eff68069665d, likewise).
+  win32-x64:
+    unavailable: "GitHub Copilot is not built for Windows in Haskap yet"
+  win32-arm64:
+    unavailable: "GitHub Copilot is not built for Windows in Haskap yet"
 # Local models (harness/local_llm): a model that runs on this computer, run by Haskap. Off and
 # nothing installed until the person says "Yes, I want to use local models" in Settings, Models,
 # Local model; then they pick ONE runtime below, which Haskap installs, then download models

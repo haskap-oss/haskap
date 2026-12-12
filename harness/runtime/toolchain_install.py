@@ -111,6 +111,29 @@ def _require_pin(name: str, decl: dict) -> None:
                 f"computer: {why}; nothing was downloaded")
 
 
+# Unpacks the zip archive ``archive`` (already checked against its pin) into ``into`` as the data
+# filter unpacks a tarball: every member a plain file or folder inside ``into``; one whose name is
+# absolute, has a drive, climbs out with "..", or is a link is refused before anything is written.
+# Errors: InstallError naming the member; zipfile and OSError errors propagate.
+def _unzip(archive: Path, into: Path) -> None:
+    import stat as _stat
+    import zipfile
+
+    root = into.resolve()
+    with zipfile.ZipFile(archive) as z:
+        members = z.infolist()
+        for m in members:
+            name = m.filename.replace("\\", "/")
+            parts = [p for p in name.split("/") if p not in ("", ".")]
+            mode = m.external_attr >> 16
+            if (name.startswith("/") or ":" in name or ".." in parts
+                    or _stat.S_ISLNK(mode)
+                    or not (root / Path(*parts)).resolve().is_relative_to(root)):
+                _refuse(f"refused: {archive.name} holds {m.filename!r}, which would land outside "
+                        "its folder or is a link; nothing was installed")
+        z.extractall(root)
+
+
 # Installs the pinned Node from its declared URL unless node() already reports it installed.
 # Returns: A line for the person (already installed, or installed with sha256 checked).
 # Errors: InstallError when the tarball's sha256 is not the pinned one (nothing unpacked);
@@ -139,8 +162,11 @@ def install_node() -> str:
                                  f"{node_decl['sha256']}")
 
         came = _original_or_mirror(node_decl["url"], node_decl["sha256"], attempt)
-        with tarfile.open(archive) as tar:
-            tar.extractall(tmp, filter="data")
+        if archive.suffix == ".zip":
+            _unzip(archive, Path(tmp))          # Node's Windows archive
+        else:
+            with tarfile.open(archive) as tar:
+                tar.extractall(tmp, filter="data")
         unpacked = Path(tmp) / dest.name
         if not unpacked.is_dir():
             _refuse(f"refused: {archive.name} does not unpack to {dest.name}; nothing was "
@@ -182,8 +208,12 @@ def install_uv() -> str:
 
         came = _original_or_mirror(decl["url"], decl["sha256"], attempt)
         unpacked = Path(tmp) / "unpacked"
-        with tarfile.open(archive) as tar:
-            tar.extractall(unpacked, filter="data")
+        if archive.suffix == ".zip":
+            unpacked.mkdir()
+            _unzip(archive, unpacked)        # uv's Windows archive
+        else:
+            with tarfile.open(archive) as tar:
+                tar.extractall(unpacked, filter="data")
         if not (unpacked / decl["binary"]).is_file():
             _refuse(f"refused: {archive.name} does not hold {decl['binary']}; nothing was installed")
         (unpacked / toolchains.MARKER).write_text(decl["sha256"] + "\n", encoding="utf-8")
@@ -227,8 +257,12 @@ def install_entry_python(version: str) -> Path:
 
         came = _original_or_mirror(decl["url"], decl["sha256"], attempt)
         unpacked = Path(tmp) / "unpacked"
-        with tarfile.open(archive) as tar:
-            tar.extractall(unpacked, filter="data")
+        if archive.suffix == ".zip":
+            unpacked.mkdir()
+            _unzip(archive, unpacked)        # uv's Windows archive
+        else:
+            with tarfile.open(archive) as tar:
+                tar.extractall(unpacked, filter="data")
         if not (unpacked / decl["binary"]).is_file():
             _refuse(f"refused: Python {decl['version']}'s archive does not hold "
                     f"{decl['binary']}; nothing was installed")
@@ -469,8 +503,12 @@ def _install_package(decl: dict, dest: Path) -> str:
         came = _original_or_mirror(decl["url"], decl.get("sha256", ""), attempt)
         sha256 = digests[0]
         unpacked = Path(tmp) / "unpacked"
-        with tarfile.open(archive) as tar:
-            tar.extractall(unpacked, filter="data")
+        if archive.suffix == ".zip":
+            unpacked.mkdir()
+            _unzip(archive, unpacked)        # uv's Windows archive
+        else:
+            with tarfile.open(archive) as tar:
+                tar.extractall(unpacked, filter="data")
         binary = unpacked / decl["binary"]
         if decl.get("binary_sha256"):
             # The executable itself, as its publisher lists it (Claude Code:
@@ -508,6 +546,19 @@ def _package_digests(archive: Path) -> tuple[str, str, str]:
 REGISTRY = "https://registry.npmjs.org/"
 
 
+# Returns: The PATH and home an npm run with the Node in ``node_bin`` is given, its home being
+#   ``scratch``: Node's folder and the system's (/usr/bin and /bin; on Windows System32, with
+#   SystemRoot, which Windows programs need, and USERPROFILE and APPDATA, where npm looks for
+#   its home there).
+def _npm_home(node_bin: Path, scratch: Path) -> dict[str, str]:
+    if sys.platform == "win32":
+        root = os.environ.get("SystemRoot", r"C:\Windows")
+        return {"PATH": os.pathsep.join([str(node_bin), os.path.join(root, "System32"), root]),
+                "SystemRoot": root, "HOME": str(scratch), "USERPROFILE": str(scratch),
+                "APPDATA": str(scratch / "AppData"), "LOCALAPPDATA": str(scratch / "AppData")}
+    return {"PATH": f"{node_bin}:/usr/bin:/bin", "HOME": str(scratch)}
+
+
 # Runs ``npm ci --ignore-scripts --omit=optional`` in ``work`` (which holds package.json
 # and package-lock.json) against REGISTRY with the Node in ``node_bin``: HOME and the npm
 # cache in ``scratch``, empty user and global npmrc files, PATH limited to Node's bin and
@@ -522,7 +573,7 @@ def npm_ci(work: Path, node_bin: Path, scratch: Path, *, timeout: float = 900,
     empty, empty_global = scratch / "npmrc", scratch / "npmrc-global"
     empty.write_text("", encoding="utf-8")
     empty_global.write_text("", encoding="utf-8")
-    env = {"PATH": f"{node_bin}:/usr/bin:/bin", "HOME": str(scratch),
+    env = {**_npm_home(node_bin, scratch),
            "npm_config_cache": str(scratch / "cache"), "npm_config_userconfig": str(empty),
            "npm_config_globalconfig": str(empty_global), "npm_config_update_notifier": "false",
            "LANG": os.environ.get("LANG", "C.UTF-8")}
@@ -533,7 +584,7 @@ def npm_ci(work: Path, node_bin: Path, scratch: Path, *, timeout: float = 900,
     # Optional packages are left out unless asked for (``optional``: a lock whose native
     # builds are this platform's optional packages, as some bundlers' are); npm takes
     # only those for this platform, each checked against the lock like any other.
-    return subprocess.run([str(node_bin / "npm"), "ci", "--ignore-scripts",
+    return subprocess.run([*toolchains.npm_argv(node_bin), "ci", "--ignore-scripts",
                            *([] if optional else ["--omit=optional"]),
                            *(["--legacy-peer-deps"] if legacy_peer_deps else []),
                            "--no-audit", "--no-fund", f"--registry={REGISTRY}"],
@@ -553,7 +604,7 @@ def npm_run(work: Path, node_bin: Path, scratch: Path, script: str, *,
     empty, empty_global = scratch / "npmrc", scratch / "npmrc-global"
     empty.write_text("", encoding="utf-8")
     empty_global.write_text("", encoding="utf-8")
-    env = {"PATH": f"{node_bin}:/usr/bin:/bin", "HOME": str(scratch),
+    env = {**_npm_home(node_bin, scratch),
            "npm_config_cache": str(scratch / "cache"), "npm_config_userconfig": str(empty),
            "npm_config_globalconfig": str(empty_global), "npm_config_update_notifier": "false",
            # The build reaches no network: npm stays offline and the project's build tools
@@ -561,7 +612,7 @@ def npm_run(work: Path, node_bin: Path, scratch: Path, script: str, *,
            "npm_config_offline": "true", "DO_NOT_TRACK": "1", "TURBO_TELEMETRY_DISABLED": "1",
            "NO_UPDATE_NOTIFIER": "1", "HUSKY": "0", "CI": "1",
            "LANG": os.environ.get("LANG", "C.UTF-8")}
-    return subprocess.run([str(node_bin / "npm"), "run", script, "--offline", "--no-audit",
+    return subprocess.run([*toolchains.npm_argv(node_bin), "run", script, "--offline", "--no-audit",
                            "--no-fund"],
                           cwd=work, env=subprocess_env(env, harness_tools=False),
                           capture_output=True, text=True, timeout=timeout, check=False)

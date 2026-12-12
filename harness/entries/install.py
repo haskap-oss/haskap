@@ -757,10 +757,22 @@ def python_for(version: str) -> str:
     return version
 
 
+# Returns: toolchains.uv(); on Windows, where no setup.sh installs it, the pinned uv is installed
+#   first when it is missing (checked by its sha256: toolchain_install.install_uv).
+def _pinned_uv() -> Path | None:
+    uv = toolchains.uv()
+    if uv is None and sys.platform == "win32":
+        from harness.runtime.toolchain_install import install_uv
+
+        install_uv()
+        uv = toolchains.uv()
+    return uv
+
+
 # Installs a pip-venv entry: its environment (_venv_into), then its pinned data files
 # (_fetch_data), into a new folder renamed into place once marked.
 def _pip_venv(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
-    uv = toolchains.uv()
+    uv = _pinned_uv()
     if uv is None:
         _refuse("refused: the pinned uv is not installed (./setup.sh installs it)")
     dest = install_dir(entry)
@@ -1031,7 +1043,7 @@ def install_gpu_environment(entry: Entry, installed_dir: Path, name: str,
         ready = gpu_environment_ready(entry, installed_dir, name)
         if ready is not None:
             return ready
-        uv = toolchains.uv()
+        uv = _pinned_uv()
         if uv is None:
             _refuse("refused: the pinned uv is not installed (./setup.sh installs it)")
         partial = installed_dir / ENVS / f".{name}.partial"
@@ -1247,7 +1259,7 @@ def _npm_ci(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
 
 # Where an npm-ci build entry's own pinned Node lands in its installation (an install.data
 # download unpacked ``to: node``, as other entries pin theirs), and so what it runs.
-PINNED_NODE = Path("node") / "bin" / "node"
+PINNED_NODE = Path("node") / toolchains.NODE_PROGRAM
 
 
 # Builds an npm-ci entry whose runtime is compiled from its source (install.build): a copy
@@ -2178,7 +2190,7 @@ def _release(entry: Entry, *, index_url: str = "") -> str:
             # Its own Python environment beside the downloads (its python links to the
             # interpreter it was made from; the broker lets the jail read that).
             _say(N_("Installing its Python packages"))
-            uv = toolchains.uv()
+            uv = _pinned_uv()
             if uv is None:
                 _refuse("refused: the pinned uv is not installed (./setup.sh installs it)")
             # Its wheels come from the package index (``index_url`` is the downloads'
@@ -2266,7 +2278,7 @@ def _adapter_node_packages(entry: Entry, work: Path, tmp: Path) -> None:
         _refuse(f"refused: npm ci did not install {entry.manifest.name}'s Node packages: "
                 + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])
     link = work / NODE_GLOBAL
-    if (work / "node" / "bin" / "node").is_file() and not link.exists():
+    if (work / PINNED_NODE).is_file() and not link.exists():
         link.parent.mkdir(parents=True, exist_ok=True)
         link.symlink_to(Path("..", "..", NODE_PACKAGES, "node_modules"))
 

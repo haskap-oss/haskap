@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import os
 import platform
+import sys
 from copy import deepcopy
 from functools import lru_cache
 from pathlib import Path
@@ -192,9 +193,26 @@ def _checks() -> dict:
     return out
 
 
-# Returns the Node directory name for a declaration: node-v<version>-<platform_tag()>.
+# Returns the Node directory name for a declaration: node-v<version>-<platform_tag()>, as Node's
+# own archives name it (on Windows "win-x64" and "win-arm64", not the win32-* tags).
 def _node_name(decl: dict) -> str:
-    return f"node-v{decl.get('version', '')}-{platform_tag()}"
+    return f"node-v{decl.get('version', '')}-{platform_tag().replace('win32-', 'win-')}"
+
+
+# The Node program inside its directory: bin/node, or node.exe at the top on Windows.
+NODE_PROGRAM = "node.exe" if sys.platform == "win32" else "bin/node"
+
+
+# Returns: The command that runs the npm of the Node whose programs are in ``node_bin`` (node()'s
+#   "bin"): its npm script, or on Windows node.exe with npm's own entry point, never npm.cmd
+#   (Windows runs a batch file through cmd.exe, which reads its own metacharacters in the
+#   arguments however they are quoted).
+def npm_argv(node_bin: Path | str) -> list[str]:
+    node_bin = Path(node_bin)
+    if sys.platform == "win32":
+        return [str(node_bin / "node.exe"),
+                str(node_bin / "node_modules" / "npm" / "bin" / "npm-cli.js")]
+    return [str(node_bin / "npm")]
 
 
 # Returns the Codex directory name for a declaration: codex-<version>-<platform_tag()>.
@@ -246,7 +264,7 @@ def _binary_ok(decl: dict, binary: str, digest: str = "sha256"):
 # The check per toolchain key: the file that must be present and the declared digest the
 # marker must equal.
 _VALID = {
-    "node": lambda decl: _binary_ok(decl, "bin/node"),
+    "node": lambda decl: _binary_ok(decl, NODE_PROGRAM),
     "codex": lambda decl: _binary_ok(decl, str(decl.get("binary") or "")),
     "kimi_code": lambda decl: _binary_ok(decl, str(decl.get("entry") or ""), "lockfile_sha256"),
     "claude_code": lambda decl: _binary_ok(decl, str(decl.get("binary") or "")),
@@ -265,12 +283,12 @@ def node_home(node_decl: dict | None = None) -> Path:
 def node() -> dict | None:
     node_decl = declared().get("node") or {}
     home = node_home(node_decl)
-    if not node_decl.get("version") or not (home / "bin" / "node").is_file():
+    if not node_decl.get("version") or not (home / NODE_PROGRAM).is_file():
         return None
     if _marker(home) != node_decl.get("sha256", ""):
         return None
     return {"version": node_decl["version"], "npm": node_decl.get("npm", ""), "home": home,
-            "bin": home / "bin"}
+            "bin": (home / NODE_PROGRAM).parent}
 
 
 # Returns the directory of the declared Codex runtime (the given declaration, else the declared one).
@@ -312,7 +330,7 @@ def kimi_code() -> dict | None:
     if _marker(home) != decl.get("lockfile_sha256", ""):
         return None
     return {"version": decl["version"], "home": home, "entry": entry,
-            "node": n["bin"] / "node", "node_home": n["home"]}
+            "node": n["home"] / NODE_PROGRAM, "node_home": n["home"]}
 
 
 # Returns the directory of the declared Claude Code (the given declaration, else the declared one).
@@ -470,7 +488,8 @@ def superseded() -> list[dict]:
     for key, (name_of, pattern) in _FAMILIES.items():
         if key not in checks or not checks[key][1](root / checks[key][0]):
             continue
-        rx = re.compile(pattern.format(tag=re.escape(platform_tag())))
+        tag = platform_tag().replace("win32-", "win-") if key == "node" else platform_tag()
+        rx = re.compile(pattern.format(tag=re.escape(tag)))
         for d in sorted(root.iterdir()):
             m = rx.fullmatch(d.name)
             if m and d.name != checks[key][0] and d.is_dir() and not d.is_symlink() \
@@ -550,7 +569,7 @@ def _processes() -> list[tuple[int, list[str]]]:
 # for the given or declared declaration.
 def uv_home_dir(decl: dict | None = None) -> Path:
     decl = decl if decl is not None else (declared().get("uv") or {})
-    kind = "darwin" if is_darwin() else "linux"
+    kind = "darwin" if is_darwin() else "windows" if sys.platform == "win32" else "linux"
     return _home(f"uv-{decl.get('version', '')}-{machine()}-{kind}",
                  _binary_ok(decl, str(decl.get("binary") or "uv")))
 

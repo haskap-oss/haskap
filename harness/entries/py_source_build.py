@@ -59,7 +59,7 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from harness.runtime import file_lock
+from harness.runtime import file_lock, toolchains
 
 # The longest one archive's build may take.
 BUILD_TIMEOUT = 3600
@@ -291,7 +291,7 @@ def _web_client(a: Archive, target: Path, build: Path, node: Path, binds, privat
          "npm_config_update_notifier": "false", "npm_config_offline": "true",
          "npm_config_yes": "false", "DO_NOT_TRACK": "1", "CI": "1"},
         harness_tools=False)
-    cmd = [str(node_bin / "npm"), "exec", "--offline", "--no", "--", *a.npx]
+    cmd = [*toolchains.npm_argv(node_bin), "exec", "--offline", "--no", "--", *a.npx]
     try:
         argv = sandbox.bwrap_argv(cmd, binds, private_tmp=private, cwd=client, network=False)
     except ValueError as exc:
