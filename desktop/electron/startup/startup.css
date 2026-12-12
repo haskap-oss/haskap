@@ -36,7 +36,7 @@ pre{text-align:left;max-height:260px;overflow:auto;white-space:pre-wrap;overflow
 .brand-mark{display:block;width:40px;height:40px;object-fit:contain}
 .welcome-card{padding:36px 36px 24px;background:var(--raised);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow-md);text-align:center}
 .welcome-card h1{font-size:clamp(36px,4.9vw,56px);max-width:19ch;margin:0 auto 18px}
-.welcome-card h1.tagline{font-size:29px;font-weight:400;letter-spacing:-.02em;max-width:24ch;margin:0 auto 24px;color:var(--ink)}
+.welcome-card h1.tagline{font-size:clamp(32px,3.6vw,42px);font-weight:400;letter-spacing:-.02em;max-width:24ch;margin:0 auto 24px;color:var(--ink)}
 .startup-state{padding-top:22px;border-top:1px solid var(--line-soft)}
 #status{font-size:13px;line-height:1.6;color:var(--dim);margin:0 0 16px}
 /* Start Haskap OSS: berry in every state, in both themes. */
