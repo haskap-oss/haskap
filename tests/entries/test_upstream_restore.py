@@ -143,3 +143,36 @@ def test_a_system_folder_without_a_record_is_not_a_pinned_source(tmp_path):
     (tmp_path / upstream.SYSTEM / "gone" / upstream.RECORD).write_text("not json", encoding="utf-8")
     [(line, ok)] = upstream.system_check(tmp_path)
     assert not ok and "no readable upstream record" in line
+
+
+def test_a_fetch_is_the_commits_bytes_whatever_the_repositorys_attributes_say(tmp_path,
+                                                                             monkeypatch):
+    # A repository's .gitattributes may ask for CRLF line ends, or give files to a filter such
+    # as Git LFS's (which Git for Windows, and any git with git-lfs installed, runs at checkout,
+    # putting the large file in place of the pointer the commit holds): either would make the
+    # tree another than the pinned one (vhs, HyperFrames and Roo Code were refused so on Windows).
+    from harness.runtime import run_env
+
+    repo = tmp_path / "origin"
+    repo.mkdir()
+    (repo / ".gitattributes").write_bytes(b"*.txt text eol=crlf\n*.bin filter=boom\n")
+    (repo / "a.txt").write_bytes(b"one\ntwo\n")
+    pointer = b"version https://git-lfs.github.com/spec/v1\noid sha256:00\nsize 9\n"
+    (repo / "big.bin").write_bytes(pointer)
+    _git(repo, "init", "-q")
+    _git(repo, "-c", "user.email=t@t", "-c", "user.name=t", "add", ".")
+    _git(repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "one")
+    _git(repo, "config", "uploadpack.allowAnySHA1InWant", "true")
+    commit = _git(repo, "rev-parse", "HEAD")
+    # This computer's git has the filter, and it fails (a required filter that fails stops
+    # the checkout, so the test sees it run).
+    real = run_env.subprocess_env
+    monkeypatch.setattr(run_env, "subprocess_env", lambda **kw: {
+        **real(**kw), "GIT_CONFIG_COUNT": "2",
+        "GIT_CONFIG_KEY_0": "filter.boom.smudge", "GIT_CONFIG_VALUE_0": "false",
+        "GIT_CONFIG_KEY_1": "filter.boom.required", "GIT_CONFIG_VALUE_1": "true"})
+    work = tmp_path / "fetched"
+    work.mkdir()
+    upstream.fetch(f"file://{repo}", commit, work)
+    assert (work / "a.txt").read_bytes() == b"one\ntwo\n"
+    assert (work / "big.bin").read_bytes() == pointer

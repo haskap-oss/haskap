@@ -400,17 +400,21 @@ def fetch(repo: str, commit: str, work: Path, keep: tuple[str, ...] = (), *,
 # history, as a mirror served as plain files needs.
 def _fetch_from(repo: str, commit: str, work: Path, keep: tuple[str, ...] = (),
                 shallow_first: bool = False) -> None:
+    from harness.runtime.git_ops import EMPTY_TREE
     from harness.runtime.run_env import subprocess_env
 
-    # Checked out byte for byte as the commit holds it, whatever this computer's git settings say
-    # (Git for Windows turns line ends into CRLF by default: the tree would not be the pinned one;
-    # and it refuses paths past Windows' old 260 characters unless core.longpaths says otherwise).
+    # Checked out byte for byte as the commit holds it, whatever this computer's git settings
+    # and the repository's own attributes say: Git for Windows turns line ends into CRLF by
+    # default, and it (or any git with git-lfs installed) puts the large files a repository's
+    # .gitattributes gives to Git LFS in place of the small pointer files the commit holds (vhs's
+    # GIFs, Roo Code's demo): either way the tree would not be the pinned one. It also refuses
+    # paths past Windows' old 260 characters unless core.longpaths says otherwise.
     def git(*a: str) -> str:
-        return subprocess.run(["git", "-c", "core.autocrlf=false", "-c", "core.eol=lf",
-                               "-c", "core.longpaths=true",
+        return subprocess.run(["git", f"--attr-source={EMPTY_TREE}", "-c", "core.autocrlf=false",
+                               "-c", "core.eol=lf", "-c", "core.longpaths=true",
                                "-C", str(work), *a], check=True,
                               env={**subprocess_env(harness_tools=False),
-                                   "GIT_TERMINAL_PROMPT": "0"},
+                                   "GIT_TERMINAL_PROMPT": "0", "GIT_LFS_SKIP_SMUDGE": "1"},
                               capture_output=True, text=True, encoding="utf-8", errors="replace").stdout.strip()
 
     git("init", "-q")
