@@ -5136,5 +5136,13 @@
  "Sign in on Anthropic’s page. If it shows a code, paste it in the terminal.": "Anthropic के पेज पर साइन इन करें। अगर वह कोई कोड दिखाए, तो उसे टर्मिनल में पेस्ट करें।",
  "Choose Sign in with Claude. Haskap shows a command for this computer.": "Claude से साइन इन करें चुनें। Haskap इस कंप्यूटर के लिए एक कमांड दिखाता है।",
  "Run it in a terminal and sign in on Anthropic’s page. If it shows a code, paste it in the terminal.": "इसे टर्मिनल में चलाएँ और Anthropic के पेज पर साइन इन करें। अगर वह कोई कोड दिखाए, तो उसे टर्मिनल में पेस्ट करें।",
- "Choose Check sign-in. Your plan and its models appear in Connected.": "साइन-इन जाँचें चुनें। आपका प्लान और उसके मॉडल कनेक्टेड में दिखते हैं।"
+ "Choose Check sign-in. Your plan and its models appear in Connected.": "साइन-इन जाँचें चुनें। आपका प्लान और उसके मॉडल कनेक्टेड में दिखते हैं।",
+ "Waiting for {what} to install": "{what} के इंस्टॉल होने की प्रतीक्षा कर रहा है",
+ "Installed {what}": "{what} इंस्टॉल हुआ",
+ "Could not install {what}": "{what} इंस्टॉल नहीं हो सका",
+ "Waiting for an install": "इंस्टॉल की प्रतीक्षा कर रहा है",
+ "Could not install": "इंस्टॉल नहीं हो सका",
+ "wait for {what} to install": "{what} के इंस्टॉल होने की प्रतीक्षा करना",
+ "wait for an install": "इंस्टॉल की प्रतीक्षा करना",
+ "waited for an install": "इंस्टॉल की प्रतीक्षा की"
 }

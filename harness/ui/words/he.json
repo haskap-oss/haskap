@@ -5136,5 +5136,13 @@
  "Sign in on Anthropic’s page. If it shows a code, paste it in the terminal.": "התחברו בדף של Anthropic. אם מוצג בו קוד, הדביקו אותו בטרמינל.",
  "Choose Sign in with Claude. Haskap shows a command for this computer.": "בחרו “התחברות עם Claude”. ‏Haskap מציג פקודה למחשב הזה.",
  "Run it in a terminal and sign in on Anthropic’s page. If it shows a code, paste it in the terminal.": "הריצו אותה בטרמינל והתחברו בדף של Anthropic. אם מוצג בו קוד, הדביקו אותו בטרמינל.",
- "Choose Check sign-in. Your plan and its models appear in Connected.": "בחרו “בדיקת התחברות”. התוכנית שלך והמודלים שלה מופיעים תחת “מחובר”."
+ "Choose Check sign-in. Your plan and its models appear in Connected.": "בחרו “בדיקת התחברות”. התוכנית שלך והמודלים שלה מופיעים תחת “מחובר”.",
+ "Waiting for {what} to install": "ממתין להתקנת {what}",
+ "Installed {what}": "{what} הותקן",
+ "Could not install {what}": "לא ניתן היה להתקין את {what}",
+ "Waiting for an install": "ממתין להתקנה",
+ "Could not install": "לא ניתן היה להתקין",
+ "wait for {what} to install": "המתנה להתקנת {what}",
+ "wait for an install": "המתנה להתקנה",
+ "waited for an install": "המתין להתקנה"
 }

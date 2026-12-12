@@ -4,9 +4,11 @@
 #   its size when not; a plan using one is refused until the person answered an install question
 #   (worded by Haskap: "Godogen isn't installed yet (about 2.1 GB). Install it?", "Install it" or
 #   "Plan with what's installed", a typed Other always possible, none skipped); "Install it"
-#   starts the Catalog's install and the plan is recorded, its Start waiting until it is installed
-#   (the plan card's reasons say "Installing Godogen… 40%"); "Plan with what's installed" has
-#   Haskap plan again without it; the Catalog's Install route queues the same install.
+#   starts the Catalog's install and Haskap's turn waits until it has ended before it plans (a
+#   failed one is said; Stop sends nothing; Retry waits again); a plan recorded while an entry is
+#   being installed has its Start wait (the plan card's reasons say "Installing Godogen… 40%");
+#   "Plan with what's installed" has Haskap plan again without it; the Catalog's Install route
+#   queues the same install.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # Haskap's client is the fake host sessions of tests/haskap_agents; installing is the stand-in of
@@ -15,12 +17,13 @@
 from __future__ import annotations
 
 import json
+import threading
 import time
 
 import pytest
 
 from harness.entries import install_queue
-from harness.haskap_agents import conversation, planner
+from harness.haskap_agents import activity, conversation, planner
 from tests.haskap_agents.test_haskap_agents import CLAUDE, TASK, _error, opener
 from tests.support.install_standin import InstallStandIn
 from tests.ui.test_catalog_and_results import call, ui  # noqa: F401 - the fixture
@@ -91,19 +94,77 @@ def test_a_plan_with_an_entry_not_installed_asks_and_install_it_installs_it(tmp_
     # No question can be skipped; Other is the panel's typed answer.
     with pytest.raises(conversation.AgentError, match="has no answer"):
         planner.answer_survey(view["id"], [{}, {"choice": 0}], root=tmp_path, opener=op)
-    view = planner.answer_survey(view["id"], [{"choice": 0}, {"choice": 0}], root=tmp_path,
-                                 opener=op)
-    # "Install it" starts the Catalog's install at once, and Haskap is told so.
+    cid = view["id"]
+    got = {}
+    t = threading.Thread(target=lambda: got.update(view=planner.answer_survey(
+        cid, [{"choice": 0}, {"choice": 0}], root=tmp_path, opener=op)))
+    t.start()
+    # "Install it" starts the Catalog's install at once; Haskap's turn waits for it, asking no
+    # model meanwhile, and shows the wait as its step with how far the install is.
     assert _until(lambda: s.started == ["godogen"])
-    assert "Haskap is installing godogen now" in made[0].texts[1]
+    going = _until(lambda: (v := install_queue.view("godogen")) and v["percent"] == 40 and v)
+    assert going["state"] == "installing"
+    step = _until(lambda: [a for a in (activity.running(cid) or {}).get("actions", [])
+                           if a["tool"] == "wait_install" and a.get("meta") == "40%"])
+    assert step[0]["target"] == "Godogen" and step[0]["state"] == "running"
+    assert len(made[0].texts) == 1
+    s.release("godogen")
+    t.join(20)
+    view = got["view"]
+    # Then Haskap is told it is installed, and proposes the plan with it.
+    assert "godogen is installed now: propose the plan with it." in made[0].texts[1]
     assert any(m["who"] == "system" and m["text"] == "Installing Godogen"
                for m in view["messages"])
     assert not made[0].results[2]["isError"] and view["task"]["version"] == 1
     assert view["setup"]["install_choice"]["godogen"]["answer"] == "install"
-    going = _until(lambda: (v := install_queue.view("godogen")) and v["percent"] == 40 and v)
-    assert going["state"] == "installing"
+    assert "install_wait" not in planner._load(planner.Planner, cid, tmp_path).doc
+    [done] = [a for turn in activity.view(cid, tmp_path)["turns"] for a in turn["actions"]
+              if a["tool"] == "wait_install"]
+    assert done["state"] == "done" and done["target"] == "Godogen"
+
+
+# An install that fails is said, and Haskap is told to plan without it.
+def test_an_install_that_fails_is_said_and_haskap_plans_without_it(tmp_path, monkeypatch):
+    s = InstallStandIn(monkeypatch, tmp_path, ["godogen"])
+    op, made = opener([[("call", "ask_questions", ASK), ("text", "Asking.")],
+                       [("text", "It could not be installed.")]])
+    view = planner.start("Make me a platformer", CLAUDE, root=tmp_path, opener=op)
+    s.fail("godogen", "The download was cut off.")
+    view = planner.answer_survey(view["id"], [{"choice": 0}, {"choice": 0}], root=tmp_path,
+                                 opener=op)
+    said = made[0].texts[1].split("The install of godogen ended without it: ")[1]
+    assert "cut off" in said and "Tell the person, and plan with entries that are" in said
+    assert any(m["who"] == "system" and m["text"].startswith("Godogen could not be installed")
+               for m in view["messages"])
+
+
+# Stop while Haskap waits: nothing is sent; Retry waits again; a new message does not.
+def test_stop_while_it_waits_for_an_install_sends_nothing(tmp_path, monkeypatch):
+    s = InstallStandIn(monkeypatch, tmp_path, ["godogen"])
+    op, made = opener([[("call", "ask_questions", ASK), ("text", "Asking.")],
+                       [("text", "Planned.")]])
+    view = planner.start("Make me a platformer", CLAUDE, root=tmp_path, opener=op)
+    cid = view["id"]
+    errors = []
+
+    def answer():
+        try:
+            planner.answer_survey(cid, [{"choice": 0}, {"choice": 0}], root=tmp_path, opener=op)
+        except conversation.AgentError as exc:
+            errors.append(exc)
+    t = threading.Thread(target=answer)
+    t.start()
+    assert _until(lambda: any(a["tool"] == "wait_install" for a in
+                              (activity.running(cid) or {}).get("actions", [])))
+    assert conversation.request_stop(cid)
+    t.join(20)
+    assert errors and len(made[0].texts) == 1
+    assert planner._load(planner.Planner, cid, tmp_path).doc["install_wait"] == ["godogen"]
     s.release("godogen")
     assert install_queue.INSTALLS.wait(20)
+    planner.retry(cid, root=tmp_path, opener=op)
+    assert "godogen is installed now" in made[0].texts[1]
+    s.release_all()
 
 
 @pytest.mark.parametrize("answer", [{"choice": 1}, {"other": "maybe later"}])

@@ -414,6 +414,12 @@ class Conversation:
     def turn_note(self) -> str:
         return ""
 
+    # Waits, before a turn sends anything, for what it must not begin without (by subclass:
+    #   the installs the person chose, harness.haskap_agents.planner); returns at once once
+    #   ``stop_ev`` is set. Returns: What the turn is told of it after the person's words; "".
+    def before_turn(self, stop_ev: threading.Event) -> str:
+        return ""
+
     # Returns: The connection kind entries are judged for (the conversation's own).
     def connection_kind(self) -> str:
         from harness.entries import support
@@ -700,6 +706,10 @@ class Conversation:
             held = self._held(stop_ev.is_set())
             if held is not None:
                 self._stopped(held, text, images)
+            waited = self.before_turn(stop_ev)
+            if stop_ev.is_set():
+                # Stopped while it waited: nothing is sent.
+                self._stopped(self._stop("stopped", sent=False), text, images)
             try:
                 fresh = self._open(opener)
             except hosting.HostUnavailable:
@@ -725,7 +735,8 @@ class Conversation:
                 crew_note = ""
             prompt = (self.memory_head(first, opener) + (self.transcript() if first else "")
                       + (cards + "\n\n" if cards else "") + self.turn_note()
-                      + self.memory_note() + crew_note + crew_chat.prompt_text(text))
+                      + self.memory_note() + crew_note + crew_chat.prompt_text(text)
+                      + (f"\n\n{waited}" if waited else ""))
             self._this_turn = {"asked": False}
             left = None if self.on_plan() else max(self.request_allowance() - self.requests_used(), 1)
             if stop_ev.is_set():

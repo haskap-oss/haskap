@@ -5136,5 +5136,13 @@
  "Sign in on Anthropic’s page. If it shows a code, paste it in the terminal.": "在 Anthropic 的页面上登录。如果页面显示代码，把它粘贴到终端里。",
  "Choose Sign in with Claude. Haskap shows a command for this computer.": "选择“使用 Claude 登录”。Haskap 会显示适用于这台电脑的命令。",
  "Run it in a terminal and sign in on Anthropic’s page. If it shows a code, paste it in the terminal.": "在终端中运行它，并在 Anthropic 的页面上登录。如果页面显示代码，把它粘贴到终端里。",
- "Choose Check sign-in. Your plan and its models appear in Connected.": "选择“检查登录”。你的套餐及其模型会出现在“已连接”中。"
+ "Choose Check sign-in. Your plan and its models appear in Connected.": "选择“检查登录”。你的套餐及其模型会出现在“已连接”中。",
+ "Waiting for {what} to install": "正在等待 {what} 安装完成",
+ "Installed {what}": "已安装 {what}",
+ "Could not install {what}": "无法安装 {what}",
+ "Waiting for an install": "正在等待安装",
+ "Could not install": "无法安装",
+ "wait for {what} to install": "等待 {what} 安装完成",
+ "wait for an install": "等待安装",
+ "waited for an install": "等待了安装"
 }

@@ -5136,5 +5136,13 @@
  "Sign in on Anthropic’s page. If it shows a code, paste it in the terminal.": "Inicia sesión en la página de Anthropic. Si muestra un código, pégalo en la terminal.",
  "Choose Sign in with Claude. Haskap shows a command for this computer.": "Elige Iniciar sesión con Claude. Haskap muestra un comando para este ordenador.",
  "Run it in a terminal and sign in on Anthropic’s page. If it shows a code, paste it in the terminal.": "Ejecútalo en una terminal e inicia sesión en la página de Anthropic. Si muestra un código, pégalo en la terminal.",
- "Choose Check sign-in. Your plan and its models appear in Connected.": "Elige Comprobar inicio de sesión. Tu plan y sus modelos aparecen en Conectados."
+ "Choose Check sign-in. Your plan and its models appear in Connected.": "Elige Comprobar inicio de sesión. Tu plan y sus modelos aparecen en Conectados.",
+ "Waiting for {what} to install": "Esperando a que se instale {what}",
+ "Installed {what}": "{what} instalado",
+ "Could not install {what}": "No se pudo instalar {what}",
+ "Waiting for an install": "Esperando una instalación",
+ "Could not install": "No se pudo instalar",
+ "wait for {what} to install": "esperar a que se instale {what}",
+ "wait for an install": "esperar una instalación",
+ "waited for an install": "esperó una instalación"
 }

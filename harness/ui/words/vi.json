@@ -5136,5 +5136,13 @@
  "Sign in on Anthropic’s page. If it shows a code, paste it in the terminal.": "Đăng nhập trên trang của Anthropic. Nếu trang hiển thị mã, hãy dán mã đó vào terminal.",
  "Choose Sign in with Claude. Haskap shows a command for this computer.": "Chọn Đăng nhập bằng Claude. Haskap hiển thị một lệnh cho máy tính này.",
  "Run it in a terminal and sign in on Anthropic’s page. If it shows a code, paste it in the terminal.": "Chạy lệnh đó trong terminal và đăng nhập trên trang của Anthropic. Nếu trang hiển thị mã, hãy dán mã đó vào terminal.",
- "Choose Check sign-in. Your plan and its models appear in Connected.": "Chọn Kiểm tra đăng nhập. Gói của bạn và các model của gói sẽ hiện trong Đã kết nối."
+ "Choose Check sign-in. Your plan and its models appear in Connected.": "Chọn Kiểm tra đăng nhập. Gói của bạn và các model của gói sẽ hiện trong Đã kết nối.",
+ "Waiting for {what} to install": "Đang chờ cài xong {what}",
+ "Installed {what}": "Đã cài {what}",
+ "Could not install {what}": "Không cài được {what}",
+ "Waiting for an install": "Đang chờ cài đặt",
+ "Could not install": "Không cài được",
+ "wait for {what} to install": "chờ cài xong {what}",
+ "wait for an install": "chờ cài đặt",
+ "waited for an install": "đã chờ cài đặt"
 }

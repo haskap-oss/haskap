@@ -114,6 +114,8 @@ KINDS = {
     "read_saved_workflow": ("read_saved_workflow", "look"),
     # A voice call's: asking the person to approve an action, or to confirm one (Yes or No).
     "ask_person": ("ask_yes", ""), "ask_to_do": ("ask_yes", ""),
+    # Haskap's own, not a tool: its turn waiting for an install the person chose (planner).
+    "wait_install": ("wait_install", ""),
 }
 
 # Argument keys that may be summarized, by tool; every other key is left out (a file's text, an
@@ -132,6 +134,7 @@ _SAFE = {
     "deep_research": ("question",), "invite_guest": ("guest",),
     "ask_researcher": ("question", "depth"), "claim_topic": ("topic",),
     "give_verdict": ("verdict",), "propose_task": ("title",), "propose_agent": ("name",),
+    "wait_install": ("entry", "name"),
 }
 # Keys only counted (their size), never shown.
 _COUNTED = ("text", "find", "replace", "instructions", "answer", "summary", "points", "plan",
@@ -447,6 +450,8 @@ def _target(tool: str, a: dict) -> str:
         return q(a.get("query"))
     if tool == "read_entry":
         return str(a.get("id") or "")
+    if tool == "wait_install":
+        return str(a.get("name") or a.get("entry") or "")
     if tool == "check_fit":
         return f"{a.get('entry') or ''} on {a.get('machine') or ''}".strip()
     if tool == "list_entries":

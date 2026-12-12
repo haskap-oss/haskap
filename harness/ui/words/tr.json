@@ -5136,5 +5136,13 @@
  "Sign in on Anthropic’s page. If it shows a code, paste it in the terminal.": "Anthropic sayfasında oturum açın. Bir kod gösterirse onu terminale yapıştırın.",
  "Choose Sign in with Claude. Haskap shows a command for this computer.": "Claude ile oturum aç'ı seçin. Haskap bu bilgisayar için bir komut gösterir.",
  "Run it in a terminal and sign in on Anthropic’s page. If it shows a code, paste it in the terminal.": "Bunu bir terminalde çalıştırın ve Anthropic sayfasında oturum açın. Bir kod gösterirse onu terminale yapıştırın.",
- "Choose Check sign-in. Your plan and its models appear in Connected.": "Oturumu kontrol et'i seçin. Planınız ve modelleri Bağlı altında görünür."
+ "Choose Check sign-in. Your plan and its models appear in Connected.": "Oturumu kontrol et'i seçin. Planınız ve modelleri Bağlı altında görünür.",
+ "Waiting for {what} to install": "{what} yüklenmesi bekleniyor",
+ "Installed {what}": "{what} yüklendi",
+ "Could not install {what}": "{what} yüklenemedi",
+ "Waiting for an install": "Bir yükleme bekleniyor",
+ "Could not install": "Yüklenemedi",
+ "wait for {what} to install": "{what} yüklenmesini beklemek",
+ "wait for an install": "bir yüklemeyi beklemek",
+ "waited for an install": "bir yüklemeyi bekledi"
 }

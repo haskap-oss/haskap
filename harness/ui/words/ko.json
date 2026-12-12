@@ -5136,5 +5136,13 @@
  "Sign in on Anthropic’s page. If it shows a code, paste it in the terminal.": "Anthropic 페이지에서 로그인하세요. 코드가 표시되면 터미널에 붙여넣으세요.",
  "Choose Sign in with Claude. Haskap shows a command for this computer.": "Claude로 로그인을 선택하세요. Haskap이 이 컴퓨터용 명령을 보여줍니다.",
  "Run it in a terminal and sign in on Anthropic’s page. If it shows a code, paste it in the terminal.": "터미널에서 명령을 실행하고 Anthropic 페이지에서 로그인하세요. 코드가 표시되면 터미널에 붙여넣으세요.",
- "Choose Check sign-in. Your plan and its models appear in Connected.": "로그인 확인을 선택하세요. 플랜과 해당 모델이 연결됨에 표시됩니다."
+ "Choose Check sign-in. Your plan and its models appear in Connected.": "로그인 확인을 선택하세요. 플랜과 해당 모델이 연결됨에 표시됩니다.",
+ "Waiting for {what} to install": "{what} 설치를 기다리는 중",
+ "Installed {what}": "{what} 설치됨",
+ "Could not install {what}": "{what}을(를) 설치하지 못함",
+ "Waiting for an install": "설치를 기다리는 중",
+ "Could not install": "설치하지 못함",
+ "wait for {what} to install": "{what} 설치 기다리기",
+ "wait for an install": "설치 기다리기",
+ "waited for an install": "설치를 기다림"
 }

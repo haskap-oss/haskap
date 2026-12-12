@@ -488,6 +488,7 @@ const NP_TL_WORDS = {
   show_deliverable: [T('Showing a deliverable {what}'), T('Showed a deliverable {what}'), T('Could not show a deliverable {what}'), T('Showing a deliverable'), T('Showed a deliverable'), T('Could not show a deliverable'), T('show a deliverable {what}'), T('show a deliverable')],
   propose_change: [T('Proposing a change to the run {what}'), T('Proposed a change to the run {what}'), T('Could not propose a change to the run {what}'), T('Proposing a change to the run'), T('Proposed a change to the run'), T('Could not propose a change to the run'), T('propose a change to the run {what}'), T('propose a change to the run')],
   tell_step: [T('Passing your note to a step {what}'), T('Passed your note to a step {what}'), T('Could not pass your note to a step {what}'), T('Passing your note to a step'), T('Passed your note to a step'), T('Could not pass your note to a step'), T('pass your note to a step {what}'), T('pass your note to a step')],
+  wait_install: [T('Waiting for {what} to install'), T('Installed {what}'), T('Could not install {what}'), T('Waiting for an install'), T('Installed'), T('Could not install'), T('wait for {what} to install'), T('wait for an install')],
   ask_yes: [T('Asking for your yes: {what}'), T('Asked for your yes: {what}'), T('Could not ask for your yes: {what}'), T('Asking for your yes:'), T('Asked for your yes:'), T('Could not ask for your yes:'), T('ask for your yes: {what}'), T('ask for your yes:')]};
 // Like steps in a row shown as one: [while, done] as whole sentences with {count} where how many
 // goes, then how many in words ("5 files").
@@ -529,7 +530,7 @@ const NP_TL_OWN = {ask_questions: T('asked you questions'), propose_task: T('pro
   remember: T('remembered what you asked'), claim_topic: T('claimed its topic'), give_verdict: T('gave its verdict'),
   give_answer: T('checked its answer'), quick_answer: T('asked GPT Researcher'), deep_research: T('started research'), standing: T('updated your standing requests'),
   show_deliverable: T('showed a deliverable'), propose_change: T('proposed a change'), tell_step: T('passed on your note'),
-  ask_yes: T('asked for your yes')};
+  ask_yes: T('asked for your yes'), wait_install: T('waited for an install')};
 const NP_TL_LOOK = new Set(['list_entries', 'read_entry', 'search_tools', 'list_agents', 'list_machines', 'check_fit']);
 
 // Which steps and turns are open (by key), as the person left them; a key not here takes its default.
@@ -585,7 +586,8 @@ function npTlLine(a){
     : a.state === 'running' ? (has ? w[0] : w[3]) : (has ? w[1] : w[4]);
   const target = has ? (a.code ? el('code', null, a.target) : el('span', 'np-tl-t', a.target)) : null;
   for (const x of npTlParts(said, target)) p.append(typeof x === 'string' ? document.createTextNode(x) : x);
-  if (a.state === 'running') p.append(' ', npTimer(a.t0));
+  // (A running step's few words: how far an install it waits for is, "40%".)
+  if (a.state === 'running') { if (a.meta) p.append(' ', el('span', 'np-tl-m', a.meta)); p.append(' ', npTimer(a.t0)); }
   else if (a.state !== 'waiting') {
     const d = a.diff;
     if (d && a.kind === 'edit' && (d.added || d.removed)) {

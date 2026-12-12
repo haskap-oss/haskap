@@ -5136,5 +5136,13 @@
  "Sign in on Anthropic’s page. If it shows a code, paste it in the terminal.": "Masuk di halaman Anthropic. Jika halaman itu menampilkan kode, tempel kodenya di terminal.",
  "Choose Sign in with Claude. Haskap shows a command for this computer.": "Pilih Masuk dengan Claude. Haskap menampilkan perintah untuk komputer ini.",
  "Run it in a terminal and sign in on Anthropic’s page. If it shows a code, paste it in the terminal.": "Jalankan di terminal dan masuk di halaman Anthropic. Jika halaman itu menampilkan kode, tempel kodenya di terminal.",
- "Choose Check sign-in. Your plan and its models appear in Connected.": "Pilih Periksa status masuk. Paket Anda dan modelnya muncul di Terhubung."
+ "Choose Check sign-in. Your plan and its models appear in Connected.": "Pilih Periksa status masuk. Paket Anda dan modelnya muncul di Terhubung.",
+ "Waiting for {what} to install": "Menunggu {what} selesai diinstal",
+ "Installed {what}": "{what} terinstal",
+ "Could not install {what}": "Tidak dapat menginstal {what}",
+ "Waiting for an install": "Menunggu instalasi",
+ "Could not install": "Tidak dapat menginstal",
+ "wait for {what} to install": "menunggu {what} selesai diinstal",
+ "wait for an install": "menunggu instalasi",
+ "waited for an install": "menunggu instalasi"
 }

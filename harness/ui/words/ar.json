@@ -5136,5 +5136,13 @@
  "Sign in on Anthropic’s page. If it shows a code, paste it in the terminal.": "سجّل الدخول في صفحة Anthropic. إذا عرضت رمزًا، فالصقه في الطرفية.",
  "Choose Sign in with Claude. Haskap shows a command for this computer.": "اختر «تسجيل الدخول باستخدام Claude». يعرض Haskap أمرًا لهذا الكمبيوتر.",
  "Run it in a terminal and sign in on Anthropic’s page. If it shows a code, paste it in the terminal.": "شغّله في الطرفية وسجّل الدخول في صفحة Anthropic. إذا عرضت رمزًا، فالصقه في الطرفية.",
- "Choose Check sign-in. Your plan and its models appear in Connected.": "اختر «التحقق من تسجيل الدخول». تظهر خطتك ونماذجها في «متصل»."
+ "Choose Check sign-in. Your plan and its models appear in Connected.": "اختر «التحقق من تسجيل الدخول». تظهر خطتك ونماذجها في «متصل».",
+ "Waiting for {what} to install": "في انتظار تثبيت {what}",
+ "Installed {what}": "تم تثبيت {what}",
+ "Could not install {what}": "تعذّر تثبيت {what}",
+ "Waiting for an install": "في انتظار تثبيت",
+ "Could not install": "تعذّر التثبيت",
+ "wait for {what} to install": "انتظار تثبيت {what}",
+ "wait for an install": "انتظار تثبيت",
+ "waited for an install": "انتظر تثبيتًا"
 }

@@ -6126,5 +6126,13 @@
  "Sign in on Anthropic’s page. If it shows a code, paste it in the terminal.": "Войдите на странице Anthropic. Если она покажет код, вставьте его в терминал.",
  "Choose Sign in with Claude. Haskap shows a command for this computer.": "Нажмите «Войти через Claude». Haskap покажет команду для этого компьютера.",
  "Run it in a terminal and sign in on Anthropic’s page. If it shows a code, paste it in the terminal.": "Выполните её в терминале и войдите на странице Anthropic. Если она покажет код, вставьте его в терминал.",
- "Choose Check sign-in. Your plan and its models appear in Connected.": "Нажмите «Проверить вход». Ваш тариф и его модели появятся в разделе «Подключено»."
+ "Choose Check sign-in. Your plan and its models appear in Connected.": "Нажмите «Проверить вход». Ваш тариф и его модели появятся в разделе «Подключено».",
+ "Waiting for {what} to install": "Ожидание установки {what}",
+ "Installed {what}": "{what} установлено",
+ "Could not install {what}": "Не удалось установить {what}",
+ "Waiting for an install": "Ожидание установки",
+ "Could not install": "Не удалось установить",
+ "wait for {what} to install": "дождаться установки {what}",
+ "wait for an install": "дождаться установки",
+ "waited for an install": "дождался установки"
 }

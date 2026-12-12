@@ -17,8 +17,9 @@
 #   Forget (licence_remembered, forget_licence). A plan
 #   that uses an entry not installed on this computer is recorded only once the person chose, in
 #   the questions panel, to install it ("Install it" starts the same install the Catalog's
-#   Install does: harness.entries.install_queue), and the plan's Start waits for it; "Plan with
-#   what's installed" has Haskap plan again without it (install_question, install_problems).
+#   Install does: harness.entries.install_queue), and Haskap's next turn waits until it is
+#   installed before it plans (wait_for_installs); "Plan with what's installed" has Haskap plan
+#   again without it (install_question, install_problems).
 #   This module is its Python API and the checks on what it proposes.
 # Used by: the UI (harness.ui.agents_routes, harness.ui.plan_runs: the conversation box's plan
 #   flow), harness.haskap_agents.groupchat, tests/haskap_agents, tests/host,
@@ -50,6 +51,7 @@ import time
 from pathlib import Path
 
 from harness.haskap_agents import (
+    activity,
     catalog_view,
     ledger,
     plan_versions,
@@ -1144,6 +1146,13 @@ class Planner(Conversation):
     # A question left open this turn stays the state; otherwise a task makes it "proposed".
     #   A Library item Haskap added this turn that its readers read: its session is opened anew
     #   for the next turn, with them (attach_library).
+    # The installs the person chose in their last answers (answer_survey): the turn waits until
+    #   each has ended (wait_for_installs) and is told how it did.
+    def before_turn(self, stop_ev) -> str:
+        with self.mu:
+            ids = [str(i) for i in self.doc.get("install_wait") or []]
+        return wait_for_installs(self, ids, stop_ev) if ids else ""
+
     def after_turn(self) -> None:
         if getattr(self, "_reopen_for_files", False):
             self._reopen_for_files = False
@@ -1185,6 +1194,8 @@ class Planner(Conversation):
     # answers=False: a message that is not an answer (Fix it and try again) leaves it open.
     def person_says(self, text: str, spoken: bool = False, answers: bool = True) -> None:
         with self.mu:
+            # Their new words come before any install the last answers left it waiting for.
+            self.doc.pop("install_wait", None)
             qs = self.doc.get("questions") or []
             if answers and qs and qs[-1].get("answer") is None:
                 qs[-1]["answer"] = text
@@ -1810,8 +1821,8 @@ def licence_blockers(v: dict) -> list[str]:
 # (harness.setup_sizes.popular); each other one is installed when the person wants it, from the Catalog's Install or when Haskap asks. A plan that uses an entry not installed here is
 # recorded only once the person answered an install question about it (sets "install", the
 # entry's id), worded here: "Godogen isn't installed yet (about 2.1 GB). Install it?" with
-# "Install it" (the same install as the Catalog's, started at once; the plan's Start waits for
-# it) and "Plan with what's installed" (Haskap plans again without it), and the typed Other.
+# "Install it" (the same install as the Catalog's, started at once; Haskap's next turn waits
+# until it is installed, then plans with it) and "Plan with what's installed" (Haskap plans again without it), and the typed Other.
 # An entry whose install is queued or under way needs no question.
 
 # The values of an install question's two choices.
@@ -1848,7 +1859,7 @@ def install_question(entry_id: str) -> tuple[dict | None, str]:
     said = f"{name} isn't installed yet ({size or 'its size is not known'}). Install it?"
     opts = [{"label": "Install it",
              "detail": (f"Haskap installs {name} now, exactly as pinned"
-                        + (f" ({size})" if size else "") + "; you can start the plan once it "
+                        + (f" ({size})" if size else "") + ", and proposes the plan once it "
                         "is installed."), "value": INSTALL_IT},
             {"label": "Plan with what's installed",
              "detail": f"Haskap plans again without {name}.", "value": WITHOUT_IT}]
@@ -1890,8 +1901,9 @@ def install_problems(doc: dict, steps: list[dict]) -> list[str]:
 
 # Starts the install the person chose (``entry_id``) in conversation ``conv``: the same install
 #   as the Catalog's (install_queue.request). Says so in the conversation as a system line.
-# Returns: A line for Haskap's turn: that it is being installed, or why it could not be (no room
-#   on this computer, said with the numbers).
+# Returns: A line for Haskap's turn: that it is installed, or why it could not be (no room on
+#   this computer, said with the numbers); "" when it is being installed (Haskap's turn waits
+#   for it: wait_for_installs).
 def _install_chosen(conv, entry_id: str) -> str:
     from harness.entries import install_queue
 
@@ -1907,8 +1919,63 @@ def _install_chosen(conv, entry_id: str) -> str:
     if job.get("state") == "installed":
         return f"{entry_id} is installed: the plan may use it."
     conv.add("system", f"Installing {name}")
-    return (f"Haskap is installing {entry_id} now (the same install as the Catalog's); propose "
-            "the plan with it: the plan's Start waits until it is installed.")
+    return ""
+
+
+# How often a turn waiting for installs looks at them, in seconds.
+INSTALL_LOOK = 1.0
+
+
+# Waits until each install of ``ids`` (entries the person chose to install) has ended, or
+#   ``stop_ev`` is set, before conversation ``conv``'s turn sends anything: each shows as a step
+#   of the turn ("Waiting for Godogen to install · 40%"), and no model is asked meanwhile. An
+#   install that failed is said in the conversation as a system line. When all have ended the
+#   wait is over (doc "install_wait" cleared); a turn stopped meanwhile waits again when retried.
+# Returns: What the turn is told: each one installed (the plan may use it), or why it was not.
+def wait_for_installs(conv, ids: list[str], stop_ev) -> str:
+    from harness.entries import install_queue
+
+    rec = activity.Recorder(conv.id, conv.root)
+    left = {}
+    for eid in dict.fromkeys(ids):
+        e = _entry(eid)
+        if e is not None:
+            left[eid] = (e, rec.start("wait_install", {"entry": eid, "name": e.manifest.name}))
+    notes = []
+    while left:
+        for eid, (e, a) in list(left.items()):
+            st = install_queue.state_of(e)
+            if st["state"] in install_queue.ACTIVE:
+                pct = (st["job"] or {}).get("percent")
+                with activity._MU:
+                    a["meta"] = f"{pct}%" if isinstance(pct, int | float) else ""
+                continue
+            del left[eid]
+            if st["installed"]:
+                with activity._MU:
+                    a["meta"] = ""
+                rec.finish(a, "installed", False)
+                notes.append(f"{eid} is installed now: propose the plan with it.")
+                continue
+            job = st["job"] or {}
+            why = str(job.get("error_en") or job.get("error") or "its install stopped").strip()
+            rec.finish(a, why, True)
+            # (The installer's words often name it already: "Godogen could not be installed: ...")
+            name = e.manifest.name
+            conv.add("system", why if why.startswith(name) else f"{name} could not be installed: "
+                                                                 f"{why}")
+            notes.append(f"The install of {eid} ended without it: {why} Tell the person, and "
+                         "plan with entries that are installed.")
+        if left and stop_ev.wait(INSTALL_LOOK):
+            for _e, a in left.values():
+                with activity._MU:
+                    a.setdefault("noted", {})["state"] = "stopped"
+                rec.finish(a, "", False)
+            return ""
+    with conv.mu:
+        conv.doc.pop("install_wait", None)
+    conv.save()
+    return "\n".join(notes)
 
 
 # Keeps answer ``a`` (a yes answer of a licence question, chosen with "remember") about
@@ -2061,15 +2128,23 @@ def answer_survey(cid: str, answers, *, root: Path | None = None, opener=None) -
             _set(setup, q.get("sets") or "other", a["value"], q["question"], a["label"])
     said = " · ".join(a["label"] for a in got)
     conv.person_says(said)
-    notes = []
+    notes, wait = [], []
     for q, a in zip(s["questions"], got, strict=True):
         if q.get("sets") != "install":
             continue
         if a.get("value") == INSTALL_IT and not a.get("other"):
-            notes.append(_install_chosen(conv, q["entry"]))
+            # Being installed: Haskap's turn waits for it (before_turn) and is told how it did.
+            line = _install_chosen(conv, q["entry"])
+            if line:
+                notes.append(line)
+            else:
+                wait.append(q["entry"])
         elif a.get("value") == WITHOUT_IT and not a.get("other"):
             notes.append(f"Plan again without {q['entry']}, with entries that are installed "
                          "(list_entries says which).")
+    if wait:
+        with conv.mu:
+            conv.doc["install_wait"] = wait
     conv.save()
     lines = "\n".join(f"{q['n']}. {q['question']} {a['label']}"
                       for q, a in zip(s["questions"], got, strict=True))

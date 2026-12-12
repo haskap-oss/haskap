@@ -5136,5 +5136,13 @@
  "Sign in on Anthropic’s page. If it shows a code, paste it in the terminal.": "Anthropic のページでサインインします。コードが表示されたら、ターミナルに貼り付けます。",
  "Choose Sign in with Claude. Haskap shows a command for this computer.": "「Claude でサインイン」を選びます。Haskap がこのコンピューター用のコマンドを表示します。",
  "Run it in a terminal and sign in on Anthropic’s page. If it shows a code, paste it in the terminal.": "ターミナルでそれを実行し、Anthropic のページでサインインします。コードが表示されたら、ターミナルに貼り付けます。",
- "Choose Check sign-in. Your plan and its models appear in Connected.": "「サインインを確認」を選びます。プランとそのモデルが「接続済み」に表示されます。"
+ "Choose Check sign-in. Your plan and its models appear in Connected.": "「サインインを確認」を選びます。プランとそのモデルが「接続済み」に表示されます。",
+ "Waiting for {what} to install": "{what} のインストールを待機中",
+ "Installed {what}": "{what} をインストールしました",
+ "Could not install {what}": "{what} をインストールできませんでした",
+ "Waiting for an install": "インストールを待機中",
+ "Could not install": "インストールできませんでした",
+ "wait for {what} to install": "{what} のインストールを待つ",
+ "wait for an install": "インストールを待つ",
+ "waited for an install": "インストールを待機"
 }
