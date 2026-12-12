@@ -41,6 +41,7 @@ import uuid
 from pathlib import Path
 
 from harness.catalog import capabilities
+from harness.runtime import run_control
 from harness.runtime.run_env import subprocess_env
 from harness.subscription import classify
 from harness.subscription import claude_code as cc
@@ -633,7 +634,7 @@ class ClaudeRuntime:
             p.wait(timeout=grace)
         except subprocess.TimeoutExpired:
             with contextlib.suppress(ProcessLookupError):
-                os.killpg(p.pid, signal.SIGKILL)
+                run_control.signal_popen_group(p, run_control.KILL)
             p.wait(timeout=5)
 
     # ---- sessions
@@ -793,11 +794,11 @@ class ClaudeRuntime:
                 if waited > STOP_GRACE_SECONDS and not state.sigint:
                     state.sigint = True
                     with contextlib.suppress(ProcessLookupError):
-                        os.killpg(proc.pid, signal.SIGINT)
+                        run_control.signal_popen_group(proc, signal.SIGINT)
                 if waited > 2 * STOP_GRACE_SECONDS:
                     state.killed = True
                     with contextlib.suppress(ProcessLookupError):
-                        os.killpg(proc.pid, signal.SIGKILL)
+                        run_control.signal_popen_group(proc, run_control.KILL)
                     break
             if hold.due():
                 hold.release()

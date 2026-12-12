@@ -34,6 +34,7 @@ import urllib.parse
 import uuid
 from pathlib import Path
 
+from harness.runtime import run_control
 from harness.runtime.language import kept
 from harness.runtime.run_env import subprocess_env
 from harness.subscription import claude_code as cc
@@ -363,7 +364,7 @@ def _run(argv: list[str], attempt_id: str) -> None:
     if not current:
         # Cancelled, or replaced, before it started.
         try:
-            os.killpg(proc.pid, signal.SIGKILL)
+            run_control.signal_popen_group(proc, run_control.KILL)
         except ProcessLookupError:
             pass
         proc.wait()
@@ -448,11 +449,11 @@ def _stop_proc() -> None:
         return
     if p.poll() is None:
         try:
-            os.killpg(p.pid, signal.SIGTERM)
+            run_control.signal_popen_group(p, signal.SIGTERM)
             p.wait(timeout=5)
         except (ProcessLookupError, subprocess.TimeoutExpired):
             try:
-                os.killpg(p.pid, signal.SIGKILL)
+                run_control.signal_popen_group(p, run_control.KILL)
             except ProcessLookupError:
                 pass
     for s in (p.stdin, p.stdout):

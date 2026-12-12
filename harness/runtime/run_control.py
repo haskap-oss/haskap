@@ -401,6 +401,27 @@ def pid_alive(pid) -> bool:
     return True
 
 
+# Sends ``sig`` to the process group that ``proc`` (a subprocess.Popen started in a session of
+#   its own) leads: os.killpg. Windows has neither process groups nor any signal but a process's
+#   end: there a pause or resume (SIGSTOP, SIGCONT) suspends or resumes proc and what it started,
+#   and any other signal ends them (harness.runtime.switchgate.kill_tree), each through the
+#   handle proc's Popen holds, never whatever holds its pid.
+# Errors: ProcessLookupError (POSIX) when the group has ended, as os.killpg.
+def signal_popen_group(proc, sig: int) -> None:
+    if sys.platform == "win32":
+        from harness.runtime import switchgate, windows_process
+
+        if sig in (windows_process.STOP, windows_process.CONT):
+            handle = getattr(proc, "_handle", None)
+            st = windows_process.handle_stat(int(handle)) if handle is not None else None
+            if st is not None and st["pid"] == proc.pid:
+                windows_process.send(proc.pid, st["start"], sig)
+            return
+        switchgate.kill_tree(proc, wait=0.5)
+        return
+    os.killpg(proc.pid, sig)
+
+
 # Windows: a new job object that ends every process in it, and every process those start, when
 # its last handle is closed (JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE): what a process group and
 # killpg are on Linux. Its handle is the caller's to close (close_job).

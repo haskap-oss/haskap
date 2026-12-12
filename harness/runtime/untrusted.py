@@ -224,7 +224,7 @@ def _stop(proc: subprocess.Popen, token: str, pin: int | None = None) -> None:
         run_control.signal_group(pin, proc.pid, signal.SIGKILL)
     elif proc.returncode is None:
         with _suppress():
-            os.killpg(proc.pid, signal.SIGKILL)
+            run_control.signal_popen_group(proc, run_control.KILL)
     _sweep(token)
     with contextlib.suppress(subprocess.TimeoutExpired):
         proc.wait(timeout=_DRAIN_SECONDS)
