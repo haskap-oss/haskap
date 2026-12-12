@@ -70,6 +70,8 @@ sudo apt install ./Haskap-0.7.0-alpha.1-linux-amd64.deb
 
 Abre **Haskap OSS** desde el menú de aplicaciones. En el primer inicio comprueba este equipo y pregunta qué tamaño instalar (**Light**, **Medium** o **Full**); no se instala nada hasta que elijas. Después te pide que configures el propietario. Para desinstalarla: `sudo apt remove haskap-desktop`.
 
+**Light** es una primera muestra del catálogo: unas pocas entradas que solo necesitan un modelo conectado. **Medium**, la opción por defecto, añade las herramientas del día a día de cada estante, y **Full** es todas las entradas. El equipo de Haskap elige a mano Light y Medium; una entrada nueva va en Full hasta que se revisa. Consulta [Tamaños de instalación](../../install/sizes.md).
+
 ### App de Mac
 
 La app de Mac se ejecuta de forma nativa, sin máquina virtual. Descárgala desde [Releases](https://github.com/haskap-oss/haskap/releases) y luego lee [macOS](../../install/macos.md) para saber cómo es la primera apertura, qué se ejecuta en un Mac y cómo se confinan las ejecuciones.

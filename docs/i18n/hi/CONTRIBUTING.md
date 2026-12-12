@@ -116,7 +116,7 @@ Tests `scripts/run_tests.py` से चलते हैं। आपने ज�
 **Catalog entries।** हर entry `catalog_upstream/<id>/` में pinned एक upstream project है, और साथ में
 `adapters/<id>_adapter/` में एक adapter।
 [एक entry कैसे बनती है](../../guides/entries.md#how-an-entry-is-built) सभी हिस्सों को एक-एक करके
-समझाता है। नया adapter शुरू करने से पहले मिलते-जुलते project का कोई मौजूदा adapter देख लीजिए।
+समझाता है। नया adapter शुरू करने से पहले मिलते-जुलते project का कोई मौजूदा adapter देख लीजिए। नई entry Full install में आती है; कौन-सी entries Light या Medium में जगह पाने लायक हैं, यह Haskap team review करती है ([Install sizes](../../install/sizes.md))।
 
 **Features।** किसी fix से बड़ी किसी भी चीज़ के लिए, कृपया पहले एक issue खोलिए, ताकि आपके समय लगाने से
 पहले हम बात कर सकें कि वह कैसे फ़िट होती है।
@@ -137,7 +137,7 @@ Tests `scripts/run_tests.py` से चलते हैं। आपने ज�
 - Interface में, उसे इस्तेमाल करने वाले व्यक्ति के लिए आसान शब्दों में लिखिए। Sidebar किसी भी तरफ़ हो
   सकता है, इसलिए किसी कोने में तैरती हर चीज़ उसकी उलटी तरफ़ होनी चाहिए। Arabic और Hebrew में layout
   उलट जाता है, इसलिए अपना बदलाव इनमें से किसी एक में भी जाँचिए।
-- Credentials, निजी data या `mockups/` में से कुछ भी कभी commit न करें।
+- Credentials या निजी data कभी commit न करें।
 
 ## Pull request भेजना
 

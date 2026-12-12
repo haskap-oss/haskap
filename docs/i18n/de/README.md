@@ -106,6 +106,8 @@ sudo apt install ./Haskap-0.7.0-alpha.1-linux-amd64.deb
 fragt, welche Größe installiert werden soll (**Light**, **Medium** oder **Full**); installiert wird erst, wenn Sie
 gewählt haben. Danach bittet es Sie, den Eigentümer einzurichten. Zum Entfernen: `sudo apt remove haskap-desktop`.
 
+**Light** ist ein erster Eindruck vom Katalog: ein paar Einträge, die nur ein verbundenes Modell brauchen. **Medium**, die Voreinstellung, fügt die Werkzeuge für jeden Tag aus jedem Regal hinzu, und **Full** ist jeder Eintrag. Das Haskap-Team wählt Light und Medium von Hand aus; ein neuer Eintrag kommt in Full, bis er geprüft wurde. Siehe [Installationsgrößen](../../install/sizes.md).
+
 ### Mac-App
 
 Die Mac-App läuft nativ, ohne virtuelle Maschine. Laden Sie sie von

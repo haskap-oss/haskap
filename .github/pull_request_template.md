@@ -17,5 +17,4 @@ This change follows [Contributing to Haskap](https://github.com/haskap-oss/haska
       person.
 - [ ] New or changed app text is translated into all 15 languages; a change to the README or the
       security page is made to their translations too.
-- [ ] It is tested, unused code it leaves behind is deleted, and nothing private or from
-      `mockups/` is committed.
+- [ ] It is tested, unused code it leaves behind is deleted, and nothing private is committed.

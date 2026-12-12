@@ -125,7 +125,7 @@ das README, die Sicherheitsseite und diesen Leitfaden, die unter `docs/i18n/` ü
 `catalog_upstream/<id>/`, plus ein Adapter in `adapters/<id>_adapter/`.
 [Wie ein Eintrag aufgebaut ist](../../guides/entries.md#how-an-entry-is-built) geht die einzelnen
 Teile durch. Schau dir einen bestehenden Adapter für eine ähnliche Art von Projekt an, bevor du
-einen neuen anfängst.
+einen neuen anfängst. Ein neuer Eintrag kommt in die Installation Full; welche Einträge einen Platz in Light oder Medium verdienen, prüft das Haskap-Team ([Installationsgrößen](../../install/sizes.md)).
 
 **Features.** Für alles, was größer als ein Fix ist, eröffne bitte zuerst ein Issue, damit wir
 besprechen können, wie es passt, bevor du Zeit hineinsteckst.
@@ -150,7 +150,7 @@ besprechen können, wie es passt, bevor du Zeit hineinsteckst.
   kann auf beiden Seiten sitzen, also gehört alles, was in einer Ecke schwebt, auf die Seite, die
   ihr gegenüberliegt. Arabisch und Hebräisch spiegeln das Layout, also prüf deine Änderung auch in
   einer dieser Sprachen.
-- Committe nie Zugangsdaten, persönliche Daten oder irgendetwas aus `mockups/`.
+- Committe nie Zugangsdaten oder persönliche Daten.
 
 ## Einen Pull Request schicken
 

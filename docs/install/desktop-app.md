@@ -45,13 +45,13 @@ choose:
    Incus). It installs nothing and never asks for a password. A line marked as
    failed says what to do; **Check again** repeats the check.
 2. Choose what to install: **Light**, **Medium** or **Full**. Each size shows
-   its disk space (`config/install_sizes.json`). Light has the model clients, the
-   10 most popular catalog entries that need only a model connection, the
-   entries Haskap's own agents need, and voice input with its lightest speech
-   model; Medium adds the popular catalog
-   entries, the document readers and tool search; Full adds every catalog
-   entry. A size that did not finish continues when the app starts again. **Install more…** in the
-   **Backend** menu installs a larger size later.
+   its disk space (`config/install_sizes.json`). Light is a first taste of the
+   catalog, a few entries hand-picked by the Haskap team that need only a model
+   connection; Medium, the default, adds the everyday entries of every shelf and
+   the document readers; Full adds every catalog entry
+   ([Install sizes](sizes.md)). A size that did not finish continues when the
+   app starts again. **Install more…** in the **Backend** menu installs a larger
+   size later.
 3. Set up the owner in the window that opens ([access.md](access.md#first-run)).
 
 After that, **Start Haskap OSS** opens the workspace. The app has no login item

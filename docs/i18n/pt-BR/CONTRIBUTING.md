@@ -124,7 +124,7 @@ da mesma mudança nas 15 traduções.
 mais um adaptador em `adapters/<id>_adapter/`.
 [Como uma entrada é construída](../../guides/entries.md#how-an-entry-is-built) explica cada parte.
 Dê uma olhada em um adaptador que já existe para um tipo parecido de projeto antes de começar um
-novo.
+novo. Uma entrada nova vai para a instalação Full; a equipe do Haskap revisa quais entradas merecem um lugar no Light ou no Medium ([Tamanhos de instalação](../../install/sizes.md)).
 
 **Recursos.** Para qualquer coisa maior que uma correção, abra uma issue primeiro, para a gente
 conversar sobre como isso se encaixa antes de você investir tempo.
@@ -146,7 +146,7 @@ conversar sobre como isso se encaixa antes de você investir tempo.
 - Na interface, escreva para a pessoa que está usando, com palavras simples. A barra lateral pode
   ficar de qualquer lado, então tudo o que flutua em um canto deve ir para o lado oposto a ela.
   Árabe e hebraico espelham o layout, então confira a sua mudança em um deles também.
-- Nunca faça commit de credenciais, dados pessoais ou qualquer coisa em `mockups/`.
+- Nunca faça commit de credenciais ou dados pessoais.
 
 ## Enviando um pull request
 

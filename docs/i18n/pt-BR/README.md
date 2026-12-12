@@ -102,6 +102,8 @@ Abra o **Haskap OSS** pelo menu de aplicativos. Na primeira inicialização, ele
 pergunta qual tamanho instalar (**Light**, **Medium** ou **Full**); nada é instalado até você
 escolher. Depois, ele pede que você configure o proprietário. Para removê-lo: `sudo apt remove haskap-desktop`.
 
+**Light** é uma primeira amostra do catálogo: algumas entradas que só precisam de um modelo conectado. **Medium**, o padrão, adiciona as ferramentas do dia a dia de cada prateleira, e **Full** é todas as entradas. A equipe do Haskap escolhe Light e Medium à mão; uma entrada nova vai para o Full até ser revisada. Veja [Tamanhos de instalação](../../install/sizes.md).
+
 ### App de Mac
 
 O app de Mac roda nativamente, sem máquina virtual. Baixe-o em

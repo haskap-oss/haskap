@@ -120,7 +120,7 @@ cả 15 bản dịch.
 **Các mục trong danh mục.** Mỗi mục là một dự án upstream được ghim trong `catalog_upstream/<id>/`
 cộng với một adapter trong `adapters/<id>_adapter/`.
 [Một mục được xây dựng thế nào](../../guides/entries.md#how-an-entry-is-built) đi qua từng phần. Hãy
-xem một adapter có sẵn cho loại dự án tương tự trước khi bắt đầu một adapter mới.
+xem một adapter có sẵn cho loại dự án tương tự trước khi bắt đầu một adapter mới. Một mục mới nằm trong bản cài Full; đội ngũ Haskap xem xét mục nào xứng đáng có chỗ trong Light hoặc Medium ([Kích thước cài đặt](../../install/sizes.md)).
 
 **Tính năng.** Với bất cứ thứ gì lớn hơn một bản sửa, hãy mở issue trước, để chúng ta bàn xem nó
 hợp thế nào trước khi bạn bỏ thời gian vào.
@@ -142,7 +142,7 @@ hợp thế nào trước khi bạn bỏ thời gian vào.
 - Trong giao diện, hãy viết cho người đang dùng, bằng lời lẽ đơn giản. Thanh bên có thể nằm ở bên
   nào cũng được, nên mọi thứ nổi ở một góc phải đặt ở phía đối diện với nó. Tiếng Ả Rập và tiếng
   Do Thái đảo ngược bố cục, nên hãy kiểm tra thay đổi của bạn ở một trong hai ngôn ngữ đó nữa.
-- Đừng bao giờ commit thông tin đăng nhập, dữ liệu cá nhân hay bất cứ thứ gì trong `mockups/`.
+- Đừng bao giờ commit thông tin đăng nhập hay dữ liệu cá nhân.
 
 ## Gửi pull request
 

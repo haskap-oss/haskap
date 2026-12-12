@@ -123,7 +123,7 @@ Każda zmiana w którymś z nich wymaga tej samej zmiany we wszystkich 15 tłuma
 **Wpisy katalogu.** Każdy wpis to projekt upstream przypięty w `catalog_upstream/<id>/` plus
 adapter w `adapters/<id>_adapter/`.
 [Jak zbudowany jest wpis](../../guides/entries.md#how-an-entry-is-built) omawia poszczególne
-elementy. Zanim zaczniesz nowy adapter, zajrzyj do istniejącego dla podobnego rodzaju projektu.
+elementy. Zanim zaczniesz nowy adapter, zajrzyj do istniejącego dla podobnego rodzaju projektu. Nowy wpis trafia do instalacji Full; to, które wpisy zasługują na miejsce w Light lub Medium, sprawdza zespół Haskapa ([Rozmiary instalacji](../../install/sizes.md)).
 
 **Funkcje.** Przy wszystkim, co jest większe niż poprawka, najpierw otwórz issue, żebyśmy mogli
 pogadać, jak to pasuje, zanim poświęcisz na to czas.
@@ -145,7 +145,7 @@ pogadać, jak to pasuje, zanim poświęcisz na to czas.
 - W interfejsie pisz dla osoby, która z niego korzysta, prostymi słowami. Pasek boczny może być po
   dowolnej stronie, więc wszystko, co unosi się w rogu, powinno trafić na stronę przeciwną. Arabski
   i hebrajski odwracają układ, więc sprawdź swoją zmianę także w jednym z nich.
-- Nigdy nie commituj danych logowania, danych osobowych ani niczego z `mockups/`.
+- Nigdy nie commituj danych logowania ani danych osobowych.
 
 ## Wysyłanie pull requesta
 

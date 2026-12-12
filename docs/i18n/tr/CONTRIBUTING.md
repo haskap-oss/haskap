@@ -123,7 +123,7 @@ değişikliğin 15 çevirinin hepsinde de yapılması gerekir.
 `adapters/<id>_adapter/` içindeki bir bağdaştırıcıdan oluşur.
 [Bir öğe nasıl kurulur](../../guides/entries.md#how-an-entry-is-built) parçaları tek tek anlatır.
 Yeni bir bağdaştırıcıya başlamadan önce benzer türde bir proje için var olan bir bağdaştırıcıya göz
-atın.
+atın. Yeni bir girdi Full kurulumunda yer alır; hangi girdilerin Light veya Medium'da yer almayı hak ettiğini Haskap ekibi inceler ([Kurulum boyutları](../../install/sizes.md)).
 
 **Özellikler.** Bir düzeltmeden büyük her şey için lütfen önce bir issue açın; böylece siz zaman
 harcamadan önce bunun nasıl oturacağını konuşabiliriz.
@@ -145,7 +145,7 @@ harcamadan önce bunun nasıl oturacağını konuşabiliriz.
 - Arayüzde, onu kullanan kişi için sade bir dille yazın. Kenar çubuğu iki taraftan birinde
   durabilir, bu yüzden bir köşede yüzen her şey onun karşı tarafına gitmelidir. Arapça ve İbranice
   düzeni aynalar, bu yüzden değişikliğinizi bunlardan birinde de kontrol edin.
-- Kimlik bilgilerini, kişisel verileri ya da `mockups/` içindeki hiçbir şeyi asla commit etmeyin.
+- Kimlik bilgilerini ya da kişisel verileri asla commit etmeyin.
 
 ## Pull request göndermek
 

@@ -123,7 +123,7 @@ Perubahan pada salah satunya perlu dilakukan juga di ke-15 terjemahannya.
 adaptor di `adapters/<id>_adapter/`.
 [Bagaimana sebuah entri dibangun](../../guides/entries.md#how-an-entry-is-built) menjelaskan
 bagian-bagiannya satu per satu. Lihat adaptor yang sudah ada untuk jenis proyek yang mirip sebelum
-Anda memulai yang baru.
+Anda memulai yang baru. Entri baru masuk ke instalasi Full; tim Haskap meninjau entri mana yang layak mendapat tempat di Light atau Medium ([Ukuran instalasi](../../install/sizes.md)).
 
 **Fitur.** Untuk apa pun yang lebih besar dari sebuah perbaikan, tolong buka issue dulu, supaya
 kita bisa membahas bagaimana hal itu cocok sebelum Anda menghabiskan waktu untuknya.
@@ -146,7 +146,7 @@ kita bisa membahas bagaimana hal itu cocok sebelum Anda menghabiskan waktu untuk
   berada di sisi mana saja, jadi apa pun yang melayang di sudut harus diletakkan di sisi yang
   berlawanan dengannya. Bahasa Arab dan Ibrani membalik tata letak, jadi periksa juga perubahan
   Anda di salah satunya.
-- Jangan pernah meng-commit kredensial, data pribadi, atau apa pun di `mockups/`.
+- Jangan pernah meng-commit kredensial atau data pribadi.
 
 ## Mengirim pull request
 

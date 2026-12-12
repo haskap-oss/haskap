@@ -101,6 +101,8 @@ Otwórz **Haskap OSS** z menu aplikacji. Przy pierwszym uruchomieniu sprawdza te
 pyta, jaki rozmiar zainstalować (**Light**, **Medium** lub **Full**); nic nie jest instalowane, dopóki
 nie wybierzesz. Potem prosi o skonfigurowanie właściciela. Aby ją usunąć: `sudo apt remove haskap-desktop`.
 
+**Light** to pierwszy przedsmak katalogu: kilka wpisów, które potrzebują tylko podłączonego modelu. **Medium**, domyślny, dodaje codzienne narzędzia z każdej półki, a **Full** to wszystkie wpisy. Zespół Haskapa wybiera Light i Medium ręcznie; nowy wpis trafia do Full, dopóki nie zostanie sprawdzony. Zob. [Rozmiary instalacji](../../install/sizes.md).
+
 ### Aplikacja na Maca
 
 Aplikacja na Maca działa natywnie, bez maszyny wirtualnej. Pobierz ją z

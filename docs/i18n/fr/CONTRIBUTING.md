@@ -128,7 +128,7 @@ Toute modification de l'un d'eux doit être reportée dans les 15 traductions.
 `catalog_upstream/<id>/` plus un adaptateur dans `adapters/<id>_adapter/`.
 [Comment une entrée est construite](../../guides/entries.md#how-an-entry-is-built) en détaille les
 morceaux. Regardez un adaptateur existant pour un projet du même genre avant d'en commencer un
-nouveau.
+nouveau. Une nouvelle entrée est livrée dans l'installation Full ; l'équipe Haskap examine quelles entrées méritent une place dans Light ou Medium ([Tailles d'installation](../../install/sizes.md)).
 
 **Fonctionnalités.** Pour tout ce qui dépasse un correctif, ouvrez d'abord une issue, pour qu'on
 puisse discuter de la façon dont ça s'intègre avant que vous y passiez du temps.
@@ -153,7 +153,7 @@ puisse discuter de la façon dont ça s'intègre avant que vous y passiez du tem
   latérale peut se trouver d'un côté ou de l'autre, donc tout ce qui flotte dans un coin doit aller
   du côté opposé. L'arabe et l'hébreu inversent la mise en page, alors vérifiez aussi votre
   changement dans l'une de ces langues.
-- Ne commitez jamais d'identifiants, de données personnelles ni quoi que ce soit dans `mockups/`.
+- Ne commitez jamais d'identifiants ni de données personnelles.
 
 ## Envoyer une pull request
 

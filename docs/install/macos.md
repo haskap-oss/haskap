@@ -167,6 +167,6 @@ What macOS cannot hold natively can run in a small Linux VM on the Mac (vfkit on
 Virtualization.framework, with Debian 13). It needs no password and installs nothing on the
 Mac. It is never started with the app: it starts when a step needs it, stops by itself five
 minutes after its last step and when you quit Haskap. Set it up, stop it, remove it, and set
-its memory and CPU cores in **Settings > Machines**. Until it is set up, an entry that needs
+its memory and CPU cores in **Settings > Machines and keys**. Until it is set up, an entry that needs
 it says so instead of running. [Machines](../guides/machines.md#this-macs-linux-vm) describes what it
 pins, how Haskap reaches it, how a step runs there, and what it cannot run.

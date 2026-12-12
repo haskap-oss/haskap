@@ -50,7 +50,7 @@ download is checked against a pinned digest or signature:
    and opens it in the browser. Without a browser, it prints the address.
 
 Of the catalog's entries (the open-source projects Haskap plans with), it
-installs the most popular and those Haskap's own agents need by default, saying
+installs Medium's ([Install sizes](sizes.md)) and those Haskap's own agents need by default, saying
 how many and their total size first (entries already installed are kept; `--required-only` installs none).
 `--size light|medium|full` installs exactly one size instead
 (`./setup.sh --help` says what each holds). Install other entries from the

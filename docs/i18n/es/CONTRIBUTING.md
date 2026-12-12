@@ -121,7 +121,7 @@ ellos, hay que hacer el mismo cambio en las 15 traducciones.
 `catalog_upstream/<id>/` más un adaptador en `adapters/<id>_adapter/`.
 [Cómo se construye una entrada](../../guides/entries.md#how-an-entry-is-built) repasa las piezas.
 Échale un vistazo a un adaptador existente para un tipo de proyecto parecido antes de empezar uno
-nuevo.
+nuevo. Una entrada nueva va en la instalación Full; el equipo de Haskap revisa qué entradas se ganan un sitio en Light o Medium ([Tamaños de instalación](../../install/sizes.md)).
 
 **Funciones nuevas.** Para cualquier cosa más grande que una corrección, abre primero una issue,
 para que podamos hablar de cómo encaja antes de que le dediques tiempo.
@@ -144,7 +144,7 @@ para que podamos hablar de cómo encaja antes de que le dediques tiempo.
   puede estar a cualquiera de los dos lados, así que lo que flote en una esquina debe ir en el lado
   contrario. El árabe y el hebreo invierten el diseño, así que revisa también tu cambio en uno de
   ellos.
-- Nunca hagas commit de credenciales, datos personales ni nada de `mockups/`.
+- Nunca hagas commit de credenciales ni datos personales.
 
 ## Enviar una pull request
 

@@ -65,6 +65,8 @@ sudo apt install ./Haskap-0.7.0-alpha.1-linux-amd64.deb
 
 アプリケーションメニューから **Haskap OSS** を開きます。初回起動時にこのコンピューターを確認し、どのサイズをインストールするか（**Light**、**Medium**、**Full**）を尋ねます。選ぶまで何もインストールされません。続いてオーナーの設定を求められます。削除するには `sudo apt remove haskap-desktop` を実行します。
 
+**Light** はカタログのお試し版で、接続済みのモデルだけで動く少数のエントリーです。既定の **Medium** は各棚の日常的なツールを加え、**Full** はすべてのエントリーです。Light と Medium は Haskap チームが手で選びます。新しいエントリーはレビューされるまで Full に入ります。[インストールサイズ](../../install/sizes.md)を参照してください。
+
 ### Mac アプリ
 
 Mac アプリは仮想マシンなしでネイティブに動作します。[Releases](https://github.com/haskap-oss/haskap/releases) からダウンロードし、初回の起動、Mac で何が動くか、実行がどのように閉じ込められるかについて [macOS](../../install/macos.md) をお読みください。

@@ -85,6 +85,8 @@ sudo apt install ./Haskap-0.7.0-alpha.1-linux-amd64.deb
 어떤 크기로 설치할지(**Light**, **Medium** 또는 **Full**) 묻습니다. 선택하기 전에는 아무것도
 설치되지 않습니다. 그다음 소유자를 설정하라고 요청합니다. 제거하려면: `sudo apt remove haskap-desktop`.
 
+**Light**는 카탈로그를 처음 맛보는 크기로, 연결된 모델만 있으면 되는 몇 가지 항목입니다. 기본값인 **Medium**은 모든 선반의 일상 도구를 더하고, **Full**은 모든 항목입니다. Light와 Medium은 Haskap 팀이 직접 고르며, 새 항목은 검토를 마칠 때까지 Full에 들어갑니다. [설치 크기](../../install/sizes.md)를 참고하세요.
+
 ### Mac 앱
 
 Mac 앱은 가상 머신 없이 네이티브로 실행됩니다.

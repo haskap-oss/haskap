@@ -268,7 +268,7 @@ no code ends with **Look at what it made**.
 
 For a project on GitHub, **Approve** pushes the change to a new branch (named
 `haskap/...`) and opens a pull request, unless **When you approve, open a pull
-request** (Settings, Machines) is off: then the change stays on a branch on this
+request** (Settings, Machines and keys) is off: then the change stays on a branch on this
 computer, and a pull request can be opened later from Deliverables. Nothing is
 pushed to the default branch, and nothing is force-pushed.
 

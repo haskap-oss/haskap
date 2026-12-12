@@ -114,7 +114,9 @@ any of them needs the same change in all 15 translations.
 **Catalog entries.** Each entry is an upstream project pinned in `catalog_upstream/<id>/` plus an
 adapter in `adapters/<id>_adapter/`. [How an entry is built](https://github.com/haskap-oss/haskap/blob/main/docs/guides/entries.md#how-an-entry-is-built)
 walks through the pieces. Look at an existing adapter for a similar kind of project before you
-start a new one.
+start a new one. A new entry ships in the Full install; the Haskap team reviews which
+entries earn a place in Light or Medium
+([Install sizes](https://github.com/haskap-oss/haskap/blob/main/docs/install/sizes.md)).
 
 **Features.** For anything larger than a fix, please open an issue first, so we can talk about
 how it fits before you spend time on it.
@@ -135,7 +137,7 @@ how it fits before you spend time on it.
 - In the interface, write for the person using it, in plain words. The sidebar can sit on either
   side, so anything floating in a corner should go on the side away from it. Arabic and Hebrew
   mirror the layout, so check your change in one of them too.
-- Never commit credentials, personal data or anything in `mockups/`.
+- Never commit credentials or personal data.
 
 ## Sending a pull request
 

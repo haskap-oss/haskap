@@ -21,6 +21,8 @@ Each folder below is one part of the documentation:
 - [Getting started](install/getting-started.md): requirements, installing the desktop
   app or from source with `./setup.sh`, and the first start.
 - [Desktop app](install/desktop-app.md): the Linux desktop app (.deb).
+- [Install sizes](install/sizes.md): Light, Medium and Full, what each holds, and how an
+  entry gets into the smaller two.
 - [macOS](install/macos.md): the Mac app.
 - [Windows](install/windows.md): native Windows support (experimental, off by default).
 - [Signing in](install/access.md): the owner, the first run, signing in, recovery and

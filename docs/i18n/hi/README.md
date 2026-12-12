@@ -100,6 +100,8 @@ sudo apt install ./Haskap-0.7.0-alpha.1-linux-amd64.deb
 पूछता है कि कौन-सा size install करना है (**Light**, **Medium** या **Full**); जब तक आप चुनते नहीं, कुछ भी
 install नहीं होता। फिर यह आपसे owner सेट अप करने को कहता है। इसे हटाने के लिए: `sudo apt remove haskap-desktop`।
 
+**Light** catalog की पहली झलक है: कुछ entries जिन्हें सिर्फ़ एक जुड़ा हुआ model चाहिए। **Medium**, जो default है, हर shelf के रोज़ के tools जोड़ता है, और **Full** में हर entry है। Haskap team Light और Medium को हाथ से चुनती है; नई entry तब तक Full में रहती है जब तक उसकी review न हो जाए। देखें [Install sizes](../../install/sizes.md)।
+
 ### Mac app
 
 Mac app native रूप से चलता है, किसी virtual machine के बिना। इसे
