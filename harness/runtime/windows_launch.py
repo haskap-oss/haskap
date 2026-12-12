@@ -141,6 +141,14 @@ def run(plan_path: Path) -> int:
         container = windows_sandbox.new_container(plan["name"])
         ledger.container(container.name)
         for path, access in plan.get("grants") or []:
+            if access == "read":
+                if os.path.isfile(os.path.join(path, "python.exe")):
+                    # An interpreter's folder (public, read-only code every jail reads): every
+                    # container may read it, set once, so no launch rewrites its thousands of
+                    # files' access lists twice (windows_sandbox.share_with_containers).
+                    windows_sandbox.share_with_containers(path)
+                if windows_sandbox.readable_by_every_container(path):
+                    continue        # Program Files, Windows, a shared interpreter: nothing to add
             before = windows_sandbox.restore_point(path, access)
             ledger.grant(path, container.sid, access, before)
             try:

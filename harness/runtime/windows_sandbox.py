@@ -745,6 +745,19 @@ def readable_by_every_container(path: str) -> bool:
     return False
 
 
+# Lets every AppContainer read and run what the folder ``path`` holds, for good (an inheritable
+#   ALL_APP_PACKAGES entry, as Program Files has), when it does not already: for an interpreter's
+#   own folder (public, read-only code) that every jail must read. Granted per launch instead,
+#   Windows would write the container's entry into every file below it and take it off again,
+#   seconds for each launch on Python's thousands of files. Never for a folder holding anything
+#   private or writable.
+# Errors: WindowsSandboxError when the list cannot be changed.
+def share_with_containers(path: str) -> None:
+    if readable_by_every_container(path):
+        return
+    grant(path, ALL_APP_PACKAGES, "read")
+
+
 # Makes ``path``'s access list (``dacl``) protected from inheritance: every entry it has now,
 # in the same order (the inherited ones as its own), without the entries naming the container
 # (``psid``), and with only the allow entries ``access`` leaves it (protected_aces).
@@ -1438,9 +1451,12 @@ def _probe() -> dict:
 
         exe = getattr(sys, "_base_executable", None) or sys.executable
         try:
-            give(os.path.dirname(exe), "read")
-            if sys.base_prefix != os.path.dirname(exe):
-                give(sys.base_prefix, "read")
+            for d in dict.fromkeys([os.path.dirname(exe), sys.base_prefix]):
+                # The interpreter's folder every container may read, set once
+                # (share_with_containers), as the launcher does for a jail.
+                share_with_containers(d)
+                if not readable_by_every_container(d):
+                    give(d, "read")
         except WindowsSandboxError as exc:
             if getattr(exc, "winerror", None) != ERROR_ACCESS_DENIED:
                 raise

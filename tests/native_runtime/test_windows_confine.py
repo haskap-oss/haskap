@@ -59,6 +59,21 @@ def test_program_files_is_already_readable_by_every_container(tmp_path):
     assert not windows_sandbox.readable_by_every_container(str(tmp_path))
 
 
+@on_windows
+def test_an_interpreters_folder_is_shared_with_containers_once(tmp_path):
+    from harness.runtime import windows_sandbox
+
+    folder = tmp_path / "py"
+    folder.mkdir()
+    (folder / "python.exe").write_bytes(b"MZ")
+    assert not windows_sandbox.readable_by_every_container(str(folder))
+    windows_sandbox.share_with_containers(str(folder))
+    assert windows_sandbox.readable_by_every_container(str(folder))
+    before = windows_sandbox.dacl_sddl(str(folder))
+    windows_sandbox.share_with_containers(str(folder))         # a second time adds nothing
+    assert windows_sandbox.dacl_sddl(str(folder)) == before
+
+
 @ready
 def test_git_runs_confined_in_a_copy_and_reads_nothing_else(tmp_path):
     from harness.runtime import confine, host_git

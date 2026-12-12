@@ -288,10 +288,15 @@ def env(profile: Profile = CLAUDE, net: dict | None = None, **extra: str) -> dic
 # bridge, the forwarder).
 # Errors: Unavailable when there is none.
 def system_python() -> str:
+    import sys
+
     from harness.subscription import native_claude
     if native_claude.enabled():
-        import sys
         return str(Path(sys.executable).resolve())
+    if sys.platform == "win32":
+        # Haskap's own interpreter: the Windows jail grants its folder (and a virtual
+        # environment's pyvenv.cfg and base interpreter) read to the container.
+        return sys.executable
     for c in ("/usr/bin/python3", "/usr/local/bin/python3"):
         if os.access(c, os.X_OK):
             return c
