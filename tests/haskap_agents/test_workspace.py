@@ -20,6 +20,7 @@ import io
 import json
 import os
 import stat
+import sys
 import tarfile
 import threading
 import zipfile
@@ -172,6 +173,7 @@ def test_a_zip_bomb_too_many_files_or_too_many_bytes_are_refused_with_nothing_ke
 
 # ----------------------------------------------------------------- running a command
 
+@pytest.mark.skipif(sys.platform == "win32", reason="no POSIX shell runs in Windows' sandbox: a workspace command is refused there (test_a_command_is_refused_on_windows)")
 def test_a_command_runs_confined_after_the_risky_command_check_with_no_network(space,
                                                                             monkeypatch):
     from harness.runtime import confined_driver, download_scope
@@ -207,6 +209,7 @@ def test_a_command_runs_confined_after_the_risky_command_check_with_no_network(s
     assert not (space.dir / "never.txt").exists()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="no POSIX shell runs in Windows' sandbox: a workspace command is refused there (test_a_command_is_refused_on_windows)")
 def test_a_command_is_stopped_at_its_time_limit_and_a_long_output_is_kept_in_a_file(space):
     space.ensure()
     r = space.run("sleep 30", seconds=1)
@@ -214,6 +217,16 @@ def test_a_command_is_stopped_at_its_time_limit_and_a_long_output_is_kept_in_a_f
     r = space.run("python3 -c \"print('x' * 20000)\"")
     assert r["saved"] == "outputs/command-2.txt"
     assert (space.dir / r["saved"]).stat().st_size >= 20000
+
+
+# On Windows a workspace command is refused, said in words, and nothing runs: no POSIX shell
+# starts in its sandbox, and the risky-command check reads POSIX shell.
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows' refusal")
+def test_a_command_is_refused_on_windows(space):
+    space.ensure()
+    with pytest.raises(ws_mod.WorkspaceRefused, match="POSIX shell"):
+        space.run("touch never.txt")
+    assert not (space.dir / "never.txt").exists()
 
 
 # ----------------------------------------------------------------- the ledger

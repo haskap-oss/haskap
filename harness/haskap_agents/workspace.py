@@ -85,6 +85,14 @@ class WorkspaceRefused(WorkspaceError):
     pass
 
 
+# Why a command is not run in the workspace on Windows: it runs in a POSIX shell, which the
+# risky-command check reads, and no POSIX shell starts in Windows' sandbox (Git for Windows' sh
+# ends at once in an AppContainer); a command in another shell would not be the one checked.
+NO_SHELL_HERE = ("The command was not run: commands run in Haskap's workspace through a POSIX "
+                 "shell, and on Windows none runs inside Haskap's sandbox. Reading, writing, "
+                 "searching and extracting files in the workspace still work.")
+
+
 def _lock(cid: str) -> threading.RLock:
     with _MU:
         return _LOCKS.setdefault(cid, threading.RLock())
@@ -735,6 +743,8 @@ class Workspace:
         command = str(command or "").strip()
         if not command:
             raise WorkspaceError("Give the command to run.")
+        if sys.platform == "win32":
+            raise WorkspaceRefused(NO_SHELL_HERE)
         seconds = min(max(float(seconds or COMMAND_SECONDS), 1.0), float(COMMAND_MAX))
         decision = download_scope.check_command(command, "haskap")
         if not decision.allowed:

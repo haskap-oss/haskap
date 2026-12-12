@@ -208,7 +208,7 @@ class Book:
         size = os.fstat(fd).st_size
         if size <= self._off:
             return
-        data = os.pread(fd, size - self._off, self._off)
+        data = file_lock.pread(fd, size - self._off, self._off)
         end = data.rfind(b"\n") + 1            # whole lines only
         for line in data[:end].splitlines():
             try:

@@ -24,6 +24,8 @@ import stat
 from dataclasses import dataclass
 from pathlib import Path
 
+from harness.runtime import file_lock
+
 # Far above any real run's artifacts; low enough that a planted multi-GB file
 # cannot take the UI's memory with it.
 MAX_ARTIFACT = 128 << 20
@@ -93,7 +95,7 @@ def append(path: Path, rec: dict) -> None:
     fd = os.open(p, flags | getattr(os, "O_BINARY", 0), 0o600)
     try:
         size = os.fstat(fd).st_size
-        prefix = "\n" if size and os.pread(fd, 1, size - 1) != b"\n" else ""
+        prefix = "\n" if size and file_lock.pread(fd, 1, size - 1) != b"\n" else ""
         write_all(fd, (prefix + body + "\n").encode("utf-8"))
         os.fsync(fd)
     finally:

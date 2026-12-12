@@ -93,6 +93,44 @@ def fchmod(fd: int, mode: int) -> None:
     if sys.platform != "win32":
         os.fchmod(fd, mode)
 
+
+
+# Returns: Up to ``n`` bytes of open file ``fd`` from ``offset``, its position left as it was
+#   (os.pread). Windows has no os.pread: ReadFile with the offset in an OVERLAPPED (which moves
+#   the position of a handle not opened for overlapped reads), the position then put back. Not
+#   atomic there for another thread using the same descriptor's position (an O_APPEND writer
+#   does not: its writes go to the end).
+# Errors: OSError.
+def pread(fd: int, n: int, offset: int) -> bytes:
+    if sys.platform != "win32":
+        return os.pread(fd, n, offset)
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+
+    class _Overlapped(ctypes.Structure):
+        _fields_ = [("Internal", ctypes.c_size_t), ("InternalHigh", ctypes.c_size_t),
+                    ("Offset", wintypes.DWORD), ("OffsetHigh", wintypes.DWORD),
+                    ("hEvent", wintypes.HANDLE)]
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.ReadFile.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD,
+                             ctypes.POINTER(wintypes.DWORD), ctypes.POINTER(_Overlapped)]
+    buf = ctypes.create_string_buffer(max(n, 0))
+    got = wintypes.DWORD(0)
+    ov = _Overlapped(0, 0, offset & 0xFFFFFFFF, offset >> 32, None)
+    where = os.lseek(fd, 0, os.SEEK_CUR)
+    try:
+        if n and not k32.ReadFile(msvcrt.get_osfhandle(fd), buf, n, ctypes.byref(got),
+                                  ctypes.byref(ov)):
+            err = ctypes.get_last_error()
+            if err != 38:                # ERROR_HANDLE_EOF: at or past the end, nothing to read
+                raise ctypes.WinError(err)
+    finally:
+        os.lseek(fd, where, os.SEEK_SET)
+    return buf.raw[:got.value]
+
+
 LOCK_SH, LOCK_EX, LOCK_NB, LOCK_UN = 1, 2, 4, 8
 
 if sys.platform != "win32":

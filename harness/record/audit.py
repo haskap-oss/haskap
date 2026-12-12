@@ -48,7 +48,7 @@ def _read_held(fd: int) -> str:
     size = os.fstat(fd).st_size
     if size > MAX_ARTIFACT:
         raise ValueError(f"record is {size} bytes, more than {MAX_ARTIFACT}")
-    return os.pread(fd, size, 0).decode("utf-8", errors="replace")
+    return file_lock.pread(fd, size, 0).decode("utf-8", errors="replace")
 
 
 # Append-only JSONL log for one run at <root>/<run_id>/audit.jsonl. Writes are serialized

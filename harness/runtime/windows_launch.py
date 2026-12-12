@@ -145,10 +145,11 @@ def run(plan_path: Path) -> int:
         ledger.container(container.name)
         for path, access in plan.get("grants") or []:
             if access == "read":
-                if os.path.isfile(os.path.join(path, "python.exe")):
-                    # An interpreter's folder (public, read-only code every jail reads): every
-                    # container may read it, set once, so no launch rewrites its thousands of
-                    # files' access lists twice (windows_sandbox.share_with_containers).
+                if any(os.path.isfile(os.path.join(path, n)) for n in ("python.exe", "pyvenv.cfg")):
+                    # An interpreter's folder or a Python environment's (public, read-only code
+                    # every jail reads): every container may read it, set once, so no launch
+                    # rewrites its thousands of files' access lists twice, at the grant and
+                    # again at the revoke (windows_sandbox.share_with_containers).
                     windows_sandbox.share_with_containers(path)
                 if windows_sandbox.readable_by_every_container(path):
                     continue        # Program Files, Windows, a shared interpreter: nothing to add

@@ -471,6 +471,19 @@ def _build(layout: JailSpec, inner: Sequence[str], home: str, scratch: Path, nam
         cfg = os.path.join(sys.prefix, "pyvenv.cfg")
         if sys.prefix != sys.base_prefix and os.path.isfile(cfg):
             grant(cfg, "read")
+    # A hidden place is denied only where the jail could otherwise read it: inside a place it is
+    # given, or one every container may read. Anywhere else an AppContainer reads nothing
+    # already, and a deny would only rewrite the place's access list for nothing; for a large
+    # folder (the home folder a confined check hides, holding the interpreter it is given) that
+    # rewrite walks every file beneath it, for many seconds, at every launch.
+    from harness.runtime import windows_sandbox
+
+    for key in [k for k, a in grants.items() if a == "deny"]:
+        given = any(_within(key, other) and _norm(other) != _norm(key)
+                    for other, a in grants.items() if a != "deny")
+        if not given and not windows_sandbox.readable_by_every_container(key):
+            del grants[key]
+            shown.pop(key, None)
     ordered = sorted(aliases.items(), key=lambda kv: -len(kv[0]))
     # A real folder of this PC is used where it is; a place the jail makes (its /tmp) is
     # rewritten to its private folder.

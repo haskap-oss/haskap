@@ -101,3 +101,21 @@ def test_unlocking_what_is_not_locked_and_bad_operations(tmp_path):
                 file_lock.flock(fd, file_lock.LOCK_NB)
     finally:
         os.close(fd)
+
+
+# pread reads at an offset without moving the descriptor's position, as os.pread does; past
+# the end it gives what is there, at the end nothing.
+def test_pread_reads_at_an_offset_and_leaves_the_position(tmp_path):
+    import os
+
+    path = tmp_path / "data.bin"
+    path.write_bytes(b"0123456789")
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_BINARY", 0))
+    try:
+        os.lseek(fd, 2, os.SEEK_SET)
+        assert file_lock.pread(fd, 3, 5) == b"567"
+        assert os.lseek(fd, 0, os.SEEK_CUR) == 2
+        assert file_lock.pread(fd, 8, 7) == b"789"
+        assert file_lock.pread(fd, 4, 10) == b""
+    finally:
+        os.close(fd)

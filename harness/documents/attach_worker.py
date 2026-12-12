@@ -36,6 +36,28 @@ def _limit_memory(mb: int) -> None:
     resource.setrlimit(resource.RLIMIT_AS, (cap, cap))
 
 
+# Returns: A context manager giving a new folder in ``parent``, removed afterwards: tempfile's,
+#   except on Windows, where CPython (3.12.4 on) makes it with a protected access list of its
+#   own, which a program in an AppContainer may not make (tempfile then tries name after name);
+#   there a folder of a fresh name that inherits ``parent``'s list, this jail's own.
+def _scratch(parent: Path):
+    if sys.platform != "win32":
+        return tempfile.TemporaryDirectory(dir=parent)
+    import contextlib
+    import os
+    import secrets
+
+    @contextlib.contextmanager
+    def made():
+        work = Path(parent) / f".work-{secrets.token_hex(8)}"
+        os.mkdir(work)
+        try:
+            yield str(work)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+    return made()
+
+
 # Returns: The confined environment with credentials stripped (harness.runtime.run_env) and
 #   one OCR thread.
 def subprocess_env_for_ocr() -> dict[str, str]:
@@ -84,7 +106,7 @@ def read_pdf(path: Path, max_pages: int, ocr: bool) -> dict:
                 "page_count": count}
     can_ocr = ocr and bool(shutil.which("pdftoppm")) and bool(shutil.which("tesseract"))
     pages = []
-    with tempfile.TemporaryDirectory(dir=path.parent) as work:
+    with _scratch(path.parent) as work:
         for i, page in enumerate(reader.pages, start=1):
             try:
                 text = page.extract_text() or ""
