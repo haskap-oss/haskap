@@ -17,6 +17,7 @@ import base64
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -99,6 +100,7 @@ def test_a_machine_whose_bubblewrap_cannot_start_a_sandbox_is_refused_with_why()
     assert ssh_machine.problem(ssh_machine.read_look(MACHINE_LOOK), GOOD_PROBE) == ""
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no /bin/sh to read itself with")
 def test_this_tests_own_container_is_read_for_real_as_the_container_style_case():
     p = subprocess.run(["/bin/sh", "-c", ssh_machine.LOOK], capture_output=True, text=True,
                        check=True)
@@ -164,10 +166,10 @@ def test_its_playbook_runs_its_own_script_with_the_persons_keys(tmp_path, monkey
 
     admin = {"ssh": {"user": "ray", "host": "box.example.org", "port": 2222}}
     ssh_machine.run_setup(admin, keys, runner=runner)
-    assert seen["argv"][-1].endswith("adapters/_shared/machines/setup_ssh.yml")
+    assert Path(seen["argv"][-1]).as_posix().endswith("adapters/_shared/machines/setup_ssh.yml")
     assert seen["argv"][seen["argv"].index("-u") + 1] == "ray"
     v = seen["vars"]
-    assert v["haskap_script"].endswith("adapters/_shared/machines/prepare_ssh.sh")
+    assert Path(v["haskap_script"]).as_posix().endswith("adapters/_shared/machines/prepare_ssh.sh")
     assert v["haskap_steps_user"] == "haskap-steps"
     assert base64.b64decode(v["haskap_keys"]).decode().splitlines() == keys
     assert "StrictHostKeyChecking=yes" in seen["env"]["ANSIBLE_SSH_ARGS"]

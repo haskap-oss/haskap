@@ -9,7 +9,8 @@
 
 from __future__ import annotations
 
-from tests.ui.test_settings_ui import _page
+# (pytestmark: the settings page tests' own needs, a headless Chrome and the sandbox.)
+from tests.ui.test_settings_ui import _page, pytestmark  # noqa: F401
 
 OPEN = """location.hash = '#agent-profiles'; await until(() => document.querySelector('#agent-card-{id}'), 30000);
 document.querySelector('#agent-card-{id} [data-part=view-agent]').click();

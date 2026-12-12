@@ -4,9 +4,10 @@
 #   on Windows: this boot's id, every process with its parent and creation time, a process's
 #   command line, the process listening on a loopback port, and a "pin": a handle to a process
 #   checked to be the one meant (its creation time), through which it is ended, paused or
-#   resumed, never a later process given its pid.
+#   resumed, never a later process given its pid. Also the computer's memory, which Linux and
+#   macOS give through os.sysconf.
 # Used by: harness.runtime.run_control, harness.install, harness.runtime.switchgate,
-#   tests/native_runtime/test_windows_process.py.
+#   harness.compute.resources, harness.voice.runtime, tests/native_runtime/test_windows_process.py.
 #
 # A process's identity here is its pid with its creation time (100 ns ticks since 1601, which no
 # later process with the pid shares) and the boot id. Windows has no process groups or sessions
@@ -103,6 +104,29 @@ def boot_id() -> str:
             return f"win-{int(winreg.QueryValueEx(key, 'BootId')[0])}"
     except (OSError, ValueError):
         return ""
+
+
+# Returns: This computer's physical memory in bytes (GlobalMemoryStatusEx), or 0 when it cannot
+#   be read (or off Windows).
+def memory_bytes() -> int:
+    if sys.platform != "win32":
+        return 0
+    from ctypes import wintypes as w
+
+    class MEMORYSTATUSEX(ctypes.Structure):
+        _fields_ = [("dwLength", w.DWORD), ("dwMemoryLoad", w.DWORD),
+                    ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                    ("ullTotalPageFile", ctypes.c_ulonglong),
+                    ("ullAvailPageFile", ctypes.c_ulonglong),
+                    ("ullTotalVirtual", ctypes.c_ulonglong),
+                    ("ullAvailVirtual", ctypes.c_ulonglong),
+                    ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+
+    m = MEMORYSTATUSEX()
+    m.dwLength = ctypes.sizeof(m)
+    if not ctypes.WinDLL("kernel32").GlobalMemoryStatusEx(ctypes.byref(m)):
+        return 0
+    return int(m.ullTotalPhys)
 
 
 # Returns: {pid: parent pid} of every process running now.

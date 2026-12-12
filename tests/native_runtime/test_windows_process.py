@@ -146,3 +146,14 @@ def test_the_command_line_and_the_ports_listener_are_read():
     finally:
         srv.close()
     assert windows_process.wait_port_free(srv.getsockname()[1] if False else 1, 0.1)
+
+
+def test_the_computers_memory_is_read_as_this_pc_and_voice_report_it():
+    from harness.compute import resources
+    from harness.runtime import windows_process
+    from harness.voice import runtime as voice_runtime
+
+    total = windows_process.memory_bytes()
+    assert total > 256 * 1024 * 1024
+    assert resources.local_resource(capabilities=[])["memory_mb"] == total // (1024 * 1024)
+    assert voice_runtime.computer_mb() == total // (1 << 20)

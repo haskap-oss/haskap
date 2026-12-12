@@ -264,6 +264,14 @@ def test_start_waits_for_the_install_and_the_catalog_queues_the_same(ui, world, 
 
 
 def test_the_catalog_refuses_an_install_without_room(ui, tmp_path, monkeypatch):  # noqa: F811
+    from harness.entries import install, needs
+    from harness.ui import entries_routes
+
+    # (Godogen runs on Linux and macOS, with a display: on one of them, the room is what
+    #   refuses it.)
+    monkeypatch.setattr(install, "platform_key", lambda: "linux-x64")
+    monkeypatch.setattr(needs, "problem", lambda need: "")
+    monkeypatch.setattr(entries_routes, "_NEED_SEEN", {})
     InstallStandIn(monkeypatch, tmp_path, ["godogen"], free=1_200_000_000)
     st, out = call(ui, "POST", "/api/catalog/godogen/install", {})
     assert st == 409 and out["error"].startswith("Not enough free disk space to install Godogen")

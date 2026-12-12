@@ -273,6 +273,10 @@ def _chosen_before() -> bool:
 
 # Returns: This computer's memory in MB, or 0 when it cannot be read.
 def computer_mb() -> int:
+    if sys.platform == "win32":
+        from harness.runtime import windows_process
+
+        return windows_process.memory_bytes() // (1 << 20)
     try:
         return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") // (1 << 20)
     except (AttributeError, OSError, ValueError):
