@@ -43,8 +43,10 @@ MAX_INPUTS = 8
 INPUT_NAME_MAX = 40
 HINT_MAX = 160
 DEFAULT_MAX = 200
-MAX_LINES = 8
-LINE_MAX = 200
+# A saved workflow's checks and what it delivers: as many lines, as long, as a plan's "done when"
+# may have (harness.haskap_agents.planner.propose_task checks it), so any plan can be saved.
+MAX_LINES = 12
+LINE_MAX = 400
 # How a saved workflow runs when it is used: "steps" (its steps in order, then Haskap's checks,
 # then the person's decision: the workflow every plan gets, harness.haskap_agents.planner.
 # plan_to_workflow) or "own" (its own workflow document, as Haskap's own workflow for a plan is).
@@ -142,6 +144,17 @@ def check_lines(raw, what: str) -> tuple[list[str], list[str]]:
     if len(out) > MAX_LINES or any(len(x) > LINE_MAX for x in out):
         return [], [f"{what}: at most {MAX_LINES} lines of at most {LINE_MAX} characters"]
     return out, []
+
+
+# Returns: ``lines`` made to fit check_lines: the first MAX_LINES, each longer than LINE_MAX cut at
+#   a word with "…" (for a plan proposed before its "done when" was held to them).
+def fit_lines(lines) -> list[str]:
+    out = []
+    for x in [_line(str(x)) for x in lines or [] if _line(str(x))][:MAX_LINES]:
+        if len(x) > LINE_MAX:
+            x = x[:LINE_MAX - 1].rsplit(" ", 1)[0].rstrip(" ,;:") + "…"
+        out.append(x)
+    return out
 
 
 # Returns: (workflow ``doc`` checked as a plan's workflow is (harness.haskap_agents.planner.

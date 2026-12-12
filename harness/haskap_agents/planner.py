@@ -867,6 +867,12 @@ class Planner(Conversation):
         title, goal = str(a.get("title") or "").strip(), str(a.get("goal") or "").strip()
         if not title or not goal:
             problems.append("the task needs a title and a goal")
+        # "Done when" becomes what a saved workflow delivers: held to the same lines, so the plan
+        # can always be saved as a workflow (harness.record.saved_workflows.check_lines).
+        from harness.record import saved_workflows
+
+        problems += [w.replace("delivers", "done_when") for w in
+                     saved_workflows.check_lines(_strings(a.get("done_when")), "delivers")[1]]
         kill = _strings(a.get("kill_criteria"))
         if not kill:
             problems.append("give at least one kill criterion: a result that means stop")

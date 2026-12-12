@@ -130,6 +130,28 @@ def test_a_plan_saved_as_a_workflow_keeps_its_steps_and_asks_for_its_answers(tmp
     assert again["name"] == "Fix the login bug 2"
 
 
+# Any plan can be saved: its "done when" is held to what a saved workflow delivers (12 lines of at
+# most 400 characters), and one recorded before that, with a longer line, is saved with it cut.
+def test_a_plan_with_long_done_when_lines_can_always_be_saved(tmp_path):
+    from tests.haskap_agents.test_haskap_agents import _error
+
+    long = "the hero watch " + "turns smoothly when dragged on a phone and on a desktop, " * 8
+    op, made = opener([[("call", "propose_task", {**TASK, "done_when": [long]}),
+                        ("call", "propose_task", {**TASK, "done_when": [long[:390]]}),
+                        ("text", "Plan.")]])
+    v = planner.start("Fix my login bug", CLAUDE, root=tmp_path, opener=op)
+    bad, why = _error(made[0].results[0])
+    assert bad and "done_when: at most 12 lines of at most 400 characters" in why
+    assert v["task"]["version"] == 1 and len(long) > sw.LINE_MAX
+    # A plan recorded before the limit, with a longer line, is saved with the line cut.
+    conv = conversation.load(planner.Planner, v["id"], tmp_path)
+    conv.doc["task"]["done_when"] = [long]
+    conv.save()
+    rec = workflow_recipes.save_plan(v["id"], 1, "plan", v["workflow"], [], root=tmp_path)
+    [kept] = rec["delivers"]
+    assert len(kept) <= sw.LINE_MAX and kept.endswith("…") and long.startswith(kept[:-1])
+
+
 # ---------------------------------------------------------------- Rename, Delete and Trash
 
 # Rename changes only the name (on its document too), checked as a new one's is, and never one

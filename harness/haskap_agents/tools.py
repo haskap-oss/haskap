@@ -361,7 +361,8 @@ PLAN_STEP = _obj({"entry": {**_STR, "description": "The catalog entry (a skill p
 
 TASK_SCHEMA = _obj({
     "title": _STR, "goal": _STR,
-    "done_when": {**_STRS, "description": "What a finished result must show"},
+    "done_when": {**_STRS, "description": ("What a finished result must show: at most 12 "
+                                            "short lines, each at most 400 characters")},
     "kill_criteria": {**_STRS, "minItems": 1,
                       "description": "Results that mean stop, not ship: each a short "
                       "phrase of its own (a dozen words or so), shown as a list where the "

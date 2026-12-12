@@ -597,7 +597,7 @@ def save_plan(cid: str, version: int, which: str, doc: dict, inputs: list[dict],
     try:
         rec = store.save(wf, name=name, description=description, steps=plan_steps(plan),
                          shape="steps" if which == "plan" else "own", inputs=inputs,
-                         delivers=list(task.get("done_when") or [])[:store.MAX_LINES],
+                         delivers=store.fit_lines(task.get("done_when")),
                          source={"conversation": cid, "from": "plan", "version": version})
     except store.SavedWorkflowError as exc:
         raise AgentError("it cannot be saved: " + "; ".join(exc.problems)) from None
