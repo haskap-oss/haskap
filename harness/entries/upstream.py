@@ -403,9 +403,11 @@ def _fetch_from(repo: str, commit: str, work: Path, keep: tuple[str, ...] = (),
     from harness.runtime.run_env import subprocess_env
 
     # Checked out byte for byte as the commit holds it, whatever this computer's git settings say
-    # (Git for Windows turns line ends into CRLF by default: the tree would not be the pinned one).
+    # (Git for Windows turns line ends into CRLF by default: the tree would not be the pinned one;
+    # and it refuses paths past Windows' old 260 characters unless core.longpaths says otherwise).
     def git(*a: str) -> str:
         return subprocess.run(["git", "-c", "core.autocrlf=false", "-c", "core.eol=lf",
+                               "-c", "core.longpaths=true",
                                "-C", str(work), *a], check=True,
                               env={**subprocess_env(harness_tools=False),
                                    "GIT_TERMINAL_PROMPT": "0"},

@@ -603,6 +603,12 @@ def _embedding_model() -> str:
         return f"\nHaskap's embedding model was not installed ({str(exc)[:200]})"
 
 
+# Returns: what git said last when ``exc`` is its failure (" (git: ...)"), else "".
+def _git_said(exc: BaseException) -> str:
+    said = (getattr(exc, "stderr", "") or "").strip().splitlines()
+    return f" (git: {said[-1][:300]})" if said else ""
+
+
 def install(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
     from harness.entries import upstream
 
@@ -615,7 +621,7 @@ def install(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
             source_from = upstream.restore_from(entry.source_dir)[1]
         except (ValueError, subprocess.CalledProcessError) as exc:
             _refuse(f"refused: {entry.manifest.name}'s pinned source could not be restored: "
-                    f"{exc}")
+                    f"{exc}{_git_said(exc)}")
     why = entry.source_refusal()
     if why:
         _refuse(f"refused: {why}")
@@ -722,7 +728,7 @@ def _restore_skills_source(entry: Entry) -> None:
             upstream.restore_from(other.source_dir)
         except (ValueError, subprocess.CalledProcessError) as exc:
             _refuse(f"refused: {other.manifest.name}'s pinned source could not be restored: "
-                    f"{exc}")
+                    f"{exc}{_git_said(exc)}")
     why = other.source_refusal()
     if why:
         _refuse(f"refused: {why}")

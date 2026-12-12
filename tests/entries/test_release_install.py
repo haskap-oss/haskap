@@ -562,3 +562,14 @@ def test_a_download_moved_to_another_address_keeps_the_pin_but_other_bytes_move_
     assert install.lock_sha256(world["write"](section)) == pinned
     section["data"][0]["sha256"] = "0" * 64
     assert install.lock_sha256(world["write"](section)) != pinned
+
+
+# A source that could not be restored says what git said last (its own reason, such as a path
+# too long for Windows), and nothing for a failure that is not git's.
+def test_a_restore_refusal_quotes_git():
+    import subprocess as sp
+
+    failed = sp.CalledProcessError(128, ["git", "checkout"],
+                                   stderr="warning: x\nfatal: cannot create directory: Filename too long\n")
+    assert install._git_said(failed) == " (git: fatal: cannot create directory: Filename too long)"
+    assert install._git_said(ValueError("fetched another commit")) == ""

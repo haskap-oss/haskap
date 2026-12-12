@@ -34,15 +34,16 @@ NOFOLLOW = getattr(os, "O_NOFOLLOW", 0) | BINARY
 CLOEXEC = getattr(os, "O_CLOEXEC", 0) | BINARY
 
 
-# How long a refused rename is tried again on Windows (replace), and how often.
-RETRY_SECONDS, RETRY_EVERY = 5.0, 0.05
+# How long a refused rename is tried again on Windows (replace), and how often; a folder for
+# longer (a source tree just written, thousands of files OneDrive or the scanner reads first).
+RETRY_SECONDS, DIR_RETRY_SECONDS, RETRY_EVERY = 5.0, 60.0, 0.05
 
 
 # Renames ``src`` to ``dst``, replacing a file there (os.replace). On Windows a file or folder
 #   another process has open (a reader of a JSON file: Python opens files without letting them be
 #   renamed over; or OneDrive or the virus scanner looking at what was just written) refuses
-#   the rename with access denied for a moment: it is tried again for up to RETRY_SECONDS before
-#   that error is raised. Elsewhere it is os.replace itself.
+#   the rename with access denied for a moment: it is tried again for up to RETRY_SECONDS (a
+#   folder DIR_RETRY_SECONDS) before that error is raised. Elsewhere it is os.replace itself.
 # Errors: OSError as os.replace.
 def replace(src, dst) -> None:
     if sys.platform != "win32":
@@ -50,7 +51,7 @@ def replace(src, dst) -> None:
         return
     import time
 
-    deadline = time.monotonic() + RETRY_SECONDS
+    deadline = time.monotonic() + (DIR_RETRY_SECONDS if os.path.isdir(src) else RETRY_SECONDS)
     while True:
         try:
             os.replace(src, dst)

@@ -312,8 +312,10 @@ def export_tree(git_dir: Path, sha: str, dest: Path) -> Path:
         (room / "objects" / "info" / "alternates").write_text(f"{common / 'objects'}\n", encoding="utf-8")
         # --work-tree: the repository is bare.
         for args in (("read-tree", tree), ("checkout-index", "--all", "--force")):
+            # (core.longpaths: Git for Windows refuses paths past 260 characters otherwise.)
             proc = host_git.run(room, f"--attr-source={EMPTY_TREE}", "-c",
-                                "core.autocrlf=false", "--work-tree", str(dest), *args,
+                                "core.autocrlf=false", "-c", "core.longpaths=true",
+                                "--work-tree", str(dest), *args,
                                 extra_env=env)
             if proc.returncode != 0:
                 raise GitError(f"could not export {sha}: {proc.stderr.strip()[:200]}")
