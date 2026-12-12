@@ -40,7 +40,8 @@ The app's data is in `~/.config/Haskap` (the backend's data in
 `~/.config/Haskap/backend-data`). Opening the app starts nothing until you
 choose:
 
-1. **Set up Haskap OSS** checks this computer (Linux and its machine, Landlock
+1. The first window has one button, **Start Haskap OSS**. On the first start it asks your
+   language, then checks this computer (Linux and its machine, Landlock
    and bubblewrap, system packages, Google Chrome, memory, free disk space,
    Incus). It installs nothing and never asks for a password. A line marked as
    failed says what to do; **Check again** repeats the check.

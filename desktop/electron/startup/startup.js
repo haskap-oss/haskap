@@ -62,15 +62,18 @@ function loading(words){loader.hidden=!words;loaderText.replaceChildren(String(w
 function stepView(n,heading,words){
   steps.hidden=n==null;
   if(n!=null)steps.replaceChildren(...STEPS.map((name,i)=>{const pill=el('li',null,(i+1)+'. '+T(name));pill.dataset.on=String(i===n);pill.dataset.done=String(i<n);if(i===n)pill.setAttribute('aria-current','step');return pill;}));
-  card.className='welcome-card flow-card';
+  card.className='welcome-card flow-card';title.hidden=false;
   title.textContent=heading;lead.textContent=words||'';lead.hidden=!words;
   state.hidden=true;firstNote.hidden=true;flow.hidden=false;requirementsToggle.hidden=true;footer.hidden=true;
   document.getElementById('requirements-panel').hidden=true;requirementsToggle.setAttribute('aria-expanded','false');
   flow.replaceChildren();loading('');
 }
 // The Start card as the page was written (another platform, or a later start).
+// The Start card shows no heading of its own: its one button says it (Start Haskap OSS). The
+// hidden heading still names the card for a screen reader (aria-labelledby).
+function classicTitle(){title.hidden=true;title.textContent=T('Start Haskap OSS');}
 function showClassic(){
-  view='classic';steps.hidden=true;card.className='welcome-card';title.textContent=T('Set up Haskap OSS');lead.hidden=true;
+  view='classic';steps.hidden=true;card.className='welcome-card';classicTitle();lead.hidden=true;
   state.hidden=false;flow.hidden=true;flow.replaceChildren();requirementsToggle.hidden=false;footer.hidden=false;firstNote.hidden=true;loading('');
 }
 // The language, first of all (step 1 of a Linux first start; before the Start card elsewhere):
@@ -266,7 +269,7 @@ function useWords(value){
   words={code:String(value.code||'en'),words:value.words};requirementsKey='';translatePage();
   if(Array.isArray(value.choices))choices=value.choices.filter(c=>c&&typeof c.code==='string'&&typeof c.name==='string');
   if(value.ask===true&&!view)asking=true;
-  if(!view||view==='classic')title.textContent=T('Set up Haskap OSS');
+  if(!view||view==='classic')classicTitle();
 }
 useWords(typeof window.haskapDesktop.words==='function'?window.haskapDesktop.words():null);
 if(typeof window.haskapDesktop.onWords==='function')window.haskapDesktop.onWords(useWords);

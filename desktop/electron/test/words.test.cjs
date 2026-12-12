@@ -218,7 +218,7 @@ test('the startup page shows its fixed words, the status said and the requiremen
   const ui=page('startup/startup.js',{code:'fr',words:fr},{marked});
   assert.equal(ui.document.documentElement.lang,'fr');
   assert.deepEqual(marked.map(n=>n.textContent),[fr['Startup details'],fr['System requirements']]);
-  assert.equal(ui.elements['welcome-title'].textContent,fr['Set up Haskap OSS']);
+  assert.equal(ui.elements['welcome-title'].textContent,fr['Start Haskap OSS']);
   assert.equal(ui.elements['footer-browser'].textContent,words.fill(fr['To use your browser instead, start Haskap, then choose {command}.'],{command:fr['Backend']+' → '+fr['Open workspace in browser']}));
   ui.status({message:'Starting Haskap’s isolated backend…',said:fr['Starting Haskap’s isolated backend…'],busy:true,requirements:{platform:'Linux',items:[[fr['Architecture'],'x']]}});
   assert.equal(ui.elements.status.textContent,fr['Starting Haskap’s isolated backend…']);assert.equal(ui.elements.start.textContent,fr['Starting…']);

@@ -80,7 +80,7 @@ test('another platform’s first launch asks the language, then shows the Start 
   assert.equal(ui.el['welcome-title'].textContent,'Choose your language');assert.equal(ui.el.steps.hidden,true);
   assert.equal(ui.el['startup-state'].hidden,true);
   buttonNamed(ui.el.flow,'Continue').onclick();
-  assert.equal(ui.el['welcome-title'].textContent,'Set up Haskap OSS');assert.equal(ui.el['startup-state'].hidden,false);
+  assert.equal(ui.el['welcome-title'].textContent,'Start Haskap OSS');assert.equal(ui.el['welcome-title'].hidden,true);assert.equal(ui.el['startup-state'].hidden,false);
   assert.equal(ui.el.flow.hidden,true);
 });
 
