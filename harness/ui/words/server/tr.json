@@ -2461,5 +2461,7 @@
  "There is no key for runs named {name}.": "{name} adında bir çalıştırma anahtarı yok.",
  "There is no such key.": "Böyle bir anahtar yok.",
  "keys for runs are given only to steps on this computer, and {name} runs on a machine": "çalıştırmalar için anahtarlar yalnızca bu bilgisayardaki adımlara verilir ve {name} bir makinede çalışıyor",
- "{host} is not a service's address, such as api.stripe.com.": "{host} bir hizmetin adresi değil, örneğin api.stripe.com."
+ "{host} is not a service's address, such as api.stripe.com.": "{host} bir hizmetin adresi değil, örneğin api.stripe.com.",
+ "Say what a key is for in at most {n} characters.": "Bir anahtarın ne için olduğunu en fazla {n} karakterle yazın.",
+ "What a key is for is read by Haskap's agents: leave any key or password out of it.": "Bir anahtarın ne için olduğunu Haskap'in ajanları okur: içine hiçbir anahtar veya parola yazmayın."
 }

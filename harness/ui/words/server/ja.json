@@ -2461,5 +2461,7 @@
  "There is no key for runs named {name}.": "{name} という実行用のキーはありません。",
  "There is no such key.": "そのキーはありません。",
  "keys for runs are given only to steps on this computer, and {name} runs on a machine": "実行用のキーはこのコンピューター上のステップにのみ渡されますが、{name} はマシン上で動きます",
- "{host} is not a service's address, such as api.stripe.com.": "{host} はサービスのアドレスではありません (例: api.stripe.com)。"
+ "{host} is not a service's address, such as api.stripe.com.": "{host} はサービスのアドレスではありません (例: api.stripe.com)。",
+ "Say what a key is for in at most {n} characters.": "キーの用途は {n} 文字以内で書いてください。",
+ "What a key is for is read by Haskap's agents: leave any key or password out of it.": "キーの用途は Haskap のエージェントが読みます。キーやパスワードは書かないでください。"
 }

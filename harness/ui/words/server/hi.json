@@ -2461,5 +2461,7 @@
  "There is no key for runs named {name}.": "{name} नाम की रन वाली कोई कुंजी नहीं है।",
  "There is no such key.": "ऐसी कोई कुंजी नहीं है।",
  "keys for runs are given only to steps on this computer, and {name} runs on a machine": "रन के लिए कुंजियाँ सिर्फ़ इस कंप्यूटर के चरणों को मिलती हैं, और {name} किसी मशीन पर चलता है",
- "{host} is not a service's address, such as api.stripe.com.": "{host} किसी सेवा का पता नहीं है, जैसे api.stripe.com।"
+ "{host} is not a service's address, such as api.stripe.com.": "{host} किसी सेवा का पता नहीं है, जैसे api.stripe.com।",
+ "Say what a key is for in at most {n} characters.": "कुंजी किस काम के लिए है, यह ज़्यादा से ज़्यादा {n} अक्षरों में बताएँ।",
+ "What a key is for is read by Haskap's agents: leave any key or password out of it.": "कुंजी किस काम के लिए है, यह Haskap के एजेंट पढ़ते हैं: इसमें कोई कुंजी या पासवर्ड न लिखें।"
 }

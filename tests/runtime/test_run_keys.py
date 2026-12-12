@@ -6,7 +6,8 @@
 #   taken out when it ends, a folder's own .env put back); a change holding a key's value found
 #   by the secrets scan (naming the key, never its value) and refused before publishing; the
 #   plan's Start offering the keys and passing only the names ticked, refused for a run on a
-#   machine; and Haskap told the keys' names, never their values.
+#   machine; and Haskap told the keys' names and what the person said each is for, never their
+#   values (what a key is for refused when it holds a key, editable without the value).
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -51,6 +52,26 @@ def test_keys_are_kept_privately_and_never_listed_with_their_value():
     run_keys.remove("OPENAI_API_KEY")
 
 
+def test_what_a_key_is_for_is_kept_checked_and_changed_without_its_value():
+    run_keys.save("AWS_SECRET_ACCESS_KEY", KEY, "lambda.us-east-1.amazonaws.com",
+                  "  Deploys to Lambda,\n test account only  ")
+    try:
+        row = run_keys.listing()[0]
+        assert row["about"] == "Deploys to Lambda, test account only"
+        for bad in [f"use {KEY} for it", "token ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+                    "x" * 301]:
+            with pytest.raises(ValueError):
+                run_keys.save("AWS_SECRET_ACCESS_KEY", "", "lambda.us-east-1.amazonaws.com", bad)
+        with pytest.raises(ValueError):  # a new key still needs its value
+            run_keys.save("OTHER_KEY", "", "api.stripe.com", "payments")
+        run_keys.save("AWS_SECRET_ACCESS_KEY", "", "lambda.eu-west-1.amazonaws.com", "Lambda, EU")
+        row = run_keys.listing()[0]
+        assert row["about"] == "Lambda, EU" and row["hosts"] == ["lambda.eu-west-1.amazonaws.com"]
+        assert run_keys.values(["AWS_SECRET_ACCESS_KEY"]) == {"AWS_SECRET_ACCESS_KEY": KEY}
+    finally:
+        run_keys.remove("AWS_SECRET_ACCESS_KEY")
+
+
 def test_the_store_is_hidden_from_runs_and_its_values_scrubbed():
     from harness.record import redaction
     from harness.runtime import sandbox
@@ -69,6 +90,9 @@ def test_the_page_saves_lists_and_removes_keys_without_ever_getting_a_value(ui):
     assert st == 200 and [k["name"] for k in out["keys"]] == ["STRIPE_SECRET_KEY"]
     st, got = call(ui, "GET", "/api/run-keys")
     assert st == 200 and KEY not in json.dumps(got) and got["keys"][0]["masked"] == "…fXYZ"
+    st, out = call(ui, "POST", "/api/run-keys", {"name": "STRIPE_SECRET_KEY", "value": "",
+                                                 "hosts": "api.stripe.com", "about": "Test mode"})
+    assert st == 200 and out["keys"][0]["about"] == "Test mode" and KEY not in json.dumps(out)
     st, bad = call(ui, "POST", "/api/run-keys", {"name": "x", "value": KEY, "hosts": "a.b"})
     assert st == 400 and bad["error"]
     assert call(ui, "GET", "/api/run-keys", session=False)[0] == 401
@@ -130,6 +154,9 @@ def test_haskap_is_told_the_keys_names_never_their_values():
     try:
         said = planner.run_keys_note()
         assert "OPENAI_API_KEY (api.openai.com, an AI provider's)" in said and AI not in said
+        run_keys.save("OPENAI_API_KEY", "", "api.openai.com", "Classifies the scraped reviews")
+        said = planner.run_keys_note()
+        assert 'it is for: "Classifies the scraped reviews"' in said and AI not in said
     finally:
         run_keys.remove("OPENAI_API_KEY")
 

@@ -2,7 +2,8 @@
 # Purpose: The person's keys for runs: API keys a run's own code calls a service with (a data
 #   collection script's AI key, a payment, map or email service the thing being built uses),
 #   each saved with the name the code reads it by (OPENAI_API_KEY) and the addresses of the
-#   service it is for (api.openai.com). One list for every run, as the Library is: a run is given
+#   service it is for (api.openai.com), and, in the person's own words, what it is for ("deploys
+#   to Lambda, test account only"), which Haskap's agents are told with its name. One list for every run, as the Library is: a run is given
 #   the ones the person ticks at its Start, written into its working folder's `.env` while it
 #   lasts (kept out of Git), its steps allowed to reach those addresses (port 443, recorded),
 #   and its change refused if it holds one of their values (harness.host.run_key_files,
@@ -16,8 +17,9 @@
 #   (harness.record.redaction.known_secrets). Nothing here logs or prints a value; the page is
 #   never sent one back.
 # The API:
-#   listing() -> [{"name", "hosts", "ai", "masked", "at"}]: every key, never a value.
-#   save(name, value, hosts) -> None; remove(name) -> bool.
+#   listing() -> [{"name", "hosts", "about", "ai", "masked", "at"}]: every key, never a value.
+#   save(name, value, hosts, about="") -> None (an empty value keeps a saved key's own, so its
+#     addresses and what it is for can change without it); remove(name) -> bool.
 #   values(names) -> {name: value}: the only function that returns values, for the run that was
 #     given them (harness.host.run_key_files).
 #   hosts(names) -> [host]: the addresses those keys are for, each once.
@@ -52,6 +54,8 @@ HOST = re.compile(r"^(?=.{1,253}$)([a-z0-9-]{1,63}\.)+[a-z]{2,63}$")
 MOST_KEYS, MOST_HOSTS, MOST_CHARS = 50, 8, 8192
 # The shortest value kept: anything shorter is not a key, and would be scrubbed everywhere.
 LEAST_CHARS = 8
+# The most characters of what a key is for (one line, read by Haskap's agents).
+ABOUT_CHARS = 300
 
 
 def store_path() -> Path:
@@ -134,34 +138,53 @@ def _masked(value: str) -> str:
     return "…" + value[-4:] if len(value) >= 12 else "…"
 
 
-# Returns: Every key, by name: {"name", "hosts", "ai" (one of its addresses is a model
-#   provider's), "masked", "at"} (never a value).
+# Returns: Every key, by name: {"name", "hosts", "about" (what it is for, as the person said),
+#   "ai" (one of its addresses is a model provider's), "masked", "at"} (never a value).
 def listing() -> list[dict]:
-    return [{"name": n, "hosts": list(k.get("hosts") or []),
+    return [{"name": n, "hosts": list(k.get("hosts") or []), "about": str(k.get("about") or ""),
              "ai": any(is_ai(h) for h in k.get("hosts") or []),
              "masked": _masked(k["value"]), "at": k.get("at")}
             for n, k in sorted(_read().items())]
 
 
-# Saves key ``name``: its ``value`` and the ``hosts`` of the service it is for (a key saved
-#   again under its name is replaced).
-# Errors: ValueError in plain words for a name, value or address that is not one.
-def save(name: str, value: str, hosts) -> None:
+# Returns: What a key is for (``about``), one line of at most ABOUT_CHARS characters.
+# Errors: ValueError when it holds a key: a saved value, ``value``, or a secret's shape
+#   (harness.record.redaction), since Haskap's agents read it.
+def _about(about, value: str, keys: dict) -> str:
+    a = " ".join(str(about or "").split())
+    if len(a) > ABOUT_CHARS:
+        raise ValueError(tr("Say what a key is for in at most {n} characters.", n=ABOUT_CHARS))
+    from harness.record import redaction
+
+    held = [x for x in [value, *(k["value"] for k in keys.values())] if x]
+    if a and (any(x in a for x in held) or redaction.redact(a) != a):
+        raise ValueError(tr("What a key is for is read by Haskap's agents: leave any key or "
+                            "password out of it."))
+    return a
+
+
+# Saves key ``name``: its ``value``, the ``hosts`` of the service it is for and what it is for
+#   (``about``). A key saved again under its name is replaced; an empty value keeps its own.
+# Errors: ValueError in plain words for a name, value, address or description that is not one.
+def save(name: str, value: str, hosts, about: str = "") -> None:
     n = str(name or "").strip()
     if not NAME.match(n):
         raise ValueError(tr("A key's name is the one its code reads it by: capital letters, "
                             "digits and _, such as OPENAI_API_KEY."))
     v = str(value or "").strip()
-    if len(v) < LEAST_CHARS:
-        raise ValueError(tr("A key has at least {n} characters.", n=LEAST_CHARS))
-    if len(v) > MOST_CHARS or any(c in v for c in "\r\n\0"):
-        raise ValueError(tr("A key is one line of at most {n} characters.", n=MOST_CHARS))
     hs = _hosts(hosts)
     with _locked():
         keys = _read()
+        if not v and n in keys:
+            v = keys[n]["value"]
+        if len(v) < LEAST_CHARS:
+            raise ValueError(tr("A key has at least {n} characters.", n=LEAST_CHARS))
+        if len(v) > MOST_CHARS or any(c in v for c in "\r\n\0"):
+            raise ValueError(tr("A key is one line of at most {n} characters.", n=MOST_CHARS))
         if n not in keys and len(keys) >= MOST_KEYS:
             raise ValueError(tr("Haskap keeps at most {n} keys for runs.", n=MOST_KEYS))
-        keys[n] = {"value": v, "hosts": hs, "at": round(time.time(), 3)}
+        keys[n] = {"value": v, "hosts": hs, "about": _about(about, v, keys),
+                   "at": round(time.time(), 3)}
         _write(keys)
 
 

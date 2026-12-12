@@ -1,12 +1,14 @@
 // harness/ui/page/run_keys.js
-// Purpose: Settings, Keys: the Keys for runs card. API keys a run's own code calls a service
+// Purpose: Settings, Machines and keys: the Keys for runs card. API keys a run's own code calls a service
 //   with (a data-collection script's AI key, a payment or map service the project uses), one list
 //   for every run, as the Library is (harness.runtime.run_keys). Each key shows its name, the
-//   service's addresses and a masked tail, with Remove; Add a key asks for the name its code
-//   reads it by, its value and the service's address. A run is given the keys ticked at its
+//   service's addresses, what it is for and a masked tail, with Edit and Remove; Add a key asks
+//   for the name its code reads it by, its value, the service's address and, in your words, what
+//   it is for (Haskap's agents are told that with its name; Edit changes it, the address too,
+//   keeping the saved value when Key value is left empty). A run is given the keys ticked at its
 //   Start (page/plan.js runKeysPick); a key for a model provider is marked, since what the run's
 //   code spends on it is outside Haskap's spending cap.
-// Used by: index.html renderSettings's Keys section (runKeysCard), page/plan.js (runKeysPick); reads GET
+// Used by: page/machines.js drawMachinesSettings (runKeysCard), page/plan.js (runKeysPick); reads GET
 //   /api/run-keys, saves with POST /api/run-keys and removes with POST /api/run-keys/remove
 //   (harness.ui.run_keys_routes).
 
@@ -17,7 +19,8 @@ const RUN_KEYS_CSS = `
 .rk-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;min-width:0}
 .rk-row code{font-size:13px;overflow-wrap:anywhere}
 .rk-row .dim{font-size:12.5px;overflow-wrap:anywhere;min-width:0}
-.rk-row button{margin-inline-start:auto}
+.rk-row .rk-acts{margin-inline-start:auto;display:flex;gap:6px}
+.rk-row .rk-about{flex-basis:100%;margin:0;font-size:13px;overflow-wrap:anywhere}
 .rk-form{display:grid;gap:6px;margin-top:6px;max-width:520px}
 .rk-form input{width:100%;box-sizing:border-box}
 .rk-form .row{display:flex;gap:8px;flex-wrap:wrap}
@@ -26,6 +29,7 @@ const RUN_KEYS_CSS = `
 .rk-pick > p{margin:0 0 4px;font-size:13px}
 .rk-pick label{display:flex;gap:8px;align-items:flex-start;overflow-wrap:anywhere;font-size:14px}
 .rk-pick label input{margin-top:3px}
+.rk-pick label .dim{display:block;font-size:13px}
 .rk-pick .warn-note{margin:4px 0 0;font-size:13px}
 `;
 (() => { const s = document.createElement('style'); s.id = 'run-keys-css'; s.textContent = RUN_KEYS_CSS; document.head.append(s); })();
@@ -57,7 +61,12 @@ async function runKeysCard(){
         if (out.error) { rm.disabled = false; notes.textContent = out.error; return; }
         notes.textContent = ''; notifySaved(T('Removed key {name}.', {name: k.name})); paint(out);
       };
-      li.append(el('code', null, k.name), el('span', 'dim', runKeyWhere(k) + ' · ' + k.masked), rm);
+      const ed = el('button', 'small ghost', T('Edit')); ed.type = 'button'; ed.dataset.part = 'run-key-edit';
+      ed.setAttribute('aria-label', T('Edit key {name}', {name: k.name}));
+      ed.onclick = () => open(k);
+      const acts = el('span', 'rk-acts'); acts.append(ed, rm);
+      li.append(el('code', null, k.name), el('span', 'dim', runKeyWhere(k) + ' · ' + k.masked), acts);
+      if (k.about) { const a = el('p', 'rk-about', k.about); a.dataset.part = 'run-key-for'; li.append(a); }
       list.append(li);
     }
   };
@@ -69,20 +78,30 @@ async function runKeysCard(){
   const name = field(T('Name the code reads it by'), 'text', 'run-key-name', T('Name, such as OPENAI_API_KEY'));
   const value = field(T('Key value'), 'password', 'run-key-value', T('Key value'));
   const hosts = field(T('Service address'), 'text', 'run-key-hosts', T('Service address, such as api.openai.com'));
+  const about = field(T('What it’s for'), 'text', 'run-key-about', T('What it’s for, such as: deploys to Lambda, test account only'));
+  about.maxLength = 300;
   const save = el('button', 'primary small', T('Save')); save.type = 'button'; save.dataset.part = 'run-key-save';
   const cancel = el('button', 'small', T('Cancel')); cancel.type = 'button';
   const buttons = el('div', 'row'); buttons.append(save, cancel);
-  form.append(name, value, hosts, buttons);
-  add.onclick = () => { form.hidden = false; add.hidden = true; name.focus(); };
+  form.append(name, value, hosts, about, buttons);
+  // Opens the form: empty to add a key, or filled with key k's name, addresses and what it is for
+  // (its value is never sent back: left empty, the saved one is kept).
+  const open = k => {
+    name.value = k ? k.name : ''; name.readOnly = !!k; hosts.value = k ? (k.hosts || []).join(', ') : '';
+    about.value = k ? k.about || '' : ''; value.value = '';
+    value.placeholder = k ? T('Key value (leave empty to keep the saved one)') : T('Key value');
+    form.hidden = false; add.hidden = true; (k ? about : name).focus();
+  };
+  add.onclick = () => open(null);
   cancel.onclick = () => { form.hidden = true; add.hidden = false; value.value = ''; notes.textContent = ''; };
   save.onclick = async () => {
     save.disabled = true; notes.textContent = '';
     const said = name.value.trim();
-    const out = await post('/api/run-keys', {name: said, value: value.value, hosts: hosts.value}).catch(e => ({error: String(e)}));
+    const out = await post('/api/run-keys', {name: said, value: value.value, hosts: hosts.value, about: about.value}).catch(e => ({error: String(e)}));
     save.disabled = false;
     if (out.error) { notes.textContent = out.error; return; }
     notifySaved(T('Saved key {name}.', {name: said}));
-    name.value = value.value = hosts.value = ''; form.hidden = true; add.hidden = false; paint(out);
+    name.value = value.value = hosts.value = about.value = ''; form.hidden = true; add.hidden = false; paint(out);
   };
   paint(await api('/api/run-keys').catch(e => ({error: String(e)})));
   return card;
@@ -106,7 +125,9 @@ function runKeysPick(f){
   for (const k of keys) {
     const lab = el('label'); lab.dataset.part = 'plan-run-key'; lab.dataset.key = k.name;
     const box = el('input'); box.type = 'checkbox'; box.disabled = !!f.run_keys_why; box.onchange = paint;
-    lab.append(box, el('span', null, k.name + ' · ' + runKeyWhere(k)));
+    const words = el('span', null, k.name + ' · ' + runKeyWhere(k));
+    if (k.about) words.append(el('span', 'dim', k.about));
+    lab.append(box, words);
     boxes.push({key: k, box}); node.append(lab);
   }
   node.append(ai);

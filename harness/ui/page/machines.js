@@ -381,6 +381,12 @@ async function drawMachinesSettings(page, mine){
   add.onclick = () => addMachineDialog(redraw);
   list.append(setRow(null, null, add));
   if (data.linux_vm) page.append(linuxVmCard(data.linux_vm, redraw));
+  // The keys a run's own code may be given at its Start (page/run_keys.js).
+  if (typeof runKeysCard === 'function') {
+    const keys = await runKeysCard();
+    if (mine !== renderSeq) return;
+    page.append(keys);
+  }
   const more = setCard(null, null, 'settings-group-checker'); page.append(more);
   more.append(await riskCheckerRow());
   // When you approve, open a pull request (page/run_cards.js).

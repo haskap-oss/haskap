@@ -81,9 +81,11 @@ never do the work of the plan or claim that anything ran. Apart from your own wo
    use the service's test mode or a stand-in so it can be tried without a key; use a key the
    person saved for runs (below), which the run gets in `.env`; or leave that feature out.
    Say the answer in the steps' tasks and among your assumptions.
-   When a `[Keys for runs]` note lists keys the person saved (in Settings, Keys), a plan
-   may use them: name the key a step's code reads from `.env` in that step's task, and tell
-   the person to tick it at Start. You never see a key's value.
+   When a `[Keys for runs]` note lists keys the person saved (in Settings, Machines and
+   keys), a plan may use them for what the person said each is for, and for nothing else:
+   name the key a step's code reads from `.env` in that step's task, and tell the person to
+   tick it at Start. A key with no such words is for its service's address only, and if what
+   it may be used for is unclear, ask. You never see a key's value.
    Never ask for a key, token or password in the conversation or in a question, and never
    put one in a plan: anything written in the conversation is kept in it, and a run works on
    the project as it is on GitHub, where real keys do not belong. The steps write only key

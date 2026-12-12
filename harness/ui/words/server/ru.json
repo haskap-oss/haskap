@@ -2751,5 +2751,7 @@
  "There is no key for runs named {name}.": "Ключа для запусков с именем {name} нет.",
  "There is no such key.": "Такого ключа нет.",
  "keys for runs are given only to steps on this computer, and {name} runs on a machine": "ключи для запусков выдаются только шагам на этом компьютере, а {name} идёт на машине",
- "{host} is not a service's address, such as api.stripe.com.": "{host} — не адрес сервиса, например api.stripe.com."
+ "{host} is not a service's address, such as api.stripe.com.": "{host} — не адрес сервиса, например api.stripe.com.",
+ "Say what a key is for in at most {n} characters.": "Опишите, для чего ключ, не длиннее {n} символов.",
+ "What a key is for is read by Haskap's agents: leave any key or password out of it.": "Описание ключа читают агенты Haskap: не указывайте в нём ни ключей, ни паролей."
 }

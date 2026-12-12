@@ -196,8 +196,10 @@ printed** and **Stop here**.
 
 Some work needs a run's own code to call a service with your key: a data-collection script
 calling an AI provider, or a site under test calling a payment service in test mode. Save such
-keys once in **Settings > Keys**, each with the name its code reads it by
-(`OPENAI_API_KEY`) and the address of its service (`api.openai.com`). Haskap keeps them in one
+keys once in **Settings > Machines and keys**, on the **Keys for runs** card, each with the name
+its code reads it by (`OPENAI_API_KEY`), the address of its service (`api.openai.com`) and, in
+your own words, what it is for ("deploys to Lambda, test account only"). **Edit** changes the
+address or what it is for; leave **Key value** empty to keep the saved value. Haskap keeps them in one
 file only your user can read (`run-keys.json` in Haskap's settings folder), hidden from every
 run's sandbox, and scrubs their values from what the page shows: conversations, and a run's
 Activity, Workflow, change and page. A step that prints a key (say, by showing `.env`) shows
@@ -219,8 +221,9 @@ A plan's Start lists the saved keys, none ticked. A run gets only the ones you t
   family sees the key's name in its place. Before anything is pushed, the change is scanned
   for the values again.
 
-Haskap's agents are told the saved keys' names and services, never their values, so a plan
-can name the key a step's code reads. The steps' own agents can read `.env`, and so can send a
+Haskap's agents are told the saved keys' names, services and what each is for, never their
+values, so a plan can name the key a step's code reads and keeps to what you said it is for.
+What it is for is refused if it holds a key or password, since the agents read it. The steps' own agents can read `.env`, and so can send a
 key to their model provider: use test or limited keys. A key for a model provider's address
 (OpenAI, Anthropic, Gemini and the like) is allowed and marked **AI provider**: what the run's
 code spends on it is billed to that key, outside Haskap's spending cap and records. Haskap's

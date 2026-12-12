@@ -1,13 +1,15 @@
 # harness/ui/run_keys_routes.py
 # Purpose: The API of the person's keys for runs (harness.runtime.run_keys), for the Keys for runs
-#   card in Settings, Keys: every key (never a value: its name, the service's addresses,
-#   whether one is a model provider's, and a masked tail), saving one and removing one.
+#   card in Settings, Machines and keys: every key (never a value: its name, the service's
+#   addresses, what it is for, whether one is a model provider's, and a masked tail), saving one
+#   and removing one.
 # Used by: harness.ui.agents_routes (hands these paths here, after the owner's session and the
 #   same-site rule were checked; a run never reaches them); harness/ui/page/run_keys.js;
 #   tests/runtime/test_run_keys.py.
 #
 # GET  /api/run-keys                              {"keys": listing}
-# POST /api/run-keys {name, value, hosts}         saves it; answers {"keys"}
+# POST /api/run-keys {name, value, hosts, about}  saves it (an empty value keeps a saved key's
+#                                                 own); answers {"keys"}
 # POST /api/run-keys/remove {name}                removes it; answers {"keys"}
 #   A key is entered from another computer only over HTTPS (as a provider key is).
 
@@ -46,7 +48,7 @@ def post(handler, path: str, body: dict) -> bool:
                 handler._json(403, {"error": why})
                 return True
             run_keys.save(str(body.get("name") or ""), str(body.get("value") or ""),
-                          body.get("hosts") or [])
+                          body.get("hosts") or [], str(body.get("about") or ""))
         handler._json(200, {"keys": run_keys.listing()})
     except ValueError as exc:
         handler._json(400, {"error": str(exc)})

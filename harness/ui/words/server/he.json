@@ -2461,5 +2461,7 @@
  "There is no key for runs named {name}.": "אין מפתח להרצות בשם {name}.",
  "There is no such key.": "אין מפתח כזה.",
  "keys for runs are given only to steps on this computer, and {name} runs on a machine": "מפתחות להרצות ניתנים רק לשלבים במחשב הזה, ו-{name} רץ במכונה",
- "{host} is not a service's address, such as api.stripe.com.": "{host} אינה כתובת של שירות, למשל api.stripe.com."
+ "{host} is not a service's address, such as api.stripe.com.": "{host} אינה כתובת של שירות, למשל api.stripe.com.",
+ "Say what a key is for in at most {n} characters.": "כתבו למה משמש מפתח בעד {n} תווים.",
+ "What a key is for is read by Haskap's agents: leave any key or password out of it.": "הסוכנים של Haskap קוראים למה משמש מפתח: אל תכניסו לשם שום מפתח או סיסמה."
 }

@@ -2811,5 +2811,7 @@
  "There is no key for runs named {name}.": "Nie ma klucza dla przebiegów o nazwie {name}.",
  "There is no such key.": "Nie ma takiego klucza.",
  "keys for runs are given only to steps on this computer, and {name} runs on a machine": "klucze dla przebiegów są przekazywane tylko krokom na tym komputerze, a {name} działa na maszynie",
- "{host} is not a service's address, such as api.stripe.com.": "{host} nie jest adresem usługi, np. api.stripe.com."
+ "{host} is not a service's address, such as api.stripe.com.": "{host} nie jest adresem usługi, np. api.stripe.com.",
+ "Say what a key is for in at most {n} characters.": "Napisz, do czego służy klucz, w najwyżej {n} znakach.",
+ "What a key is for is read by Haskap's agents: leave any key or password out of it.": "To, do czego służy klucz, czytają agenci Haskapa: nie wpisuj tam żadnego klucza ani hasła."
 }

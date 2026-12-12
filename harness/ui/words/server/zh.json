@@ -2461,5 +2461,7 @@
  "There is no key for runs named {name}.": "没有名为 {name} 的运行用密钥。",
  "There is no such key.": "没有这个密钥。",
  "keys for runs are given only to steps on this computer, and {name} runs on a machine": "运行用的密钥只交给这台电脑上的步骤，而 {name} 在其他机器上运行",
- "{host} is not a service's address, such as api.stripe.com.": "{host} 不是服务的地址，例如 api.stripe.com。"
+ "{host} is not a service's address, such as api.stripe.com.": "{host} 不是服务的地址，例如 api.stripe.com。",
+ "Say what a key is for in at most {n} characters.": "请用不超过 {n} 个字符说明密钥的用途。",
+ "What a key is for is read by Haskap's agents: leave any key or password out of it.": "密钥的用途会被 Haskap 的智能体读取：请不要在其中写任何密钥或密码。"
 }

@@ -1832,11 +1832,14 @@ def run_keys_note() -> str:
     if not keys:
         return ""
     said = "; ".join(f"{k['name']} ({', '.join(k['hosts'])}"
-                     + (", an AI provider's" if k["ai"] else "") + ")" for k in keys)
+                     + (", an AI provider's" if k["ai"] else "")
+                     + (f"; the person says it is for: \"{k['about']}\"" if k.get("about") else "")
+                     + ")" for k in keys)
     return (f"[Keys for runs] The person saved these keys for runs: {said}. You never see their "
             "values. A run is given only the ones the person ticks at its Start, as lines of "
             "the .env file in its working folder; a step whose code needs one reads it from "
-            "there by its name, so name it in that step's task.\n\n")
+            "there by its name, so name it in that step's task, and keep to what the person "
+            "said each key is for.\n\n")
 
 
 # ---- entries not installed on this computer (harness.entries.install_queue)

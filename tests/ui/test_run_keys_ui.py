@@ -1,9 +1,10 @@
 # tests/ui/test_run_keys_ui.py
 # Purpose: Checks the Keys for runs card in a real Chrome (harness/ui/page/run_keys.js): in
-#   Settings, Keys it says no keys yet; Add a key asks for the name, the key value (a password
-#   field, emptied once saved) and the service's address; a bad name is said and nothing saved;
-#   a saved key shows its name, address, the AI-provider mark for a model provider's address and
-#   a masked tail (never its value); Remove takes it away. Nothing scrolls sideways on a phone.
+#   Settings, Machines and keys it says no keys yet; Add a key asks for the name, the key value
+#   (a password field, emptied once saved), the service's address and what it is for; a bad
+#   name is said and nothing saved; a saved key shows its name, address, the AI-provider mark
+#   for a model provider's address, a masked tail (never its value) and what it is for; Edit
+#   changes what it is for with Key value left empty, keeping the value; Remove takes it away. Nothing scrolls sideways on a phone.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -29,7 +30,7 @@ CARD = """const c = await until(() => document.getElementById('run-keys'), 20000
 FILL = """const c = document.getElementById('run-keys');
   c.querySelector('[data-part=run-keys-add]').click();
   const set = (p, v) => { const i = c.querySelector('[data-part=' + p + ']'); i.value = v; i.dispatchEvent(new Event('input')); };
-  set('run-key-name', %s); set('run-key-value', %s); set('run-key-hosts', %s);
+  set('run-key-name', %s); set('run-key-value', %s); set('run-key-hosts', %s); set('run-key-about', %s);
   c.querySelector('[data-part=run-key-save]').click();
   await new Promise(r => setTimeout(r, 600)); return 1"""
 
@@ -38,18 +39,28 @@ def test_a_key_is_added_shown_masked_and_removed(journey, tmp_path):
     page = _page(journey, tmp_path)
     try:
         page.size(1280, 900)
-        page.js("location.hash = '#settings/keys'; await until(() => document.getElementById('run-keys'), 20000); return 1")
+        page.js("location.hash = '#settings/machines'; await until(() => document.getElementById('run-keys'), 20000); return 1")
         empty = page.js(CARD)
-        page.js(FILL % (json.dumps("lower"), json.dumps(KEY), json.dumps("api.openai.com")))
+        page.js(FILL % (json.dumps("lower"), json.dumps(KEY), json.dumps("api.openai.com"), json.dumps("")))
         refused = page.js(CARD)
         page.js("const c = document.getElementById('run-keys');"
                 " c.querySelector('.rk-form .row button:not(.primary)').click(); return 1")
-        page.js(FILL % (json.dumps("OPENAI_API_KEY"), json.dumps(KEY), json.dumps("api.openai.com")))
+        page.js(FILL % (json.dumps("OPENAI_API_KEY"), json.dumps(KEY), json.dumps("api.openai.com"),
+                        json.dumps("Sorts the scraped reviews")))
         saved = page.js(CARD)
+        page.js("""const c = document.getElementById('run-keys');
+          c.querySelector('[data-part=run-key-edit]').click();
+          const about = c.querySelector('[data-part=run-key-about]');
+          if (c.querySelector('[data-part=run-key-name]').value !== 'OPENAI_API_KEY') throw new Error('not filled');
+          about.value = 'Sorts reviews, test project only';
+          c.querySelector('[data-part=run-key-save]').click();
+          await new Promise(r => setTimeout(r, 600)); return 1""")
+        edited = page.js(CARD)
+        kept = run_keys.values(["OPENAI_API_KEY"])
         page.size(390, 844)
         phone = page.js(CARD)
         page.size(1280, 900)
-        page.js("document.querySelector('[data-part=run-key][data-key=OPENAI_API_KEY] button').click();"
+        page.js("document.querySelector('[data-part=run-key][data-key=OPENAI_API_KEY] .rk-acts button:last-child').click();"
                 " await until(() => !document.querySelector('[data-part=run-key]'), 10000); return 1")
         gone = page.js(CARD)
         assert not page.errors, page.errors
@@ -58,7 +69,10 @@ def test_a_key_is_added_shown_masked_and_removed(journey, tmp_path):
         run_keys.remove("OPENAI_API_KEY")
     assert "Keys for runs" in empty["text"] and "No keys yet." in empty["text"], empty
     assert refused["form"] and "capital letters" in refused["text"] and not refused["rows"], refused
-    assert saved["rows"] == ["OPENAI_API_KEY api.openai.com · AI provider · …uvwx Remove"], saved
+    assert saved["rows"] == [("OPENAI_API_KEY api.openai.com · AI provider · …uvwx Edit Remove "
+                              "Sorts the scraped reviews")], saved
+    assert edited["rows"][0].endswith("Sorts reviews, test project only"), edited
+    assert kept == {"OPENAI_API_KEY": KEY}
     assert not saved["form"] and saved["value"] == "" and saved["type"] == "password", saved
     assert KEY not in saved["text"]
     assert phone["wide"] <= phone["win"] + 1, phone

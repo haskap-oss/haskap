@@ -2461,5 +2461,7 @@
  "There is no key for runs named {name}.": "Không có khóa cho lần chạy nào tên {name}.",
  "There is no such key.": "Không có khóa như vậy.",
  "keys for runs are given only to steps on this computer, and {name} runs on a machine": "khóa cho các lần chạy chỉ được trao cho các bước trên máy tính này, mà {name} chạy trên một máy khác",
- "{host} is not a service's address, such as api.stripe.com.": "{host} không phải là địa chỉ của một dịch vụ, ví dụ api.stripe.com."
+ "{host} is not a service's address, such as api.stripe.com.": "{host} không phải là địa chỉ của một dịch vụ, ví dụ api.stripe.com.",
+ "Say what a key is for in at most {n} characters.": "Hãy viết khóa dùng để làm gì trong tối đa {n} ký tự.",
+ "What a key is for is read by Haskap's agents: leave any key or password out of it.": "Các tác tử của Haskap đọc mô tả khóa dùng để làm gì: đừng đưa khóa hay mật khẩu nào vào đó."
 }

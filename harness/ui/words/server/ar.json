@@ -2461,5 +2461,7 @@
  "There is no key for runs named {name}.": "لا يوجد مفتاح للتشغيلات باسم {name}.",
  "There is no such key.": "لا يوجد مفتاح كهذا.",
  "keys for runs are given only to steps on this computer, and {name} runs on a machine": "لا تُعطى مفاتيح التشغيلات إلا للخطوات على هذا الحاسوب، و{name} يعمل على جهاز آخر",
- "{host} is not a service's address, such as api.stripe.com.": "{host} ليس عنوان خدمة، مثل api.stripe.com."
+ "{host} is not a service's address, such as api.stripe.com.": "{host} ليس عنوان خدمة، مثل api.stripe.com.",
+ "Say what a key is for in at most {n} characters.": "اذكر ما يُستخدم له المفتاح في {n} حرفًا على الأكثر.",
+ "What a key is for is read by Haskap's agents: leave any key or password out of it.": "يقرأ وكلاء Haskap ما يُستخدم له المفتاح: لا تضع فيه أي مفتاح أو كلمة مرور."
 }

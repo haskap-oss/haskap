@@ -2461,5 +2461,7 @@
  "There is no key for runs named {name}.": "Tidak ada kunci untuk eksekusi bernama {name}.",
  "There is no such key.": "Kunci itu tidak ada.",
  "keys for runs are given only to steps on this computer, and {name} runs on a machine": "kunci untuk eksekusi hanya diberikan ke langkah di komputer ini, dan {name} berjalan di sebuah mesin",
- "{host} is not a service's address, such as api.stripe.com.": "{host} bukan alamat sebuah layanan, misalnya api.stripe.com."
+ "{host} is not a service's address, such as api.stripe.com.": "{host} bukan alamat sebuah layanan, misalnya api.stripe.com.",
+ "Say what a key is for in at most {n} characters.": "Tulis kegunaan kunci dalam paling banyak {n} karakter.",
+ "What a key is for is read by Haskap's agents: leave any key or password out of it.": "Kegunaan kunci dibaca oleh agen Haskap: jangan masukkan kunci atau kata sandi apa pun ke dalamnya."
 }
