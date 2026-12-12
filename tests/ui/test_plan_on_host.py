@@ -329,7 +329,7 @@ def test_the_answers_set_up_the_run_and_its_modifiers(ui, world):  # noqa: F811
     assert call(ui, "POST", f"/api/agents/c/{cid}/survey", {"answers": [
         {"choice": 0}, {"choice": 0}, {"choice": 0}]})[0] == 202
     _until(ui, f"/api/agents/c/{cid}", lambda v: v.get("task") and not v["speaking"])
-    # Spread models is each agent's own pill on Agents and workflows (the button for all sets
+    # Spread models is each agent's own pill on Agents & workflows (the button for all sets
     # them; not a question; the composer has no Spread pill or route).
     assert call(ui, "POST", "/api/composer/spread", {"conversation": cid, "on": True})[0] == 404
     status, got = call(ui, "POST", "/api/agents/spread", {"on": True})

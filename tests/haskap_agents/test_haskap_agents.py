@@ -299,7 +299,7 @@ def test_answers_are_the_persons_message_and_set_up_the_run(tmp_path):
     setup = view["setup"]
     assert setup["model"] == CHATGPT and setup["max_usd"] == 12.0
     assert setup["memory"] is True and setup["notes"] == ["Which language? Python"]
-    # Spreading the models is each agent's own pill on Agents and workflows (Haskap's off here),
+    # Spreading the models is each agent's own pill on Agents & workflows (Haskap's off here),
     # not a question; a conversation saves no value of its own.
     from harness.haskap_agents import spread
     spread.set_takes_part("haskap", False)

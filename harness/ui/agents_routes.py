@@ -810,7 +810,7 @@ def post(handler, path: str, body: dict) -> bool:
         handler._json(status, out)
         return True
     if path == "/api/agents/spread":
-        # The button for all in Agents and workflows' toolbar (page/myagents.js): {"on": bool}
+        # The button for all in Agents & workflows' toolbar (page/myagents.js): {"on": bool}
         # sets every agent's own pill at once.
         from harness.haskap_agents import spread
 

@@ -21,7 +21,7 @@ class RequestFailed(Exception):
 
 
 # Returns: The connection Haskap's planner uses ("route/model", the model chosen for Haskap in
-#   Agents and workflows), or "" with why. One request needs no agent program, so the
+#   Agents & workflows), or "" with why. One request needs no agent program, so the
 #   connection is used as chosen (a connection that cannot answer fails the request plainly).
 def connection(state) -> tuple[str, str]:
     from harness import providers

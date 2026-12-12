@@ -801,7 +801,7 @@
  "Web search: not used while this connection is turned off.": "البحث على الويب: لا يُستخدم ما دام هذا الاتصال معطّلًا.",
  "Web search is not available: {why}.": "البحث على الويب غير متاح: {why}.",
  "Check again sends one search.": "«الفحص مرة أخرى» يرسل عملية بحث واحدة.",
- "Agents and workflows": "الوكلاء وسير العمل",
+ "Agents & workflows": "الوكلاء وسير العمل",
  "this token has no `repo` scope, so it cannot push branches or open pull requests; create one with the `repo` scope": "ليس لهذا الرمز المميز نطاق `repo`، لذا لا يستطيع دفع الفروع أو فتح طلبات السحب؛ أنشئ رمزًا بنطاق `repo`",
  "this request came through a proxy, and remote access is not enabled": "جاء هذا الطلب عبر وكيل شبكي (proxy)، والوصول عن بُعد غير مفعّل",
  "a key can be entered from another computer only over HTTPS": "لا يمكن إدخال مفتاح من كمبيوتر آخر إلا عبر HTTPS",

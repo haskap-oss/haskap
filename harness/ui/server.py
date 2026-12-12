@@ -198,7 +198,7 @@ GITHUB_NEW_TOKEN = ("https://github.com/settings/personal-access-tokens/new?name
 GITHUB_NEW_CLASSIC_TOKEN = "https://github.com/settings/tokens/new?description=Haskap&scopes=repo"
 # The page where Haskap's own model is chosen, by its name: the words of a sentence the page
 # makes a link (planner_options "why_link").
-AGENTS_PAGE = "Agents and workflows"
+AGENTS_PAGE = "Agents & workflows"
 
 
 # Returns: names (unique, in order) joined with commas and "and" before the last.
@@ -856,7 +856,7 @@ class UIState:
                 row["reason"] = o["reason"]
         connections = list(seen.values())
         ready = [c["name"] for c in connections if c["available"]]
-        page = tr("Agents and workflows")
+        page = tr("Agents & workflows")
         why = ("" if selected else
                (tr("Haskap has no model yet. {names} can run it. Choose one in {page}.",
                    names=_joined(ready), page=page)
@@ -878,7 +878,7 @@ class UIState:
                                  for c in paid],
                 "connections": connections,
                 "why": why,
-                # The words of why the page makes the link to Agents and workflows, when it
+                # The words of why the page makes the link to Agents & workflows, when it
                 # names that page.
                 "why_link": page if page in why else "",
                 "allowance_usd": self.allowance_for(self.config.mode)}
@@ -2497,13 +2497,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, agents_page.joiners())
 
         if path == "/api/agents/library":
-            # Agents and workflows (page/myagents.js): every agent and workflow, as cards.
+            # Agents & workflows (page/myagents.js): every agent and workflow, as cards.
             from harness.ui import agents_page
 
             return self._json(200, agents_page.library(self.state))
 
         if path == "/api/agents/trash":
-            # Trash's agents (page/trash.js): the ones deleted from Agents and workflows.
+            # Trash's agents (page/trash.js): the ones deleted from Agents & workflows.
             from harness.ui import agents_page
 
             return self._json(*agents_page.trash_answer("list"))
@@ -2752,7 +2752,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(*call_route.post(
                 path, _content_length(self.headers), self.rfile, self.state))
         if path == "/api/agents/import-workflows":
-            # Import a workflow (Agents and workflows): read before the small JSON body parser,
+            # Import a workflow (Agents & workflows): read before the small JSON body parser,
             # as an import file may be larger (harness.ui.agents_page.import_workflows).
             from harness.ui import agents_page, custom_routes
 
@@ -2947,7 +2947,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(*agents_page.trash_answer(m_trash.group(2), m_trash.group(1), body))
 
         if path == "/api/agents/export-all":
-            # Export all (Agents and workflows): every agent of yours, each its own file.
+            # Export all (Agents & workflows): every agent of yours, each its own file.
             from harness.ui import agents_page
 
             return self._json(200, agents_page.export_all())

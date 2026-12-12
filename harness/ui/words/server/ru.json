@@ -2277,7 +2277,7 @@
  "Web search: not used while this connection is turned off.": "Веб-поиск: не используется, пока это подключение выключено.",
  "Web search is not available: {why}.": "Веб-поиск недоступен: {why}.",
  "Check again sends one search.": "«Проверить снова» отправляет один поиск.",
- "Agents and workflows": "Агенты и воркфлоу",
+ "Agents & workflows": "Агенты & воркфлоу",
  "this token has no `repo` scope, so it cannot push branches or open pull requests; create one with the `repo` scope": "у этого токена нет области `repo`, поэтому он не может пушить ветки и открывать пул-реквесты; создайте токен с областью `repo`",
  "Give the device a name, for example “Alex’s phone”, of at most {n} characters.": {
   "one": "Дайте устройству имя, например «Телефон Алекса», не длиннее {n} символа.",

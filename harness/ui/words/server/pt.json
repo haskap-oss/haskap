@@ -801,7 +801,7 @@
  "Web search: not used while this connection is turned off.": "Pesquisa na web: não usada enquanto esta conexão estiver desativada.",
  "Web search is not available: {why}.": "A pesquisa na web não está disponível: {why}.",
  "Check again sends one search.": "Verificar novamente envia uma pesquisa.",
- "Agents and workflows": "Agentes e fluxos de trabalho",
+ "Agents & workflows": "Agentes & fluxos de trabalho",
  "this token has no `repo` scope, so it cannot push branches or open pull requests; create one with the `repo` scope": "este token não tem o escopo `repo`, então não pode enviar branches nem abrir pull requests; crie um com o escopo `repo`",
  "this request came through a proxy, and remote access is not enabled": "esta solicitação veio por um proxy, e o acesso remoto não está ativado",
  "a key can be entered from another computer only over HTTPS": "uma chave só pode ser inserida de outro computador por HTTPS",

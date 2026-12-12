@@ -97,7 +97,7 @@ Haskap keeps everything it owns in the data folder: `haskap-data/` in the checko
 | A run cannot use a paid API connection, or paused at its API spending limit | [billing-and-limits.md](../models/billing-and-limits.md#api-spending-limit) |
 | "Paused: this run used its request limit", "this run's request limit ... had no room for another turn" or "... used all 40 requests on ... without finishing" | [billing-and-limits.md](../models/billing-and-limits.md#request-limits) |
 | "Paused: a request is too large for its model", or the task's token limit was reached | [billing-and-limits.md](../models/billing-and-limits.md#token-limits) |
-| Start says an agent has no model | Choose its model with **Change** in its **View agent** on **Agents and workflows** ([agents.md](../guides/agents.md#agent-profiles)) |
+| Start says an agent has no model | Choose its model with **Change** in its **View agent** on **Agents & workflows** ([agents.md](../guides/agents.md#agent-profiles)) |
 | A run paused or stopped because no backup is left | [agents.md](../guides/agents.md#backups) |
 | A task that needs web search does not start, or an agent did not search | [research.md](../guides/research.md#who-may-search) |
 | Searches stopped partway through a run | [research.md](../guides/research.md#search-limits) |

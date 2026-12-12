@@ -2332,7 +2332,7 @@
  "Web search: not used while this connection is turned off.": "Wyszukiwanie w sieci: nieużywane, gdy to połączenie jest wyłączone.",
  "Web search is not available: {why}.": "Wyszukiwanie w sieci jest niedostępne: {why}.",
  "Check again sends one search.": "Sprawdź ponownie wysyła jedno wyszukiwanie.",
- "Agents and workflows": "Agenci i workflowy",
+ "Agents & workflows": "Agenci & workflowy",
  "this token has no `repo` scope, so it cannot push branches or open pull requests; create one with the `repo` scope": "ten token nie ma zakresu `repo`, więc nie może wypychać gałęzi ani otwierać pull requestów; utwórz token z zakresem `repo`",
  "Give the device a name, for example “Alex’s phone”, of at most {n} characters.": {
   "one": "Nadaj urządzeniu nazwę, np. „Telefon Alka”, najwyżej {n} znak.",

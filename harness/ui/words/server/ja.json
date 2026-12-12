@@ -801,7 +801,7 @@
  "Web search: not used while this connection is turned off.": "ウェブ検索: この接続がオフの間は使われません。",
  "Web search is not available: {why}.": "ウェブ検索は利用できません: {why}。",
  "Check again sends one search.": "「再確認」を選ぶと検索が 1 回送信されます。",
- "Agents and workflows": "エージェントとワークフロー",
+ "Agents & workflows": "エージェントとワークフロー",
  "this token has no `repo` scope, so it cannot push branches or open pull requests; create one with the `repo` scope": "このトークンには `repo` スコープがないため、ブランチのプッシュやプルリクエストの作成ができません。`repo` スコープ付きのトークンを作成してください",
  "this request came through a proxy, and remote access is not enabled": "このリクエストはプロキシ経由で届きましたが、リモートアクセスが有効になっていません",
  "a key can be entered from another computer only over HTTPS": "別のコンピューターからキーを入力できるのは HTTPS 経由の場合のみです",

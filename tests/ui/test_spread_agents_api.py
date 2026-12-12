@@ -1,5 +1,5 @@
 # tests/ui/test_spread_agents_api.py
-# Purpose: Checks the Spread models answers of Agents and workflows through the real server
+# Purpose: Checks the Spread models answers of Agents & workflows through the real server
 #   (harness.ui.agents_routes, harness.ui.agents_page, harness.ui.model_picker): the library
 #   carries every agent's own pill (on by default) and no general switch, and whether a built-in
 #   agent's roster is its default; POST /api/agents/<id>/spread saves an agent's pill and refuses

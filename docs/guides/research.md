@@ -12,7 +12,7 @@ The Researcher is a built-in agent that answers questions from the web the way
 Perplexity does. Mention it in a conversation (`@researcher how hardy is haskap?`),
 before or after there is a plan, or invite it onto a voice call. Haskap can also
 hand it a question (its `ask_researcher` tool). Like the other built-in agents it
-can be deleted from **Agents and workflows** and restored from Trash.
+can be deleted from **Agents & workflows** and restored from Trash.
 
 - **Quick answer** (the default): it runs GPT Researcher (a catalog entry) for its
   quick answer, and gives a short answer. Each claim cites its source by number,

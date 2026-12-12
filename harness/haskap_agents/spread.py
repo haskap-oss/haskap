@@ -1,6 +1,6 @@
 # harness/haskap_agents/spread.py
 # Purpose: Every agent's roster of models and each agent's own Spread models pill (its View agent
-#   on Agents and workflows; the page's one button sets every pill at once: set_all). There is
+#   on Agents & workflows; the page's one button sets every pill at once: set_all). There is
 #   no general switch: an agent spreads only when its own pill is on. A roster is an
 #   agent's ordered list of models ({"route", "model"}, the composer picker's rows): Haskap's is
 #   its agent profile's chain ("spec"), a custom agent's is its own profile's chain, and a
@@ -265,7 +265,7 @@ def save_roster(agent_id: str, rows, rts=None) -> list[dict]:
     return ap.set_guest_roster(agent_id, clean)
 
 
-# Returns: ``agent_id``'s roster as Agents and workflows shows it: one {"route", "model", "ref",
+# Returns: ``agent_id``'s roster as Agents & workflows shows it: one {"route", "model", "ref",
 #   "name" ("Opus 5.5"), "plan" (its connection's plan name, "Claude Max"), "paid" (paid per
 #   use)} per model, in order. ``options`` as default_roster's (read once for a whole page).
 def roster_view(agent_id: str, options=None) -> list[dict]:
@@ -285,7 +285,7 @@ def roster_view(agent_id: str, options=None) -> list[dict]:
 
 # ----------------------------------------------------------------- the pills
 
-# Returns: Every agent Agents and workflows lists, by id: "haskap", the built-in guests not in
+# Returns: Every agent Agents & workflows lists, by id: "haskap", the built-in guests not in
 #   Trash, then the person's own agents.
 def agent_ids() -> list[str]:
     from harness.haskap_agents import groupchat
@@ -354,7 +354,7 @@ def state() -> dict:
     return {"agents": {a: saved.get(a, True) for a in agent_ids()}}
 
 
-# The button for all on Agents and workflows: sets every listed agent's pill to ``on`` at once
+# The button for all on Agents & workflows: sets every listed agent's pill to ``on`` at once
 # (there is no separate general setting); the open conversations then pick again.
 # Returns: state().  Errors: OSError.
 def set_all(on: bool) -> dict:

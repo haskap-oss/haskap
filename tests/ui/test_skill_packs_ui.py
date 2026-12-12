@@ -118,7 +118,7 @@ def _reply(page, words: str) -> None:
 
 
 # A skill pack's View workflow has no Use it section (removed: Haskap picks skills for plans by
-# itself, and New agent and New workflow on Agents and workflows start from a pack).
+# itself, and New agent and New workflow on Agents & workflows start from a pack).
 def test_a_packs_view_workflow_has_no_use_it(world, tmp_path):
     page = _page(world, tmp_path)
     try:
@@ -133,7 +133,7 @@ def test_a_packs_view_workflow_has_no_use_it(world, tmp_path):
         page.close()
 
 
-# New agent and New workflow on Agents and workflows open with Haskap's own message at once (no
+# New agent and New workflow on Agents & workflows open with Haskap's own message at once (no
 # model request; only GET /api/agents/opening) as an ordinary first message with three examples
 # written in; a reply on New workflow goes with the workflow intent.
 def test_new_agent_and_new_workflow_open_with_haskaps_message(world, tmp_path):

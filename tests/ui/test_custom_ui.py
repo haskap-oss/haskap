@@ -1,5 +1,5 @@
 # tests/ui/test_custom_ui.py
-# Purpose: Checks in Chrome the parts of Agents and workflows for the person's own agents: New
+# Purpose: Checks in Chrome the parts of Agents & workflows for the person's own agents: New
 #   agent made through Haskap and saved (its View agent opened from the conversation), and which
 #   of a custom agent's saved models the server says is skipped.
 # Used by: pytest (scripts/run_tests.py collects it).
@@ -122,7 +122,7 @@ def test_the_server_says_which_saved_model_is_skipped_once_see_images_is_on(jour
     assert alone == [skipped, "None of Screen checker's models reads images, so it cannot run. Add one in Agents."], alone
 
 
-# New agent (the split button's main part on Agents and workflows) opens a new conversation with
+# New agent (the split button's main part on Agents & workflows) opens a new conversation with
 # Haskap for making an agent (the composer says so); the description sent there starts it with
 # that intent, Haskap (a scripted host session) proposes the agent, which is shown with its tools,
 # and Save agent saves it as one of the person's agents, linked from the conversation. No form to
@@ -235,7 +235,7 @@ def test_new_agent_is_made_through_haskap_and_saved(journey, tmp_path, monkeypat
             page.call("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": "light"}])
             page.size(1280, 900)
         page.click("[data-part=np-agent-open]")
-        # Its View agent on Agents and workflows.
+        # Its View agent on Agents & workflows.
         opened = page.js("""await until(() => location.hash === '#agent-profiles'
               && document.querySelector('.modal.aw-doc [data-part=agent-doc]'), 15000);
             return document.querySelector('.modal.aw-doc .aw-pop-head h3').innerText""")
@@ -258,8 +258,8 @@ def test_new_agent_is_made_through_haskap_and_saved(journey, tmp_path, monkeypat
     assert "Read git history" in chat["details"]["tools"] and chat["details"]["used"] is False, chat
     assert chat["instructions"] == {"text": proposal["instructions"], "edit": False}, chat
     assert chat["box"] == "Change Changelog writer: ", chat
-    # Saved: "✓ Saved · Open in Agents and workflows", and View agent is the saved agent's.
-    assert done["said"] == "✓ Saved · Open in Agents and workflows" and done["kind"] == "SAVED AGENT", done
+    # Saved: "✓ Saved · Open in Agents & workflows", and View agent is the saved agent's.
+    assert done["said"] == "✓ Saved · Open in Agents & workflows" and done["kind"] == "SAVED AGENT", done
     assert done["buttons"] == ["View agent", "View details"] and done["switch"], done
     assert done["by"].endswith("· version 1"), done
     assert done["picked"] == "@changelog-writer ", done
@@ -322,7 +322,7 @@ def test_edit_with_haskap_changes_an_agent_as_a_new_version(journey, tmp_path, m
     assert "Edit with Haskap on an agent of their own" in first and "Name: Changelog writer" in first, first
     assert card.lower().startswith("proposed changes\nchangelog writer") and "Limits are kept as they are." in card, card
     assert "By " not in card, card
-    assert "Saved as version 2 · Open in Agents and workflows" in saved, saved
+    assert "Saved as version 2 · Open in Agents & workflows" in saved, saved
     assert opened.endswith("· version 2"), opened
     [now] = custom.listing()["agents"].values()
     assert now.id == mine.id and now.version == 2 and now.instructions == proposal["instructions"]

@@ -801,7 +801,7 @@
  "Web search: not used while this connection is turned off.": "Penelusuran web: tidak digunakan selama koneksi ini dinonaktifkan.",
  "Web search is not available: {why}.": "Penelusuran web tidak tersedia: {why}.",
  "Check again sends one search.": "Periksa lagi akan mengirim satu penelusuran.",
- "Agents and workflows": "Agen dan alur kerja",
+ "Agents & workflows": "Agen & alur kerja",
  "this token has no `repo` scope, so it cannot push branches or open pull requests; create one with the `repo` scope": "token ini tidak memiliki cakupan `repo`, jadi tidak dapat melakukan push branch atau membuka pull request; buat token dengan cakupan `repo`",
  "this request came through a proxy, and remote access is not enabled": "permintaan ini datang melalui proxy, dan akses jarak jauh tidak diaktifkan",
  "a key can be entered from another computer only over HTTPS": "kunci hanya dapat dimasukkan dari komputer lain melalui HTTPS",

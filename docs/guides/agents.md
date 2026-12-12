@@ -10,7 +10,7 @@ are three kinds:
   team, the Assumption auditor, the Reviewer, the Explainer and the Researcher.
 * **Your own agents** ([Custom agents](#custom-agents)), made in a conversation with Haskap.
 
-Every agent and every saved workflow is a card on **Agents and workflows** in the sidebar. Each
+Every agent and every saved workflow is a card on **Agents & workflows** in the sidebar. Each
 agent card has two buttons: **View agent** (its models) and **View details** (what it does and
 what it can touch). A guest that searches the web (the Researcher) says on its card and in its
 View agent which plans can search for it, which connected one does, or which of your keys a search
@@ -38,7 +38,7 @@ being written.
 ### How an agent looks
 
 Each agent has a **mark**: its first letter in a ring of its own color, beside its messages, on
-its chip in **In this chat**, on its card in **Agents and workflows** and on its tile in a voice
+its chip in **In this chat**, on its card in **Agents & workflows** and on its tile in a voice
 call. The first eight agents get eight different named colors; agents past those are given hues
 of their own around the color wheel, so no two of them share one however many you make. In its
 **View agent**, under **How it looks in group chats**, you can pick another named color, or
@@ -54,7 +54,7 @@ not sent to crew teammates or put in an agent's export. **Remove picture** bring
 
 An agent's **profile** is its ordered list of models (its roster). To change it:
 
-1. Open **Agents and workflows**.
+1. Open **Agents & workflows**.
 2. Select **View agent** on the agent's card.
 3. Beside **Model**, select **Change**, or reorder, add and remove models in its list. The model
    menu is the same as the model picker under the message box. A model Haskap cannot use is
@@ -96,11 +96,11 @@ step. It has no runtime, billing or permissions of its own.
 
 To make one:
 
-1. On **Agents and workflows**, select **New agent**. A conversation with Haskap opens.
+1. On **Agents & workflows**, select **New agent**. A conversation with Haskap opens.
 2. Describe the agent. Haskap asks what it needs, then proposes it: its name, description,
    purpose, instructions and tools. Ask for a change in the conversation, and it proposes it
    again.
-3. Select **Save agent**. The agent gets a card on Agents and workflows.
+3. Select **Save agent**. The agent gets a card on Agents & workflows.
 
 **View agent** for an agent of yours has **Edit with Haskap**, **Duplicate**, **Export** and
 **Delete**. **Edit with Haskap** opens a conversation with the agent loaded as saved; Haskap

@@ -216,7 +216,7 @@ def test_made_by_links_to_github(world, tmp_path, monkeypatch):  # noqa: F811
         page.close()
 
 
-# An old address of an agent's editor opens Agents and workflows at its own address, with no
+# An old address of an agent's editor opens Agents & workflows at its own address, with no
 # editor (no backups, agent settings, label preview, Save, Cancel or Clear profile).
 @_browser
 def test_an_old_editor_address_opens_agents_and_workflows(world, tmp_path):  # noqa: F811
@@ -227,7 +227,7 @@ def test_an_old_editor_address_opens_agents_and_workflows(world, tmp_path):  # n
             got = page.js("""return {hash: location.hash, title: document.getElementById('title').textContent,
                 editor: !!document.querySelector('.aprof, .chainpick, [id^=aprof-], [id^=pick-]'),
                 text: document.getElementById('thread').innerText}""")
-            assert got["hash"] == "#agent-profiles" and got["title"] == "Agents and workflows", (old, got)
+            assert got["hash"] == "#agent-profiles" and got["title"] == "Agents & workflows", (old, got)
             assert not got["editor"], (old, got)
             for gone in ("Add backup", "Live label preview", "Clear profile", "Profile default",
                          "Context management", "Five backups"):
@@ -238,7 +238,7 @@ def test_an_old_editor_address_opens_agents_and_workflows(world, tmp_path):  # n
 
 
 # No page code links to an agent's editor (#agent-profiles/<id>): every link to an agent's
-# model is Agents and workflows' own address, or its View agent.
+# model is Agents & workflows' own address, or its View agent.
 def test_no_page_code_links_to_the_removed_editor():
     files = [UI / "index.html", *sorted((UI / "page").glob("*.js"))]
     hits = []

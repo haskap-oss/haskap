@@ -49,7 +49,7 @@ def test_the_page_is_shown_in_the_language_chosen(journey, tmp_path, code):
         page.close()
         page.quit()
     assert got["lang"] == code, got
-    assert got["catalog"] == cat["Catalog"] and got["profiles"] == cat["Agents and workflows"], got
+    assert got["catalog"] == cat["Catalog"] and got["profiles"] == cat["Agents & workflows"], got
     assert got["library"] == cat["Library"], got
     key = "Haskap’s agents answer in it, voice input listens for it, and Haskap’s page and " \
           "Help are shown in it. The docs are in English for now."
@@ -67,4 +67,4 @@ def test_english_is_the_page_as_written(journey, tmp_path):
         page.close()
         page.quit()
     assert got["lang"] == "en" and got["catalog"] == "Catalog", got
-    assert got["profiles"] == "Agents and workflows" and got["library"] == "Library", got
+    assert got["profiles"] == "Agents & workflows" and got["library"] == "Library", got

@@ -151,7 +151,7 @@ def test_a_person_with_only_a_plan_saves_the_task_planner_on_it_and_sends_a_firs
         # The line is the server's own account (unconfigured; the plan is what can run it).
         po = api(ui, "GET", "/api/planner")[1]
         assert po["selected"] is None and po["why"] and [c["route"] for c in po["connections"] if c["available"]] == ["chatgpt"]
-        assert before["line"].startswith(po["why"].split("Agents and workflows")[0].strip()), (before, po["why"])
+        assert before["line"].startswith(po["why"].split("Agents & workflows")[0].strip()), (before, po["why"])
         assert before["wide"] <= before["win"]
         # 2. The link (in the composer's model pop-up) opens Haskap's View agent with its model
         # menu (the composer's picker); the plan is offered there and can be chosen.
@@ -243,7 +243,7 @@ def test_with_nothing_connected_the_composer_says_to_connect_a_model_first(plan_
     assert (got["send"] is True or got["mode"] == "voice") and got["providers"] is True
     po = api(ui, "GET", "/api/planner")[1]
     assert po["selected"] is None and po["why"] and not any(c["available"] for c in po["connections"]), po
-    assert got["line"].startswith(po["why"].split("Agents and workflows")[0].strip()), (got, po["why"])
+    assert got["line"].startswith(po["why"].split("Agents & workflows")[0].strip()), (got, po["why"])
 
 
 # A usage limit during the first turn is a plain stop naming the plan and its reset time, keeping

@@ -1,5 +1,5 @@
 # harness/ui/agents_page.py
-# Purpose: What Agents and workflows shows that no other answer has: the agents that join
+# Purpose: What Agents & workflows shows that no other answer has: the agents that join
 #   conversations (each with its @ handle and its maker), for the composer's @ list; every agent
 #   and workflow as a card, each agent with its roster and its own Spread models pill (both shown
 #   in its View agent), each workflow step with the agent it is when it is one; Export all
@@ -285,7 +285,7 @@ def _mention_of(a) -> dict:
 YOU = "@you"
 
 
-# Returns: Agents and workflows' data: {"agents": [...], "workflows": [...]}. An agent, as its
+# Returns: Agents & workflows' data: {"agents": [...], "workflows": [...]}. An agent, as its
 #   card and View agent (the mockup's A1) show it: {"id", "name", "by", "version" (a custom
 #   agent's, else 0), "does", "model" (its model line), "runs": [{"name", "repo", "pinned_url",
 #   "detail"} | {"text", "detail"}], "skills" (an agent of the person's: the skills it carries,

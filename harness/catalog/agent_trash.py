@@ -1,5 +1,5 @@
 # harness/catalog/agent_trash.py
-# Purpose: Deleting an agent from Agents and workflows, as a conversation is deleted: it moves
+# Purpose: Deleting an agent from Agents & workflows, as a conversation is deleted: it moves
 #   to Trash, Restore brings it back, and Delete permanently ends it. Every agent but Haskap
 #   can be deleted: an agent of the person's (harness.catalog.custom) and a built-in guest
 #   (harness.haskap_agents.groupchat.GUESTS).

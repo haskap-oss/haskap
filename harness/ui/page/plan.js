@@ -736,8 +736,8 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
       const md = el('div', 'plan-credit'); md.dataset.part = 'plan-step-model';
       const r = el('span', 'dim', (st.model_name ? ' · ' : '') + (st.model_why || T('Spread off for this agent')));
       r.dataset.part = 'plan-step-spread-off';
-      r.title = st.saved_agent ? T('This agent’s Spread models pill is off (its View agent in Agents and workflows), so this step uses the first model of its own list that is available.')
-        : T('Haskap’s Spread models pill is off (its View agent in Agents and workflows), so this step uses Haskap’s model.');
+      r.title = st.saved_agent ? T('This agent’s Spread models pill is off (its View agent in Agents & workflows), so this step uses the first model of its own list that is available.')
+        : T('Haskap’s Spread models pill is off (its View agent in Agents & workflows), so this step uses Haskap’s model.');
       if (st.model_name) md.append(T('Model: {model}', {model: st.model_name}));
       md.append(r);
       li.append(md);
@@ -1088,7 +1088,7 @@ function hostPlanParts(text, node){
 }
 
 // "✓ Saved · Open in Workflows" for saved workflow s ({id, name}): the link opens it on the
-// Workflows tab of Agents and workflows (page/myagents.js awOpenWorkflow). Returns the element.
+// Workflows tab of Agents & workflows (page/myagents.js awOpenWorkflow). Returns the element.
 function wfSavedLine(s){
   const line = el('span', 'wf-saved'); line.dataset.part = 'workflow-saved'; line.setAttribute('role', 'status');
   const go = el('a', null, T('Open in Workflows')); go.href = '#agent-profiles'; go.dataset.part = 'workflow-saved-open';
@@ -1107,7 +1107,7 @@ function hostPlanSaveWorkflow(v, f, ch){
   const box = el('span', 'plan-save-wf'); box.dataset.part = 'plan-save-workflow';
   if (f.saved_as) { box.append(wfSavedLine(f.saved_as)); return box; }
   const b = el('button', null, T('Save as workflow')); b.type = 'button'; b.dataset.part = 'plan-save-workflow-button';
-  b.title = T('Keep this workflow on the Workflows tab of Agents and workflows, to use again on another task.');
+  b.title = T('Keep this workflow on the Workflows tab of Agents & workflows, to use again on another task.');
   const said = el('span', 'warn-note'); said.setAttribute('role', 'status');
   b.onclick = async () => {
     b.disabled = true; said.textContent = '';

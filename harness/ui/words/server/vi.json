@@ -2007,7 +2007,7 @@
  "Web search: not used while this connection is turned off.": "Tìm kiếm trên web: không dùng khi kết nối này đang tắt.",
  "Web search is not available: {why}.": "Tìm kiếm trên web không khả dụng: {why}.",
  "Check again sends one search.": "Kiểm tra lại sẽ gửi một lượt tìm kiếm.",
- "Agents and workflows": "Agent và workflow",
+ "Agents & workflows": "Agent & workflow",
  "this token has no `repo` scope, so it cannot push branches or open pull requests; create one with the `repo` scope": "token này không có scope `repo`, nên không thể push branch hay mở pull request; hãy tạo một token có scope `repo`",
  "Give the device a name, for example “Alex’s phone”, of at most {n} characters.": "Hãy đặt tên cho thiết bị, ví dụ “Điện thoại của Alex”, tối đa {n} ký tự.",
  "A device certificate with that name already exists. Revoke it first, or choose another name.": "Đã có chứng chỉ thiết bị với tên đó. Hãy thu hồi nó trước, hoặc chọn tên khác.",

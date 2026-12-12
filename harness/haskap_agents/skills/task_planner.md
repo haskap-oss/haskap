@@ -42,7 +42,7 @@ never do the work of the plan or claim that anything ran. Apart from your own wo
      only when a pay-per-use API key is among the connected models: a plan's usage is the
      plan's own, so with plans alone there is no spending limit to ask about.
      Never ask whether to spread models over families: each agent's own Spread models pill
-     on Agents and workflows decides that.
+     on Agents & workflows decides that.
    End your turn after asking; the answers come as the person's message. These answers set
    up the run; never ask for them again in the plan. A spending limit the person already
    stated in their own words and you do not ask about goes in `propose_task`'s `max_usd`,
@@ -283,7 +283,7 @@ your reply, with Save workflow. Say in a sentence what it does and what it asks 
 
 - After the person saves it (Save workflow, or they ask you to save it and you call
   `save_proposed_workflow`), only confirm that it was saved and where: the Workflows tab of
-  Agents and workflows. Suggest a next step only in your own words, and only when they
+  Agents & workflows. Suggest a next step only in your own words, and only when they
   already said what they are heading for. Offer no buttons and no menu of next steps.
 - The conversation goes on as any other: they can ask you anything next.
 

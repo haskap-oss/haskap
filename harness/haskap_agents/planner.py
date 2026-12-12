@@ -504,7 +504,7 @@ class Planner(Conversation):
             saved["told"] = True
         return (f"[System] The person saved the agent you proposed, {saved.get('name')} (version "
                 f"{saved.get('version') or 1}). Haskap's line in the chat already said it was "
-                "saved and that it is in Agents and workflows.\n\n")
+                "saved and that it is in Agents & workflows.\n\n")
 
     # ---- the person's Library (harness.record.library_inputs)
 
@@ -1232,14 +1232,14 @@ class Planner(Conversation):
 #   person already said they are heading for; never a list or buttons of next steps.
 AFTER_SAVE = (
     "Once the person saves the agent, Haskap's own line in the chat confirms it was saved and "
-    "that it is in Agents and workflows; add nothing to that. Suggest a next step only when the "
+    "that it is in Agents & workflows; add nothing to that. Suggest a next step only when the "
     "person already said what they are heading for (a workflow or a task to use it in), in one "
     "sentence of your own about that; otherwise suggest nothing. Never offer a list or buttons "
     "of next steps.")
 
 
 # What a conversation can be started for besides a task (``create``'s ``intent``), and what
-#   Haskap is told of it first: "agent", from New agent on Agents and workflows; "edit_agent",
+#   Haskap is told of it first: "agent", from New agent on Agents & workflows; "edit_agent",
 #   from Edit with Haskap in an agent of the person's View agent (``create``'s ``agent``).
 INTENTS = {"agent": (
     "The person opened this conversation from New agent: they want an agent of their own. "
@@ -1258,7 +1258,7 @@ INTENTS = {"agent": (
     "its name, a one-line description, its steps in order, the inputs it asks for each time it "
     "is used (the parts that change, such as what to fix or the question), its checks and what "
     "it delivers. The person saves it with Save workflow, and it is kept on the Workflows tab "
-    "of Agents and workflows. Propose a task from it only when they ask to use it on one. Once "
+    "of Agents & workflows. Propose a task from it only when they ask to use it on one. Once "
     "it is saved, only confirm that it was saved and where; suggest a next step only in your "
     "own words, and only when they already said what they are heading for. From there it is an "
     "ordinary conversation."),
@@ -1355,7 +1355,7 @@ def save_agent(cid: str, version: int, *, root: Path | None = None) -> dict:
                                       "version": agent.version}
         conv.add("haskap", f"Saved {agent.name} as version {agent.version}. It is in Agents "
                  "and workflows." if edit_of else
-                 f"Saved {agent.name} as your agent. It is in Agents and workflows.")
+                 f"Saved {agent.name} as your agent. It is in Agents & workflows.")
     conv.save()
     return conv.view()
 

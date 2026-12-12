@@ -642,7 +642,7 @@ class Conversation:
         if kind == "plan_limit":
             error = f"{who} could not answer: {the}{name} has reached its usage limit."
             recovery = ("Retry this saved message after the limit resets, or choose another "
-                        f"model for {who} in Agents and workflows."
+                        f"model for {who} in Agents & workflows."
                         if not fields.get("unknown_reset") else
                         f"{(the + name)[:1].upper()}{(the + name)[1:]} did not say when it "
                         "resets. Choose Try again when you are ready: it allows one attempt, "

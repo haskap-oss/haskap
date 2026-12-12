@@ -1,6 +1,6 @@
 # tests/journeys/test_default_setup.py
 # Purpose: Checks the default configuration end to end through the real UI server's
-#   routes, as a signed-in person uses the Agents and workflows page and the setup page over
+#   routes, as a signed-in person uses the Agents & workflows page and the setup page over
 #   HTTP.
 # Used by: pytest (scripts/run_tests.py collects it).
 #

@@ -1,5 +1,5 @@
 # tests/planning/test_agent_profiles_ui.py
-# Purpose: Agents and workflows and each agent's saved models, through the real page and the server:
+# Purpose: Agents & workflows and each agent's saved models, through the real page and the server:
 #   the sidebar's page and its addresses (an old #agent-profiles/<id> address of an agent's editor,
 #   gone, opens the page), and what an agent's saved models do now that no page edits backups:
 #   saving one agent's models touches no other agent and no connection; a refusal names the exact
@@ -78,11 +78,11 @@ def view_of(ui, pid) -> dict:
     return next(p for p in call(ui, "GET", "/api/agent-profiles")[1]["profiles"] if p["id"] == pid)
 
 
-# A JS condition: the Agents and workflows page is drawn (its agent cards are there).
+# A JS condition: the Agents & workflows page is drawn (its agent cards are there).
 CARDS = "document.querySelector('#aw-agents [data-part=agent-card]')"
 
 
-# Opens headless Chrome signed in at Agents and workflows at one of the SIZES and waits for its
+# Opens headless Chrome signed in at Agents & workflows at one of the SIZES and waits for its
 # agent cards.
 # Returns: the open Page (the caller closes it; it is closed here when it never got there).
 def open_page(ui, tmp_path, size="desktop", name="chrome"):
@@ -112,7 +112,7 @@ def no_settings(page):
 
 # ------------------------------------------------------------ navigation
 
-# The sidebar entry, Agents and workflows, opens its own page (current, not in Settings); View
+# The sidebar entry, Agents & workflows, opens its own page (current, not in Settings); View
 # agent is a pop-up over it (the address stays); back and forward move between it and the
 # Library; an old address of an agent's editor, known or not, opens the page at its own address.
 @pytest.mark.browser
@@ -158,8 +158,8 @@ def test_the_sidebar_opens_its_own_page_and_its_addresses_work_with_back_and_for
     finally:
         page.close()
     assert first == {"current": "page", "settings": None, "library": None, "side": first["side"],
-                     "nav": "Agents and workflows", "heading": "Agents and workflows",
-                     "title": "Agents and workflows", "libpage": True}
+                     "nav": "Agents & workflows", "heading": "Agents & workflows",
+                     "title": "Agents & workflows", "libpage": True}
     assert first["side"] != "none" and outside_settings, "the main sidebar, not the Settings section list"
     assert popup == {"hash": "#agent-profiles", "change": True}, popup
     agents = call(journey, "GET", "/api/agents/library")[1]["agents"]

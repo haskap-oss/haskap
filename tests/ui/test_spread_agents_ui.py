@@ -1,5 +1,5 @@
 # tests/ui/test_spread_agents_ui.py
-# Purpose: Spread models on Agents and workflows on the real page (page/myagents.js;
+# Purpose: Spread models on Agents & workflows on the real page (page/myagents.js;
 #   harness.haskap_agents.spread), in a world like the owner's (Claude and ChatGPT plans, Kimi and
 #   more connected: tests/ui/test_model_picker.py's six): no agent card has a Spread pill and there
 #   is no switch card at the top; the toolbar row (the Agents and Workflows tabs and New agent)

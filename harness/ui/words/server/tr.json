@@ -2007,7 +2007,7 @@
  "Web search: not used while this connection is turned off.": "Web araması: bu bağlantı kapalıyken kullanılmaz.",
  "Web search is not available: {why}.": "Web araması kullanılamıyor: {why}.",
  "Check again sends one search.": "Yeniden kontrol et bir arama gönderir.",
- "Agents and workflows": "Ajanlar ve iş akışları",
+ "Agents & workflows": "Ajanlar & iş akışları",
  "this token has no `repo` scope, so it cannot push branches or open pull requests; create one with the `repo` scope": "bu token'ın `repo` kapsamı yok, bu yüzden dal gönderemez veya pull request açamaz; `repo` kapsamıyla bir tane oluşturun",
  "GitHub is not connected": "GitHub bağlı değil",
  "Give the device a name, for example “Alex’s phone”, of at most {n} characters.": "Cihaza en fazla {n} karakterlik bir ad verin, örneğin “Ayşe'nin telefonu”.",

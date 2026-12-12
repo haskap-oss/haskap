@@ -295,7 +295,7 @@ def propose(conv, a: dict) -> tuple[str, bool]:
 
 
 # Saves conversation ``conv``'s proposed workflow, version ``version``, into the person's saved
-#   workflows, and says so in the conversation (only that it was saved and where).
+#   workflows. The chat says nothing of it: the card's own "Saved · Open in Workflows" does.
 # Returns: The saved record.  Errors: AgentError for no proposal, another version, one already
 #   saved, or one the store refuses (its problems).
 def _save(conv, version: int) -> dict:
@@ -318,13 +318,7 @@ def _save(conv, version: int) -> dict:
         raise AgentError("it cannot be saved: " + "; ".join(exc.problems)) from None
     with conv.mu:
         conv.doc["recipe"]["saved"] = {"id": rec["id"], "name": rec["name"], "at": _now()}
-    conv.add("haskap", saved_words(rec["name"]))
     return rec
-
-
-# Returns: What the conversation says once a workflow is saved: only that, and where.
-def saved_words(name: str) -> str:
-    return f"Saved {name} as your workflow. It is on the Workflows tab of Agents and workflows."
 
 
 # Returns: ``name``, or "name 2", "name 3"... when a saved or imported workflow has it already.
@@ -569,7 +563,7 @@ def inputs_of_plan(v: dict, works_on_project: bool = False) -> list[dict]:
 #   person's: its steps in order (``which`` "plan": the workflow every plan gets, shape "steps")
 #   or Haskap's own workflow for it (``which`` "haskap", shape "own"), named by the plan's
 #   title, described by its goal, asking each time for ``inputs`` (inputs_of_plan); ``doc`` the
-#   workflow as the plan's card shows it. Says in the conversation that it was saved, and where.
+#   workflow as the plan's card shows it. The chat says nothing of it: the card shows Saved.
 # Returns: The saved record.  Errors: AgentError (the plan changed, or the store refuses it).
 def save_plan(cid: str, version: int, which: str, doc: dict, inputs: list[dict], *,
               root=None) -> dict:
@@ -604,6 +598,5 @@ def save_plan(cid: str, version: int, which: str, doc: dict, inputs: list[dict],
     with conv.mu:
         conv.doc["plan_saved"] = {"task_version": version, "id": rec["id"], "name": rec["name"],
                                   "at": _now()}
-    conv.add("haskap", saved_words(rec["name"]))
     conv.save()
     return rec

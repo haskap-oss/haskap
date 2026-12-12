@@ -1,5 +1,5 @@
 # tests/ui/test_agent_look_ui.py
-# Purpose: An agent's look on Agents and workflows on the real page (page/myagents.js awColor,
+# Purpose: An agent's look on Agents & workflows on the real page (page/myagents.js awColor,
 #   awHaskapLook; page/agent_marks.js): its View agent shows the named colors in the rainbow's
 #   order, then Custom; a picture far bigger than the server keeps is made small in the page and
 #   saved, its Saved line shows over the open window, and its card behind shows it at once, with

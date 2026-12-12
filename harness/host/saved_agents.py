@@ -82,7 +82,7 @@ def problem(aid: str, version: int, name: str = "") -> str:
                 f"(an agent keeps its last {custom.HISTORY_KEEP} versions). Ask Haskap to use "
                 f"its current version, {now.version}.")
     if not now.enabled:
-        return (f"Your agent {who} is turned off. Turn it on in Agents and workflows to use it in "
+        return (f"Your agent {who} is turned off. Turn it on in Agents & workflows to use it in "
                 "a workflow.")
     why = custom.unusable(a, custom._library())
     if why:

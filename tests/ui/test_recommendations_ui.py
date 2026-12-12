@@ -1,5 +1,5 @@
 # tests/ui/test_recommendations_ui.py
-# Purpose: Checks the model recommendations on Agents and workflows in Chrome: reasons and confidence per agent and position, Apply only this, kept choices, Refresh availability and connections that are turned off.
+# Purpose: Checks the model recommendations on Agents & workflows in Chrome: reasons and confidence per agent and position, Apply only this, kept choices, Refresh availability and connections that are turned off.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # What the person must see and be able to do, at desktop and phone sizes:
@@ -103,7 +103,7 @@ def _stored() -> dict:
     return json.loads(p.read_text())["profiles"] if p.exists() else {}
 
 
-# Opens a signed-in Chrome page of size size on Agents and workflows and the Recommended setup preview.
+# Opens a signed-in Chrome page of size size on Agents & workflows and the Recommended setup preview.
 # Returns: the Page.
 def _preview(ui, tmp_path, size):
     from tests.support.browser import Page

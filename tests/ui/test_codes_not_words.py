@@ -73,5 +73,5 @@ def test_the_page_matches_no_server_sentence_these_codes_replaced():
     for words in (r"/\^No web search/", r"/\^Not connected/", r"no such attachment",
                   r"isn.t installed/", r"That ticket did not pass validation",
                   r"startsWith\('CHANGE REQUESTED", r"/no call/", r"/\^the server sent/",
-                  r"indexOf\('Agents and workflows'\)"):
+                  r"indexOf\('Agents & workflows'\)"):
         assert not re.search(words, page), words

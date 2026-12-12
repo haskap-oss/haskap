@@ -738,13 +738,13 @@ function crewAgentCopy(m){
   const row = crewCtx.guests.find(g => g.id === m.guest);
   if (!row || !row.agent_def) return null;
   const b = el('button', 'ghost small', T('Save a copy')); b.type = 'button'; b.dataset.part = 'crew-save-agent';
-  b.title = T('Make a copy of {name} one of your agents (Agents and workflows).', {name: m.agent_name});
+  b.title = T('Make a copy of {name} one of your agents (Agents & workflows).', {name: m.agent_name});
   const cid = crewCtx.crew.id;
   b.onclick = async () => {
     b.disabled = true;
     const r = await post('/api/crews/c/' + cid + '/save-agent', {guest: m.guest}).catch(err => reachError(err));
     if (!r.ok) { b.disabled = false; announce(r.error || T('Not saved.')); return; }
-    b.textContent = T('Saved as {name}', {name: r.agent.name}); announce(T('Saved as {name} in Agents and workflows.', {name: r.agent.name}));
+    b.textContent = T('Saved as {name}', {name: r.agent.name}); announce(T('Saved as {name} in Agents & workflows.', {name: r.agent.name}));
   };
   const wrap = el('div', 'crew-copy'); wrap.append(b); return wrap;
 }

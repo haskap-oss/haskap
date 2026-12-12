@@ -1,5 +1,5 @@
 # tests/ui/test_recommend_ui.py
-# Purpose: Checks in Chrome that Agents and workflows offers no "Recommend a balanced
+# Purpose: Checks in Chrome that Agents & workflows offers no "Recommend a balanced
 #   setup" action: its setup actions are Apply recommended setup and Restore previous models.
 # Used by: pytest (scripts/run_tests.py collects it).
 #

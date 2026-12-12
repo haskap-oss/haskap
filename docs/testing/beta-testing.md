@@ -62,7 +62,7 @@ there, report it, and carry on with the next task.
    files you wrote, or that you may share, in a folder. Ask Haskap a question
    that only those files answer. Check that the report cites them. GPT Researcher
    and PaperQA both read documents ([Research entries](../guides/entries.md#research-entries-and-web-search)).
-7. **Make your own agent.** Select **New agent** on **Agents and workflows**,
+7. **Make your own agent.** Select **New agent** on **Agents & workflows**,
    describe a job you do often, then **Save agent**. Then mention it with `@`
    in a new conversation ([Custom agents](../guides/agents.md#custom-agents)).
 8. **Save a plan as a workflow.** When Haskap proposes a plan, choose **Save as

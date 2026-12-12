@@ -157,9 +157,8 @@ def test_save_workflow_keeps_the_version_read_once_and_says_where(tmp_path):
     assert rec["source"] == {"conversation": v["id"], "from": "proposal", "version": 1}
     assert rec["shape"] == "steps" and [s["entry"] for s in rec["steps"]] == ["superpowers",
                                                                               "gitleaks"]
-    assert v["messages"][-1] == {**v["messages"][-1], "who": "haskap", "text": (
-        "Saved Build and scan until clean as your workflow. It is on the Workflows tab of "
-        "Agents and workflows.")}
+    # The card says Saved; the chat adds no line of it.
+    assert not any("as your workflow" in str(m.get("text")) for m in v["messages"])
     with pytest.raises(conversation.AgentError, match="already saved"):
         workflow_recipes.save(v["id"], 1, root=tmp_path)
     planner.say(v["id"], "Which workflows do I have?", root=tmp_path, opener=op)
@@ -186,7 +185,8 @@ def test_haskap_saves_a_workflow_only_when_the_person_asks(tmp_path):
     assert not _error(made[-1].results[-1])[0], _said(made[-1].results[-1])
     [rec] = saved_workflows.listing()
     assert v["recipe"]["saved"]["id"] == rec["id"]
-    assert any(m["who"] == "haskap" and "Workflows tab" in m["text"] for m in v["messages"])
+    # (The chat adds no "saved as your workflow" line: the card says Saved.)
+    assert not any("as your workflow" in str(m.get("text")) for m in v["messages"])
 
 
 # Using a saved workflow on a task: an input not said is asked first; a plan given beside it is

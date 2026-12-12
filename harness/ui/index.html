@@ -1072,7 +1072,7 @@ pre.cmd{font-family:var(--mono);font-size:12.5px;margin:6px 0;background:var(--c
 .side .mainnav a[aria-current=page]{font-weight:600}
 .side .foot .settings-link{padding:6px 8px;min-width:38px;min-height:38px;justify-content:center}
 .side .foot .settings-link span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-/* Agents and workflows (page/myagents.js): its cards and pop-ups are styled there. */
+/* Agents & workflows (page/myagents.js): its cards and pop-ups are styled there. */
 #profiles-page{width:100%}
 /* Subscription and API: a small badge, the two clearly apart. */
 .kb{display:inline-block;font-size:11.5px;font-weight:600;line-height:1.5;padding:0 7px;border-radius:var(--r-pill);white-space:nowrap;letter-spacing:.01em}
@@ -1226,7 +1226,7 @@ textarea,input{caret-color:var(--accent)}
 .main:has([data-part=welcome]) > .hdr .title{font-family:"Instrument Serif",Georgia,serif;font-style:italic;font-weight:400;font-size:23px;letter-spacing:-.02em;color:var(--ink)}
 .hdr .chip{font-size:11px;background:transparent;border-color:var(--line-soft)}
 .thread{max-width:930px;padding:0 46px;gap:28px}.main:has([data-part=welcome]) .thread{max-width:820px}
-/* The Catalog and Agents and workflows: their grids of cards take the page's width, as the mockup
+/* The Catalog and Agents & workflows: their grids of cards take the page's width, as the mockup
    has them (four cards a row at 1440). */
 @media (min-width:861px){.main:has(#thread [data-part=catalog]) .thread,.main:has(#thread [data-part=agents-and-workflows]) .thread{max-width:1280px;padding:0 28px}
   .main:has(#thread [data-part=catalog]) .chat,.main:has(#thread [data-part=agents-and-workflows]) .chat{padding-top:14px}}
@@ -1319,7 +1319,7 @@ textarea,input{caret-color:var(--accent)}
           x="14" y="14" width="7" height="7" rx="1.5"/></svg>Catalog</a></li>
         <li><a href="#agent-profiles" id="nav-profiles"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"
           fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8"
-          r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/></svg>Agents and workflows</a></li>
+          r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/></svg>Agents & workflows</a></li>
         <li><a href="#library" id="nav-library"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M8 7h8M8 11h8M8 15h5"/></svg>Library</a></li>
       </ul></div>
     <div class="side-search" id="sidesearch" data-part="side-search"></div>
@@ -1464,7 +1464,7 @@ function tParts(text, nodes){
   return String(text).split(re).map((x, i) => i % 2 ? nodes[x] : x).filter(x => x !== '');
 }
 // (The main links' words sit beside their icons: each link's last text, in the language in force.)
-for (const [id, words] of [['nav-catalog', T('Catalog')], ['nav-profiles', T('Agents and workflows')],
+for (const [id, words] of [['nav-catalog', T('Catalog')], ['nav-profiles', T('Agents & workflows')],
   ['nav-library', T('Library')]]) $('#' + id).lastChild.nodeValue = words;
 // Skip navigation focuses the current view without changing the SPA route.
 // The composer is not present on settings/review pages, so use the page's
@@ -2216,7 +2216,7 @@ async function showReady(){
     }
     s.body.append(el('h4', null, T('On this computer')), ul);
   }
-  s.body.append(el('h4', null, T('Next{#a heading: what to do next}')), el('p', null, T('Connect a model provider: a Claude or ChatGPT subscription, a Kimi membership, a GLM Coding Plan, or an API key. Then choose each agent\'s models in Agents and workflows, choose a repository and describe a change.')));
+  s.body.append(el('h4', null, T('Next{#a heading: what to do next}')), el('p', null, T('Connect a model provider: a Claude or ChatGPT subscription, a Kimi membership, a GLM Coding Plan, or an API key. Then choose each agent\'s models in Agents & workflows, choose a repository and describe a change.')));
   const later = el('button', 'ghost', T('Later')); later.type = 'button'; later.onclick = () => s.close();
   const go = el('button', 'primary', T('Open Model providers')); go.type = 'button'; go.id = 'ready-providers';
   go.onclick = () => { s.close(); open('settings', 'models'); };
@@ -3202,7 +3202,7 @@ async function openGithub(opts){
 // The Catalog (#catalog; an entry's workflow in a pop-up over it at #catalog/<entry id>, its
 // graph at #catalog/<entry id>/graph: page/catalog.js)
 // lists the open-source projects Haskap runs, by what people want to do.
-// Agents and workflows (#agent-profiles) is a page of its own, opened from the
+// Agents & workflows (#agent-profiles) is a page of its own, opened from the
 // sidebar; an agent's model is changed in its View agent pop-up there (an
 // older #agent-profiles/<id> address opens the page). Workflows
 // (#workflows, one workflow at #workflows/<id>) is opened from the sidebar
@@ -3249,7 +3249,7 @@ function open(kind, id, tab, opts){
 function fromHash(){
   // A page by its address. An old run page's address is an address of no page: the run page
   // went with the old system (M13 S4).
-  // Agents and workflows; an older address of one agent's editor (#agent-profiles/<id>, gone)
+  // Agents & workflows; an older address of one agent's editor (#agent-profiles/<id>, gone)
   // opens the page, and canonicalHash puts its own address in place.
   if (/^#agent-profiles(?:\/.*)?$/.test(location.hash || '')) return {kind: 'profiles', id: '', tab: '', task: ''};
   const hp = /^#help(?:\/([a-z0-9-]+))?$/.exec(location.hash || '');
@@ -3443,7 +3443,7 @@ async function render(){
   if (typeof wsHeader === 'function') wsHeader(view.kind === 'planner' ? view.id : '');
   // The chat's soft top edge is a conversation with Haskap's (page/chat_fade.js).
   if (typeof chatFade === 'function') chatFade(view.kind === 'planner' && !!view.id);
-  // A page with its own heading (Catalog, Agents and workflows, Library, Help, Settings) shows no
+  // A page with its own heading (Catalog, Agents & workflows, Library, Help, Settings) shows no
   // second, small name in the bar; the name stays in #title for the browser tab.
   $('#title').classList.toggle('page-named', ['catalog', 'profiles', 'library', 'help', 'settings'].includes(view.kind));
   if (view.kind === 'library') await renderLibrary();
@@ -5077,7 +5077,7 @@ function routeCard(r, mode){
 }
 
 // ------------------------------------------------------------ agents and workflows
-// Agents and workflows (#agent-profiles, the sidebar's link): every agent and workflow as a
+// Agents & workflows (#agent-profiles, the sidebar's link): every agent and workflow as a
 // card, each agent's View agent pop-up with its model and a Change for it (page/myagents.js).
 // An older address of one agent (#agent-profiles/<id>, its editor before) opens this page.
 // A connection's billing kind: 'subscription' for a plan the person pays for, else 'api'
@@ -5095,14 +5095,14 @@ function kindBadge(kind, compact){
   b.title = sub ? T('Subscription: uses your plan') : T('Paid API: billed per use'); b.dataset.part = 'billing-kind';
   return b;
 }
-// Draws Agents and workflows (page/myagents.js drawAgentsAndWorkflows) under its heading, with the
+// Draws Agents & workflows (page/myagents.js drawAgentsAndWorkflows) under its heading, with the
 // shared loading transition. Stops when a later render overtakes it.
 async function renderProfilesPage(){
   const mine = renderSeq;
-  $('#title').textContent = T('Agents and workflows');
+  $('#title').textContent = T('Agents & workflows');
   $('#thread').classList.add('wide');
   const page = el('div', 'page libpage aprofiles'); page.id = 'profiles-page'; page.dataset.part = 'library-page';
-  const h = el('h2', null, T('Agents and workflows')); h.id = 'profiles-heading'; h.tabIndex = -1;
+  const h = el('h2', null, T('Agents & workflows')); h.id = 'profiles-heading'; h.tabIndex = -1;
   page.append(h, el('p', 'lead', T('Haskap’s own agents, the ones you made, and the workflows you saved. To make a new one, describe it to Haskap: it shows you the agent or workflow, and nothing is kept until you save it. Your agents can be @mentioned in any conversation or used as a step in a workflow.')));
   $('#thread').append(page);
   plannerAt = 0;       // an agent's model may change here: the composer asks again
@@ -5129,7 +5129,7 @@ const lower = s => String(s || '').replace(/^./, c => c.toLowerCase());
 const HELP = [
   {id: 'getting-started', q: T('Getting started'), a: [
     T('1. **Sign in.** Each device asks for the owner’s email address, password and a 6-digit code emailed to that address.\n2. **Connect a model.** In Settings, Models, choose one under **Connect another**: a Claude, ChatGPT, Kimi Code, GitHub Copilot or GLM Coding Plan subscription, a local model, or an API key. Connecting sends no request to a model and uses no quota. API keys are optional and billed per token.\n3. **Say what you want.** Haskap asks what it needs, then proposes a plan made of catalog entries, with the workflow that runs it. Check it, then choose **Start run**.')],
-   links: [[T('Model providers'), 'settings', 'models'], [T('Agents and workflows'), 'profiles', '']]},
+   links: [[T('Model providers'), 'settings', 'models'], [T('Agents & workflows'), 'profiles', '']]},
   {id: 'what-haskap-can-do', q: T('What Haskap can do'), a: [
     T('**Haskap runs open-source projects for you.** It does little itself: it reads your request, chooses the open-source projects that fit, and runs each one exactly as its makers published it, at a pinned version \u2014 a **catalog entry**. The skill is theirs; Haskap connects them to your model, runs them safely, and lets you watch and steer. The **Catalog** is the whole menu.'),
     T('**Every entry works with any model you connect.** Connect a Claude, ChatGPT, Kimi Code, GitHub Copilot or GLM Coding subscription, an Anthropic, OpenAI, OpenRouter, Kimi, GLM, Gemini or Qwen API key, or a local model: Haskap routes each entry\u2019s model requests to your connection, so a project written for one provider works on all of them, with no change to the project.'),
@@ -5221,69 +5221,69 @@ const HELP = [
     T('**Step**: one assignment in a workflow: a catalog entry, a skill or an agent, what it must do, its inputs and its outputs.'),
     T('**Workflow**: connected steps, with Haskap’s checks, your decision, and the rules for review, conditions and repeats.'),
     T('**Deliverable**: a concrete output of a run, for example a changed file, a document, measurements or review findings. A run’s **Deliverables** panel shows them.')],
-   links: [[T('Agents and workflows'), 'profiles', '']]},
+   links: [[T('Agents & workflows'), 'profiles', '']]},
   {id: 'import-export', sub: true, q: T('Import and export'), a: [
     T('**Export** is in the **View agent** of each of your agents, and **Export all agents** in the menu (the arrow) beside **New agent**. Haskap shows the file, and **Download** saves it. The file holds the structure and your words only. It holds no model choices, keys, sign-ins, passwords, Web search, project context, paths, conversations or authorizations.'),
     T('**Import an agent** is in the same menu. It reads a JSON file of 256 KB or less. Haskap checks the file first and shows what each agent can do. It writes nothing until you choose **Import**. A file that is not correct is refused with the reason.'),
     T('**Export all workflows** and **Import a workflow** are in the menu (the arrow) beside **New workflow** on the Workflows tab. The file holds each saved or imported workflow’s steps, checks and what it asks for each time, in Haskap’s own workflow format, and never what a run sets: the model, machine or tests of a step, its reviewers’ models, your Library items, or your project notes. An import is checked first, as Haskap checks its own workflows, and shows what it left out; it writes nothing until you choose **Import**, and nothing runs from it.'),
     T('An imported agent has no model, Web search Off, project context Off, and no Web access. An import never gives paid API use, network or file access, Git publishing or access to other projects. Choose models for imported agents before you use them.')],
-   links: [[T('Agents and workflows'), 'profiles', '']]},
+   links: [[T('Agents & workflows'), 'profiles', '']]},
   {id: 'profiles', q: T('Agents'), a: [
-    T('**Agents and workflows**, in the sidebar, has two tabs: **Agents** and **Workflows** (see Workflows). The Agents tab lists Haskap, its guests (the Critic, the Reviewer, the Researcher, the Explainer and the others) and your own agents, each as a card with **View agent** and **View details** (see View agent and View details).'),
+    T('**Agents & workflows**, in the sidebar, has two tabs: **Agents** and **Workflows** (see Workflows). The Agents tab lists Haskap, its guests (the Critic, the Reviewer, the Researcher, the Explainer and the others) and your own agents, each as a card with **View agent** and **View details** (see View agent and View details).'),
     T('**Models.** Each agent has its own list of models, first to last, and never uses a model outside it. It takes the first one that is available, or picks from the list as its **Spread models** pill says (see Spread models). To change it, open **View agent**: **Change** beside **Model** opens the same model menu as the message box (for Haskap and your own agents); under its models, in order, drag a model or use its arrows to reorder, **Add a model** to add one, and × to remove one. A built-in agent’s list follows what is connected until you change it; **Use the default list** goes back to that. Every change is saved at once.'),
     T('Every agent except Haskap can be deleted: **Delete** in its **View agent**, or **Delete agent** in the **⋯** on its card. It moves to Trash (Settings, System, Trash), where **Restore** brings it back. A deleted guest leaves the @ list and cannot be invited. An agent of yours can be deleted permanently from Trash; when a saved workflow uses it, Trash names that workflow first, as it can never get the agent back.'),
     T('**Apply recommended setup**, in the menu (the arrow) beside **New agent**, shows the whole setup first: models suited to each agent, with the reasoning setting for each. It fills empty profiles and updates the ones that still hold an earlier recommended setup; profiles you chose yourself are kept unless you tick them. It backs up your profiles first; **Restore previous models**, in the same menu, puts a backup back. See Model recommendations.'),
     T('Turning a connection off makes agents use the next model on their list; the list stays saved. Turning it back on makes it eligible again and starts nothing.'),
     T('**Web search** is on for every agent that can search. Each search is recorded in the run’s Activity with its query and results.'),
     T('**Reviewer independence.** Reviewers use a different model family from the work they review. When your connections cannot provide that, Haskap says so. It never picks an API instead.')],
-   links: [[T('Agents and workflows'), 'profiles', '']]},
+   links: [[T('Agents & workflows'), 'profiles', '']]},
   {id: 'custom-agents', sub: true, q: T('Custom agents'), a: [
     T('A **custom agent** is an agent of yours: a name, a purpose, instructions, tools, models and limits. Its tools decide what it may do. Its name and instructions never do.'),
-    T('On **Agents and workflows**, choose **New agent**: an ordinary conversation with Haskap opens. Describe the agent; Haskap asks what it needs, then shows it as a card in its reply, marked **Proposed agent**, with **Save agent** and **Change it**. **Save agent** keeps it on the **Agents** tab, by your GitHub @handle; the card then says **Saved** with **Open in Agents and workflows**. You can also ask Haskap for an agent in any conversation.'),
+    T('On **Agents & workflows**, choose **New agent**: an ordinary conversation with Haskap opens. Describe the agent; Haskap asks what it needs, then shows it as a card in its reply, marked **Proposed agent**, with **Save agent** and **Change it**. **Save agent** keeps it on the **Agents** tab, by your GitHub @handle; the card then says **Saved** with **Open in Agents & workflows**. You can also ask Haskap for an agent in any conversation.'),
     T('**Skills**: an agent can carry skills from skill packs installed on this computer. Haskap suggests ones that fit when it makes the agent, and the agent is given them when it runs. See Skill packs.'),
     T('**Purpose** tells Haskap when to use the agent, and gives the agent its job. **Instructions** are added to the agent’s prompt; they never change its tools or permissions. Haskap writes both when it makes the agent. To change the instructions yourself, open **View details**, then **Show its instructions**, **Edit** and **Save**: it saves a new version of the agent, with the same checks.'),
     T('**Tools** are in groups: Read, Change, Run, Web, Project, See and Documents. A tool that needs another tool has it too. **Web access** gives the web search and web page reader tools; the agent, workflow and run settings must also allow it.'),
     T('Your agent’s **View agent** has **Edit with Haskap** (a conversation with Haskap, the agent loaded; **Save agent** saves the changes as a new version, its limits kept), **Duplicate**, **Export** and **Delete**. A run keeps a copy of each custom agent as it was at **Start run**: changing or deleting the agent does not change a run that started.')],
-   links: [[T('Agents and workflows'), 'profiles', ''], [T('Skill packs'), 'help', 'skill-packs']]},
+   links: [[T('Agents & workflows'), 'profiles', ''], [T('Skill packs'), 'help', 'skill-packs']]},
   {id: 'agent-details', sub: true, q: T('View agent and View details'), a: [
     T('Every agent’s card has two buttons. **View agent** shows what the agent does, what it runs (each catalog entry or skill, linked to its project), **Model** with **Change**, **Made by**, its models in order with its **Spread models** pill, and **How to use it**. Its foot has **View details**; your own agents also have **Edit with Haskap**, **Duplicate** and **Export**, and every agent but Haskap has **Delete**.'),
     T('**View details** shows everything about the agent: **Does**, **Tools**, **Skills** (by the pack they come from, the first four shown, the rest a click away), **Context** (what it sees each turn, its files, memory and long conversations; each part opens for its words), **Limits**, **Can touch** and **Instructions**. **Show its instructions** shows them in full. Your own agent’s instructions have **Edit** and **Save**, which save a new version; Haskap’s and the built-in agents’ are read-only.'),
     T('An agent Haskap proposes in a conversation has the same card, and both buttons show what it would be until it is saved.')],
-   links: [[T('Agents and workflows'), 'profiles', '']]},
+   links: [[T('Agents & workflows'), 'profiles', '']]},
   {id: 'mention', sub: true, q: T('@mention an agent'), a: [
     T('Type @ in the message box to list the agents that can join: Haskap’s guests and your own saved agents. Choose one, or type its @handle, to bring it into the conversation. It answers what it was asked with its own purpose, instructions and skills, on its own models, and stays until you let it go: × on its chip sends it away, and its @handle brings it back with what it knew. A conversation has at most four guests at once.'),
     T('Your own agent can be @mentioned while **Available to @mention in chats** is On, under **How to use it** in its **View agent**. It is On when the agent is saved. Off keeps the agent to workflows, and a message that names it is refused, saying so. A built-in guest can always be @mentioned.'),
     T('An agent in a chat reads the catalog and takes a topic, as the guests do. It changes no files and starts no run: Haskap proposes runs, and nothing starts until you choose **Start run**.')],
-   links: [[T('Agents and workflows'), 'profiles', '']]},
+   links: [[T('Agents & workflows'), 'profiles', '']]},
   {id: 'workflows', sub: true, q: T('Workflows'), a: [
     T('A **workflow** is a recipe you use again: catalog entries, skill packs and your own agents chained into steps, with Haskap’s checks and your decision at the end, and the inputs it asks for each time, such as what to fix. It is not a task: it has no goal, no stop criteria and no **Start run** of its own.'),
-    T('On **Agents and workflows**, the **Workflows** tab, choose **New workflow**: an ordinary conversation with Haskap opens. Describe what the workflow should do. Haskap asks what it needs, then shows the workflow as its own piece of its reply: its name, its graph (the same graph as a proposed plan’s, with **Fit**, **Full screen** and **The workflow in words**), and **Each time, it asks for**. **Save workflow** keeps it; **Change it** puts your change in the message box. You can also ask for a reusable workflow in any conversation. After you save, Haskap only confirms it, and the conversation goes on as usual.'),
+    T('On **Agents & workflows**, the **Workflows** tab, choose **New workflow**: an ordinary conversation with Haskap opens. Describe what the workflow should do. Haskap asks what it needs, then shows the workflow as its own piece of its reply: its name, its graph (the same graph as a proposed plan’s, with **Fit**, **Full screen** and **The workflow in words**), and **Each time, it asks for**. **Save workflow** keeps it; **Change it** puts your change in the message box. You can also ask for a reusable workflow in any conversation. After you save, Haskap only confirms it, and the conversation goes on as usual.'),
     T('A **Proposed plan** card has **Save as workflow** beside **Start run**: it keeps that plan’s workflow, and the questions Haskap asked about the work become what it asks for each time (their answers are the defaults). No model is used for this.'),
     T('The **Workflows** tab lists only your saved workflows and the ones you imported, each with what it asks for and how often it was used. Select a card, or **View graph**, to open its graph full size; **View workflow** lists its steps, Haskap’s checks and what it delivers.'),
     T('**Rename** and **Delete** are in its **View workflow**, and **Rename workflow** and **Delete workflow** in the **⋯** on its card. A new name is checked as a new workflow’s is; plans already made from it keep the name they had. A deleted workflow moves to Trash, where **Restore** brings it back and **Delete permanently** removes it; Haskap neither lists nor uses it there. A plan already made from it keeps its own copy.'),
     T('**To use a workflow**, ask Haskap in a conversation, for example “Use Build and scan until clean on my login bug”. Haskap fills its inputs from what you said and asks for any that are missing. It then shows a **Proposed plan** made from it, which says **From your workflow** and its name under the title. The plan runs like any plan: the same checks, approval and controls, and nothing starts until you choose **Start run**.')],
-   links: [[T('Agents and workflows'), 'profiles', ''], [T('The proposed plan'), 'help', 'plan']]},
+   links: [[T('Agents & workflows'), 'profiles', ''], [T('The proposed plan'), 'help', 'plan']]},
   {id: 'spread', sub: true, q: T('Spread models'), a: [
-    T('Every agent has its own **Spread models** pill, in **Agents and workflows**: **View agent**, on the line of its models, in order. It is on unless you turn it off. Haskap’s pill is for the steps of its plans; Haskap itself keeps the model you chose.'),
+    T('Every agent has its own **Spread models** pill, in **Agents & workflows**: **View agent**, on the line of its models, in order. It is on unless you turn it off. Haskap’s pill is for the steps of its plans; Haskap itself keeps the model you chose.'),
     T('**How agents work together**, beside **New agent**, has a **Spread models** switch that turns every agent’s pill on or off at once. It says **On for all**, **Off for all**, or how many are on, such as **On for 3 of 7**; with some on and some off, it turns them all on. There is no other Spread setting, and the message box has none.'),
     T('Every agent has its own list of models, in order: Haskap, the guests (Critic, Reviewer, Researcher, Explainer and the others) and your own agents. Change it in its **View agent**.'),
     T('**Off**: the agent uses the first model on its list that’s available. A guest with an empty list runs on another model family than Haskap’s where one is connected.'),
     T('**On**: the agent tries to use a model of a different family (Anthropic, OpenAI, Google, Moonshot and so on) from every other agent in the conversation, whatever they’re on and whether or not they spread. If all the others are on one family, even 100 of them, it takes the first model on its list from another family. An agent already on a family no one else uses keeps it. A guest that joins says which model it is on, and that it spread. Haskap’s checks then review the work with models of other families too.'),
     T('When every family on its list is already in use, the agent takes the one the fewest others use, and a quiet line says so.'),
     T('A pay-per-use model (an API key or OpenRouter) is only picked when it is on that agent’s list, and what it costs counts toward your spending cap. If you change Haskap’s model or a pill, the agents in open conversations pick again, and a quiet line says who moved.')],
-   links: [[T('Agents and workflows'), 'profiles', '']]},
+   links: [[T('Agents & workflows'), 'profiles', '']]},
   {id: 'recommendations', sub: true, q: T('Model recommendations'), a: [
     T('In **Apply recommended setup**, each agent is one line: its name, the primary model it gets, how many backups and what Apply does. Select a line to see its full card: the backups in order, the reason and a **Confidence** word: **Not measured yet**, **Low** or **Medium**. Confidence counts only Haskap’s own runs on this computer. Published comparisons are not proof that a model is better for your task.'),
     T('**Apply only this** changes one agent’s profile and no other. A profile you chose yourself is kept and listed as yours until you replace it.'),
     T('**Connections** shows which connections are available. A connection you turned off is **Unavailable** and is never recommended or used. A paid API is only a last backup, used when a run’s spending is approved. **Refresh availability** reads the model lists again and sends no model request.')],
-   links: [[T('Agents and workflows'), 'profiles', '']]},
+   links: [[T('Agents & workflows'), 'profiles', '']]},
   {id: 'skill-packs', q: T('Skill packs'), a: [
     T('A **skill** teaches an agent how to do one job, such as reviewing code for security or making slides. It is a short set of written steps. A **skill pack** is a set of skills from one open-source project. Haskap runs each pack exactly as its makers published it, at a pinned version.'),
     T('You don’t have to choose skills. When Haskap plans your work, it searches every pack’s skills and picks the ones that fit. It asks before it uses a pack that isn’t installed.'),
     T('To see only the packs, open the **Catalog** and choose **Skill packs** at the top. A pack’s card shows if it is installed, and **View workflow** opens its page. If it isn’t installed yet, choose **Install** there first.'),
-    T('To make an agent that carries a pack’s skills, open **Agents and workflows** and choose **New agent**: Haskap suggests skills from your installed packs. Your agent’s **View agent** lists each skill with its pack, licence and risk. **New workflow** on the **Workflows** tab chains catalog entries and skills into steps you can use again (see Workflows).'),
+    T('To make an agent that carries a pack’s skills, open **Agents & workflows** and choose **New agent**: Haskap suggests skills from your installed packs. Your agent’s **View agent** lists each skill with its pack, licence and risk. **New workflow** on the **Workflows** tab chains catalog entries and skills into steps you can use again (see Workflows).'),
     T('An agent carries only skills from packs installed on this computer. An imported agent keeps only those: a skill from a pack that isn’t installed or isn’t in the catalog is left out, and the import says so.')],
-   links: [[T('Catalog'), 'catalog', ''], [T('Agents and workflows'), 'profiles', '']]},
+   links: [[T('Catalog'), 'catalog', ''], [T('Agents & workflows'), 'profiles', '']]},
   {id: 'runs', q: T('Runs'), a: [
     T('A run lives in the conversation it was started from. While it exists, a strip at the top of the conversation says where it is (“step 2 of 4”), the agent and model of that step, how long it has taken and what it has spent of its limit, with **Pause**, **Stop** or **Resume** as the run allows. The strip turns amber while the run waits for you.'),
     T('**Workflow**, **Deliverables** and **Activity** open from the strip as a panel beside the chat: the live graph of the workflow (select a step for its details), what the run made, each in its own viewer, and what each step and agent did, in order. On a phone the panel fills the screen, with **Close**.'),
@@ -6218,7 +6218,7 @@ function updateComposerNow(){
   hint.textContent = ''; delete hint.dataset.part;
   if (view.kind === 'none') {
     if (plannerStale()) loadPlanner();
-    // From New agent (Agents and workflows): the person describes the agent and Haskap makes it;
+    // From New agent (Agents & workflows): the person describes the agent and Haskap makes it;
     // from Edit with Haskap, the person says what to change in an agent of theirs.
     const editing = typeof npNewIntent !== 'undefined' && npNewIntent === 'edit_agent';
     const agentIntent = typeof npNewIntent !== 'undefined' && (npNewIntent === 'agent' || editing);
@@ -6237,7 +6237,7 @@ function updateComposerNow(){
     const po = plannerOpts || {};
     // The model is changed where every agent's is: its profile.
     const chg = $('#planner-change'); chg.hidden = !plannerOpts; chg.textContent = T('Haskap’s model');
-    chg.setAttribute('aria-label', T('Change Haskap’s model in Agents and workflows'));
+    chg.setAttribute('aria-label', T('Change Haskap’s model in Agents & workflows'));
     // Haskap's connection at a limit with no reset time (or open for the one attempt a person allowed): Try again.
     // Try again for Haskap's connection at a limit with no reset time, or null.
     const planLimit = () => { const c = pl && pl.limit ? pl : (po.chain || []).find(x => x.limit);
@@ -6258,7 +6258,7 @@ function updateComposerNow(){
     else if (plannerOpts) {
       // The sentence says where to go; the words of it the server names (why_link) are the link.
       const why = sentence(po.why || T('Haskap has no model yet.')), lk = po.why_link || '', k = lk ? why.indexOf(lk) : -1;
-      const a = el('a', null, k >= 0 ? lk : T('Choose it in Agents and workflows')); a.href = '#agent-profiles'; a.id = 'planner-profile-link';
+      const a = el('a', null, k >= 0 ? lk : T('Choose it in Agents & workflows')); a.href = '#agent-profiles'; a.id = 'planner-profile-link';
       // Haskap's View agent there, its model menu open.
       a.onclick = e => { e.preventDefault(); awOpenAgent('haskap', {model: true}); };
       if (k >= 0) line.append(why.slice(0, k), a, why.slice(k + lk.length) + ' ');
@@ -6603,7 +6603,7 @@ $('#send').onclick = async () => {
     r = !catalogConn
       // No connection Haskap can run on: said here, nothing is sent.
       ? {error: sentence(catalog.why || T('Haskap has no model yet.')), kind: 'no_planner',
-         recovery: T('Your text is still in the box. Choose Haskap’s model in Agents and workflows, then send it again.')}
+         recovery: T('Your text is still in the box. Choose Haskap’s model in Agents & workflows, then send it again.')}
       : await post('/api/agents/planner', {request: text, connection: catalogConn, request_id: rid,
           attachments: files, acknowledge_partial: ack, library,
           intent: where === 'new' && typeof npNewIntent !== 'undefined' ? npNewIntent : '',

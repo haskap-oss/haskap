@@ -1,5 +1,5 @@
 # tests/ui/test_agents_page_ui.py
-# Purpose: Agents and workflows (page/myagents.js) on the real page, at desktop and phone widths:
+# Purpose: Agents & workflows (page/myagents.js) on the real page, at desktop and phone widths:
 #   the sidebar's one link (no "Back to" above the heading, the mockup's lead), tabs Agents (N) ·
 #   Workflows (N), cards with their name, maker, what they do and their model line (no tools line);
 #   View agent as the mockup's A1 (name with its @handle under it and Close in one row, what it
@@ -105,7 +105,7 @@ def test_agents_and_workflows(world, tmp_path, monkeypatch, width, height):  # n
               lead: document.querySelector('#profiles-page > .lead').innerText,
               split: document.getElementById('agents-new-main').getBoundingClientRect().height,
               overflow: document.documentElement.scrollWidth - innerWidth}""")
-        assert got["nav"] == "Agents and workflows"
+        assert got["nav"] == "Agents & workflows"
         assert got["tabs"][0].startswith("Agents (") and got["tabs"][1] == "Workflows (1)"
         assert got["main"] == "New agent" and not got["spread"] and not got["tools"]
         # The page is the sidebar's: no way back above its heading; its lead says how one is made.

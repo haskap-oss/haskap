@@ -3,12 +3,12 @@
 # Used by: pytest (scripts/run_tests.py collects it); imported by
 #   tests/ui/test_usability_pass.py (TICKET), tests/ui/test_workflow_pages.py (TICKET).
 #
-# The sidebar keeps to the history, the Catalog, Agents and workflows, Library and Help pages,
+# The sidebar keeps to the history, the Catalog, Agents & workflows, Library and Help pages,
 # a compact repository switcher and one Settings entry.
 # Settings has eight sections (Models, Machines & keys, Memory, Voice & look, Notifications, Access & devices, Crews,
 # System), each
 # a few cards of rows, long parts under a chevron.
-# Agents and workflows is a page of its own, never inside the Settings layout,
+# Agents & workflows is a page of its own, never inside the Settings layout,
 # and the bare #settings address opens Models.
 # Gemini appears nowhere. Keyboard focus moves to the section that opened.
 
@@ -49,7 +49,7 @@ def _page(journey, tmp_path):
     return page
 
 
-# The sidebar has the Catalog, Agents and workflows and Library pages, Help then Settings in a
+# The sidebar has the Catalog, Agents & workflows and Library pages, Help then Settings in a
 # one-row footer, the repository switcher and no standalone links; the search box stays
 # above the list, and the history scrolls in the rest, still 250px at 560px tall.
 def test_the_sidebar_is_history_a_repository_switcher_and_settings(journey, tmp_path):
@@ -77,7 +77,7 @@ def test_the_sidebar_is_history_a_repository_switcher_and_settings(journey, tmp_
         page.close()
     assert side["gone"] == [], "no standalone links, theme button or history checkbox in the sidebar"
     assert [x for x in side["links"] if "Settings" in x] == ["Settings"]
-    assert side["pages"] == [["Catalog", "#catalog"], ["Agents and workflows", "#agent-profiles"],
+    assert side["pages"] == [["Catalog", "#catalog"], ["Agents & workflows", "#agent-profiles"],
                              ["Library", "#library"]]
     assert side["foot_links"] == ["nav-help", "nav-settings"], "Help beside Settings, in that order"
     assert "acme/widgets" in side["repo"] and "GitHub @" in side["repo"]
@@ -247,7 +247,7 @@ def test_an_address_an_earlier_version_used_opens_its_section(journey, tmp_path,
     assert got == new
 
 
-# Agents and workflows opens from the sidebar as its own page marked current (never inside the
+# Agents & workflows opens from the sidebar as its own page marked current (never inside the
 # Settings layout), and Settings links to no Workflows page (that page is gone).
 def test_agent_profiles_is_its_own_page_reached_from_the_sidebar(journey, tmp_path):
     page = _page(journey, tmp_path)
@@ -267,7 +267,7 @@ def test_agent_profiles_is_its_own_page_reached_from_the_sidebar(journey, tmp_pa
         assert not page.errors, page.errors
     finally:
         page.close()
-    assert profiles == {"current": "page", "workflows": False, "settings": None, "heading": "Agents and workflows",
+    assert profiles == {"current": "page", "workflows": False, "settings": None, "heading": "Agents & workflows",
                         "inSettings": False}
     assert settings_links == [], "Settings links to no Workflows page"
 

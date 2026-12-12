@@ -1,5 +1,5 @@
 # harness/haskap_agents/acting.py
-# Purpose: How each agent takes part in group chats (its View agent on Agents and workflows, beside
+# Purpose: How each agent takes part in group chats (its View agent on Agents & workflows, beside
 #   Spread models; the page's one control sets every agent at once: set_all). Three levels:
 #     ask   (the default) it speaks when the person @mentions it; when something lands in its
 #           area it asks first, "Critic has something to add", with Let it speak and Not now.

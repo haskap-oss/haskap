@@ -4,7 +4,7 @@
 #   agent card like any other, with the agent's name and "Your agent" (page/graph.js, harness.ui.
 #   plan_graph); its side panel names it with its version; "The workflow in words" and the plan's
 #   steps name it ("your agent Secret Spotter", "Your agent, version 1 · runs on Claude Code").
-#   On Agents and workflows, Delete names the saved workflow with a step it does;
+#   On Agents & workflows, Delete names the saved workflow with a step it does;
 #   Delete names that workflow before deleting; once deleted, the workflow's View workflow and
 #   its graph show the step as missing. Nothing scrolls sideways.
 # Used by: pytest browser runs. Haskap's turns are the fake host sessions of tests/haskap_agents
@@ -100,7 +100,7 @@ def test_the_graph_draws_a_saved_agent_step(here, tmp_path, size):
     assert panel["wide"] <= panel["win"] + 1, panel
 
 
-# Agents and workflows: Delete names the saved workflow with a step the agent does before
+# Agents & workflows: Delete names the saved workflow with a step the agent does before
 # deleting it; once deleted, View workflow says the step
 # is missing, and so does its graph.
 @pytest.mark.parametrize("size", ["desktop", "phone"])

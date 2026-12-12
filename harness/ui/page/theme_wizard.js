@@ -274,7 +274,7 @@
     const root=make('div','tw-preview');root.setAttribute('aria-hidden','true');root.dataset.part='theme-preview';
     const fx=make('div','tw-fx'),calm=make('div','haskap-calm');fx.dataset.part='theme-preview-background';calm.hidden=true;calm.dataset.part='theme-preview-calm';
     const app=make('div','tw-app'),side=make('div','tw-side'),brand=make('div','tw-brand'),logo=make('img');logo.alt='';logo.src='/assets/haskap-oss.svg';brand.append(logo,document.createTextNode('Haskap'));
-    const nav=make('div','tw-nav');for(const w of [T('Catalog'),T('Agents and workflows'),T('Library')])nav.append(make('span',null,w));
+    const nav=make('div','tw-nav');for(const w of [T('Catalog'),T('Agents & workflows'),T('Library')])nav.append(make('span',null,w));
     side.append(brand,make('span','tw-new','+ '+T('New conversation')),nav,make('span','tw-proj',T('Projects')));
     for(const [w,mark,on] of [[T('Tidy the README'),'tw-mk-open',true],[T('Fix the login bug'),'tw-mk-run',false],[T('Add dark mode'),'tw-mk-done',false]]){
       const c=make('span','tw-conv'+(on?' on':''));c.append(make('i',mark),make('span',null,w));side.append(c);}

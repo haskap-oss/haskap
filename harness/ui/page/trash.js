@@ -1,7 +1,7 @@
 // harness/ui/page/trash.js
 // Purpose: The sidebar conversations' ⋯ menu, deleting a conversation (its confirmation, Undo and
 //   the refusal of unfinished work), Pin, Trash (with the size of Haskap's workspace that goes with
-//   a conversation, and the agents and workflows deleted in Agents and workflows), and the
+//   a conversation, and the agents and workflows deleted in Agents & workflows), and the
 //   conversation settings in Settings, System, Conversations.
 // Used by: inlined into the page by harness.ui.server.page_bytes; index.html rowFor (convMenuFor),
 //   paintSidebar (paintTrashLink) and drawAppearance (convSettingsRows, drawTrash); page/myagents.js
@@ -256,7 +256,7 @@ function showBlockers(r){
 function paintTrashLink(){
   const a = $('#nav-trash'); if (!a) return;
   let n = 0; for (const c of projMeta.byId.values()) if (c.trashed_at && c.kind === 'planner') n++;
-  // And the agents and workflows deleted in Agents and workflows (loadAgentTrash).
+  // And the agents and workflows deleted in Agents & workflows (loadAgentTrash).
   const g = typeof agentTrashCount === 'number' ? agentTrashCount : 0;
   const w = typeof workflowTrashCount === 'number' ? workflowTrashCount : 0;
   a.hidden = !(n + g + w); a.textContent = T('Trash ({n})', {n: n + g + w});

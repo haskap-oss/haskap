@@ -1,5 +1,5 @@
 # harness/ui/agent_details.py
-# Purpose: An agent's View details on Agents and workflows (page/myagents.js awViewDetails), and
+# Purpose: An agent's View details on Agents & workflows (page/myagents.js awViewDetails), and
 #   the same for the agent Haskap proposed in a conversation: what it does, its tools, the skills
 #   it carries grouped by the pack they come from (each with one line on what it does), what it
 #   sees (its context), its limits, what it can touch, its instructions (for an agent of the

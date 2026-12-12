@@ -1,5 +1,5 @@
 // harness/ui/page/myagents.js
-// Purpose: Agents and workflows (the sidebar's page, #agent-profiles): every agent and workflow as
+// Purpose: Agents & workflows (the sidebar's page, #agent-profiles): every agent and workflow as
 //   a card; the toolbar's How agents work together ▾ (awTogether: Spread models and In group chats
 //   for every agent at once); View agent, for every agent (with
 //   Change for its model, its models in order to reorder, add and remove (its roster, which
@@ -86,7 +86,7 @@ async function customExport(what, name){
 
 // Import: reads a file the person picks (JSON, at most 256 KB), asks POST /api/custom/import for its
 //   preview (what each agent can do; nothing written), then imports it on Import and opens what was
-//   made (its View agent in Agents and workflows). An imported item has no model, Web search Off,
+//   made (its View agent in Agents & workflows). An imported item has no model, Web search Off,
 //   and neither project context nor Web access until the person changes them. A refused file says
 //   why, and nothing is written.
 function customImport(trigger){
@@ -141,8 +141,8 @@ async function customImportFile(file, trigger){
   void trigger;
 }
 
-// ------------------------------------------------------------------ Agents and workflows
-// The page the sidebar's "Agents and workflows" opens: tabs Agents (N) · Workflows (N), each a
+// ------------------------------------------------------------------ Agents & workflows
+// The page the sidebar's "Agents & workflows" opens: tabs Agents (N) · Workflows (N), each a
 //   grid of cards (its name, "By @haskap-oss" or "By @<your GitHub user>" linked to that GitHub
 //   page, what it does and its model line; every agent but Haskap has a ⋯ with Delete agent);
 //   View agent (the mockup's A1: a centred pop-up with its name, its @handle under it for one that
@@ -967,7 +967,7 @@ const AW_VIEWS_CSS = `
 function awProposedRoster(a){
   const sec = el('section', 'aw-roster'); sec.dataset.part = 'agent-roster';
   sec.append(el('h4', null, T('{name}’s models, in order', {name: a.name})),
-    el('p', 'aw-roster-default', T('Chosen once it is saved: Add a model in its View agent on Agents and workflows.')));
+    el('p', 'aw-roster-default', T('Chosen once it is saved: Add a model in its View agent on Agents & workflows.')));
   return sec;
 }
 
@@ -1129,12 +1129,12 @@ function awInstructions(d, a, opts){
 }
 
 // The agent Haskap proposed in a conversation (v.agent: {version, fields, tools, skills, saved,
-// edit_of}) as the same card as on Agents and workflows (awCard), without its maker: a tag
+// edit_of}) as the same card as on Agents & workflows (awCard), without its maker: a tag
 // (Proposed agent, Proposed changes, or Saved agent), its name, what it does and its model line,
 // with Save agent (POST /api/agents/c/<id>/save-agent with the version read) and Change it (puts
 // "Change <name>: " in the message box for the person to finish) while it is proposed, and View
 // agent and View details working here: they show its proposed fields until it is saved, then the
-// saved agent. Once saved: "✓ Saved · Open in Agents and workflows" (its View agent there). An
+// saved agent. Once saved: "✓ Saved · Open in Agents & workflows" (its View agent there). An
 // edit of an agent of the person's (Edit with Haskap) keeps its limits and is saved as its new
 // version. Returns the card.
 function awProposedCard(cid, v, refresh){
@@ -1143,7 +1143,7 @@ function awProposedCard(cid, v, refresh){
   const x = {id: saved ? saved.id : '', name: f.name || '', does: f.description || f.purpose || '',
     model: T('No model chosen yet'), runs: [{text: T('Its own instructions'), detail: tools.length ? T('with {tools}', {tools: tools.join(', ')}) : T('with no tools')}],
     skills: p.skills || [], mention: true, mention_handle: String(f.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')};
-  // The saved agent's row on Agents and workflows (for its model line, and its View agent once
+  // The saved agent's row on Agents & workflows (for its model line, and its View agent once
   // saved): read when there is one.
   let lib = null;
   const libRow = async () => { if (lib) return lib;
@@ -1158,7 +1158,7 @@ function awProposedCard(cid, v, refresh){
   const acts = [];
   if (saved) {
     const ok = el('span', 'aw-chat-saved', '✓ ');
-    const go = el('a', null, T('Open in Agents and workflows')); go.href = '#agent-profiles';
+    const go = el('a', null, T('Open in Agents & workflows')); go.href = '#agent-profiles';
     go.dataset.part = 'np-agent-open'; go.onclick = e => { e.preventDefault(); awOpenAgent(saved.id); };
     out.append(ok, (p.edit_of && saved.version ? T('Saved as version {n}', {n: saved.version}) : T('Saved')) + ' · ', go);
   } else {
@@ -1188,7 +1188,7 @@ function awProposedCard(cid, v, refresh){
   card.dataset.version = String(p.version || 0);
   if (p.edit_of) card.dataset.editOf = p.edit_of;
   const modelLine = card.querySelector('.aw-model');
-  // An agent saved, or an edit of one: its model line as Agents and workflows says it.
+  // An agent saved, or an edit of one: its model line as Agents & workflows says it.
   if (saved || p.edit_of) libRow().then(r => { if (r && r.model && modelLine) modelLine.textContent = r.model; });
   return card;
 }
@@ -1422,7 +1422,7 @@ function awAnchoredMenu(btn, sheetEl, label, part, fill){
   };
 }
 
-// Opens Agents and workflows with agent id's View agent, its model menu open too with
+// Opens Agents & workflows with agent id's View agent, its model menu open too with
 // opts.model (where another page says "Change Haskap's model"): the page is drawn, then the
 // pop-up (drawAgentsAndWorkflows reads awState.show).
 function awOpenAgent(id, opts){
@@ -1607,7 +1607,7 @@ function awCard(x, kind, opts){
 
 // ---- The Workflows tab: the person's saved workflows and the imported ones ----
 
-// Opens Agents and workflows on the Workflows tab with workflow id's graph open (its "Open in
+// Opens Agents & workflows on the Workflows tab with workflow id's graph open (its "Open in
 // Workflows" in a conversation, and a plan's "From your workflow"): the page is drawn, then the
 // graph (awWorkflowsInto reads awState.showWorkflow).
 function awOpenWorkflow(id){
@@ -1767,7 +1767,7 @@ async function awImportWorkflowsFile(file, rerender){
   s.foot.append(cancel, go);
 }
 
-// Draws Agents and workflows into page.
+// Draws Agents & workflows into page.
 async function drawAgentsAndWorkflows(page, rerender){
   page.dataset.part = 'agents-and-workflows';
   const [lib, gh] = await Promise.all([api('/api/agents/library').catch(e => ({error: String(e.message || e)})),
@@ -1778,7 +1778,7 @@ async function drawAgentsAndWorkflows(page, rerender){
   for (const t of document.querySelectorAll('.aw-tip')) t.remove();
   awState.agents = lib.agents;
   const head = el('div', 'aw-head');
-  const tabs = el('div', 'tabs wf-tabs'); tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', T('Agents and workflows'));
+  const tabs = el('div', 'tabs wf-tabs'); tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', T('Agents & workflows'));
   const panels = {agents: el('div', 'aw-grid'), workflows: el('div', 'aw-grid')};
   panels.agents.id = 'aw-agents'; panels.workflows.id = 'aw-workflows';
   const split = awSplit(page, rerender);

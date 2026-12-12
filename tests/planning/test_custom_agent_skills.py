@@ -1,7 +1,7 @@
 # tests/planning/test_custom_agent_skills.py
 # Purpose: Custom agents carry skills from installed skill packs (harness.catalog.custom
 #   ``skills``): a save keeps only skills a pack's manifest offers from a pack installed here
-#   (harness.haskap_agents.catalog_view); Agents and workflows lists each skill with its pack, licence and risk; export keeps them, and an
+#   (harness.haskap_agents.catalog_view); Agents & workflows lists each skill with its pack, licence and risk; export keeps them, and an
 #   import never gains a skill from a pack that is not installed or not listed; Haskap's New agent
 #   conversation proposes an agent with skills and Save agent keeps them.
 # Used by: pytest. The store is the test's own (tests/conftest.py's XDG_CONFIG_HOME); packs are
@@ -83,7 +83,7 @@ def test_an_agent_whose_pack_is_gone_says_so(packs, monkeypatch, tmp_path):
     assert why and "Premortem is not installed here" in why[0], why
 
 
-# Agents and workflows' View agent lists each skill with its pack, licence and risk, linked to the
+# Agents & workflows' View agent lists each skill with its pack, licence and risk, linked to the
 # pack at its pinned version.
 def test_the_agent_view_lists_its_skills(packs, monkeypatch):
     monkeypatch.setattr(agents_page, "workflows", lambda state, you="@you": [])

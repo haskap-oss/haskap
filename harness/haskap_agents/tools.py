@@ -408,7 +408,7 @@ RESEARCH_SCHEMA = _obj({
 
 # What one survey question sets of the run's setup: its
 # answer's option value (or the person's own words, under Other) becomes that setting.
-# (Spreading models over families is set on Agents and workflows, not a question.)
+# (Spreading models over families is set on Agents & workflows, not a question.)
 SETS = ("model", "second_model", "machine", "works_on", "memory", "guests",
         "max_usd", "licence", "install", "key_use", "other")
 SURVEY_SCHEMA = _obj({

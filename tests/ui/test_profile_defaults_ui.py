@@ -83,7 +83,7 @@ def world(journey, monkeypatch):
     return {**journey, "monkeypatch": monkeypatch, "rts": rts}
 
 
-# Opens a signed-in Chrome page of size size at path (Agents and workflows by default).
+# Opens a signed-in Chrome page of size size at path (Agents & workflows by default).
 # Returns: the Page.
 def _page(ui, tmp_path, size, path="/#agent-profiles"):
     from tests.support.browser import Page

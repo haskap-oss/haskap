@@ -465,7 +465,7 @@ The answer comes from local records only (`harness/providers/availability.py`):
 
 A card asks about no agent: its models are Available or Unavailable for
 connection reasons alone. What an agent needs is checked in the model
-pickers on **Agents and workflows**, in run setup and before each call. A choice that becomes
+pickers on **Agents & workflows**, in run setup and before each call. A choice that becomes
 Unavailable stays saved and says why.
 
 A connected card also shows **Last used successfully** with the time and model
@@ -492,7 +492,7 @@ your account").
 
 ### Refresh availability
 
-**Refresh availability** on **Agents and workflows** checks every connection that is
+**Refresh availability** on **Agents & workflows** checks every connection that is
 connected and turned on (`harness/providers/catalog_refresh.py`):
 
 * it reads the model list where the table above says there is one;
@@ -517,7 +517,7 @@ shown as not supported by Haskap yet. It is never offered and never proposed:
 only models in the [model registry](#model-registry) can be chosen.
 
 Haskap reads a connection when you select **Refresh availability**. When
-**Agents and workflows** opens, it reads only the connections that are due: last
+**Agents & workflows** opens, it reads only the connections that are due: last
 checked more than 24 hours ago, key saved or connected again since, or a
 different pinned runtime. Two refreshes of one connection within 10 minutes
 give the first answer again. Nothing polls in the background. The last results are kept in

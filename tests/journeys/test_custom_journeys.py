@@ -59,7 +59,7 @@ def test_journey_g_an_imported_agent_gains_nothing(journey, tmp_path):
                           " return document.querySelector('[role=dialog]').innerText")
         _shot(page, "g-import-preview")
         page.click("#custom-import-confirm")
-        # Its View agent opens on Agents and workflows: no model chosen yet.
+        # Its View agent opens on Agents & workflows: no model chosen yet.
         view = page.js("""const m = await until(() => document.querySelector('.modal.aw-doc [data-part=agent-doc]'), 30000);
             return {title: document.querySelector('.modal.aw-doc .aw-pop-head h3').innerText,
                     model: m.querySelector('[data-part=agent-model-line]').innerText}""")

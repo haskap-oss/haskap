@@ -1,6 +1,6 @@
 # harness/ui/theme_maker.py
 # Purpose: "Describe a theme": the person types what they want ("cozy autumn library") and
-#   Haskap's own model (the model the planner uses, chosen in Agents and workflows)
+#   Haskap's own model (the model the planner uses, chosen in Agents & workflows)
 #   turns it into a theme with a background of its own. One request, through Haskap's model
 #   proxy (harness.runtime.proxy, the same path and grants as an explanation,
 #   harness.checks.review.ask) on a spending limit of its own; never a direct call to a vendor.

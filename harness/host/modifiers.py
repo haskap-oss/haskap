@@ -135,7 +135,7 @@ def _cap_words(s: dict) -> str:
 
 
 KINDS: dict[str, Kind] = {k.id: k for k in (
-    # (Its id stays for runs started before; Spread models, on Agents and workflows, attaches it.)
+    # (Its id stays for runs started before; Spread models, on Agents & workflows, attaches it.)
     Kind("spread_reviewers", "Spread models", ("run",), SpreadReviewers,
          lambda s: ("Reviews by models of other families than the builders'"
                     + (f", first {', '.join(s['models'])}" if s.get("models") else ""))),

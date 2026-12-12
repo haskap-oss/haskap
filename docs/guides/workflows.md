@@ -95,7 +95,7 @@ owner's own agents chained into steps, with Haskap's checks and the owner's
 decision at the end, and the inputs it asks for each time. It has no goal and no
 **Start run** of its own.
 
-* **Make one.** On **Agents and workflows**, the **Workflows** tab, **New
+* **Make one.** On **Agents & workflows**, the **Workflows** tab, **New
   workflow** opens a conversation with Haskap. Haskap shows the workflow with its
   graph and **Each time, it asks for**; **Save workflow** keeps it. The owner can
   also ask for a reusable workflow in any conversation.

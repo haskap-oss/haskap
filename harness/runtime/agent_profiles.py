@@ -386,7 +386,7 @@ def spread_reviewers() -> bool:
 
 
 # Returns whether agent ``agent_id`` ("haskap", a guest's or a custom agent's id) takes part in
-# Spread models: its own pill (its View agent on Agents and workflows), kept under
+# Spread models: its own pill (its View agent on Agents & workflows), kept under
 # "spread_agents" (default True).
 def spread_agent(agent_id: str) -> bool:
     raw = settings().get("spread_agents")
@@ -414,7 +414,7 @@ def set_spread_agent(agent_id: str, on: bool) -> None:
 
 
 # Saves several agents' Spread pills at once ({agent id: bool}, merged into the saved ones), as
-# the button for all on Agents and workflows sets them; every profile and other setting kept.
+# the button for all on Agents & workflows sets them; every profile and other setting kept.
 # Errors: OSError through _keep_damaged and _write.
 def set_spread_agents(flags: dict) -> None:
     with _locked():

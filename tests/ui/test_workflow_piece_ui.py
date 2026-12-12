@@ -163,8 +163,7 @@ def test_the_workflow_piece_draws_the_plans_graph_and_saves(here, tmp_path, size
     assert _light(dark["bg"]) < _light(light["bg"]), (light["bg"], dark["bg"])
     assert change["box"] == "Change the workflow: " and change["focused"] == "input", change
     assert saved["line"] == "✓ Saved · Open in Workflows" and not saved["save"], saved
-    assert any("Saved Build and scan until clean as your workflow" in s and "Workflows tab" in s
-               for s in saved["said"]), saved["said"]
+    assert not any("as your workflow" in s for s in saved["said"]), saved["said"]
     assert card_saved == "✓ Saved · Open in Workflows", card_saved
     rows = sw.listing()
     assert sorted(r["source"]["from"] for r in rows) == ["plan", "proposal"], rows

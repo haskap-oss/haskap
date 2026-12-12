@@ -90,7 +90,7 @@ def _stand_ins(monkeypatch, *scripts) -> dict:
     started = []
     monkeypatch.setattr(plan_runs, "start", lambda state, cid, body: (
         started.append((cid, body)) or (202, {"run_id": "run-call-1"})))
-    # Haskap has its model here (Agents and workflows), so a fresh chat's first message, and its
+    # Haskap has its model here (Agents & workflows), so a fresh chat's first message, and its
     # call, go on CLAUDE (GET /api/planner's "catalog").
     from harness.ui import server
 

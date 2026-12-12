@@ -5,7 +5,7 @@
 #
 # The person has the Claude subscription, the Anthropic API and the OpenAI API connected, and chose
 # Research's models themselves: the OpenAI API first, the Anthropic API behind it. They turn the
-# OpenAI API off in Model providers, then on Agents and workflows they open the recommended setup, press
+# OpenAI API off in Model providers, then on Agents & workflows they open the recommended setup, press
 # Refresh availability, look at it and apply it. What must hold:
 # - the refresh reads only the model lists (one GET /v1/models with the Anthropic key, none with
 #   the OpenAI key) and sends no model request; it says one line per connection;
@@ -106,7 +106,7 @@ def test_refresh_inspect_apply_and_a_turned_off_connection_gets_no_request(world
     off = call(world, "POST", "/api/providers/openai/switch", {"on": False})
     assert off["ok"] and accounts.routes()["openai"].on is False
     perms = accounts.permissions()
-    # 2. Agents and workflows: the recommended setup, then Refresh availability.
+    # 2. Agents & workflows: the recommended setup, then Refresh availability.
     page = Page(tmp_path / "chrome", width=1440, height=900)
     try:
         signin.open_signed_in(page, world, "/#agent-profiles")

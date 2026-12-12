@@ -114,7 +114,7 @@ versions are pinned in `config/toolchains.yaml`.
 tools and checks run. See [Sandbox](security.md#sandbox).
 
 **Saved workflow.** A workflow the owner kept on the **Workflows** tab of
-**Agents and workflows**, to use again. See
+**Agents & workflows**, to use again. See
 [Custom workflows](../guides/workflows.md#custom-workflows).
 
 **Skill pack.** A set of skills (short written steps that teach an agent one

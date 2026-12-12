@@ -1,5 +1,5 @@
 # harness/haskap_agents/opening.py
-# Purpose: Haskap's own first message of New agent and New workflow (Agents and workflows, or a
+# Purpose: Haskap's own first message of New agent and New workflow (Agents & workflows, or a
 #   skill pack's "Make an agent with it" and "Add to a workflow" in the Catalog): what Haskap can
 #   make, what an agent or workflow has and how making one goes, and three examples fitted to the
 #   installed skill packs, catalog entries and the person's repository, all in one scripted

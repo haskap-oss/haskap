@@ -1,7 +1,7 @@
 # tests/ui/test_graph_fit_open_ui.py
 # Purpose: Checks in headless Chrome that a graph opens fitted (page/graph.js mountGraph's fit:
 #   Fit's view once its box has its final size): the plan card's workflow graph (page/plan.js),
-#   a workflow's View graph on Agents and workflows (page/myagents.js) and an entry's View graph
+#   a workflow's View graph on Agents & workflows (page/myagents.js) and an entry's View graph
 #   on the Catalog (page/catalog.js), at desktop and phone widths. Fitted: the drawing fills its
 #   canvas, and every card is inside the view, or the graph is too large to read whole and a
 #   "More" pointer says where the rest is (the one tests/ui/test_graph_overlaps_ui.py accepts).
