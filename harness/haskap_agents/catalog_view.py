@@ -95,6 +95,40 @@ def install_state(entry) -> dict:
     return out
 
 
+# Returns: The third-party accounts entry manifest ``m`` uses (harness.entries.accounts.uses: a
+#   service's key, a bot's token, a sign-in), each {"name", "required", "for", "connected"} and
+#   "billed" when its use is billed to the person's own account; ``required`` only: just the
+#   ones its main work needs. Never a value: only whether each is connected. [] when none.
+def accounts_of(m, required: bool = False) -> list[dict]:
+    from harness.entries import accounts
+
+    try:
+        rows = accounts.uses(m)
+    except Exception:  # noqa: BLE001 - accounts that cannot be read: its plan card says so
+        return []
+    return [{"name": a["name"], "required": a["required"], "for": a["why"],
+             "connected": a["connected"], **({"billed": True} if a.get("billed") else {})}
+            for a in rows if a["required"] or not required]
+
+
+# Returns: For plan ``steps`` (check_plan's; those another Haskap runs left out), each account a
+#   step's entry needs that the person has not connected: "Godogen needs Unity editors (for
+#   what)". The plan card offers Connect for each, and Start waits for them.
+def accounts_to_connect(steps) -> list[str]:
+    out = []
+    for eid in dict.fromkeys(str(s.get("entry") or "") for s in steps if not s.get("owner")):
+        try:
+            e = registry.get(eid) if eid else None
+        except ValueError:
+            e = None
+        if e is None:
+            continue
+        for a in accounts_of(e.manifest, required=True):
+            if not a["connected"]:
+                out.append(f"{e.manifest.name} needs {a['name']} ({a['for']})")
+    return out
+
+
 # Returns: What runs what, for an entry that needs a vendor's program (packs.run_by), or "".
 def _run_by(m) -> str:
     from harness.entries import packs
@@ -114,8 +148,8 @@ def works_on(m, connection: str) -> str:
 
 # Returns: Every listed entry, short: id, name, kind, what it is for, its entry points, its
 #   licence line and what it allows when it is not in main (harness.entries.areas), whether it
-#   is installed here (install_state), and whether it works on ``connection`` (omitted when
-#   None). An entry that fails to load is left out (the catalog's own tests name it).
+#   is installed here (install_state), the accounts its main work needs with whether each is
+#   connected (accounts_of), and whether it works on ``connection`` (omitted when None). An entry that fails to load is left out (the catalog's own tests name it).
 def listing(connection: str | None = None, base: Path | None = None) -> list[dict]:
     out = []
     for e in registry.entries(base).values():
@@ -136,6 +170,10 @@ def listing(connection: str | None = None, base: Path | None = None) -> list[dic
             row["run_by"] = said
         # Installed here or not, with its size (Haskap asks before a plan uses one that is not).
         row.update(install_state(e))
+        # The accounts its main work needs, and whether each is connected (read_entry: all).
+        needs = accounts_of(m, required=True)
+        if needs:
+            row["accounts"] = [{"name": a["name"], "connected": a["connected"]} for a in needs]
         if connection:
             row["works_here"] = works_on(m, connection)
         out.append(row)
@@ -144,7 +182,8 @@ def listing(connection: str | None = None, base: Path | None = None) -> list[dic
 
 # Returns: One entry's page: everything in its listing row, plus credit, its entry points'
 #   inputs and outputs, a skill pack's hosts and skills, its risk tier, whether it is installed
-#   here (install_state) and where it works on every connection; None when it is not listed.
+#   here (install_state), the accounts it uses (accounts_of) and where it works on every
+#   connection; None when it is not listed.
 def page(entry_id: str, base: Path | None = None) -> dict | None:
     e = registry.get(entry_id, base)
     if e is None:
@@ -158,6 +197,9 @@ def page(entry_id: str, base: Path | None = None) -> dict | None:
            "risk_reasons": list(m.risk.reasons),
            "works_on": {c: works_on(m, c) for c in support.AVAILABLE_CONNECTIONS},
            **install_state(e)}
+    used = accounts_of(m)
+    if used:
+        out["accounts"] = used
     if m.pack is not None:
         if _run_by(m):
             out["run_by"] = _run_by(m)

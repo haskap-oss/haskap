@@ -965,6 +965,7 @@ class Planner(Conversation):
                 saved_workflows.mark_used(use["rec"]["id"], self.id)
         notes = [f"step {s['n']} ({s['entry']}): {s['works_here']}" for s in steps
                  if s.get("works_here", "yes") != "yes"]
+        connect = catalog_view.accounts_to_connect(steps)
         placed = [f"step {s['n']} on {s['machine_label']}" for s in steps if s.get("machine")]
         return (f"Recorded task version {version}; the person sees it now, with the workflow "
                 "that runs its steps in order."
@@ -976,7 +977,10 @@ class Planner(Conversation):
                 + ("".join(f" Tell the person: step {s['n']}: {s['refused_before']}"
                            for s in steps if s.get("refused_before")))
                 + (" Note what does not work on this connection: " + "; ".join(notes)
-                   if notes else ""), False)
+                   if notes else "")
+                + (" Accounts to connect before Start: " + "; ".join(connect) + ". Tell the "
+                   "person: the plan card has Connect for each, where they enter it. Never ask "
+                   "for a key or token in the conversation." if connect else ""), False)
 
     # propose_workflow: checks and keeps a workflow of the agent's own for the current plan
     #   (when the steps in order are not enough), shown with the plan and offered at its Start.

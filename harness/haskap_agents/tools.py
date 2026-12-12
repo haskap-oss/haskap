@@ -160,7 +160,7 @@ def entries_page(rows: list[dict], query: str = "", offset: int = 0) -> dict:
            "to": start + len(page)}
     if start + len(page) < total:
         out["more"] = (f"{total - start - len(page)} more: call list_entries with offset "
-                       f"{start + len(page)}" + (f" and the same query" if words else "")
+                       f"{start + len(page)}" + (" and the same query" if words else "")
                        + ", or narrow it with a query")
     return out
 
@@ -183,8 +183,9 @@ def catalog_tools(connection: str | None) -> list[Spec]:
 
     return [
         Spec("list_entries", "List the catalog's entries: id, name, what it is for, its entry "
-             "points, whether it is installed on this computer (with its size when not), and "
-             "whether it works on this conversation's connection. A page at a time: the answer "
+             "points, whether it is installed on this computer (with its size when not), the "
+             "accounts its main work needs (a service's key or a sign-in) with whether each is "
+             "connected, and whether it works on this conversation's connection. A page at a time: the answer "
              "says how many there are and, when more are left, the offset of the next page. "
              "query narrows it to entries whose id, name or description has every word of it. "
              "The person's own saved agents, which can do a step too, are listed by "
@@ -196,7 +197,8 @@ def catalog_tools(connection: str | None) -> list[Spec]:
                               "first page"}}), list_entries),
         Spec("read_entry", "Read one catalog entry's page: credit (repository, pinned version, "
              "licence), entry points with their inputs and outputs, skills, risk, whether it is "
-             "installed here (and its size when not), and where it works.",
+             "installed here (and its size when not), the accounts it uses (required or "
+             "optional, what for, whether connected), and where it works.",
              _obj({"id": _STR}, ["id"]), read_entry),
     ]
 
