@@ -11,6 +11,8 @@
 //   (harness.ui.run_keys_routes).
 
 const RUN_KEYS_CSS = `
+.rk-body{padding:0 20px 16px;min-width:0}
+@media (max-width:620px){.rk-body{padding-inline:16px}}
 .rk-list{list-style:none;margin:4px 0 8px;padding:0;display:grid;gap:6px}
 .rk-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;min-width:0}
 .rk-row code{font-size:13px;overflow-wrap:anywhere}
@@ -19,8 +21,12 @@ const RUN_KEYS_CSS = `
 .rk-form{display:grid;gap:6px;margin-top:6px;max-width:520px}
 .rk-form input{width:100%;box-sizing:border-box}
 .rk-form .row{display:flex;gap:8px;flex-wrap:wrap}
-.rk-pick{display:grid;gap:4px;margin:6px 0}
-.rk-pick label{display:flex;gap:8px;align-items:flex-start;overflow-wrap:anywhere}
+.rk-pick{display:grid;gap:4px;margin:8px 0 4px;padding:0;border:0;min-width:0}
+.rk-pick legend{padding:0;margin-bottom:2px;font-size:13px;font-weight:600}
+.rk-pick > p{margin:0 0 4px;font-size:13px}
+.rk-pick label{display:flex;gap:8px;align-items:flex-start;overflow-wrap:anywhere;font-size:14px}
+.rk-pick label input{margin-top:3px}
+.rk-pick .warn-note{margin:4px 0 0;font-size:13px}
 `;
 (() => { const s = document.createElement('style'); s.id = 'run-keys-css'; s.textContent = RUN_KEYS_CSS; document.head.append(s); })();
 
@@ -34,7 +40,8 @@ async function runKeysCard(){
   const notes = setStatus('run-keys-status');
   const add = el('button', 'small', T('Add a key')); add.type = 'button'; add.dataset.part = 'run-keys-add';
   const form = el('div', 'rk-form'); form.hidden = true;
-  card.append(list, notes, add, form);
+  const body = el('div', 'rk-body'); body.append(list, notes, add, form);
+  card.append(body);
   // Draws the keys out (r.keys), or why they could not be read.
   const paint = r => {
     list.textContent = '';
