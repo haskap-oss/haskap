@@ -208,6 +208,11 @@ def _jobs_doc(home: Path) -> tuple[dict | list | None, list]:
     return data, [j for j in (jobs if isinstance(jobs, list) else []) if isinstance(j, dict)]
 
 
+# A next time of 0 is the Unix epoch, which is set. Only a missing or blank time is not.
+def _given(value) -> bool:
+    return value is not None and value != ""
+
+
 def _schedule(j: dict) -> str:
     s = j.get("schedule")
     return str((s or {}).get("display") or (s or {}).get("expr") or "") if isinstance(s, dict) \
@@ -228,7 +233,8 @@ def jobs(home: Path) -> list[dict]:
                     "name": str(j.get("name") or j.get("prompt") or jid)[:80],
                     "detail": " · ".join(x for x in (sched, "on" if on else "off",
                                                       ("next " + str(j["next_run_at"]))
-                                                      if j.get("next_run_at") and on else "") if x),
+                                                      if _given(j.get("next_run_at")) and on
+                                                      else "") if x),
                     "size": 0, "changed": 0.0})
     return out
 
@@ -300,9 +306,9 @@ def _job_text(home: Path, jid: str) -> str:
     lines = [f"# {j.get('name') or jid}", "",
              f"- **When:** {_schedule(j) or 'not said'}",
              f"- **On:** {'yes' if j.get('enabled', True) is not False else 'no'}"]
-    if j.get("next_run_at"):
+    if _given(j.get("next_run_at")):
         lines.append(f"- **Next:** {j['next_run_at']}")
-    if j.get("last_run_at"):
+    if _given(j.get("last_run_at")):
         lines.append(f"- **Last:** {j['last_run_at']}")
     if j.get("skills"):
         lines.append(f"- **Skills:** {', '.join(str(x) for x in j['skills'])}")

@@ -123,6 +123,23 @@ def test_a_schedule_due_at_unix_epoch_is_not_treated_as_missing(home):
     assert entry.id == "hermes-agent" and [job["id"] for job in jobs] == ["j1"]
 
 
+def test_a_schedule_due_at_unix_epoch_stored_as_zero_still_fires(home):
+    from adapters.hermes_agent_adapter import kept
+
+    jobs_path = home / "cron" / "jobs.json"
+    data = json.loads(jobs_path.read_text())
+    data["jobs"][0]["next_run_at"] = 0
+    data["jobs"][0]["last_run_at"] = 0
+    jobs_path.write_text(json.dumps(data))
+
+    ((entry, _point, jobs),) = schedules.due(0)
+    assert entry.id == "hermes-agent" and jobs[0]["next"] == "0"
+    (row,) = [j for j in kept.jobs(home) if j["id"] == "job:j1"]
+    assert "next 0" in row["detail"]
+    assert "**Next:** 0" in kept._job_text(home, "j1")
+    assert "**Last:** 0" in kept._job_text(home, "j1")
+
+
 def test_a_due_job_starts_one_run_of_its_scheduled_entry_point(home, monkeypatch):
     from harness.ui import host_runs
 
