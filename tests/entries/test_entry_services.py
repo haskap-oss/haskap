@@ -299,3 +299,24 @@ def test_earliest_due_job_uses_timestamp_order_and_formats_numeric_skip_time(her
     schedules._start(_State(), e, "cron", [{"id": "j-num", "next": 1_800_000_000}], doc, now)
     expected_hhmm = schedules.plain_time(1_800_000_000, now).split(" ")[-1]
     assert doc["events"][-1]["words"].startswith(f"Skipped at {expected_hhmm}:")
+
+
+def test_a_job_due_as_a_number_or_zulu_text_still_fires(hermes):
+    _e, _p, runs = hermes
+    h = homes.home("hermes-agent")
+    (h / "cron").mkdir()
+    # The jobs file may store the next time as a count of milliseconds, or as UTC with a Z.
+    (h / "cron" / "jobs.json").write_text(json.dumps({"jobs": [
+        {"id": "j-ms", "name": "Counted", "schedule": {},
+         "next_run_at": 1_767_225_600_000, "enabled": True},
+        {"id": "j-z", "name": "Zulu", "schedule": {"expr": "0 9 * * *"},
+         "next_run_at": "2026-01-01T09:00:00Z", "enabled": True}]}))
+    schedules.tick(_State(), 1_800_000_000.0)
+    assert runs.started[-1]["request_id"] == "schedule-hermes-agent-1767225600000"
+    e = registry.get("hermes-agent")
+    listed = {j["id"]: j for j in setup.listing(e, h)["schedules"]}
+    assert listed["j-ms"]["schedule"] == ""
+    assert listed["j-z"]["schedule"] == "0 9 * * *"
+    shown = {j["id"]: j for j in schedules.jobs_view(_State(), e)["jobs"]}
+    assert shown["j-z"]["next"]
+    assert schedules.plain_time(1e20) == ""

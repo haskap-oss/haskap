@@ -19,8 +19,10 @@
 
 from __future__ import annotations
 
+import math
+import re
 import time
-from datetime import datetime
+from datetime import UTC, datetime
 
 from harness.entries.refusals import EntryRefused
 from harness.ui.words import saying
@@ -29,14 +31,41 @@ from harness.ui.words import saying
 TICK_SECONDS = 60.0
 
 
-# Returns: The Unix time ``value`` (an ISO 8601 text or a number) names, or None.
-def _when(value) -> float | None:
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
-        return float(value)
-    try:
-        return datetime.fromisoformat(str(value)).timestamp()
-    except (TypeError, ValueError):
+# A bare count of seconds, or of milliseconds when it is past year 33658 in seconds
+# (a jobs file that stored the time the way JavaScript does).
+_NUMERIC = re.compile(r"-?\d+(?:\.\d+)?")
+
+
+# Returns: ``n`` as Unix seconds. A magnitude of 1e12 or more is milliseconds.
+def _unix(n: float) -> float | None:
+    if math.isnan(n) or math.isinf(n):
         return None
+    if abs(n) >= 10**12:
+        n /= 1000.0
+    return n
+
+
+# Returns: The Unix time ``value`` names, or None. A number, a numeric text, or an ISO 8601
+#   text (a trailing Z is UTC). A time with no zone is UTC, not this computer's zone.
+def _when(value) -> float | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return _unix(float(value))
+    text = str(value).strip()
+    if not text:
+        return None
+    if _NUMERIC.fullmatch(text):
+        return _unix(float(text))
+    if text.endswith(("Z", "z")):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed.timestamp()
 
 
 # Returns: [(entry, its scheduled entry point id, [the due jobs])] for every installed entry with
@@ -81,7 +110,11 @@ def plain_time(ts, now: float | None = None) -> str:
     if ts is None:
         return ""
     now = time.time() if now is None else now
-    t, today = datetime.fromtimestamp(float(ts)), datetime.fromtimestamp(now).date()
+    try:
+        t = datetime.fromtimestamp(float(ts))
+    except (OverflowError, OSError, ValueError):
+        return ""
+    today = datetime.fromtimestamp(now).date()
     days = (t.date() - today).days
     hm = t.strftime("%H:%M")
     if days == 0:
